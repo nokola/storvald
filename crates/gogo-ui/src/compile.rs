@@ -619,6 +619,15 @@ struct SlotBuild {
 }
 
 
+/// The rows of a `font_family { … }` block, when `value` is one (the
+/// parser hands it over as a call of that name).
+fn font_family_rows(value: &AstValue) -> Option<&[AstValue]> {
+    match value {
+        AstValue::Call { name, args } if name == "font_family" => Some(args),
+        _ => None,
+    }
+}
+
 /// What `order=` of a `page_transition` says: one of
 /// `ItemOrder::WORDS`, or `reversed(<one of them>)`. `None` for
 /// anything else.
@@ -1112,6 +1121,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 fn unknown_property(word: &str, kind: Kind) -> String {
     let dialect: Option<&str> = match word {
         "foreground" | "text_color" | "font_colour" | "colour" => Some("text color is `font_color=`, a plate is `background=`"),
+        "bold" => Some("how heavy a box's letters are is `font_weight=` — `font_weight=bold`; a `font_family { … }` holds a font file for each weight"),
         "columns" => Some("a Grid's tracks are `cols=[…]`"),
         "icon" | "icon_size" => Some("a Button with a picture holds an Image (`Button { Image source=\"res://…\", 24x24 }`)"),
         "rows" => Some("Grid rows are `row { }` lines (`row height=40 { … }`)"),
@@ -1163,7 +1173,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Text if kind == Kind::DropDown => "`text=` on a DropDown — it shows the words of the row that is picked (`Radio small text=\"Small\"`), so it has none of its own".to_string(),
         PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::DropDown => format!("`{word}=` on a DropDown — it shows the row picked on one line, from its left edge, cut where the box ends"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
-        PropKey::Bold | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
+        PropKey::FontWeight | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
         PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)`"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=end }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text, or many that fold at its width with `multiline=true`"),
@@ -2930,9 +2940,10 @@ impl<'a> Compiler<'a> {
                     // `$scrim = alpha(black, 0.5)` carries its alpha. Numbers and
                     // strings pass through unchanged. An atlas slice
                     // (`$icon = toolbar.play`) is a picture, never a color.
-                    let v = match self.atlas_named_by(value) {
-                        true => self.value(value, *line, Some(PropKey::Source)),
-                        false => self.value(value, *line, Some(PropKey::Background)),
+                    let v = match (font_family_rows(value), self.atlas_named_by(value)) {
+                        (Some(rows), _) => self.font_family(key, rows, *line),
+                        (None, true) => self.value(value, *line, Some(PropKey::Source)),
+                        (None, false) => self.value(value, *line, Some(PropKey::Background)),
                     };
                     let name = self.intern(key);
                     if self.page.theme.iter().any(|t| t.name == name && t.variant == NO_STR) {
@@ -3465,7 +3476,10 @@ impl<'a> Compiler<'a> {
                         self.error("G8001", *line, format!("`${key} = \"…\"/{tk}` — a theme value never carries a translation key; keys live on displayed text"));
                     }
                     // Color context — see the top-level `$` arm (GPAR30).
-                    let v = self.value(value, *line, Some(PropKey::Background));
+                    let v = match font_family_rows(value) {
+                        Some(rows) => self.font_family(key, rows, *line),
+                        None => self.value(value, *line, Some(PropKey::Background)),
+                    };
                     let name = self.intern(key);
                     if self.page.theme.iter().any(|t| t.name == name && t.variant == variant) {
                         self.error("G6002", *line, format!("`${key}` is defined twice in this theme block"));
@@ -3506,7 +3520,7 @@ impl<'a> Compiler<'a> {
                             }
                             continue;
                         }
-                        if matches!(pk, PropKey::Font | PropKey::FontSize | PropKey::FontColor) {
+                        if matches!(pk, PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::FontWeight) {
                             let v = self.value(value, *line, Some(pk));
                             for kind in [Kind::Label, Kind::Button, Kind::Input, Kind::Check, Kind::Toggle, Kind::Radio, Kind::View, Kind::Panel] {
                                 // A later default replaces an earlier one
@@ -5075,6 +5089,52 @@ impl Compiler<'_> {
             self.origin = outer;
         }
         self.check_page_transition_words();
+    }
+
+    /// Compiles `$<name> = font_family { … }`: each row becomes a
+    /// `FontFamilyRow` of the page, and the value the name holds is the
+    /// family's key, which `font=$<name>` resolves to
+    /// (`Page::font_look` picks a row's file by it).
+    ///
+    /// A row is a weight's name, or that name with `_italic`, or
+    /// `italic` for the regular italic; its value is a font file as
+    /// `font="…"` takes it. Refused (G6012): another word, a value that
+    /// is no file, a weight written twice, and a block with no row.
+    fn font_family(&mut self, name: &str, rows: &[AstValue], line: u32) -> Value {
+        use crate::font_style::FontWeight;
+        // A space is in no word a file can write: no `font=` names this
+        // key but through the `$name`.
+        let family: StrId = self.intern(&format!("font_family {name} {}", self.page.font_family_rows.len()));
+        let row_words = || -> String { format!("{}, each also with `_italic` (`light_italic`), and `italic`", FontWeight::NAMES.map(|(word, _)| word).join(", ")) };
+        let mut has_row: bool = false;
+        for row in rows {
+            let AstValue::Named { name: word, value } = row else { continue };
+            let (weight_word, is_italic): (&str, bool) = match word.as_str() {
+                "italic" => ("regular", true),
+                other => other.strip_suffix("_italic").map_or((other, false), |weight| (weight, true)),
+            };
+            let Some(weight) = FontWeight::from_word(weight_word) else {
+                self.error("G6012", line, format!("`{word}` is no row of a `font_family` — a row names a weight: {}", row_words()));
+                continue;
+            };
+            let file: StrId = match (value.as_ref(), self.value(value, line, Some(PropKey::Font))) {
+                (AstValue::Str { .. }, Value::VText { text, .. }) => text,
+                _ => {
+                    self.error("G6012", line, format!("`{word} = {}` — a row of a `font_family` names a font file: `{word} = \"res://fonts/<file>.ttf\"`", spell(value)));
+                    continue;
+                }
+            };
+            if self.page.font_family_rows.iter().any(|row| row.family == family && row.weight == weight && row.is_italic == is_italic) {
+                self.error("G6012", line, format!("`{word}` is written twice in `${name} = font_family {{ … }}` — one file for each weight"));
+                continue;
+            }
+            self.page.font_family_rows.to_mut().push(FontFamilyRow { family, weight, is_italic, file });
+            has_row = true;
+        }
+        if !has_row {
+            self.error("G6012", line, format!("`${name} = font_family {{ }}` holds no font file — write a row for each: `regular = \"res://fonts/<file>.ttf\"`"));
+        }
+        Value::VIdent(family)
     }
 
     /// Compiles one `page_transition` block: its header's words, then
@@ -6890,6 +6950,14 @@ impl Compiler<'_> {
     }
 
     fn value(&mut self, v: &AstValue, line: u32, key: Option<PropKey>) -> Value {
+        // A weight's name is its number wherever a weight is written: a
+        // box's line, a `when`, a style, a `theme`.
+        if key == Some(PropKey::FontWeight)
+            && let AstValue::Ident { word, .. } = v
+            && let Some(weight) = crate::font_style::FontWeight::from_word(word)
+        {
+            return Value::VNum(f32::from(weight.0));
+        }
         match v {
             AstValue::Bool(b) => Value::VBool(*b),
             AstValue::Num { value, unit } => {
@@ -7337,7 +7405,7 @@ impl Compiler<'_> {
                 "font_size" => Some(PropKey::FontSize),
                 "font_color" => Some(PropKey::FontColor),
                 "background" => Some(PropKey::Background),
-                "bold" => Some(PropKey::Bold),
+                "font_weight" => Some(PropKey::FontWeight),
                 "italic" => Some(PropKey::Italic),
                 "underline" => Some(PropKey::Underline),
                 _ => None,
@@ -8012,6 +8080,24 @@ impl Compiler<'_> {
             if !ok {
                 self.error_in(p.origin, "G0057", p.line, format!("`{}=`: want {}", p.key, words.join("/")));
                 return None;
+            }
+        }
+        // A weight is one of nine names or a number: stored as the
+        // number, which is what a font file holds and code writes.
+        if key == PropKey::FontWeight {
+            let named: Option<crate::font_style::FontWeight> = match value {
+                Value::VIdent(id) => crate::font_style::FontWeight::from_word(self.page.str(id)),
+                Value::VNum(number) => crate::font_style::FontWeight::from_number(number),
+                Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_) => None,
+                _ => None,
+            };
+            match (named, value) {
+                (Some(weight), _) => value = Value::VNum(f32::from(weight.0)),
+                (None, Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_)) => {}
+                (None, _) => {
+                    self.error_in(p.origin, "G0057", p.line, format!("`font_weight=`: want {}, or a whole number from 1 to 1000 — got `{}`", crate::font_style::FontWeight::NAMES.map(|(name, _)| name).join("/"), spell(&p.value)));
+                    return None;
+                }
             }
         }
         // Bool keys take true/false — without the check `overlay=maybe`
@@ -9053,8 +9139,8 @@ impl Compiler<'_> {
                 // the kind that shows text.
                 for p in &t.props {
                     let key = PropKey::from_word(&p.key);
-                    if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::TextTheme)) {
-                        self.error_in(p.origin, "G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`, `text_theme`", p.key));
+                    if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::FontWeight | PropKey::TextTheme)) {
+                        self.error_in(p.origin, "G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`, `font_weight`, `text_theme`", p.key));
                         continue;
                     }
                     if let Some(prop) = self.prop(p, Kind::Label) {

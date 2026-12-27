@@ -18,7 +18,7 @@ View labLongList background=$stage, page_transition=feather {
                 ListItem page_item=true, padding_top=6, padding_bottom=8, corner_radius=0 {
                     Row spacing=12 {
                         Label text=$item.number, font_size=13, font_color=$accent, width=40, valign=baseline
-                        Label font="res://../../assets/Fonts/Roboto Light.ttf", text=$item.title, font_size=22, font_color=$fg, valign=baseline
+                        Label font_weight=light, text=$item.title, font_size=22, font_color=$fg, valign=baseline
                     }
                 }
             }

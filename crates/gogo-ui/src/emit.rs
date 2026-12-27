@@ -2223,6 +2223,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     let tail: &crate::page::TaskTail = &page.task_tail;
     out.push_str(&format!("            task_tail: StaticTaskTail {{ first: {}, nodes: {}, templates: {}, transitions: {}, prop_transitions: {} }},\n", tail.first, node_slice(&tail.nodes), slice(&tail.templates), slice_with_states(&tail.transitions), slice_with_states(&tail.prop_transitions)));
     out.push_str(&format!("            font_styles: {},\n", slice(&page.font_styles)));
+    out.push_str(&format!("            font_family_rows: {},\n", slice(&page.font_family_rows)));
     out.push_str(&format!("            has_touch_margin: {},\n", page.has_touch_margin));
     // The build's one slice table (`build_pages` emits it beside
     // `IMAGES`): every page points at it, so a slice id code sets draws

@@ -2957,6 +2957,33 @@ View page {
 }
 ```
 
+
+## G6012 — a `font_family` block out of shape
+
+`$name = font_family { … }` holds a row for each font file of a family:
+a weight's name (`thin`, `extra_light`, `light`, `regular`, `medium`,
+`semibold`, `bold`, `extra_bold`, `black`), or that name with `_italic`,
+or `italic` for the regular italic. A row's value is a font file, as
+`font="…"` takes it. Refused: any other word, a value that is no file, a
+weight written twice, and a block with no row.
+
+```gogo error=G6012
+$body = font_family {
+    heavy = "res://fonts/Body-Bold.ttf"
+}
+View v { Label text="Hello", font=$body }
+```
+
+Name the weight:
+
+```gogo
+$body = font_family {
+    regular = "res://fonts/Body-Regular.ttf"
+    bold = "res://fonts/Body-Bold.ttf"
+}
+View v { Label text="Hello", font=$body, font_weight=bold }
+```
+
 ## G7003 — a file has one root
 
 One `View` (a screen) or `Panel` (a fragment) at top level; everything

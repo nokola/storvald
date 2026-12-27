@@ -6943,7 +6943,7 @@ impl Runtime {
                 self.is_tree_stale = true;
                 return self.set_state(node, LEAF, value == Value::VBool(true));
             }
-            PropKey::Bold | PropKey::Italic => self.is_text_styled_by_code = true,
+            PropKey::FontWeight | PropKey::Italic => self.is_text_styled_by_code = true,
             PropKey::Level => self.is_tree_stale = true,
             PropKey::Zoom => self.zooms.wrote(node),
             // A Dock's pane: whether it is hidden is the Dock's to keep.
@@ -8750,17 +8750,32 @@ impl Runtime {
     /// Needed by a style's format (`style_format`) and by a text theme's
     /// parts alike: both keep their words as written, `$tokens` and all.
     fn write_text_words(&mut self, page: &Page, words: &[(PropKey, Value)], format: &mut TextFormat) {
+        use crate::font_style::FontWeight;
+        // The words' own `font=` and `font_weight=`: a family among
+        // them is one of its files, picked once every word is read.
+        let (mut written_font, mut weight): (Option<StrId>, Option<FontWeight>) = (None, None);
         for &(key, value) in words {
             match (key, shown_for_key(page, self.variant, value, key)) {
-                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => format.font = Some(self.run_font(page, text)),
+                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => {
+                    written_font = Some(text);
+                    format.font = Some(self.run_font(page, text));
+                }
                 (PropKey::FontSize, value) => format.font_size = value.as_len().or(format.font_size),
                 (PropKey::FontColor, Value::VColor(color)) => format.color = Some(color),
                 (PropKey::Background, Value::VColor(color)) => format.background = Some(color),
-                (PropKey::Bold, Value::VBool(is_on)) => format.is_bold = is_on,
+                (PropKey::FontWeight, Value::VNum(number)) => {
+                    weight = FontWeight::from_number(number);
+                    format.is_bold = weight.is_some_and(FontWeight::is_heavy);
+                }
                 (PropKey::Italic, Value::VBool(is_on)) => format.is_italic = is_on,
                 (PropKey::Underline, Value::VBool(is_on)) => format.is_underlined = is_on,
                 _ => {}
             }
+        }
+        if let Some(family) = written_font.filter(|font| page.is_font_family(*font)) {
+            let (file, is_bold, is_italic): (Option<StrId>, bool, bool) = page.font_look(Some(family), weight, format.is_italic);
+            format.font = file.map(|file| self.run_font(page, file));
+            (format.is_bold, format.is_italic) = (is_bold, is_italic);
         }
     }
 
@@ -9829,7 +9844,17 @@ impl Runtime {
                 Some(Value::VColor(color)) => Some(color),
                 _ => None,
             };
-            let (is_bold, is_italic, is_underlined): (bool, bool, bool) = (is_on(PropKey::Bold), is_on(PropKey::Italic), is_on(PropKey::Underline));
+            let weight: Option<crate::font_style::FontWeight> = match self.resolved.prop(page, run, PropKey::FontWeight) {
+                Some(Value::VNum(number)) => crate::font_style::FontWeight::from_number(number),
+                _ => None,
+            };
+            // A `Run` whose own `font=` is a family: the family's file
+            // for the `Run`'s weight and italic.
+            let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = match font.filter(|font| page.is_font_family(*font)) {
+                Some(family) => page.font_look(Some(family), weight, is_on(PropKey::Italic)),
+                None => (font, weight.is_some_and(crate::font_style::FontWeight::is_heavy), is_on(PropKey::Italic)),
+            };
+            let is_underlined: bool = is_on(PropKey::Underline);
             let (color, background) = (color_of(PropKey::FontColor), color_of(PropKey::Background));
             // A `Run` with `url=` or `on:activate=` is pressed where its
             // words are drawn.
@@ -12358,8 +12383,9 @@ impl Resolved {
     pub fn font(&self, page: &Page, node: NodeId) -> Option<StrId> {
         let font: Option<StrId> = self.plain_font(page, node);
         // A box whose file writes neither word, on a page code wrote
-        // neither on: no look at the two words.
-        if page.nodes[node].text_styles == 0 && !self.is_text_styled_by_code {
+        // neither on, with no family to pick a file of: no look at the
+        // two words.
+        if page.nodes[node].text_styles == 0 && !self.is_text_styled_by_code && page.font_family_rows.is_empty() {
             return font;
         }
         let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = self.styled_font(page, node, font);
@@ -12403,11 +12429,22 @@ impl Resolved {
         }
     }
 
-    /// `font` with what `node`'s own `bold=` and `italic=` say now:
-    /// (the font, bold, italic).
+    /// The font file `node`'s text is drawn in, with what its
+    /// `font_weight=` and `italic=` say now: (the file, bold, italic),
+    /// as `Page::font_look` picks them. `font`: what the node's `font=`
+    /// holds, a file or a family.
     #[inline(never)]
     fn styled_font(&self, page: &Page, node: NodeId, font: Option<StrId>) -> (Option<StrId>, bool, bool) {
-        (font, self.bool_by_id(page, node, PropKey::Bold) == Some(true), self.bool_by_id(page, node, PropKey::Italic) == Some(true))
+        page.font_look(font, self.font_weight(page, node), self.bool_by_id(page, node, PropKey::Italic) == Some(true))
+    }
+
+    /// `font_weight=` of `node`, its own or the nearest above it
+    /// (`inherited`); `None` when none is written.
+    fn font_weight(&self, page: &Page, node: NodeId) -> Option<crate::font_style::FontWeight> {
+        match self.inherited(page, node, PropKey::FontWeight) {
+            Some(Value::VNum(number)) => crate::font_style::FontWeight::from_number(number),
+            _ => None,
+        }
     }
 
     /// The font key of `node` with no style from its own words

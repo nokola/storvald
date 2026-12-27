@@ -117,7 +117,7 @@ View projectPage background=$back {
                         template TreeItem for_type=list, row_height=30, $title="", $warning="", $percent_text="", $can_make=gone {
                             Row width=fill, valign=center, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
-                                Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=baseline, font_size=13, bold=true, font_color=$ink
+                                Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=baseline, font_size=13, font_weight=bold, font_color=$ink
                                 Label warning text=$warning, valign=baseline, font_size=12, font_color=$warn
                                 Label percentText text=$percent_text, valign=baseline, font_size=12, font_color=$ink
                             }

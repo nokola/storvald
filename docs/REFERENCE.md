@@ -1214,7 +1214,7 @@ another kind G2002. The words:
 | `font_size=N` | Font size (epx) of the node's own text and of the Labels inside it that write none of their own — see the font note below the table. |
 | `letter_spacing=N` | On a Label: room added after each letter, in epx. Under zero the letters stand nearer. Capitals in a small size read better with some (`letter_spacing=1.8` at `font_size=13`), a large thin title with a little less (`letter_spacing=-2`). A Label of Markdown or with `Run`s keeps the font's own. |
 | `font_color=#...` | Text color of the node's own text and of the Labels inside it that write none of their own — the text half of `background=` (what WPF calls `Foreground` and CSS calls `color`). Pairs with `font_size`. |
-| `bold=true` / `italic=true` | The node's own text in bold or in italic: a Label's, a Button's, an Input's, a Check's, a Radio's, a Toggle's. Not handed down: a Label inside a bold Button writes its own. A `Run` takes the two words for its words in a sentence (see Rich text). **Where the bold comes from**: a variable font file whose weight axis reaches bold has a bold of its own, and the text is laid out in those letters, which are wider. Any other font file is drawn bold: its regular letters, thicker, in the room the regular text takes. Italic is the same: the file's own from a slant or an italic axis, else the upright letters skewed. **A box a `when` turns bold keeps its room**: with `when selected bold=true` on a box or in its style, the box is as wide and as tall as its text in bold, picked or not, so picking a tab moves no tab. **Its words stay on their lines**: a wrapped text (`wrap=true`) of such a box ends each line where its bold text ends it, bold or not, so no word goes to the next line when the box turns bold; the regular lines end a little before the box's edge. **A `Run` keeps its words' room too**: with `when hovered bold=true` on a `Run`, each word of the link is followed by the room its bold letters would fill, so the words after the link stay where they are when it turns bold (a comma or a full stop against the link moves with it). With an italic `when` the room kept is the upright text's. A bold code writes (`rt.set_prop(node, prop::BOLD, true)`) keeps no room: the box grows, as it does when its text changes. |
+| `font_weight=bold` / `italic=true` | The node's own text in a weight (`thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `bold`, `extra_bold`, `black`, or a whole number from 1 to 1000) or in italic: a Label's, a Button's, an Input's, a Check's, a Radio's, a Toggle's. **A family** (`$body = font_family { light = "res://fonts/Light.ttf" … }`, rows named by weight, by `<weight>_italic` or `italic`; `font=$body`) gives the file for the weight and the slant, the nearest it has; what it has not is drawn: thicker from 600 up, leaned for italic. With one file, what follows holds, for 600 and up. Not handed down: a Label inside a bold Button writes its own. A `Run` takes the two words for its words in a sentence (see Rich text). **Where the bold comes from**: a variable font file whose weight axis reaches bold has a bold of its own, and the text is laid out in those letters, which are wider. Any other font file is drawn bold: its regular letters, thicker, in the room the regular text takes. Italic is the same: the file's own from a slant or an italic axis, else the upright letters skewed. **A box a `when` turns bold keeps its room**: with `when selected font_weight=bold` on a box or in its style, the box is as wide and as tall as its text in bold, picked or not, so picking a tab moves no tab. **Its words stay on their lines**: a wrapped text (`wrap=true`) of such a box ends each line where its bold text ends it, bold or not, so no word goes to the next line when the box turns bold; the regular lines end a little before the box's edge. **A `Run` keeps its words' room too**: with `when hovered font_weight=bold` on a `Run`, each word of the link is followed by the room its bold letters would fill, so the words after the link stay where they are when it turns bold (a comma or a full stop against the link moves with it). With an italic `when` the room kept is the upright text's. A bold code writes (`rt.set_prop(node, prop::FONT_WEIGHT, gogo_ui::FontWeight::BOLD)`) keeps no room: the box grows, as it does when its text changes. |
 | `clip_text=end` / `clip_text=path` | A Label's text too long for its box is cut instead of running past it. `end` cuts it at the box's edge, or where its `padding_right=` starts. `path` keeps a file path's name and drops folders from its middle (`FanRust/…/ui/effect_select.gogo`); a file name too long on its own is cut at the edge, as `end` cuts. `none`, the default, is written only to turn a cut off in a `when`. **A cut Label asks for no width** (a caption in a tile is cut to the tile), **except in a `Row`**: there a cut Label with no width word (or `width=hug`) is as wide as its words while the Row has room, and the first to give way when the Row runs short, so a "Copy" button after a file's path stays in view (COOKBOOK, a file's path with a button). A Row that hugs in a Row gives way as far as its cut Labels can. A Button, a Check, a Radio and a Toggle take no `clip_text=` (G2002): give them a Label. |
 | `min` `max` | A Slider's lower and upper bound. |
 | `toggle` | `toggle=true` makes a Button latch: it holds `selected` while on. |
@@ -3473,7 +3473,7 @@ List picker select=many, spacing=4 {
               Label title text=$title
               Label text=$note, font_size=12
           }
-          when selected title.bold=true
+          when selected title.font_weight=bold
       }
       empty { }
       repeat tasks by $item.id {
@@ -3486,7 +3486,7 @@ List picker select=many, spacing=4 {
     `when selected` (or `focused`, `held`) there answers the ROW's
     state. A word with no name before it is the row's (`when selected
     background=#2C2F38` colors the row from edge to edge); a word with
-    a name is that node's (`title.bold=true`), the body's own name too.
+    a name is that node's (`title.font_weight=bold`), the body's own name too.
     Either takes the place of the row's default look for that state. A
     `when` on the row's own line wins where both write one property.
     In a List with a template a layout, a word with no name is refused
@@ -5717,7 +5717,7 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   `is_italic`, `color`, `is_underlined`, `is_struck_through` (a line
   through the words) and `background`. `can_turn_bold` and
   `can_turn_italic` say the words may turn bold or italic later and
-  keep that look's room now, as a `Run` with `when hovered bold=true`
+  keep that look's room now, as a `Run` with `when hovered font_weight=bold`
   does: write the same format with `is_bold` flipped and no other word
   moves. `None` and
   `false` are the label's own: a format with no color draws in the label's
@@ -5834,7 +5834,7 @@ host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
 ```
 
 - Every word comes from the style: a link that is also bold is a style
-  of the file, `style BoldLink extends=Link, bold=true`.
+  of the file, `style BoldLink extends=Link, font_weight=bold`.
 - A build writes `enum TextStyle` for a page with styles that give text
   a format: a style with no `for=` and at least one of `font`,
   `font_size`, `font_color`, `background`, `bold`, `italic` and
@@ -5967,7 +5967,7 @@ host.rt.set_markdown(&mut host.page, notes, "## Notes\n\nSee [the guide](https:/
 
 - **The parts** are `h1` to `h6`, `code`, `link` and `quote`, and a
   list's bullet (see Text themes). Each word the text theme writes
-  replaces gogo's: `h1 bold=false` makes a heading plain. A part it
+  replaces gogo's: `h1 font_weight=regular` makes a heading plain. A part it
   writes nothing for takes gogo's look, made from the Label's own size
   and color.
 - **Read before the next frame's layout**, so the text shows in that

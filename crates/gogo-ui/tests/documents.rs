@@ -696,7 +696,7 @@ fn codes(src: &str) -> Vec<String> {
 #[test]
 fn a_document_builds_with_its_words_and_refuses_the_rest() {
     assert_eq!(codes("text_theme T { h2 font_size=20 }\nView v { Document d text_theme=T, on:run_activate=x { Label t text=\"Hi\" } }"), Vec::<String>::new());
-    assert_eq!(codes("View v { Document d { Run note bold=true } }"), vec!["G2028"]);
+    assert_eq!(codes("View v { Document d { Run note font_weight=bold } }"), vec!["G2028"]);
     assert_eq!(codes("View v { Document d { Run h2 font_size=20 } }"), vec!["G2028"]);
     // As a Scroll's: and with no `interactive=true`, a dead wire (G0073).
     assert_eq!(codes("View v { Document d on:hover=x }"), vec!["G0072", "G0073"]);

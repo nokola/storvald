@@ -14,22 +14,22 @@ View labReadMe background=$stage, page_transition=feather {
                 Label lead page_item=true, wrap=true, width=fill, font_size=18, font_color=$fg,
                     text="Everything in this window is gogo. Each effect is a `page_transition` block of `turnstile.gogo`, and the numbers in it are yours to change."
                 gap 22
-                Label font="res://../../assets/Fonts/Roboto Light.ttf", page_item=true, text="a block", font_size=32, font_color=$accent
+                Label font_weight=light, page_item=true, text="a block", font_size=32, font_color=$accent
                 gap 10
                 Label what page_item=true, wrap=true, width=fill, font_color=$fg,
                     text="A page names a block on its View (`page_transition=feather`), and marks the boxes that move by themselves with `page_item=true`. A page that marks none moves as one piece."
                 gap 22
-                Label font="res://../../assets/Fonts/Roboto Light.ttf", page_item=true, text="four slots", font_size=32, font_color=$accent
+                Label font_weight=light, page_item=true, text="four slots", font_size=32, font_color=$accent
                 gap 10
                 Label slots page_item=true, wrap=true, width=fill, font_color=$fg,
                     text="A block has four slots: how the page comes when it opens, how it goes when another opens over it, how it goes on Back, and how the page under comes back."
                 gap 22
-                Label font="res://../../assets/Fonts/Roboto Light.ttf", page_item=true, text="a shared item", font_size=32, font_color=$accent
+                Label font_weight=light, page_item=true, text="a shared item", font_size=32, font_color=$accent
                 gap 10
                 Label shared page_item=true, wrap=true, width=fill, font_color=$fg,
                     text="With `continuum` one box flies from a page to the next: both carry the same `page_shared_as=` label. Try a person, a conversation, a photo, and the tiles music, store, maps and games."
                 gap 22
-                Label font="res://../../assets/Fonts/Roboto Light.ttf", page_item=true, text="notes", font_size=32, font_color=$accent
+                Label font_weight=light, page_item=true, text="notes", font_size=32, font_color=$accent
                 gap 10
                 Label off page_item=true, wrap=true, width=fill, font_color=$fg,
                     text="With page transitions off nothing moves. A page fades where its block writes `opacity`."

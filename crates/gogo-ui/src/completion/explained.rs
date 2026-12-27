@@ -312,7 +312,7 @@ words! {
     "depth" => "`true`: what is nearer hides what is farther.",
     "capture_mouse" => "`true`: hides the mouse, and this box alone hears it.",
     "mouse_buttons" => "`any`: it hears every button of the mouse.",
-    "bold" => "`true`: its words are bold.",
+    "font_weight" => "How heavy its letters are: `light`, `regular`, `bold`, or a number.",
     "italic" => "`true`: its words are italic.",
     "underline" => "`true`: a line is under its words.",
     "side" => "The side of its box where it opens.",

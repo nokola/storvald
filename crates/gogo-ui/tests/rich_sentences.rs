@@ -123,7 +123,7 @@ View v {
 /// the names as they are written there.
 #[test]
 fn a_mistake_in_a_widgets_sentence_names_its_file() {
-    let widget = "widget Tip {\n    Column c {\n        Label tip text=rich\"The [guide](gide) at {pan}\" {\n            Run guide bold=true\n            Rectangle pin 8x8\n        }\n    }\n}\n";
+    let widget = "widget Tip {\n    Column c {\n        Label tip text=rich\"The [guide](gide) at {pan}\" {\n            Run guide font_weight=bold\n            Rectangle pin 8x8\n        }\n    }\n}\n";
     let compiled = compile("uses \"tip.gogo\"\nView v { Tip it }", &|file: &str| (file == "tip.gogo").then(|| widget.to_string()));
     let mistakes: Vec<(String, u32, String)> = compiled.diags.iter().map(|d| (d.code.to_string(), d.line, d.file.clone())).collect();
     let of_tip = |code: &str, line: u32| (code.to_string(), line, "tip.gogo".to_string());
@@ -338,12 +338,12 @@ fn a_run_a_when_can_turn_bold_keeps_that_looks_room() {
     let mut page: Page = built(
         r#"
 style Link {
-    when selected bold=true
+    when selected font_weight=bold
 }
 View v {
     Label saved text=rich"see [the docs](docs), [the notes](notes) and [more](more)" {
         Run docs .Link
-        Run notes bold=true
+        Run notes font_weight=bold
         Run more {
             when selected italic=true
         }

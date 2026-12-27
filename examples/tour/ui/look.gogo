@@ -1,9 +1,18 @@
 // What every page of the tour shares: its font and its colors.
 //
-// The font is the repository's own, two folders up. A program of your own
-// keeps its font in its own folder and writes `res://assets/<file>.ttf`.
+// The font is a family: one file for each weight, and a box says how
+// heavy its letters are (`font_weight=light`). The files are the
+// repository's own, two folders up. A program of your own keeps its
+// fonts in its own folder and writes `res://assets/<file>.ttf`.
+$roboto = font_family {
+    light = "res://../../assets/Fonts/Roboto Light.ttf"
+    regular = "res://../../assets/Fonts/Roboto Regular.ttf"
+    medium = "res://../../assets/Fonts/Roboto Medium.ttf"
+    bold = "res://../../assets/Fonts/Roboto Bold.ttf"
+}
+
 theme {
-    font = "res://../../assets/Fonts/Roboto Regular.ttf"
+    font = $roboto
 }
 
 $back = #17181C

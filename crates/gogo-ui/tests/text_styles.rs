@@ -1,7 +1,9 @@
-//! `bold=` and `italic=` on a box that shows text: the box's font key
-//! gets the style as an ending, which a text engine reads, and a box a
-//! `when` can turn bold keeps the room of its text in bold
-//! (docs/todo-richtext.md, RT14 and RT19).
+//! `font_weight=` and `italic=` on a box that shows text: the box's
+//! font key gets the style as an ending, which a text engine reads, and
+//! a box a `when` can turn bold keeps the room of its text in bold
+//! (docs/todo-richtext.md, RT14 and RT19). A box whose `font=` is a
+//! family is drawn in the family's file for its weight and its slant
+//! (docs/todo-page-transition.md, PT51).
 
 use gogo_ui::draw::Draw;
 use gogo_ui::layout::{RectEpx, TextMeasure};
@@ -60,7 +62,7 @@ impl Shown {
     }
 }
 
-/// `bold=true` on a Label draws its text in its font key with a bold
+/// `font_weight=bold` on a Label draws its text in its font key with a bold
 /// ending, and the Label is as wide as the text engine says that key's
 /// text is. `italic=true` adds its ending; a Label with neither keeps
 /// its key.
@@ -77,10 +79,10 @@ theme {
 View v {
     Row c valign=top, halign=left {
         Label plain text="Plain", font_size=20
-        Label heavy text="Heavy", font_size=20, bold=true
+        Label heavy text="Heavy", font_size=20, font_weight=bold
         Label leaning text="Leans", font_size=20, italic=true
-        Label both text="Bothy", font_size=20, bold=true, italic=true
-        Label bare text="Bare1", font_size=20, font="", bold=true
+        Label both text="Bothy", font_size=20, font_weight=bold, italic=true
+        Label bare text="Bare1", font_size=20, font="", font_weight=bold
     }
 }
 "#,
@@ -98,7 +100,7 @@ theme {
     font = "res://a.ttf"
 }
 style Tab {
-    when selected bold=true
+    when selected font_weight=bold
 }
 View v {
     Row tabs valign=top, halign=left {
@@ -151,11 +153,11 @@ View v {
     );
     let name = shown.page.find("name").unwrap();
     assert_eq!((shown.rect("name").w, shown.rect("next").x), (Epx(50.0), Epx(50.0)));
-    shown.runtime.set_prop(name, prop::BOLD, true);
+    shown.runtime.set_prop(name, prop::FONT_WEIGHT, gogo_ui::FontWeight::BOLD);
     shown.frame();
     assert_eq!(shown.font_of("Named"), "res://a.ttf#bold");
     assert_eq!((shown.rect("name").w, shown.rect("next").x), (Epx(55.0), Epx(55.0)), "the box grew, and the next one moved");
-    shown.runtime.clear_prop(name, prop::BOLD);
+    shown.runtime.clear_prop(name, prop::FONT_WEIGHT);
     shown.frame();
     assert_eq!(shown.font_of("Named"), "res://a.ttf");
     assert_eq!(shown.rect("name").w, Epx(50.0));
@@ -171,7 +173,7 @@ View v {
 /// take it named.
 #[test]
 fn a_box_with_no_text_takes_no_bold() {
-    let compiled = compile("View v {\n    Panel p bold=true\n}\n", &|_| None);
+    let compiled = compile("View v {\n    Panel p font_weight=bold\n}\n", &|_| None);
     let said: String = format!("{:?}", compiled.diags);
     assert!(has_errors(&compiled.diags) && said.contains("a word of a box that shows text"), "{said}");
 }
@@ -195,7 +197,7 @@ theme {
     font = "res://a.ttf"
 }
 style Note {
-    when selected bold=true
+    when selected font_weight=bold
 }
 View v {
     Column c width=95, valign=top, halign=left {
@@ -257,3 +259,141 @@ View v {
     assert_eq!(before_text("wide"), Some(Epx(3.0)));
     assert_eq!(before_text("tight"), Some(Epx(-1.0)));
 }
+
+/// A family of font files, one row a weight: `$body`.
+const FAMILY: &str = r#"
+$body = font_family {
+    light = "res://light.ttf"
+    regular = "res://regular.ttf"
+    italic = "res://italic.ttf"
+    medium = "res://medium.ttf"
+}
+theme {
+    font = $body
+}
+"#;
+
+/// A Label whose `font=` is a family draws in the family's file for its
+/// `font_weight=`: the row of that weight, else the nearest as CSS
+/// picks it. A weight from 600 up with no row that heavy is the nearest
+/// row drawn thicker (the bold ending). `italic=true` takes the italic
+/// row where the family has one, and is drawn (the italic ending)
+/// where the row is upright.
+///
+/// Red when a family's key reaches the draw list: no text engine holds
+/// a face under it, so every text would be drawn in the first font.
+#[test]
+fn a_family_gives_the_file_for_a_weight_and_for_italic() {
+    let shown: Shown = Shown::of(&format!(
+        r#"{FAMILY}
+View v {{ Column {{
+    Label text="plain"
+    Label text="light", font_weight=light
+    Label text="thin", font_weight=thin
+    Label text="medium", font_weight=medium
+    Label text="number", font_weight=450
+    Label text="bold", font_weight=bold
+    Label text="leaning", italic=true
+    Label text="light leaning", font_weight=light, italic=true
+    Label text="bold leaning", font_weight=black, italic=true
+    Label text="one file", font="res://other.ttf", font_weight=bold
+    Label text="one file light", font="res://other.ttf", font_weight=light
+}} }}
+"#
+    ));
+    assert_eq!(shown.font_of("plain"), "res://regular.ttf", "no weight written is regular");
+    assert_eq!(shown.font_of("light"), "res://light.ttf");
+    assert_eq!(shown.font_of("thin"), "res://light.ttf", "no thin row: the nearest heavier");
+    assert_eq!(shown.font_of("medium"), "res://medium.ttf");
+    assert_eq!(shown.font_of("number"), "res://medium.ttf", "450: the nearest up to 500 first");
+    assert_eq!(shown.font_of("bold"), "res://medium.ttf#bold", "no row from 600 up: the heaviest, drawn thicker");
+    assert_eq!(shown.font_of("leaning"), "res://italic.ttf", "the family's italic row");
+    assert_eq!(shown.font_of("light leaning"), "res://italic.ttf", "of the italic rows, the nearest weight");
+    assert_eq!(shown.font_of("bold leaning"), "res://italic.ttf#bold");
+    assert_eq!(shown.font_of("one file"), "res://other.ttf#bold", "one file from 600 up: the engine's bold");
+    assert_eq!(shown.font_of("one file light"), "res://other.ttf", "one file under 600: as it is");
+}
+
+/// A family with no italic row draws `italic=true` in its upright row,
+/// leaned by the text engine. A `theme` variant may give the family's
+/// name another family.
+///
+/// Red when the italic of a family with no italic row is lost.
+#[test]
+fn a_family_with_no_italic_row_leans_its_upright_file() {
+    let mut shown: Shown = Shown::of(
+        r#"
+$body = font_family {
+    regular = "res://regular.ttf"
+    bold = "res://bold.ttf"
+}
+theme dark {
+    $body = font_family {
+        regular = "res://dark.ttf"
+    }
+}
+theme {
+    font = $body
+}
+View v { Column {
+    Label text="leaning", italic=true
+    Label text="bold leaning", font_weight=bold, italic=true
+    Label text="semibold", font_weight=semibold
+} }
+"#,
+    );
+    assert_eq!(shown.font_of("leaning"), "res://regular.ttf#italic");
+    assert_eq!(shown.font_of("bold leaning"), "res://bold.ttf#italic", "the bold row is bold of its own: only the lean is drawn");
+    assert_eq!(shown.font_of("semibold"), "res://bold.ttf", "600: the nearest heavier row");
+    shown.runtime.set_theme_variant(&shown.page, "dark");
+    shown.frame();
+    assert_eq!(shown.font_of("semibold"), "res://dark.ttf#bold", "the variant's family has one file");
+}
+
+/// Every file a family names is a font file of the page, as a host
+/// reads them to load, and none is the family's own key. A host that
+/// names its own faces for the files (`map_fonts`) names the rows'
+/// too.
+///
+/// Red when a host is not told of a row's file: its texts would be
+/// drawn in the first font.
+#[test]
+fn a_host_is_told_of_each_file_of_a_family() {
+    let compiled = compile(&format!("{FAMILY}View v {{ Label text=\"a\", font_weight=light }}"), &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:#?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    assert_eq!(page.font_files(), ["res://light.ttf", "res://regular.ttf", "res://italic.ttf", "res://medium.ttf"]);
+    page.map_fonts(|file| Some(file.replace("res://", "face:")));
+    assert_eq!(page.font_files(), ["face:light.ttf", "face:regular.ttf", "face:italic.ttf", "face:medium.ttf"]);
+    let shown: Shown = {
+        let runtime: Runtime = Runtime::new(&page);
+        let mut shown: Shown = Shown { page, runtime, rects: Vec::new(), draws: Vec::new() };
+        shown.frame();
+        shown
+    };
+    assert_eq!(shown.font_of("a"), "face:light.ttf");
+}
+
+/// A `font_family` block's rows are checked: a row names a weight, its
+/// value is a font file, no weight is written twice, and a block has a
+/// row. `font_weight=` takes a weight's name or a whole number from 1
+/// to 1000, and `bold=` is no word any more: its message names
+/// `font_weight=bold`.
+#[test]
+fn the_words_of_a_family_and_of_a_weight_are_checked() {
+    let codes = |source: &str| -> Vec<String> { compile(source, &|_| None).diags.iter().map(|diag| diag.code.to_string()).collect() };
+    let page: &str = "View v { Label text=\"a\", font=$body }";
+    assert_eq!(codes(&format!("$body = font_family {{\n heavy = \"res://a.ttf\"\n}}\n{page}")), ["G6012", "G6012"], "no such weight, and so no row");
+    assert_eq!(codes(&format!("$body = font_family {{\n regular = 12\n}}\n{page}")), ["G6012", "G6012"], "no file");
+    assert_eq!(codes(&format!("$body = font_family {{\n regular = \"res://a.ttf\"\n regular = \"res://b.ttf\"\n}}\n{page}")), ["G6012"], "a weight twice");
+    assert_eq!(codes(&format!("$body = font_family {{\n}}\n{page}")), ["G6012"], "no row");
+    assert!(codes(&format!("$body = font_family {{\n bold_italic = \"res://a.ttf\"\n}}\n{page}")).is_empty());
+    let label = |words: &str| -> Vec<String> { codes(&format!("theme {{ font = \"res://a.ttf\" }}\nView v {{ Label text=\"a\", {words} }}")) };
+    assert!(label("font_weight=semibold").is_empty() && label("font_weight=1000").is_empty());
+    assert_eq!(label("font_weight=heavy"), ["G0057"]);
+    assert_eq!(label("font_weight=0"), ["G0057"]);
+    assert_eq!(label("font_weight=350.5"), ["G0057"]);
+    let said: String = compile("theme { font = \"res://a.ttf\" }\nView v { Label text=\"a\", bold=true }", &|_| None).diags.iter().map(|diag| diag.message.clone()).collect();
+    assert!(said.contains("`font_weight=bold`"), "{said}");
+}
+

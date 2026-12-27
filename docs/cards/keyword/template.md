@@ -4,7 +4,7 @@ What each row looks like, written once: `template ListItem` in a List, `template
 List people width=240, height=120 {
     template ListItem $name="", $note="" {
         Column padding=6 {
-            Label title text=$name, bold=true
+            Label title text=$name, font_weight=bold
             Label more text=$note, font_size=12
         }
     }

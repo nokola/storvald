@@ -135,10 +135,10 @@ text_theme Reader {
     task .TaskCheck size=14
 }
 text_theme Night extends=Reader {
-    h1 bold=false
+    h1 font_weight=regular
 }
 text_theme Plain {
-    h1 bold=false
+    h1 font_weight=regular
 }
 View v {
     Document doc height=100

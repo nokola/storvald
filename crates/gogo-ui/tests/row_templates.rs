@@ -99,7 +99,7 @@ const ONE: &str = "View v {
                 Label text=$mark
                 Label title text=$title
             }
-            when selected title.bold=true
+            when selected title.font_weight=bold
         }
         empty { }
         repeat rows by $item.id {
@@ -132,7 +132,7 @@ fn a_row_with_no_body_takes_the_template() {
 fn a_templates_when_answers_the_rows_state() {
     let mut fx = Fx::new(ONE, 3);
     let title = |fx: &Fx, row: usize| -> NodeId { fx.page.children(fx.bodies(fx.rows[row])[0]).nth(1).unwrap() };
-    let bold = |fx: &Fx, row: usize| -> bool { fx.kept.look().prop(&fx.page, title(fx, row), PropKey::Bold) == Some(Value::VBool(true)) };
+    let bold = |fx: &Fx, row: usize| -> bool { fx.kept.look().prop(&fx.page, title(fx, row), PropKey::FontWeight) == Some(Value::VNum(700.0)) };
     assert!(!bold(&fx, 1));
     fx.rt.set_selected(&fx.page, fx.picker, &[ItemKey::Int(2)]).unwrap();
     fx.frame();
@@ -155,7 +155,7 @@ fn a_templates_bare_word_is_the_rows() {
     List picker width=fill, height=fill {{
         template ListItem $title=\"\" {{
             Row card {{ Label title text=$title }}
-            when selected background=#112233FF, title.bold=true, card.opacity=0.5
+            when selected background=#112233FF, title.font_weight=bold, card.opacity=0.5
         }}
         empty {{ }}
         repeat rows by $item.id {{
@@ -176,7 +176,7 @@ fn a_templates_bare_word_is_the_rows() {
         assert_eq!(look.prop(&fx.page, fx.rows[1], PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA(background))), "`{row}`: the row has the color");
         assert_eq!(look.prop(&fx.page, card, PropKey::Background), None, "`{row}`: the template's node has none");
         assert_eq!(look.prop(&fx.page, card, PropKey::Opacity), Some(Value::VNum(0.5)), "`{row}`: the template's own node goes by its name");
-        assert_eq!(look.prop(&fx.page, title, PropKey::Bold), Some(Value::VBool(true)), "`{row}`: the title is bold");
+        assert_eq!(look.prop(&fx.page, title, PropKey::FontWeight), Some(Value::VNum(700.0)), "`{row}`: the title is bold");
         assert_eq!(look.prop(&fx.page, fx.rows[0], PropKey::Background), None, "a row not picked has no color");
     }
 }
@@ -194,7 +194,7 @@ View v {
                 Label title text=$title, width=fill
                 Button close text=\"x\", on:activate=Closed
             }
-            when selected title.bold=true
+            when selected title.font_weight=bold
         }
         empty { }
         layout Row spacing=2 {
@@ -261,7 +261,7 @@ fn a_template_with_no_layout_serves_the_rest() {
     let src: &str = "View v {
     List picker width=fill, height=fill {
         template ListItem for_layout=Row, $title=\"\" { Label text=$title }
-        template ListItem $title=\"\" { Label text=$title, bold=true }
+        template ListItem $title=\"\" { Label text=$title, font_weight=bold }
         empty { }
         layout Column {
             repeat rows by $item.id {

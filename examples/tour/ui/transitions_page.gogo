@@ -120,7 +120,7 @@ View transitionsRoot background=$panel {
                     Image source="res://assets/icons/lab_back.svg", color=$fg, 16x16, halign=center, valign=center
                 }
                 // Where the person is: `start > people > Anna`.
-                Label path font="res://../../assets/Fonts/Roboto Medium.ttf", text="start", font_size=13, font_color=$fg, width=fill, valign=center
+                Label path font_weight=medium, text="start", font_size=13, font_color=$fg, width=fill, valign=center
                 // The effect picked, in capitals.
                 Label now .Caps text="FEATHER", font_size=12, font_color=$accent, valign=center
                 Button replayRound .Round valign=center {

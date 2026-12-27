@@ -174,6 +174,20 @@ impl PropValue for Seconds {
     }
 }
 
+/// How heavy a box's letters are (`font_weight=`): stored as a plain
+/// number, 100 to 900 for the weights that have names.
+impl PropValue for crate::font_style::FontWeight {
+    #[inline]
+    fn into_value(self) -> Value {
+        Value::VNum(f32::from(self.0))
+    }
+
+    #[inline]
+    fn from_value(value: Value, _page: &Page, _key: PropKey) -> Option<crate::font_style::FontWeight> {
+        value.as_num().and_then(crate::font_style::FontWeight::from_number)
+    }
+}
+
 /// A count (`col_span=`, `max_length=`): stored as a plain number.
 impl PropValue for u32 {
     #[inline]
@@ -569,6 +583,7 @@ macro_rules! keys {
 keys! {
     // Lengths.
     FONT_SIZE: Epx = FontSize;
+    FONT_WEIGHT: crate::font_style::FontWeight = FontWeight;
     LETTER_SPACING: Epx = LetterSpacing;
     SPACING: Epx = Spacing;
     INDENT: Epx = Indent;
@@ -641,7 +656,6 @@ keys! {
     OVERLAY: bool = Overlay;
     INTERACTIVE: bool = Interactive;
     WRAP: bool = Wrap;
-    BOLD: bool = Bold;
     ITALIC: bool = Italic;
     UNDERLINE: bool = Underline;
     CLIP_CONTENTS: bool = ClipContents;

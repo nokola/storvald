@@ -20,7 +20,7 @@ const WORK: &str = "View v {
                 Label title text=$title
                 Button close width=10, height=10, text=\"x\", on:activate=Closed
             }
-            when selected title.bold=true
+            when selected title.font_weight=bold
         }
         template Tabs height=30, spacing=2
         layout Row {

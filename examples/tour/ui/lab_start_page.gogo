@@ -43,7 +43,7 @@ View labStart background=$stage, page_transition=feather {
                 Button weather .Tile width=310, height=310, page_item=true, background=#00ABA9 {
                     Layers width=fill, height=fill {
                         Image source="res://assets/icons/lab_sun.svg", color=$fg, 39x39, halign=right, valign=top, margin_right=10, margin_top=10
-                        Label font="res://../../assets/Fonts/Roboto Light.ttf", text="72°", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
+                        Label font_weight=light, text="72°", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
                         Label .TileLine text="sunny, light breeze", halign=left, valign=top, margin_left=12, margin_top=100
                         Label .TileLine text="high 74° · low 55°", opacity=0.8, halign=left, valign=top, margin_left=12, margin_top=121
                         Label .TileName text="weather"
@@ -64,7 +64,7 @@ View labStart background=$stage, page_transition=feather {
                     Row spacing=10 {
                         Button calendar .Tile page_item=true {
                             Layers width=fill, height=fill {
-                                Label font="res://../../assets/Fonts/Roboto Light.ttf", text="27", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
+                                Label font_weight=light, text="27", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
                                 Label .TileLine text="sunday", halign=left, valign=top, margin_left=12, margin_top=92
                                 Label .TileName text="calendar"
                             }
@@ -105,7 +105,7 @@ View labStart background=$stage, page_transition=feather {
                         }
                         Button longList .Tile page_item=true, background=#E51400 {
                             Layers width=fill, height=fill {
-                                Label font="res://../../assets/Fonts/Roboto Light.ttf", text="120", font_size=66, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=6
+                                Label font_weight=light, text="120", font_size=66, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=6
                                 Label .TileName text="long list"
                             }
                         }

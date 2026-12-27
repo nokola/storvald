@@ -17,7 +17,7 @@ View labPeople background=$stage, page_transition=feather {
                     Button person .RowPlate page_item=true, width=fill, on:activate=PersonOpened {
                         Row spacing=16, padding_top=6, padding_bottom=6 {
                             Panel avatar page_shared_as=avatar, width=60, height=60, background=$item.color {
-                                Label initial font="res://../../assets/Fonts/Roboto Light.ttf", text=$item.initial, font_size=22, font_color=$fg, halign=center, valign=center
+                                Label initial font_weight=light, text=$item.initial, font_size=22, font_color=$fg, halign=center, valign=center
                             }
                             Column valign=center {
                                 Label name .RowTitle text=$item.name

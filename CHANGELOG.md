@@ -4,6 +4,16 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Breaking: `font_weight=` replaces `bold=`, and a font has a family.** Write
+  `font_weight=bold` where a file said `bold=true`; an old `bold=` is an error that says so. The
+  weights are `thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `bold`,
+  `extra_bold`, `black`, or a whole number from 1 to 1000. A family of font files is the value
+  of a name, a row for each file: `$body = font_family { light = "res://fonts/Light.ttf" … }`,
+  rows named by weight, by `<weight>_italic` or `italic`. A box with `font=$body` is drawn in
+  the file of its `font_weight=` and `italic=`, the nearest the family has. In code
+  `prop::BOLD` is `prop::FONT_WEIGHT`, which holds a `FontWeight`; `PropKey::Bold` is
+  `PropKey::FontWeight`, a number. Not yet: a weight other than bold on one variable font file,
+  and `**bold**` in a rich text through a family's bold file (it is drawn thicker).
 - **`order=` on an `each` line of a `page_transition`, and `order=reversed(…)`.** A slot's
   `each page_item` or `each page_strip` line takes its own `order=`, over the block's.
   `order=reversed(diagonal)` is any order from its other end, and `right_left` is new beside

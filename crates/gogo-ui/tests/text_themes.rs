@@ -109,7 +109,7 @@ text_theme Reader {
     h1 font_size=40
 }
 text_theme Plain {
-    h1 font_size=18, bold=false
+    h1 font_size=18, font_weight=regular
 }
 theme {
     text_theme = Reader
@@ -400,11 +400,11 @@ fn a_labels_lists_take_their_text_themes_bullet() {
 /// builds.
 #[test]
 fn a_text_theme_named_like_a_theme_variant_is_refused() {
-    let dark: &str = "text_theme dark { h1 bold=true }\nView v { Label l }";
+    let dark: &str = "text_theme dark { h1 font_weight=bold }\nView v { Label l }";
     assert_eq!(codes(dark), vec!["G6007"]);
     assert!(message(dark, "G6007").contains("theme dark { text_theme = Reader }"), "{}", message(dark, "G6007"));
-    assert_eq!(codes("theme sepia { $ink = #333333 }\ntext_theme sepia { h1 bold=true }\nView v { Label l }"), vec!["G6007"]);
-    assert_eq!(codes("text_theme sepia { h1 bold=true }\ntheme sepia { $ink = #333333 }\nView v { Label l }"), vec!["G6007"]);
+    assert_eq!(codes("theme sepia { $ink = #333333 }\ntext_theme sepia { h1 font_weight=bold }\nView v { Label l }"), vec!["G6007"]);
+    assert_eq!(codes("text_theme sepia { h1 font_weight=bold }\ntheme sepia { $ink = #333333 }\nView v { Label l }"), vec!["G6007"]);
 }
 
 /// A `text_theme=` that picks nothing is refused (G6008): a name no block
@@ -414,7 +414,7 @@ fn a_text_theme_named_like_a_theme_variant_is_refused() {
 /// why.
 #[test]
 fn a_text_theme_pick_that_picks_nothing_is_refused() {
-    let declared: &str = "text_theme Reader { h1 bold=true }\n";
+    let declared: &str = "text_theme Reader { h1 font_weight=bold }\n";
     assert_eq!(codes(&format!("{declared}View v {{ Label l text_theme=Raeder }}")), vec!["G6008"]);
     assert!(message(&format!("{declared}View v {{ Label l text_theme=Raeder }}"), "G6008").contains("Reader"), "suggests the near name");
     assert_eq!(codes(&format!("{declared}View v {{ Label l text_theme=\"Reader\" }}")), vec!["G6008"]);
@@ -433,16 +433,16 @@ fn a_text_theme_pick_that_picks_nothing_is_refused() {
 fn a_text_themes_line_out_of_shape_is_refused() {
     let view: &str = "\nView v { Label l }";
     for (block, says) in [
-        ("text_theme T { h7 bold=true }", "no part of a text"),
-        ("text_theme T { heading bold=true }", "no part of a text"),
+        ("text_theme T { h7 font_weight=bold }", "no part of a text"),
+        ("text_theme T { heading font_weight=bold }", "no part of a text"),
         ("text_theme T { h2 color=#FF0000 }", "no word of a text theme's `h2`"),
         ("text_theme T { rule font_size=12 }", "no word of a text theme's `rule`"),
-        ("text_theme T font_size=20 { h1 bold=true }", "on a `text_theme` line"),
-        ("text_theme T { h1 bold=true\n h1 italic=true }", "written twice"),
-        ("text_theme T { h1 bold=true, bold=false }", "written twice"),
+        ("text_theme T font_size=20 { h1 font_weight=bold }", "on a `text_theme` line"),
+        ("text_theme T { h1 font_weight=bold\n h1 italic=true }", "written twice"),
+        ("text_theme T { h1 font_weight=bold, font_weight=regular }", "written twice"),
         ("text_theme T { $x = 1 }", "in a text theme"),
-        ("text_theme T .Big { h1 bold=true }", "wears no style"),
-        ("text_theme T { h1 Big bold=true }", "its words and nothing else"),
+        ("text_theme T .Big { h1 font_weight=bold }", "wears no style"),
+        ("text_theme T { h1 Big font_weight=bold }", "its words and nothing else"),
         ("text_theme T { code_block padding=8x4 }", "takes one length"),
         ("text_theme T { quote_bar width=fill }", "takes one length"),
         ("text_theme T { list bullet=5 }", "the letters before an item"),
@@ -453,7 +453,7 @@ fn a_text_themes_line_out_of_shape_is_refused() {
         assert!(codes(&src).contains(&"G6009".to_string()), "{block}: {:?}", codes(&src));
         assert!(message(&src, "G6009").contains(says), "{block}: {}", message(&src, "G6009"));
     }
-    assert!(message(&format!("text_theme T {{ h7 bold=true }}{view}"), "G6009").contains("h1"), "suggests a part");
+    assert!(message(&format!("text_theme T {{ h7 font_weight=bold }}{view}"), "G6009").contains("h1"), "suggests a part");
 }
 
 /// An `extends=` that names no text theme, or comes back to its block, is
@@ -463,11 +463,11 @@ fn a_text_themes_line_out_of_shape_is_refused() {
 #[test]
 fn an_extends_that_names_no_text_theme_or_comes_back_is_refused() {
     let view: &str = "\nView v { Label l }";
-    assert_eq!(codes(&format!("text_theme Reader {{ h1 bold=true }}\ntext_theme T extends=Raeder {{ h1 bold=true }}{view}")), vec!["G6010"]);
-    assert_eq!(codes(&format!("text_theme A extends=B {{ h1 bold=true }}\ntext_theme B extends=A {{ h1 bold=true }}{view}")), vec!["G6010"]);
-    assert!(message(&format!("text_theme A extends=B {{ h1 bold=true }}\ntext_theme B extends=A {{ h1 bold=true }}{view}"), "G6010").contains("A → B → A"));
-    assert_eq!(codes(&format!("text_theme A extends=A {{ h1 bold=true }}{view}")), vec!["G6010"]);
-    assert_eq!(codes(&format!("text_theme A extends=\"B\" {{ h1 bold=true }}{view}")), vec!["G6010"]);
+    assert_eq!(codes(&format!("text_theme Reader {{ h1 font_weight=bold }}\ntext_theme T extends=Raeder {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert_eq!(codes(&format!("text_theme A extends=B {{ h1 font_weight=bold }}\ntext_theme B extends=A {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert!(message(&format!("text_theme A extends=B {{ h1 font_weight=bold }}\ntext_theme B extends=A {{ h1 font_weight=bold }}{view}"), "G6010").contains("A → B → A"));
+    assert_eq!(codes(&format!("text_theme A extends=A {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert_eq!(codes(&format!("text_theme A extends=\"B\" {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
 }
 
 /// A text theme with no name, or one declared twice, is refused (G6011).
@@ -477,8 +477,8 @@ fn an_extends_that_names_no_text_theme_or_comes_back_is_refused() {
 #[test]
 fn a_text_theme_with_no_name_or_twice_is_refused() {
     let view: &str = "\nView v { Label l }";
-    assert_eq!(codes(&format!("text_theme {{ h1 bold=true }}{view}")), vec!["G6011"]);
-    assert_eq!(codes(&format!("text_theme T {{ h1 bold=true }}\ntext_theme T {{ h1 italic=true }}{view}")), vec!["G6011"]);
+    assert_eq!(codes(&format!("text_theme {{ h1 font_weight=bold }}{view}")), vec!["G6011"]);
+    assert_eq!(codes(&format!("text_theme T {{ h1 font_weight=bold }}\ntext_theme T {{ h1 italic=true }}{view}")), vec!["G6011"]);
 }
 
 /// A part's `Run` is gone: a Document takes none (G2028), and the error
@@ -606,5 +606,5 @@ View v {
 fn a_text_themes_word_on_a_node_says_where_it_goes() {
     assert!(message("View v { Label l indent=4 }", "G2002").contains("`list` line"));
     assert!(message("View v { Label l bullet=\"-\" }", "G2002").contains("`list` line"));
-    assert!(message("text_theme T { h1 bold=true }\nView v { Column c text_theme=T }", "G2002").contains("theme text_theme="));
+    assert!(message("text_theme T { h1 font_weight=bold }\nView v { Column c text_theme=T }", "G2002").contains("theme text_theme="));
 }

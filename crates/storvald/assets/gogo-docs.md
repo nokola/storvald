@@ -406,12 +406,12 @@ Label row text="Round brush", font_size=15, padding=8
 
 - Their size is `font_size=`, else that of the nearest box around the Label that has one, else the theme's, else 15.
 - `padding=`, `background=` and a border make a plate for the words.
-- `bold=true` and `italic=true` are for all of its words. A Label that a `when` turns bold has the room of its bold words from the start, so nothing moves.
+- `font_weight=bold` and `italic=true` are for all of its words. A Label that a `when` turns bold has the room of its bold words from the start, so nothing moves.
 
 ```gogo
-Label picked text="Files", bold=true
+Label picked text="Files", font_weight=bold
 Label tab text="Notes" {
-    when selected bold=true
+    when selected font_weight=bold
 }
 ```
 
@@ -2770,7 +2770,7 @@ What each row looks like, written once: `template ListItem` in a List, `template
 List people width=240, height=120 {
     template ListItem $name="", $note="" {
         Column padding=6 {
-            Label title text=$name, bold=true
+            Label title text=$name, font_weight=bold
             Label more text=$note, font_size=12
         }
     }
@@ -3378,17 +3378,16 @@ Scroll page height=120, bars=never {
 
 `bars=` is for both ways at once. Which way a box scrolls, `allow=` says.
 
-<!-- property bold, step bold, property italic -->
-`bold=true` makes a box's own words bold, `italic=true` makes them lean. In a `when` they change nothing but the letters: the box keeps the room of its bold words, so a tab that turns bold moves no other.
+<!-- property bold, step bold -->
+`bold=` is no word of gogo since 0.7.4. How heavy a box's letters are is `font_weight=`: write `font_weight=bold` where a file said `bold=true`.
 
 ```gogo
 Column spacing=6 {
-    Label title text="Brushes", bold=true
-    Label note text="Not saved yet", italic=true
+    Label title text="Brushes", font_weight=bold
 }
 ```
 
-The words are the box's own: a Label in a bold Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`.
+See `font_weight` for the other weights, and for a `font_family`, which holds a font file for each weight.
 
 <!-- property border_color, step border_color -->
 The color of a box's border. It needs `border_thickness=` too: one alone draws nothing.
@@ -3876,6 +3875,8 @@ View page {
 }
 ```
 
+A family of files, one for each weight, has a name: `$body = font_family { regular = "res://fonts/Regular.ttf", … }`, a row under another. `font=$body` then draws each box in the file of its `font_weight=`.
+
 Written in the `theme`, it is the font of every page that `uses` the file. The build puts the font into the program. With none, gogo takes a plain one of its own.
 
 <!-- property font_color, step font_color -->
@@ -3900,6 +3901,39 @@ Column spacing=6 {
 ```
 
 For a whole page write it in the `theme`. Without any it is 15.
+
+<!-- property font_weight, step font_weight, property italic -->
+`font_weight=` says how heavy a box's own letters are, `italic=true` makes them lean.
+
+```gogo
+$body = font_family {
+    light = "res://fonts/Body-Light.ttf"
+    regular = "res://fonts/Body-Regular.ttf"
+    italic = "res://fonts/Body-Italic.ttf"
+    bold = "res://fonts/Body-Bold.ttf"
+}
+
+theme {
+    font = $body
+}
+
+View page {
+    Column spacing=6 {
+        Label title text="Brushes", font_weight=light, font_size=32
+        Label name text="Soft round", font_weight=bold
+        Label note text="Not saved yet", italic=true
+    }
+}
+```
+
+The weights: `thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `bold`, `extra_bold`, `black`. They are the numbers 100 to 900, and a number is taken too: `font_weight=450`.
+
+- **A family gives the file.** A `font_family` names one font file for each weight, and `italic` or `<weight>_italic` for the leaning ones. A box whose `font=` is the family draws in the file of its weight, or the nearest one the family has.
+- **One file** (`font="res://fonts/Body.ttf"`) has one weight. From `semibold` up its letters are drawn thicker, or are the file's own bold where the file is a variable font. A lighter weight changes nothing.
+- **No file for it.** A weight from `semibold` up with no file that heavy is the heaviest file, drawn thicker. `italic=true` with no italic file is the upright file, leaned.
+- In a `when` they change nothing but the letters. With one file the box keeps the room of its bold words, so a tab that turns bold moves no other.
+
+The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`.
 
 <!-- property for, step for -->
 In a `style`: the kind of box the style is for, first on its line. The build then checks each word of the style against that kind, and the style can change a control's parts.
@@ -5167,7 +5201,7 @@ Which `template` a row takes, where a List or a Tree has one for each sort of ro
 ```gogo
 List shelf width=240, height=120 {
     template ListItem for_type=head, $title="" {
-        Label words text=$title, bold=true, padding=6
+        Label words text=$title, font_weight=bold, padding=6
     }
     template ListItem for_type=book, $title="" {
         Label words text=$title, padding=6
@@ -10495,11 +10529,11 @@ The text shows in the new font in the frame of the tap.
 (Two buttons stand for tabs here. A real strip of tabs is a `Tabs`:
 "How do I show tabs?". The rule below holds for a `Tab` too.)
 
-Write `bold=true` under a `when` of the tab, or of its style:
+Write `font_weight=bold` under a `when` of the tab, or of its style:
 
 ```gogo
 style Tab font="res://assets/Sora.ttf", padding=8 {
-    when selected bold=true
+    when selected font_weight=bold
 }
 
 View tabsPage {
@@ -10515,22 +10549,26 @@ The picked tab's words turn bold, and no tab moves.
 - **Each tab keeps the room of its bold words.** A bold font has wider
   letters. A tab sized by the words it shows now would grow when
   picked and push the tabs after it. So a box whose `when` writes
-  `bold=` or `italic=` is always as wide as its words in bold, picked
+  `font_weight=` or `italic=` is always as wide as its words in bold, picked
   or not. You write no word for it.
 - **No word changes line, and a link pushes no word.** The same rule
   holds inside a text. A wrapped Label that turns bold ends each line
   where its bold words end it, in both looks. A link in a sentence
-  (`Run docs { when hovered { bold=true } }`) keeps each word the room
+  (`Run docs { when hovered { font_weight=bold } }`) keeps each word the room
   of its bold letters, so the words after it stay put under the mouse.
-- **Where the bold comes from.** `font=` names one file. A variable
-  font file (Sora, Inter, Roboto Flex) holds every weight, so its bold
-  is its own: the letters a type designer drew. Any other file has one
+- **Where the bold comes from.** A family
+  (`$body = font_family { regular = "…", bold = "…" }`, `font=$body`)
+  has a file for it: the letters a type designer drew. With one file
+  in `font=`: a variable font file (Sora, Inter, Roboto Flex) holds
+  every weight, so its bold is its own too. Any other file has one
   weight, and gogo draws its bold: the regular letters, thicker. Drawn
-  bold takes the room of the regular words, so nothing is kept.
-- **Any box that shows text takes `bold=` and `italic=`**: a Label, a
+  bold takes the room of the regular words, so nothing is kept. The
+  room a tab keeps is its own file's bold: a tab that turns to another
+  file of a family takes that file's room when it turns.
+- **Any box that shows text takes `font_weight=` and `italic=`**: a Label, a
   Button, an Input, a Check, a Radio, a Toggle. The words are the box's
   own: a Label inside a bold Button writes its own.
-- **From code**: `host.ui.runtime.set_prop(NAMES.files, prop::BOLD, true)`. No
+- **From code**: `host.ui.runtime.set_prop(NAMES.files, prop::FONT_WEIGHT, gogo_ui::FontWeight::BOLD)`. No
   room is kept for a bold code writes: the box grows, as it does when
   its text changes.
 - **A bold word inside a sentence** is `**word**` in a rich text: the

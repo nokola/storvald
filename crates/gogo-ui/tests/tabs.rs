@@ -25,7 +25,7 @@ const STRIP: &str = "View v {
                     Label title text=$title
                     Button close text=\"x\", on:activate=TabClosed
                 }
-                when selected title.bold=true
+                when selected title.font_weight=bold
             }
             layout Row spacing=2 {
                 Tab home title=\"Home\"

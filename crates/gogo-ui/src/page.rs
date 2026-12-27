@@ -1440,9 +1440,9 @@ pub enum PropKey {
     /// while every other such box keeps the right and the middle button
     /// out of code that knows only the primary one.
     MouseButtons,
-    /// `bold=true` on a box that shows text, or on a `Run`: its words
-    /// in bold.
-    Bold,
+    /// `font_weight=` on a box that shows text, or on a `Run`: how
+    /// heavy its letters are (`FontWeight`), as a number.
+    FontWeight,
     /// `italic=true` on a box that shows text, or on a `Run`: its words
     /// in italic.
     Italic,
@@ -1671,7 +1671,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("depth", PropKey::Depth),
     ("capture_mouse", PropKey::CaptureMouse),
     ("mouse_buttons", PropKey::MouseButtons),
-    ("bold", PropKey::Bold),
+    ("font_weight", PropKey::FontWeight),
     ("italic", PropKey::Italic),
     ("underline", PropKey::Underline),
     ("side", PropKey::Side),
@@ -1738,7 +1738,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -2001,7 +2001,7 @@ const PLATE: &[PropKey] = &[PropKey::Background, PropKey::CornerRadius, PropKey:
 /// Air inside the box around its children or text.
 const PADDING: &[PropKey] = &[PropKey::Padding, PropKey::PaddingLeft, PropKey::PaddingTop, PropKey::PaddingRight, PropKey::PaddingBottom];
 /// The words of a box that shows text of its own.
-const TEXT: &[PropKey] = &[PropKey::Text, PropKey::FontSize, PropKey::FontColor, PropKey::Bold, PropKey::Italic, PropKey::Wrap, PropKey::ClipText, PropKey::TextHalign, PropKey::TextValign];
+const TEXT: &[PropKey] = &[PropKey::Text, PropKey::FontSize, PropKey::FontColor, PropKey::FontWeight, PropKey::Italic, PropKey::Wrap, PropKey::ClipText, PropKey::TextHalign, PropKey::TextValign];
 /// A press surface's words (`disabled=` is every box's: it cascades down
 /// a subtree, so a Panel can switch off everything in it).
 const PRESS: &[PropKey] = &[PropKey::TapPulse, PropKey::PressTilt];
@@ -2028,7 +2028,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // its box (a Button's text stays text).
         Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::LetterSpacing, PropKey::TextFit, PropKey::TextFlip, PropKey::TextTheme]],
         // A Run has no box: it formats some of the sentence's words.
-        Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
+        Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::FontWeight, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
         Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling, PropKey::Color]],
         // The three picture words are a `draw=picture` Surface's alone,
@@ -3508,6 +3508,32 @@ pub struct FontStyles {
     pub lines: [StrId; 5],
 }
 
+/// One row of a `font_family { … }` block: a font file, and the weight
+/// and slant of its letters.
+///
+/// Needed so a page names a family once (`$body = font_family { … }`)
+/// and each box says only how heavy its letters are (`font_weight=`):
+/// `Page::font_look` picks the file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FontFamilyRow {
+    /// The key the family's `$name` holds: what a `font=` that names
+    /// the family resolves to. No text engine holds a face under it.
+    pub family: StrId,
+    pub weight: crate::font_style::FontWeight,
+    pub is_italic: bool,
+    /// The row's font file, a font key as any `font="…"`.
+    pub file: StrId,
+}
+
+/// Written as a built page's code needs it. The weight's type is named
+/// from the crate's top: beside the names of this module a built page
+/// has every `PropKey` by its bare name, `FontWeight` among them.
+impl std::fmt::Debug for FontFamilyRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FontFamilyRow {{ family: {:?}, weight: gogo_ui::FontWeight({}), is_italic: {}, file: {:?} }}", self.family, self.weight.0, self.is_italic, self.file)
+    }
+}
+
 /// A look a text is drawn in, and the look whose line ends it takes: each
 /// (bold, italic). The five pairs `Page::lines_look` can answer, in the
 /// order `FontStyles::lines` keeps their keys.
@@ -3808,6 +3834,8 @@ pub struct StaticPage {
     pub task_tail: StaticTaskTail,
     /// See `Page::font_styles`.
     pub font_styles: &'static [FontStyles],
+    /// See `Page::font_family_rows`.
+    pub font_family_rows: &'static [FontFamilyRow],
     /// See `Page::has_touch_margin`.
     pub has_touch_margin: bool,
     /// `None`: the nodes are numbered in the file's order.
@@ -4019,6 +4047,9 @@ pub struct Page {
     /// engine's first font), and each key code writes (`note_font`).
     /// Borrowed from the build's page until code writes a new key.
     pub font_styles: std::borrow::Cow<'static, [FontStyles]>,
+    /// The rows of each `font_family { … }` the file writes. Empty on a
+    /// page with none: `font_look` then answers at once.
+    pub font_family_rows: std::borrow::Cow<'static, [FontFamilyRow]>,
     /// Whether the file writes a touch margin anywhere
     /// (`Node::has_touch_margin` on some box). Baked at compile.
     ///
@@ -4151,7 +4182,7 @@ impl TextPart {
     /// quote's are a `Run`'s text words.
     pub fn words(self) -> &'static [PropKey] {
         match self {
-            TextPart::H1 | TextPart::H2 | TextPart::H3 | TextPart::H4 | TextPart::H5 | TextPart::H6 | TextPart::Code | TextPart::Link | TextPart::Quote => &[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline],
+            TextPart::H1 | TextPart::H2 | TextPart::H3 | TextPart::H4 | TextPart::H5 | TextPart::H6 | TextPart::Code | TextPart::Link | TextPart::Quote => &[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::FontWeight, PropKey::Italic, PropKey::Underline],
             TextPart::CodeBlock => &[PropKey::Background, PropKey::CornerRadius, PropKey::Padding],
             TextPart::QuoteBar => &[PropKey::Color, PropKey::Width],
             TextPart::Rule => &[PropKey::Color, PropKey::Height],
@@ -4377,8 +4408,44 @@ impl Page {
                 prop_transitions: std::borrow::Cow::Borrowed(s.task_tail.prop_transitions),
             },
             font_styles: std::borrow::Cow::Borrowed(s.font_styles),
+            font_family_rows: std::borrow::Cow::Borrowed(s.font_family_rows),
             has_touch_margin: s.has_touch_margin,
         }
+    }
+
+    /// The font file a text is drawn in, and what is left for the text
+    /// engine to do to its letters: (the file, drawn bold, drawn
+    /// italic). `font` is what the box's `font=` holds, a file or a
+    /// family; `weight` its `font_weight=`, regular when `None`.
+    ///
+    /// A family: of its italic rows when `is_italic` and it has one,
+    /// else of its upright rows, the row whose weight is the nearest
+    /// (`FontWeight::nearest_of`). Bold is left to the engine when the
+    /// text is asked 600 or more and the row is lighter than 600; italic
+    /// when the row is upright.
+    ///
+    /// One file: bold is the engine's from 600 up (the file's own bold
+    /// where it is a variable font, else drawn thicker), and italic
+    /// too.
+    pub fn font_look(&self, font: Option<StrId>, weight: Option<crate::font_style::FontWeight>, is_italic: bool) -> (Option<StrId>, bool, bool) {
+        use crate::font_style::FontWeight;
+        let asked: FontWeight = weight.unwrap_or(FontWeight::REGULAR);
+        let rows = || self.font_family_rows.iter().filter(|row| Some(row.family) == font);
+        if self.font_family_rows.is_empty() || rows().next().is_none() {
+            return (font, asked.is_heavy(), is_italic);
+        }
+        // The rows that slant as asked, when the family has one.
+        let is_of_slant = |row: &&FontFamilyRow| row.is_italic == is_italic;
+        let has_slant: bool = rows().any(|row| is_of_slant(&row));
+        let of_slant = || rows().filter(move |row| !has_slant || is_of_slant(row));
+        let Some(nearest) = asked.nearest_of(of_slant().map(|row| row.weight)) else { return (font, asked.is_heavy(), is_italic) };
+        let Some(row) = of_slant().find(|row| row.weight == nearest) else { return (font, asked.is_heavy(), is_italic) };
+        (Some(row.file), asked.is_heavy() && !row.weight.is_heavy(), is_italic && !row.is_italic)
+    }
+
+    /// True when `font` is the key of a `font_family { … }` of the page.
+    pub fn is_font_family(&self, font: StrId) -> bool {
+        self.font_family_rows.iter().any(|row| row.family == font)
     }
 
     /// The key of `font` in bold, italic or both (`styled_key`), as a
@@ -4488,6 +4555,9 @@ impl Page {
             values = named;
             depth += 1;
         }
+        // A family is no file: each of its rows is.
+        fonts.retain(|font| !self.is_font_family(*font));
+        fonts.extend(self.font_family_rows.iter().map(|row| row.file));
         for font in fonts {
             self.note_font(font);
         }
@@ -4502,7 +4572,7 @@ impl Page {
     /// another way (an arrangement's) marks every box that shows text:
     /// more boxes read the two words than need to, and none misses one.
     pub(crate) fn mark_text_styles(&mut self) {
-        let is_style = |key: PropKey| matches!(key, PropKey::Bold | PropKey::Italic);
+        let is_style = |key: PropKey| matches!(key, PropKey::FontWeight | PropKey::Italic);
         if !self.props.iter().any(|prop| is_style(prop.key)) {
             return;
         }
@@ -4523,7 +4593,7 @@ impl Page {
                     // A `Run` too: its words keep the look's room in
                     // their sentence (`TextFormat::can_turn_bold`).
                     if is_when {
-                        marks[index] |= if key == PropKey::Bold { Node::BOLD_ROOM } else { Node::ITALIC_ROOM };
+                        marks[index] |= if key == PropKey::FontWeight { Node::BOLD_ROOM } else { Node::ITALIC_ROOM };
                     }
                 }
             };
@@ -4537,7 +4607,7 @@ impl Page {
         }
         let is_any_uncounted: bool = self.props.iter().zip(&is_counted).any(|(prop, is_counted)| is_style(prop.key) && !is_counted);
         for (node, mark) in self.nodes.iter_mut().zip(marks) {
-            let is_text_box: bool = node.kind != Kind::Run && legal(node.kind, PropKey::Bold);
+            let is_text_box: bool = node.kind != Kind::Run && legal(node.kind, PropKey::FontWeight);
             node.text_styles = if is_any_uncounted && is_text_box { mark | Node::TEXT_STYLED } else { mark };
         }
     }
@@ -4752,9 +4822,15 @@ impl Page {
     pub fn font_files(&self) -> Vec<&str> {
         let mut files: Vec<&str> = Vec::new();
         for place in self.font_places() {
-            if let Some(file) = font_file(self.font_value(place)).map(|id| self.str(id))
+            if let Some(file) = font_file(self.font_value(place)).filter(|id| !self.is_font_family(*id)).map(|id| self.str(id))
                 && !files.contains(&file)
             {
+                files.push(file);
+            }
+        }
+        // Each file a `font_family { … }` names.
+        for file in self.font_family_rows.iter().map(|row| self.str(row.file)) {
+            if !files.contains(&file) {
                 files.push(file);
             }
         }
@@ -4788,6 +4864,24 @@ impl Page {
                 Value::VIdent(id) => *id = named,
                 _ => {}
             }
+        }
+        // The files a `font_family { … }` names. A family's own key was
+        // handed to `to` above as any font's: it is no file, and a host
+        // names none for it.
+        for at in 0..self.font_family_rows.len() {
+            let file: StrId = self.font_family_rows[at].file;
+            let named: StrId = match renamed.iter().find(|(from, _)| *from == file) {
+                Some((_, named)) => *named,
+                None => {
+                    let named: StrId = match to(self.str(file)) {
+                        Some(key) => self.intern(&key),
+                        None => file,
+                    };
+                    renamed.push((file, named));
+                    named
+                }
+            };
+            self.font_family_rows.to_mut()[at].file = named;
         }
     }
 

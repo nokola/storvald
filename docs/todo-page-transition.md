@@ -92,7 +92,7 @@ sub-line.
 | PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
 | PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
 | PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:lightgreen'>DONE</span> 2026-12-27: 7 when `exponent=` is not written |
-| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27: `$roboto = font_family { … }`, rows by weight and `<weight>_italic`, `font_weight=`, `bold=true` deleted; not built yet |
+| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>PENDING - a weight other than bold on one variable file; `**bold**`, a `Run` and a style through the Label's family; the room a `when` keeps across a family's files; a family from code; the editor's words for the block</span> 2026-12-27: `$name = font_family { … }`, `font_weight=`, italic rows and `bold=` gone are built |
 | PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:lightgreen'>DONE</span> 2026-12-27: the code asks for the pass (`SurfaceTarget::pass`) |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
@@ -1039,6 +1039,12 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     each (the older build's own starts rose by 45 ms over the half
     hour). GitHub at `bbf6317`: every job green but `counts`;
     `build-mac` was cancelled, not failed.
+  - 2026-12-27, at `9551bd1` (`expo` at 7, a Surface's code asks for
+    its pass): no count moved against `bbf6317`, and the job was
+    green (it holds a commit to the one before it). At `0cd87b7`
+    (`order=` on an `each` line): a dock drag step +0.57 % (544,977
+    to 548,079), every other count the same; the job is red on it. A
+    dock drag plays no page slot: not looked into.
     What stays: a `Motion` is two numbers larger, and the walk calls
     `seen_in_depth` for each box, which returns at once for a flat
     one.
@@ -1994,7 +2000,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     take the new curve as they are (the user's word), with no
     `exponent=2`.
 
-- <span style='color:deepskyblue'>DECIDED</span> **PT51: a font family with weights.**
+- <span style='color:red'>PENDING - PT51.1 to PT51.5 below</span> **PT51: a font family with weights.**
   `font=` names one file. The lab's look writes
   `font="res://../../assets/Fonts/Roboto Light.ttf"` in seven styles
   and `Roboto Medium.ttf` in two. `bold=true` takes a variable file's
@@ -2147,42 +2153,65 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       the widest.
     - `bold=` on a node, a `Run`, a style, `theme` and a `when`: a
       new error with the fix, the code in `docs/gogo-errors.md`.
-  - IN PROGRESS (2026-12-27, Claude; stage 1 is in the clone's working
-    tree, not committed, the full tests not run yet):
-    - Written and compiling in gogo-ui: `font_style::FontWeight` (the
-      nine names, `nearest_of` as CSS picks); `PropKey::Bold` is now
-      `PropKey::FontWeight`, a number (`prop::FONT_WEIGHT`);
-      `Page::font_family_rows` (`FontFamilyRow`), `Page::font_look`
-      (file, drawn bold, drawn italic), `is_font_family`; rows in
-      `note_file_fonts`, `font_files`, `map_fonts`; the parser's
-      `font_family { … }` (a call named `font_family` whose
-      arguments are `Named` rows) and `Compiler::font_family`
-      (G6012, in `diag.rs` and `docs/gogo-errors.md` with its copy);
-      `font_weight=` values (names to numbers, G0057); `bold=` as an
-      unknown word with the fix in its message (`unknown_property`);
-      `font_weight` in a `theme` block and a one-line `theme`;
-      `Runtime::styled_font` reads the weight (inherited) and calls
-      `font_look`; `bold=true` moved to `font_weight=bold` in the
-      tests, the docs and the example pages by script.
-    - Left for stage 1: `font_family_rows` in the page literals of
-      the tests (`crates/gogo-ui/tests/reload_kit/mod.rs`, the three
-      built pages under `crates/turbodot/tests`); `FontWeight` in
-      scope of a built page's code (`pub use` in `page.rs`); run the
-      gogo-ui tests and mend what reads the old bool; tests of its
-      own (a family's file by weight and by italic, the nearest
-      weight, drawn bold above 600, the errors, the files a host
-      loads); a `Run`'s and a style's `font_weight` through the
-      Label's family, and `**bold**` of a Markdown text; a card
-      `docs/cards/prop/font_weight.md` (`bold.md` stays as a pointer:
-      `git rm` is blocked for Claude); spec, REFERENCE, cookbook,
-      changelog; the tour's lab look on `$roboto`; FanRust's files.
-    - Not in stage 1, each its own step after it: a weight other
-      than bold on one variable file (the `#w<number>` key in
-      gogo-text); the room a `when` keeps across two files of a
-      family; a family a host adds from code
-      (`TextEngine::add_family_face`); `FontKey::styled` taking a
+  - SHIPPED (2026-12-27), the first stage:
+    - `$name = font_family { <row> = "<file>" … }` (the parser hands
+      it over as a call named `font_family` with `Named` rows;
+      `Compiler::font_family`; G6012). Rows: the nine weights, each
+      also with `_italic`, and `italic`. A `theme` variant may give
+      the name another family.
+    - `font=$name`: `Page::font_family_rows` (`FontFamilyRow`),
+      `Page::font_look(font, weight, is_italic)` gives the file and
+      what is left to draw (bold from 600 up over a row under 600,
+      italic over an upright row), `FontWeight::nearest_of` as CSS
+      picks. A host is told of each row's file (`font_files`,
+      `map_fonts`, `note_file_fonts`).
+    - `font_weight=`: `PropKey::FontWeight` (was `Bold`), a number;
+      the nine names or 1 to 1000 (G0057); on a box, a `Run`, a
+      style, a `when`, in a `theme` block and a one-line `theme`
+      (handed down as `font=` is). `prop::FONT_WEIGHT` holds a
       `FontWeight`.
-
+    - `bold=` is an unknown word whose message names
+      `font_weight=bold`. Every `bold=true` of the tests, the docs
+      and the example pages is `font_weight=bold`.
+    - A `Run` or a style that names a family itself is drawn in the
+      family's file.
+    - The tour: `$roboto` in `look.gogo`, and `font_weight=light` or
+      `medium` on the 19 lines that named a Roboto file.
+    - Docs: the cards `font_weight` (new) and `font`, the spec,
+      REFERENCE, the cookbook, the changelog, `gogo-errors.md`.
+      `docs/cards/prop/bold.md` stays as a pointer to `font_weight`:
+      Claude may not run `git rm`; a person may delete it.
+    Checks (`crates/gogo-ui/tests/text_styles.rs`):
+    `a_family_gives_the_file_for_a_weight_and_for_italic`,
+    `a_family_with_no_italic_row_leans_its_upright_file`,
+    `a_host_is_told_of_each_file_of_a_family`,
+    `the_words_of_a_family_and_of_a_weight_are_checked`; the first
+    three seen red (a family never picked, rows not noted as fonts, a
+    host not told). The lab's people page looked at as a picture:
+    thin letters as before. Not seen in a window by a person.
+  - PT51.1 <span style='color:red'>TODO</span>: a weight other than
+    bold on ONE variable font file. Today such a file gives its own
+    bold from 600 up and its regular letters for every other weight.
+    Plan: a `#w<number>` ending of the font key beside `#bold`, read
+    by gogo-text into the weight a layout asks for.
+  - PT51.2 <span style='color:red'>TODO</span>: `**bold**` in a rich
+    text, and a `Run` or a style with `font_weight=` and no `font=`
+    of its own, in a Label whose font is a family: drawn in the
+    Label's file, thicker, not in the family's bold file. USER SEES:
+    a bold word in a text set in Roboto Regular is the regular
+    letters thickened though `Roboto Bold.ttf` is in the family.
+    Plan: the Label's draw hands the text engine the family's bold
+    and italic files with the text (as `Draw::TextLook` hands the
+    letter spacing).
+  - PT51.3 <span style='color:red'>TODO</span>: a box a `when` turns
+    to another weight keeps the room of its bold only within ONE
+    file. With a family the box takes the room of the file it shows:
+    a tab that turns from `regular` to `bold` grows.
+  - PT51.4 <span style='color:red'>TODO</span>: a family a host adds
+    from code (`TextEngine::add_family_face`), and
+    `FontKey::styled` taking a `FontWeight` in place of `is_bold`.
+  - PT51.5 <span style='color:red'>TODO</span>: Storvald's editor
+    offers no row words inside `font_family { }`.
 - <span style='color:lightgreen'>DONE</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
   `crates/gogo-wgpu/src/ui.rs`: `prepare_pages` makes the Surface's
   picture when the Surface is faded, turned or darkened

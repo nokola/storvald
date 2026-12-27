@@ -15,11 +15,11 @@ $line = #262626
 $chip = #1A1A1A
 
 // Thin letters: a title, a name in a list.
-style Light font="res://../../assets/Fonts/Roboto Light.ttf", font_color=$fg
+style Light font_weight=light, font_color=$fg
 // The line over a title and a heading of the bar. Written in capitals.
-style Caps font="res://../../assets/Fonts/Roboto Medium.ttf", font_size=13, font_color=$fg, letter_spacing=1.8
+style Caps font_weight=medium, font_size=13, font_color=$fg, letter_spacing=1.8
 // A page's title.
-style PageTitle font="res://../../assets/Fonts/Roboto Light.ttf", font_size=64, font_color=$fg, letter_spacing=-1.9
+style PageTitle font_weight=light, font_size=64, font_color=$fg, letter_spacing=-1.9
 // The second line under a title or a name.
 style Sub font_size=14, font_color=$sub
 
@@ -29,7 +29,7 @@ style Tile background=$accent, font_color=$fg, padding=0, corner_radius=0, width
 // What a tile is called, at its bottom left.
 style TileName font_color=$fg, halign=left, valign=bottom, margin_left=11, margin_bottom=8
 // A tile's number, in thin letters.
-style TileCount font="res://../../assets/Fonts/Roboto Light.ttf", font_size=51, font_color=$fg, letter_spacing=-2.5
+style TileCount font_weight=light, font_size=51, font_color=$fg, letter_spacing=-2.5
 // A line of words on a tile.
 style TileLine font_size=16.5, font_color=$fg
 
@@ -39,10 +39,10 @@ style RowPlate background=transparent, font_color=$fg, padding=0, corner_radius=
     when hovered background=$chip
 }
 // A row's name, and the line under it.
-style RowTitle font="res://../../assets/Fonts/Roboto Light.ttf", font_size=26, font_color=$fg
+style RowTitle font_weight=light, font_size=26, font_color=$fg
 
 // A button of the lab: a frame two thick and no plate.
-style Outline font="res://../../assets/Fonts/Roboto Medium.ttf", font_size=14, font_color=$fg, background=transparent, border_color=$fg, border_thickness=2, corner_radius=0, padding_left=14, padding_right=14, padding_top=5, padding_bottom=6 {
+style Outline font_weight=medium, font_size=14, font_color=$fg, background=transparent, border_color=$fg, border_thickness=2, corner_radius=0, padding_left=14, padding_right=14, padding_top=5, padding_bottom=6 {
     when hovered background=$chip
     when held background=$fg, font_color=$stage
     when disabled opacity=0.3

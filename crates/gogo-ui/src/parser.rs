@@ -136,6 +136,39 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `font_family { light = "…" … }`, the value of a `$name`: a call
+    /// named `font_family` whose arguments are its rows, each a
+    /// `Named` (the row's word and its value).
+    ///
+    /// Needed as a block and not as a call in parentheses: a family is
+    /// a row for each font file, one under another, as a `theme` block
+    /// holds its values.
+    fn font_family(&mut self) -> Option<AstValue> {
+        self.pos += 2; // `font_family {`
+        let mut rows: Vec<AstValue> = Vec::new();
+        loop {
+            self.skip_newlines();
+            match self.next() {
+                Tok::RBrace => break,
+                Tok::Ident { word, .. } => {
+                    if self.next() != Tok::Eq {
+                        self.error("G6012", format!("a row of a `font_family` is `<weight> = \"<font file>\"` — `{word}` needs `= \"…\"`"));
+                        self.recover();
+                        return None;
+                    }
+                    let value: AstValue = self.value()?;
+                    rows.push(AstValue::Named { name: word, value: Box::new(value) });
+                }
+                _ => {
+                    self.error("G6012", "a `font_family { … }` holds a row for each font file: `light = \"res://fonts/Light.ttf\"`, one under another, then `}`".to_string());
+                    self.recover();
+                    return None;
+                }
+            }
+        }
+        Some(AstValue::Call { name: "font_family".to_string(), args: rows })
+    }
+
     /// Items until `}` (inside a block) or EOF.
     fn items(&mut self, in_block: bool) -> Vec<AstItem> {
         let mut items = Vec::new();
@@ -179,7 +212,8 @@ impl<'a> Parser<'a> {
                 if name.contains('.') {
                     self.error("G9008", format!("`${name}` — a value name holds no `.` (`$x.field` reads a repeat item; theme values and widget params are flat)"));
                 }
-                let value = self.value()?;
+                let is_font_family: bool = matches!(self.peek(), Tok::Ident { word, .. } if word == "font_family") && *self.peek_at(1) == Tok::LBrace;
+                let value = if is_font_family { self.font_family()? } else { self.value()? };
                 self.terminator();
                 Some(AstItem::Assign { key: name, dollar: true, value, line })
             }

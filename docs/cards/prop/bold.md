@@ -1,11 +1,9 @@
-<!-- also: property italic -->
-`bold=true` makes a box's own words bold, `italic=true` makes them lean. In a `when` they change nothing but the letters: the box keeps the room of its bold words, so a tab that turns bold moves no other.
+`bold=` is no word of gogo since 0.7.4. How heavy a box's letters are is `font_weight=`: write `font_weight=bold` where a file said `bold=true`.
 
 ```gogo
 Column spacing=6 {
-    Label title text="Brushes", bold=true
-    Label note text="Not saved yet", italic=true
+    Label title text="Brushes", font_weight=bold
 }
 ```
 
-The words are the box's own: a Label in a bold Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`.
+See `font_weight` for the other weights, and for a `font_family`, which holds a font file for each weight.

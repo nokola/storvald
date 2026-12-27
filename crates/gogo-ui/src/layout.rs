@@ -864,7 +864,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::Overflow
                 | PropKey::FontSize
                 | PropKey::Font
-                | PropKey::Bold
+                | PropKey::FontWeight
                 | PropKey::Italic
                 | PropKey::Spacing
                 | PropKey::BorderThickness
@@ -3718,7 +3718,7 @@ fn mark_differing(node: NodeId, old: &[(NodeId, Prop)], new: &[(NodeId, Prop)], 
 /// Label takes the nearest ancestor's font words). A change on one of
 /// these changes the subtree's picture, not only the node's own.
 fn inherits(key: PropKey) -> bool {
-    matches!(key, PropKey::Font | PropKey::FontSize | PropKey::FontColor)
+    matches!(key, PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::FontWeight)
 }
 
 /// A table entry two copies of which are the same when their bits are.

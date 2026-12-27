@@ -12,7 +12,7 @@ View labPhoto background=$stage, page_transition=feather {
             Row spacing=34, width=fill {
                 Panel picture page_item=true, page_shared_as=photo, width=fill, height=360, background=$accent
                 Column width=250 {
-                    Label title font="res://../../assets/Fonts/Roboto Light.ttf", page_item=true, text="", font_size=52, font_color=$fg
+                    Label title font_weight=light, page_item=true, text="", font_size=52, font_color=$fg
                     Label about page_item=true, text="made for this lab, no camera", font_color=$sub
                     gap 22
                     Row spacing=10, page_item=true {

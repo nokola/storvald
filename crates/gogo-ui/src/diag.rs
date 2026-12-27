@@ -261,6 +261,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G6009", "a text theme's line out of shape — a part that does not exist, a word its part does not take, a part or a word twice"),
     ("G6010", "a text theme's `extends=` names no text theme, or comes back to it"),
     ("G6011", "a text theme with no name, or declared twice"),
+    ("G6012", "a `font_family` block out of shape"),
     ("G7003", "a file has one root — `View` or `Panel`"),
     ("G7011", "unknown node type"),
     ("G7012", "`View` is the screen root only"),

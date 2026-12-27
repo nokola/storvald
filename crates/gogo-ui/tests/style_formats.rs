@@ -11,7 +11,7 @@ const PAGE: &str = r#"
 $accent = #2060FF
 theme dark { $accent = #8AB4F8 }
 style Link font_color=$accent, underline=true
-style Heading font_size=20, bold=true
+style Heading font_size=20, font_weight=bold
 style Title extends=Heading, italic=true, font_size=24
 style Note background=#FFF4C0, margin=4
 style Pressed for=Button, font_color=#FF0000

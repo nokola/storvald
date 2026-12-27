@@ -3,7 +3,7 @@ Which `template` a row takes, where a List or a Tree has one for each sort of ro
 ```gogo
 List shelf width=240, height=120 {
     template ListItem for_type=head, $title="" {
-        Label words text=$title, bold=true, padding=6
+        Label words text=$title, font_weight=bold, padding=6
     }
     template ListItem for_type=book, $title="" {
         Label words text=$title, padding=6

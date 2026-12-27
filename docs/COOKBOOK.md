@@ -5441,11 +5441,11 @@ The text shows in the new font in the frame of the tap.
 (Two buttons stand for tabs here. A real strip of tabs is a `Tabs`:
 "How do I show tabs?". The rule below holds for a `Tab` too.)
 
-Write `bold=true` under a `when` of the tab, or of its style:
+Write `font_weight=bold` under a `when` of the tab, or of its style:
 
 ```gogo
 style Tab font="res://assets/Sora.ttf", padding=8 {
-    when selected bold=true
+    when selected font_weight=bold
 }
 
 View tabsPage {
@@ -5461,22 +5461,26 @@ The picked tab's words turn bold, and no tab moves.
 - **Each tab keeps the room of its bold words.** A bold font has wider
   letters. A tab sized by the words it shows now would grow when
   picked and push the tabs after it. So a box whose `when` writes
-  `bold=` or `italic=` is always as wide as its words in bold, picked
+  `font_weight=` or `italic=` is always as wide as its words in bold, picked
   or not. You write no word for it.
 - **No word changes line, and a link pushes no word.** The same rule
   holds inside a text. A wrapped Label that turns bold ends each line
   where its bold words end it, in both looks. A link in a sentence
-  (`Run docs { when hovered { bold=true } }`) keeps each word the room
+  (`Run docs { when hovered { font_weight=bold } }`) keeps each word the room
   of its bold letters, so the words after it stay put under the mouse.
-- **Where the bold comes from.** `font=` names one file. A variable
-  font file (Sora, Inter, Roboto Flex) holds every weight, so its bold
-  is its own: the letters a type designer drew. Any other file has one
+- **Where the bold comes from.** A family
+  (`$body = font_family { regular = "…", bold = "…" }`, `font=$body`)
+  has a file for it: the letters a type designer drew. With one file
+  in `font=`: a variable font file (Sora, Inter, Roboto Flex) holds
+  every weight, so its bold is its own too. Any other file has one
   weight, and gogo draws its bold: the regular letters, thicker. Drawn
-  bold takes the room of the regular words, so nothing is kept.
-- **Any box that shows text takes `bold=` and `italic=`**: a Label, a
+  bold takes the room of the regular words, so nothing is kept. The
+  room a tab keeps is its own file's bold: a tab that turns to another
+  file of a family takes that file's room when it turns.
+- **Any box that shows text takes `font_weight=` and `italic=`**: a Label, a
   Button, an Input, a Check, a Radio, a Toggle. The words are the box's
   own: a Label inside a bold Button writes its own.
-- **From code**: `host.ui.runtime.set_prop(NAMES.files, prop::BOLD, true)`. No
+- **From code**: `host.ui.runtime.set_prop(NAMES.files, prop::FONT_WEIGHT, gogo_ui::FontWeight::BOLD)`. No
   room is kept for a bold code writes: the box grows, as it does when
   its text changes.
 - **A bold word inside a sentence** is `**word**` in a rich text: the

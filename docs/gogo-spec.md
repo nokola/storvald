@@ -295,6 +295,14 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
 - **`$name = value`** (top level) — defines a theme default, referenced anywhere as
   `$name`. Example: `$accent = #E51400FF`. The `=` is required. No `theme` keyword
   needed for defaults.
+- **`$name = font_family { <row> = "<file>" … }`** — a family of font
+  files as the value of a name, a row under another: `light =
+  "res://fonts/Light.ttf"`. A row's word is a weight (`thin`,
+  `extra_light`, `light`, `regular`, `medium`, `semibold`, `bold`,
+  `extra_bold`, `black`), that weight with `_italic`, or `italic` (the
+  regular italic). `font=$name` names the family; a `theme` variant
+  may give the name another. Anything else in the block is refused
+  (G6012). The build takes every row's file as a font of the page.
 - **`theme <variant> { $name = value ... }`** — a **variant holder**: overrides that
   win over the defaults while `<variant>` is the active theme
   (`Runtime::set_theme_variant`). A file
@@ -567,8 +575,18 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   `brightness` (0 to 1: how light the node and the boxes in it are
   drawn, 0 black; a `Surface` and the shapes of an SVG that do not
   take the Image's `color=` keep their colors),
-  `font_size` (epx), `font_color`, `bold` and `italic` (the box's own
-  text; a box a `when` turns bold or italic keeps the room of its text
+  `font_size` (epx), `font_color`, `font_weight` and `italic` (the
+  box's own text. `font_weight=` is `thin`, `extra_light`, `light`,
+  `regular`, `medium`, `semibold`, `bold`, `extra_bold`, `black`, or
+  their numbers 100 to 900, or any whole number from 1 to 1000. A box
+  whose `font=` is a family (`$name = font_family { … }`, Themes) is
+  drawn in the family's file of that weight, of its italic rows with
+  `italic=true`; with no such row, in the nearest as CSS picks it, and
+  a weight from 600 up with no row that heavy is that row drawn
+  thicker, an italic with no italic row the upright row leaned. With
+  one file, 600 and up is the file's own bold or drawn thicker, and a
+  lighter weight changes nothing. `bold=` is no word: its error names
+  `font_weight=bold`. A box a `when` turns bold or italic keeps the room of its text
   in every font the `when`s can show it in, so the flip moves no box;
   its wrapped text ends its lines where its bold text ends them, and a
   `Run` such a `when` turns keeps each word's bold room in its

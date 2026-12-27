@@ -9,6 +9,67 @@
 
 use std::sync::Arc;
 
+/// How heavy a font's letters are, as font files and CSS count it:
+/// 100 the thinnest, 400 regular, 700 bold, 900 the heaviest.
+///
+/// Needed as a type of its own so a weight is not read as a size or an
+/// opacity, and so the names a file writes (`font_weight=light`) and the
+/// numbers a font file holds are one thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FontWeight(pub u16);
+
+impl FontWeight {
+    pub const THIN: FontWeight = FontWeight(100);
+    pub const EXTRA_LIGHT: FontWeight = FontWeight(200);
+    pub const LIGHT: FontWeight = FontWeight(300);
+    pub const REGULAR: FontWeight = FontWeight(400);
+    pub const MEDIUM: FontWeight = FontWeight(500);
+    pub const SEMIBOLD: FontWeight = FontWeight(600);
+    pub const BOLD: FontWeight = FontWeight(700);
+    pub const EXTRA_BOLD: FontWeight = FontWeight(800);
+    pub const BLACK: FontWeight = FontWeight(900);
+
+    /// Each weight that has a name, with the word `font_weight=` and a
+    /// row of a `font_family` take for it.
+    pub const NAMES: [(&'static str, FontWeight); 9] = [("thin", FontWeight::THIN), ("extra_light", FontWeight::EXTRA_LIGHT), ("light", FontWeight::LIGHT), ("regular", FontWeight::REGULAR), ("medium", FontWeight::MEDIUM), ("semibold", FontWeight::SEMIBOLD), ("bold", FontWeight::BOLD), ("extra_bold", FontWeight::EXTRA_BOLD), ("black", FontWeight::BLACK)];
+
+    /// The numbers `font_weight=` takes.
+    pub const NUMBERS: std::ops::RangeInclusive<u16> = 1..=1000;
+
+    /// The weight a name stands for.
+    pub fn from_word(word: &str) -> Option<FontWeight> {
+        FontWeight::NAMES.iter().find(|(name, _)| *name == word).map(|(_, weight)| *weight)
+    }
+
+    /// The weight a number of a file or of code stands for; `None`
+    /// outside `NUMBERS`, or for a number with a fraction.
+    pub fn from_number(number: f32) -> Option<FontWeight> {
+        (number.fract() == 0.0 && number >= f32::from(*FontWeight::NUMBERS.start()) && number <= f32::from(*FontWeight::NUMBERS.end())).then_some(FontWeight(number as u16))
+    }
+
+    /// True from 600 up: a text asked this heavy is drawn thicker in a
+    /// font that has no such letters.
+    pub fn is_heavy(self) -> bool {
+        self >= FontWeight::SEMIBOLD
+    }
+
+    /// Of the weights `have`, the one a text asked `self` takes, as CSS
+    /// picks it: the same weight; else, for 400 to 500, the nearest up
+    /// to 500, then the nearest lighter, then the nearest heavier; for
+    /// under 400 the nearest lighter, then the nearest heavier; for
+    /// over 500 the nearest heavier, then the nearest lighter.
+    ///
+    /// Returns `None` when `have` is empty.
+    pub fn nearest_of(self, have: impl Iterator<Item = FontWeight> + Clone) -> Option<FontWeight> {
+        let lighter = || have.clone().filter(|weight| *weight <= self).max();
+        let heavier = || have.clone().filter(|weight| *weight >= self).min();
+        if (FontWeight::REGULAR..=FontWeight::MEDIUM).contains(&self) {
+            return have.clone().filter(|weight| (self..=FontWeight::MEDIUM).contains(weight)).min().or_else(lighter).or_else(heavier);
+        }
+        if self < FontWeight::REGULAR { lighter().or_else(heavier) } else { heavier().or_else(lighter) }
+    }
+}
+
 pub const BOLD_SUFFIX: &str = "#bold";
 pub const ITALIC_SUFFIX: &str = "#italic";
 pub const BOLD_ITALIC_SUFFIX: &str = "#bold-italic";

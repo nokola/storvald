@@ -156,7 +156,7 @@ View filePage background=$back {
                             Button docsHome .ToolPick, text="Home", font_size=12, font_color=$ink, valign=center, on:activate=DocsHome
                             // Shown after a link in the docs was pressed.
                             Button docsBack .ToolPick, text="Back", font_size=12, font_color=$ink, valign=center, visibility=gone, on:activate=DocsBack
-                            Label docsWord text="", bold=true, clip_text=end, font_size=13, font_color=$ink, valign=center
+                            Label docsWord text="", font_weight=bold, clip_text=end, font_size=13, font_color=$ink, valign=center
                             Label docsSort text="", width=fill, clip_text=end, font_size=12, font_color=$dim, valign=center
                             // On: the page stays while the caret moves.
                             Button docsPin .ToolPick, text="Pin", font_size=12, font_color=$ink, toggle=true, valign=center, on:change=DocsPinned

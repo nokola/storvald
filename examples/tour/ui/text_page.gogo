@@ -48,7 +48,7 @@ style Link font_color=$accent, underline=true
 // the bold is the file's own, with wider letters. Each Radio keeps the
 // room of its words in bold, so picking one moves none.
 style Pick font="res://../../assets/Fonts/Sora Variable.ttf", font_color=text {
-    when selected bold=true
+    when selected font_weight=bold
 }
 
 View textPage background=surface, padding=16 {

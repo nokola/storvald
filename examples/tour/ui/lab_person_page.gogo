@@ -12,7 +12,7 @@ View labPerson background=$stage, page_transition=feather {
             gap 14
             Row spacing=26 {
                 Panel avatar page_item=true, page_shared_as=avatar, width=150, height=150, background=$accent {
-                    Label initial font="res://../../assets/Fonts/Roboto Light.ttf", text="", font_size=54, font_color=$fg, halign=center, valign=center
+                    Label initial font_weight=light, text="", font_size=54, font_color=$fg, halign=center, valign=center
                 }
                 Column valign=bottom {
                     Label name .PageTitle page_item=true, text=""

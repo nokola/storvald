@@ -728,6 +728,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         style_format_words: _,
         text_themes: _,
         font_styles: _,
+        font_family_rows: _,
         has_touch_margin: _,
     } = &mut page;
     let put = |node: &mut NodeId| *node = to(*node);

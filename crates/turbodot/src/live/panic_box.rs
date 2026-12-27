@@ -13,7 +13,7 @@ const PAGE: &str = r#"
 View codePanicked padding=safe {
     Column width=fill, valign=bottom, padding=12 {
         Column width=fill, max_width=760, halign=center, padding=16, spacing=8, background=#2A1416F5, corner_radius=8, border_thickness=1, border_color=#E5484D {
-            Label where text="", width=fill, wrap=true, font_size=15, bold=true, font_color=#FFB3B5
+            Label where text="", width=fill, wrap=true, font_size=15, font_weight=bold, font_color=#FFB3B5
             Label says text="", width=fill, wrap=true, font_size=15, font_color=#FFFFFF
             Label calls text="", width=fill, wrap=true, font_size=13, font_color=#C9A9AB
             Label next text="", width=fill, wrap=true, font_size=13, font_color=#FFFFFF

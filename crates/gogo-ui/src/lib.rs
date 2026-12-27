@@ -84,7 +84,7 @@ pub use compile::{CompileOptions, Compiled, PlacingLine, WordLine, WordLines, co
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use drop_down::{DropDown, PickOne};
 pub use draw::{ClipText, Draw, DrawnBox, DrawnShift, Fit, GradientKind, MAX_PICTURE_PART_WORDS, Mark, PictureLook, Sampling, picture_parts, Side, TextAlign, boxes_at, cut_path, draw, drawn_box, drawn_shift, drawn_turn, hit, hit_under_splitters, input_boxes, shows_itself};
-pub use font_style::FontKey;
+pub use font_style::{FontKey, FontWeight};
 pub use frame::{Frame, KeptFrame};
 pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch, takes_every_button};
 pub use kept_numbers::NumbersFile;
