@@ -1,4 +1,4 @@
-# `scroll_step` at commit 9551bd1368b1cb6d0fefe6c1973e173896b28550: instructions by function, 3399275 in all.
+# `scroll_step` at commit 0cd87b745ebbeb7e7f0f60396a5396e18221c672: instructions by function, 3402092 in all.
 # A function's own code only: what it calls is counted at the called function.
 717185 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,16 +6,16 @@
 416009 <gogo_ui::page::Page>::prop_by_id
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
-72968 <gogo_ui::layout::LookCopy>::diff
-68872 __memcpy_avx_unaligned_erms
-43708 gogo_ui::runtime::resolve_into
+75760 <gogo_ui::layout::LookCopy>::diff
+68796 __memcpy_avx_unaligned_erms
+43712 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
 23469 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
-22298 <gogo_ui::draw::DrawCache>::patch
+22294 <gogo_ui::draw::DrawCache>::patch
 22109 <gogo_ui::runtime::Resolved>::gone_by_id
-14677 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+14701 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 13838 gogo_ui::draw::own_opacity
 13737 <gogo_ui::runtime::Resolved>::follow
 13038 <gogo_ui::runtime::Resolved>::color_by_id
@@ -39,7 +39,7 @@
 4140 roundf
 4098 <gogo_ui::layout::LookCopy>::follow
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
-3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 3015 <gogo_ui::runtime::Resolved>::letter_spacing
 1736 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
@@ -49,12 +49,12 @@
 1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-452 <gogo_ui::layout::LayoutCache>::patch
+457 <gogo_ui::layout::LayoutCache>::patch
 389 <gogo_ui::input::Input>::tell_kept
 366 <gogo_ui::runtime::Runtime>::tick
-302 <gogo_ui::input::Input>::touch_press
+308 <gogo_ui::input::Input>::touch_press
+277 <gogo_ui::runtime::Runtime>::frame_retained
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-263 <gogo_ui::runtime::Runtime>::frame_retained
 234 <gogo_ui::input::Input>::tick
 218 gogo_ui::scroll_bar::bars_of
 208 <gogo_ui::draw::DrawCache>::emit
@@ -63,8 +63,8 @@
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::compose_anim
+155 <gogo_ui::input::Input>::touch
 153 <gogo_ui::layout::LayoutCache>::run
-150 <gogo_ui::input::Input>::touch
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
@@ -84,7 +84,7 @@
 89 <gogo_ui::layout::LayoutCache>::remember_part
 89 <turbodot::pages::PageStack>::pointer_to
 86 __memset_avx2_unaligned_erms
-81 <gogo_ui::runtime::Runtime>::compose_motion
+76 <gogo_ui::runtime::Runtime>::compose_motion
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 69 <turbodot::pages::PageStack>::next_autorepeats
