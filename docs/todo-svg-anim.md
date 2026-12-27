@@ -59,7 +59,8 @@ sub-line.
 - On Lottie (SA-P13): "Lottie - make the format now, keep the last part
   in separate SA".
 
-SA-P1 and SA-P3 to SA-P13 are decided, SA-P2 is cut.
+SA-P1 and SA-P3 to SA-P13 are decided, SA-P2 is cut. SA-P14 and SA-P15
+are shown to the user on 2026-12-26 and not picked.
 gogo's rule: a design change is run by the user before it is built, so a
 new one found while building goes to the user first.
 
@@ -301,6 +302,44 @@ says so.
   - DECIDED 2026-12-24 (user): "Lottie - make the format now, keep the
     last part in separate SA". The bytes are made ready in SA5; the
     reader is a step of its own, SA18, outside the one build.
+
+- <span style='color:red'>TODO</span> **SA-P14: an animation element that starts
+  on another one or on a click** (`begin="a.end"`, `begin="click"`),
+  refused today with A0011. Shown to the user on 2026-12-26, not picked.
+  Two cases, apart:
+  - *Tied to another animation* (`a.end`, `a.begin+0.5s`,
+    `a.repeat(2)`, a list such as `0s; c.end`, and `end=`,
+    `repeatDur=`). Claude's proposal: the import works each start out
+    to a fixed time, so the bytes and the runtime stay as they are. A
+    chain becomes a delay on each track. A ring (`a` starts at
+    `0; c.end`, `b` at `a.end`, `c` at `b.end`) becomes tracks as long
+    as the whole ring that repeat without end, each with its keys in
+    its own share of that time. Still refused: a start tied to an
+    animation whose own time is not fixed.
+  - *On an event* (`click`, `mouseover`, `focus`, `btn.click+1s`,
+    `indefinite`). The time is not in the file: someone presses. Three
+    ways:
+    - The page starts it, and the file has one start. When every
+      animation of the file waits for the same event, that event is
+      the start of the picture's clock: `anim burst for=spark` plays
+      it, and the page says when (`on:tap=play(burst)`). A file where
+      some animations run by themselves and others wait is refused,
+      with a message that says so. No new bytes, no new word. Claude's
+      proposal.
+    - Named starts: each event of a file is a clock of its own with a
+      name (`click`, `btn.click`), and an anim says which it plays.
+      Reads any file, but an `Image` then has several clocks, the
+      bytes group tracks by clock, and gogo gets a new word.
+    - Stay refused.
+- <span style='color:red'>TODO</span> **SA-P15: a color that changes on an element
+  whose own color is `currentColor`** (refused today with A0012). Shown
+  to the user on 2026-12-26, not picked. Why refused: a key holds a
+  written color, and the page's color is known only when the picture is
+  drawn. Claude's proposal: a key may say "the page's color", mixed
+  with the `Image`'s `color=` at the frame that draws it, so an icon in
+  the page's color can pulse to a written color and back. A gradient
+  as the element's own color stays refused: CSS does not mix a gradient
+  with a color either, a browser jumps from one to the other.
 
 ## Milestones, in the order to build them
 
