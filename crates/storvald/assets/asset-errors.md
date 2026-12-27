@@ -137,16 +137,17 @@ The message names the value. What the import reads:
 - `transform-origin`: lengths, percentages and `left`, `center`, `right`,
   `top`, `bottom`. `transform-box`: `view-box` or `fill-box`.
 - `opacity`: a number or a percentage.
+- `stroke-dashoffset`: a number, with `px` or no unit.
 - A rule's selector, when the rule holds an `animation`: a tag, `.class`,
   `#id`, and those inside each other (`g .dot`, `g > path`). Not
   `:hover`, not `[attribute]`.
 
 ## A0013 — keyframes that change a property the import does not move
 
-The import moves an element's `transform` and `opacity`. The `@keyframes`
-the message names change another property, such as `fill` or
-`stroke-dashoffset`. Remove that property from the keyframes, or show the
-motion with `transform` and `opacity`.
+The import moves an element's `transform`, `opacity` and
+`stroke-dashoffset`. The `@keyframes` the message names change another
+property, such as `fill` or `d`. Remove that property from the
+keyframes, or show the motion with the three it moves.
 
 ## A0014 — an animation that names keyframes the SVG does not have
 

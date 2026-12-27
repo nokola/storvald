@@ -18,6 +18,8 @@
 //!   color the page gives the picture (an SVG's `currentColor`);
 //! - groups: a see-through group (`opacity` on a `<g>`) and a clip shape
 //!   (`clip-path`), which hold the commands between `Group` and `End`;
+//! - lines kept as lines (`Stroke`), where the shape a line covers
+//!   changes while the picture plays;
 //! - parts: the elements of an SVG that carry animation. The shapes of a
 //!   part are in the part's own space, and `motion` says where the part
 //!   is at a time (`Command::Part`, `motion::Motion`);
@@ -35,7 +37,7 @@ use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 
 pub mod motion;
 
-use motion::{Affine, Direction, Key, KeyEasing, Motion, MotionTrack, Outside, Part, PartId, Seconds, StepPlace, Timing, TrackKeys, TransformStep};
+use motion::{Affine, Direction, Key, KeyEasing, Motion, MotionTrack, Outside, Part, PartId, Seconds, StepPlace, StrokeId, Timing, TrackKeys, TransformStep};
 
 /// The first four bytes of every outlines file.
 pub const MAGIC: [u8; 4] = *b"GGOL";
@@ -95,6 +97,9 @@ pub enum MotionEnd {
 pub enum Command {
     /// Fill a shape with a paint.
     Fill(Fill),
+    /// Draw a line along a path. The strokes of a picture are counted in
+    /// the order they are drawn: `StrokeId`.
+    Stroke(Stroke),
     /// Start a group: the commands up to its `End` are drawn together,
     /// then shown through `opacity` and inside `clip`.
     Group(Group),
@@ -125,6 +130,53 @@ pub struct Pixels {
 pub struct Fill {
     pub shape: Shape,
     pub paint: Paint,
+}
+
+/// A line drawn along a path with one paint: what a `Fill` of the shape
+/// the line covers can't be, because the shape changes while the picture
+/// plays.
+///
+/// Needed for a line whose dashes move (`TrackKeys::StrokeDashOffset`),
+/// and for a line that keeps its width while its part grows
+/// (`keeps_width`). The import turns every other stroke into a `Fill`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stroke {
+    /// The path the line follows. Its `even_odd` is not used.
+    pub shape: Shape,
+    pub paint: Paint,
+    /// How wide the line is: in the space of its path, or, with
+    /// `keeps_width`, in the picture's own pixels.
+    pub width: f32,
+    pub cap: Cap,
+    pub join: Join,
+    /// How far a pointed corner may reach, in line widths, before it is
+    /// cut flat (SVG's `stroke-miterlimit`).
+    pub miter_limit: f32,
+    /// The lengths of the dashes and the gaps between them, in turn;
+    /// empty for a line with no gaps. In the units of `width`.
+    pub dashes: Vec<f32>,
+    /// How far into `dashes` the line starts.
+    pub dash_offset: f32,
+    /// The line is as wide however the parts around it are sized or
+    /// slanted (SVG's `vector-effect="non-scaling-stroke"`): only the
+    /// size the whole picture is shown at makes it wider.
+    pub keeps_width: bool,
+}
+
+/// How a line ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cap {
+    Butt,
+    Round,
+    Square,
+}
+
+/// How a line turns a corner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Join {
+    Miter,
+    Round,
+    Bevel,
 }
 
 /// A shape: its path and how its inside is decided.
@@ -278,6 +330,10 @@ const RECORD_END: u8 = 3;
 const RECORD_PIXELS: u8 = 4;
 const RECORD_PART: u8 = 5;
 const RECORD_TRACK: u8 = 6;
+const RECORD_STROKE: u8 = 7;
+const STROKE_KEEPS_WIDTH: u8 = 1;
+/// The most dashes and gaps one stroke may list.
+pub const MAX_DASHES: usize = 64;
 /// A record's mark: a program that does not know the record's kind skips
 /// it and draws the rest.
 const RECORD_MAY_SKIP: u8 = 1;
@@ -296,6 +352,7 @@ const MOTION_LOOPS: u8 = 3;
 const MOTION_END_BYTES: usize = 9;
 const KEYS_PART_TRANSFORM: u8 = 1;
 const KEYS_PART_OPACITY: u8 = 2;
+const KEYS_STROKE_DASH_OFFSET: u8 = 3;
 const EASING_LINEAR: u8 = 0;
 const EASING_BEZIER: u8 = 1;
 const EASING_STEPS: u8 = 2;
@@ -349,6 +406,24 @@ impl Outlines {
                 Command::Fill(fill) => put_record(&mut out, RECORD_FILL, 0, |out| {
                     put_shape(out, &fill.shape);
                     put_paint(out, &fill.paint);
+                }),
+                Command::Stroke(stroke) => put_record(&mut out, RECORD_STROKE, 0, |out| {
+                    put_shape(out, &stroke.shape);
+                    put_paint(out, &stroke.paint);
+                    put_f32s(out, &[stroke.width, stroke.miter_limit, stroke.dash_offset]);
+                    out.push(match stroke.cap {
+                        Cap::Butt => 0,
+                        Cap::Round => 1,
+                        Cap::Square => 2,
+                    });
+                    out.push(match stroke.join {
+                        Join::Miter => 0,
+                        Join::Round => 1,
+                        Join::Bevel => 2,
+                    });
+                    out.push(if stroke.keeps_width { STROKE_KEEPS_WIDTH } else { 0 });
+                    out.extend_from_slice(&(stroke.dashes.len() as u16).to_le_bytes());
+                    put_f32s(out, &stroke.dashes);
                 }),
                 Command::Group(g) => put_record(&mut out, RECORD_GROUP, 0, |out| {
                     put_f32s(out, &[g.opacity]);
@@ -404,6 +479,33 @@ impl Outlines {
                     let shape = record.shape()?;
                     let paint = record.paint()?;
                     commands.push(Command::Fill(Fill { shape, paint }));
+                }
+                RECORD_STROKE => {
+                    let shape = record.shape()?;
+                    let paint = record.paint()?;
+                    let (width, miter_limit, dash_offset): (f32, f32, f32) = (record.f32()?, record.f32()?, record.f32()?);
+                    let cap = match record.u8()? {
+                        0 => Cap::Butt,
+                        1 => Cap::Round,
+                        2 => Cap::Square,
+                        _ => return Err(OutlinesError::Damaged("an unknown end of a line")),
+                    };
+                    let join = match record.u8()? {
+                        0 => Join::Miter,
+                        1 => Join::Round,
+                        2 => Join::Bevel,
+                        _ => return Err(OutlinesError::Damaged("an unknown corner of a line")),
+                    };
+                    let keeps_width: bool = record.u8()? & STROKE_KEEPS_WIDTH != 0;
+                    let count: usize = record.u16()? as usize;
+                    if count > MAX_DASHES {
+                        return Err(OutlinesError::Damaged("more dashes than a line may have"));
+                    }
+                    let mut dashes: Vec<f32> = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        dashes.push(record.f32()?);
+                    }
+                    commands.push(Command::Stroke(Stroke { shape, paint, width, cap, join, miter_limit, dashes, dash_offset, keeps_width }));
                 }
                 RECORD_GROUP => {
                     let opacity = record.f32()?;
@@ -467,11 +569,13 @@ impl Outlines {
             return Err(OutlinesError::Damaged("pixels with other commands"));
         }
         let parts: usize = motion.parts.len();
-        let is_of_a_part = |track: &MotionTrack| match &track.keys {
+        let strokes: usize = commands.iter().filter(|c| matches!(c, Command::Stroke(_))).count();
+        let is_of_the_picture = |track: &MotionTrack| match &track.keys {
             TrackKeys::PartTransform(part, _) | TrackKeys::PartOpacity(part, _) => part.index() < parts,
+            TrackKeys::StrokeDashOffset(stroke, _) => stroke.index() < strokes,
         };
-        if !motion.tracks.iter().all(is_of_a_part) {
-            return Err(OutlinesError::Damaged("a track of a part the picture does not have"));
+        if !motion.tracks.iter().all(is_of_the_picture) {
+            return Err(OutlinesError::Damaged("a track of a part or a line the picture does not have"));
         }
         Ok(Outlines { size, commands, motion })
     }
@@ -649,9 +753,9 @@ fn put_track(out: &mut Vec<u8>, track: &MotionTrack) {
                 }
             }
         }
-        TrackKeys::PartOpacity(part, keys) => {
-            out.push(KEYS_PART_OPACITY);
-            out.extend_from_slice(&part.0.to_le_bytes());
+        TrackKeys::PartOpacity(PartId(id), keys) | TrackKeys::StrokeDashOffset(StrokeId(id), keys) => {
+            out.push(if matches!(track.keys, TrackKeys::PartOpacity(..)) { KEYS_PART_OPACITY } else { KEYS_STROKE_DASH_OFFSET });
+            out.extend_from_slice(&id.to_le_bytes());
             out.extend_from_slice(&(keys.len() as u32).to_le_bytes());
             for key in keys {
                 put_key_start(out, key.at, key.easing);
@@ -842,21 +946,22 @@ impl<'a> Reader<'a> {
         };
         let timing = Timing { length: Seconds(length), delay: Seconds(delay), repeats, direction, outside };
         let moved: u8 = self.u8()?;
-        if moved != KEYS_PART_TRANSFORM && moved != KEYS_PART_OPACITY {
+        if moved != KEYS_PART_TRANSFORM && moved != KEYS_PART_OPACITY && moved != KEYS_STROKE_DASH_OFFSET {
             return Ok(None);
         }
-        let part = PartId(self.u16()?);
+        let id: u16 = self.u16()?;
+        let part = PartId(id);
         let count: usize = self.u32()? as usize;
         if count > MAX_KEYS {
             return Err(OutlinesError::Damaged("more keys than a track may have"));
         }
-        let keys: TrackKeys = if moved == KEYS_PART_OPACITY {
+        let keys: TrackKeys = if moved != KEYS_PART_TRANSFORM {
             let mut keys: Vec<Key<f32>> = Vec::with_capacity(count);
             for _ in 0..count {
                 let (at, easing) = self.key_start()?;
                 keys.push(Key { at, easing, value: self.f32()? });
             }
-            TrackKeys::PartOpacity(part, keys)
+            if moved == KEYS_PART_OPACITY { TrackKeys::PartOpacity(part, keys) } else { TrackKeys::StrokeDashOffset(StrokeId(id), keys) }
         } else {
             let mut keys: Vec<Key<Vec<TransformStep>>> = Vec::with_capacity(count);
             for _ in 0..count {
@@ -954,6 +1059,17 @@ mod tests {
                 square_fill(Paint::Current { opacity: 1.0 }),
                 Command::Part(PartId(1)),
                 square_fill(Paint::Solid(Color_Straight_Srgb_4xU8_RGBA([1, 2, 3, 255]))),
+                Command::Stroke(Stroke {
+                    shape: Shape { path: Path { verbs: vec![Verb::Move, Verb::Line], points: vec![[1.0, 1.0], [7.0, 1.0]] }, even_odd: false, crisp: true },
+                    paint: Paint::Current { opacity: 0.5 },
+                    width: 1.5,
+                    cap: Cap::Round,
+                    join: Join::Bevel,
+                    miter_limit: 4.0,
+                    dashes: vec![2.0, 1.0],
+                    dash_offset: 0.5,
+                    keeps_width: true,
+                }),
                 Command::End,
                 Command::End,
             ],
@@ -975,6 +1091,7 @@ mod tests {
                         ),
                     },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::PartOpacity(PartId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 0.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 1.0 }]) },
+                    MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokeDashOffset(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 3.0 }, Key { at: 1.0, easing: KeyEasing::EASE_IN, value: 0.0 }]) },
                 ],
             },
         }
@@ -1033,7 +1150,7 @@ mod tests {
         assert!(matches!(Outlines::from_bytes(&unended), Err(OutlinesError::Damaged(_))));
         let mut of_no_part = moving();
         of_no_part.motion.tracks[1].keys = TrackKeys::PartOpacity(PartId(7), vec![]);
-        assert_eq!(Outlines::from_bytes(&of_no_part.to_bytes()), Err(OutlinesError::Damaged("a track of a part the picture does not have")));
+        assert_eq!(Outlines::from_bytes(&of_no_part.to_bytes()), Err(OutlinesError::Damaged("a track of a part or a line the picture does not have")));
     }
 
     #[test]

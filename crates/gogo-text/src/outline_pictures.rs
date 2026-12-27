@@ -16,11 +16,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gogo_ui::outlines::motion::{PartPose, Pose, Seconds};
+use gogo_ui::outlines;
+use gogo_ui::outlines::motion::{PartPose, Pose, Seconds, StrokeId};
 use gogo_ui::outlines::{Command, MAX_NESTING, Outlines, Paint, PastEnds, Pixels, Shape, Stops, Verb};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, PictureLook};
 use vello_cpu::color::{AlphaColor, DynamicColor, Srgb};
-use vello_cpu::kurbo::{Affine, BezPath};
+use vello_cpu::kurbo::{Affine, BezPath, Cap, Join, Stroke, StrokeCtx, StrokeOpts, stroke_with};
 use vello_cpu::peniko::{ColorStop, Extend, Fill, Gradient, InterpolationAlphaSpace};
 use vello_cpu::{Level, Pixmap, RenderContext, RenderSettings, Resources};
 
@@ -366,7 +367,7 @@ impl TextEngine {
         if read.is_none() {
             *read = Some(match Outlines::from_bytes(bytes) {
                 Ok(outlines) => {
-                    *has_current_color = outlines.commands.iter().any(|c| matches!(c, Command::Fill(fill) if matches!(fill.paint, Paint::Current { .. })));
+                    *has_current_color = outlines.commands.iter().any(|c| matches!(c, Command::Fill(outlines::Fill { paint: Paint::Current { .. }, .. }) | Command::Stroke(outlines::Stroke { paint: Paint::Current { .. }, .. })));
                     Some(Arc::new(outlines))
                 }
                 Err(e) => {
@@ -437,6 +438,9 @@ pub struct OutlineDrawer {
     path: BezPath,
     lines: BezPath,
     pose: Pose,
+    /// What makes the shape a line covers (`Command::Stroke`), and keeps
+    /// that shape's storage for the next line.
+    covered: StrokeCtx,
 }
 
 impl OutlineDrawer {
@@ -460,7 +464,7 @@ impl OutlineDrawer {
             Some(time) => outlines.motion.pose_at(time, &mut self.pose),
             None => outlines.motion.rest_pose(&mut self.pose),
         }
-        let OutlineDrawer { ctx, resources, pixmap, path, lines, pose, .. } = self;
+        let OutlineDrawer { ctx, resources, pixmap, path, lines, pose, covered, .. } = self;
         let (ctx, pixmap): (&mut RenderContext, &mut Pixmap) = (ctx.as_mut().expect("made above"), pixmap.as_mut().expect("made above"));
         ctx.reset();
         let [own_w, own_h] = outlines.size;
@@ -476,11 +480,18 @@ impl OutlineDrawer {
         // Above zero inside a part that does not show: how many groups and
         // parts are open in it, itself counted.
         let mut unseen: usize = 0;
+        let mut strokes_seen: u16 = 0;
+        // How much wider the size shown makes a line that keeps its
+        // width.
+        let picture_scale: f64 = scale.determinant().abs().sqrt();
         for command in &outlines.commands {
             if unseen > 0 {
                 match command {
                     Command::Group(_) | Command::Part(_) => unseen += 1,
                     Command::End => unseen -= 1,
+                    // Counted though not drawn: a stroke's number is
+                    // its place among all of the picture's strokes.
+                    Command::Stroke(_) => strokes_seen += 1,
                     Command::Fill(_) | Command::Pixels(_) => {}
                 }
                 continue;
@@ -489,26 +500,53 @@ impl OutlineDrawer {
             match command {
                 Command::Fill(fill) => {
                     set_shape_rule(ctx, &fill.shape);
-                    match &fill.paint {
-                        Paint::Solid(c) => {
-                            ctx.reset_paint_transform();
-                            ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(c.0[0], c.0[1], c.0[2], c.0[3]));
-                        }
-                        Paint::Current { opacity } => {
-                            ctx.reset_paint_transform();
-                            let [r, g, b, _] = current_color(look).0;
-                            ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0).round() as u8));
-                        }
-                        Paint::Linear(g) => {
-                            let gradient = Gradient::new_linear((g.start[0] as f64, g.start[1] as f64), (g.end[0] as f64, g.end[1] as f64));
-                            set_gradient(ctx, gradient, &g.stops, to_pixels);
-                        }
-                        Paint::Radial(g) => {
-                            let gradient = Gradient::new_two_point_radial((g.focal.center[0] as f64, g.focal.center[1] as f64), g.focal.radius, (g.outer.center[0] as f64, g.outer.center[1] as f64), g.outer.radius);
-                            set_gradient(ctx, gradient, &g.stops, to_pixels);
-                        }
-                    }
+                    set_paint(ctx, &fill.paint, look, to_pixels);
                     cut_into_lines(&fill.shape, to_pixels, path, lines);
+                    ctx.fill_path(lines);
+                    ctx.set_aliasing_threshold(None);
+                }
+                Command::Stroke(stroke) => {
+                    let id: StrokeId = StrokeId(strokes_seen);
+                    strokes_seen += 1;
+                    ctx.set_fill_rule(Fill::NonZero);
+                    ctx.set_aliasing_threshold(stroke.shape.crisp.then_some(127));
+                    set_paint(ctx, &stroke.paint, look, to_pixels);
+                    path_of(&stroke.shape, path);
+                    // A line that keeps its width is made in the pixels
+                    // drawn, as wide as the picture's own size asks; any
+                    // other in its own space, and placed after.
+                    let own_scale: f64 = if stroke.keeps_width { picture_scale } else { 1.0 };
+                    let dash_offset: f32 = pose.dash_offset(id).unwrap_or(stroke.dash_offset);
+                    let mut style = Stroke::new(stroke.width as f64 * own_scale)
+                        .with_caps(match stroke.cap {
+                            outlines::Cap::Butt => Cap::Butt,
+                            outlines::Cap::Round => Cap::Round,
+                            outlines::Cap::Square => Cap::Square,
+                        })
+                        .with_join(match stroke.join {
+                            outlines::Join::Miter => Join::Miter,
+                            outlines::Join::Round => Join::Round,
+                            outlines::Join::Bevel => Join::Bevel,
+                        })
+                        .with_miter_limit(stroke.miter_limit as f64);
+                    if stroke.dashes.iter().sum::<f32>() > 0.0 {
+                        style = style.with_dashes(dash_offset as f64 * own_scale, stroke.dashes.iter().map(|dash| *dash as f64 * own_scale));
+                    }
+                    // How much `to_pixels` grows a length: a curve cut
+                    // for the line's own space must be as fine in pixels.
+                    let grows: f64 = to_pixels.determinant().abs().sqrt().max(f64::MIN_POSITIVE);
+                    if stroke.keeps_width {
+                        path.apply_affine(to_pixels);
+                        stroke_with(path.iter(), &style, &StrokeOpts::default(), CURVE_TOLERANCE_PX, covered);
+                        path.truncate(0);
+                        path.extend(covered.output().iter());
+                    } else {
+                        stroke_with(path.iter(), &style, &StrokeOpts::default(), CURVE_TOLERANCE_PX / grows, covered);
+                        path.truncate(0);
+                        path.extend(covered.output().iter().map(|element| to_pixels * element));
+                    }
+                    lines.truncate(0);
+                    vello_cpu::kurbo::flatten(&*path, CURVE_TOLERANCE_PX, |element| lines.push(element));
                     ctx.fill_path(lines);
                     ctx.set_aliasing_threshold(None);
                 }
@@ -606,6 +644,30 @@ fn scaled_pixels(sizes: &[Pixels], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
+/// Makes `paint` what `ctx` fills with. `to_pixels`: from the space the
+/// painted shape is in to the pixels drawn, for a gradient.
+fn set_paint(ctx: &mut RenderContext, paint: &Paint, look: PictureLook, to_pixels: Affine) {
+    match paint {
+        Paint::Solid(c) => {
+            ctx.reset_paint_transform();
+            ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(c.0[0], c.0[1], c.0[2], c.0[3]));
+        }
+        Paint::Current { opacity } => {
+            ctx.reset_paint_transform();
+            let [r, g, b, _] = current_color(look).0;
+            ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0).round() as u8));
+        }
+        Paint::Linear(g) => {
+            let gradient = Gradient::new_linear((g.start[0] as f64, g.start[1] as f64), (g.end[0] as f64, g.end[1] as f64));
+            set_gradient(ctx, gradient, &g.stops, to_pixels);
+        }
+        Paint::Radial(g) => {
+            let gradient = Gradient::new_two_point_radial((g.focal.center[0] as f64, g.focal.center[1] as f64), g.focal.radius, (g.outer.center[0] as f64, g.outer.center[1] as f64), g.outer.radius);
+            set_gradient(ctx, gradient, &g.stops, to_pixels);
+        }
+    }
+}
+
 fn set_shape_rule(ctx: &mut RenderContext, shape: &Shape) {
     ctx.set_fill_rule(if shape.even_odd { Fill::EvenOdd } else { Fill::NonZero });
     // Half covered or more is a whole pixel: SVG's `crispEdges`.
@@ -643,6 +705,14 @@ const CURVE_TOLERANCE_PX: f64 = 0.02;
 /// `CURVE_TOLERANCE_PX` close. `path` is the caller's too: both are kept
 /// between calls for their memory.
 fn cut_into_lines(shape: &Shape, to_pixels: Affine, path: &mut BezPath, lines: &mut BezPath) {
+    path_of(shape, path);
+    path.apply_affine(to_pixels);
+    lines.truncate(0);
+    vello_cpu::kurbo::flatten(&*path, CURVE_TOLERANCE_PX, |element| lines.push(element));
+}
+
+/// Fills `path` with the path of `shape`, in the shape's own space.
+fn path_of(shape: &Shape, path: &mut BezPath) {
     path.truncate(0);
     let mut points = shape.path.points.iter().map(|p| (p[0] as f64, p[1] as f64));
     for verb in &shape.path.verbs {
@@ -660,9 +730,6 @@ fn cut_into_lines(shape: &Shape, to_pixels: Affine, path: &mut BezPath, lines: &
             Verb::Close => path.close_path(),
         }
     }
-    path.apply_affine(to_pixels);
-    lines.truncate(0);
-    vello_cpu::kurbo::flatten(&*path, CURVE_TOLERANCE_PX, |element| lines.push(element));
 }
 
 #[cfg(test)]

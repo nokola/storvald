@@ -230,19 +230,21 @@ View page {
 
 What the import reads:
 
-- `@keyframes` in the SVG's `<style>` that change `transform` and
-  `opacity`, and `animation` (or its longhands) on an element, in its
-  `style` or in a rule for a tag, `.class` or `#id`.
+- `@keyframes` in the SVG's `<style>` that change `transform`,
+  `opacity` and `stroke-dashoffset` (a line that draws itself, with
+  `pathLength` too), and `animation` (or its longhands) on an element,
+  in its `style` or in a rule for a tag, `.class` or `#id`.
 - Each animation's length, delay (below zero too), count or `infinite`,
   direction, fill mode, and curve: `linear`, the `ease` family,
   `cubic-bezier(…)`, `steps(…)`.
 - `transform-origin`, and `transform-box: fill-box`.
+- `vector-effect="non-scaling-stroke"` on a line in an element that
+  moves: the line is as wide however the element grows.
 - `currentColor`: the Image's `color=`.
 
 What it refuses, each with a code, the file and the line: SVG's own
 animation elements (A0011), a value it does not read (A0012), keyframes
-that change another property, such as `fill` or `stroke-dashoffset`
-(A0013), a name with no `@keyframes` (A0014), and an animation on the
+that change another property, such as `fill` or `d` (A0013), a name with no `@keyframes` (A0014), and an animation on the
 `<svg>` itself or inside `<defs>` (A0015).
 
 Each element that moves becomes a part of the picture, and the program
@@ -259,8 +261,8 @@ plays (G4006): it would show the picture still.
 One SVG file, no script, no <text>, no filter, no mask, no <image>.
 width, height and viewBox on the <svg>.
 Lines and shapes in currentColor.
-Motion as CSS in a <style>: @keyframes that change transform and opacity only,
-and animation on the element that moves. No <animate> elements.
+Motion as CSS in a <style>: @keyframes that change transform, opacity and
+stroke-dashoffset only, and animation on the element that moves. No <animate> elements.
 transform-origin in px on each element that turns or grows.
 ```
 

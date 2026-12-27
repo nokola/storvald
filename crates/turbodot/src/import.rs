@@ -20,8 +20,8 @@ mod svg_motion;
 use std::io::Read;
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::motion::{Affine, Motion, MotionTrack, Part, PartId, PartPose, Pose, Seconds, TrackKeys, affine_of_steps};
-use gogo_ui::outlines::{Circle, Command, Fill, Group, LinearGradient, MAX_KEYS, MAX_NESTING, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Verb};
+use gogo_ui::outlines::motion::{Affine, Key, Motion, MotionTrack, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
+use gogo_ui::outlines::{Cap, Circle, Command, Fill, Group, Join, LinearGradient, MAX_DASHES, MAX_KEYS, MAX_NESTING, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Stroke, Verb};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use usvg::tiny_skia_path::{self, PathSegment};
 use usvg::{Node, Transform};
@@ -85,6 +85,8 @@ struct ReadSvg {
     /// For each part of `plan`, the part of `outlines` it became. `None`:
     /// the element is not drawn (`display: none`), so it is no part.
     part_ids: Vec<Option<PartId>>,
+    /// The strokes whose dashes a track moves.
+    dash_strokes: Vec<DashStroke>,
 }
 
 /// An SVG with its motion stopped at `time`: the SVG's own text, each
@@ -97,7 +99,7 @@ struct ReadSvg {
 ///
 /// Returns the text, or the import's error for the SVG.
 pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
-    let ReadSvg { outlines, plan, part_ids } = read_svg(svg)?;
+    let ReadSvg { outlines, plan, part_ids, dash_strokes } = read_svg(svg)?;
     // Each part where its own transform is written, not in the picture.
     let mut motion: Motion = outlines.motion;
     for part in &mut motion.parts {
@@ -108,7 +110,16 @@ pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
     let mut text: String = plan.text;
     for (planned, id) in part_ids.iter().enumerate() {
         let PartPose { transform: Affine([a, b, c, d, e, f]), opacity } = id.and_then(|id| pose.parts.get(id.index()).copied()).unwrap_or(PartPose { transform: Affine::IDENTITY, opacity: 1.0 });
-        text = text.replacen(&format!("<g id=\"{}\">", svg_motion::marker(planned)), &format!("<g transform=\"matrix({a} {b} {c} {d} {e} {f})\" opacity=\"{opacity}\">"), 1);
+        // Where its dashes start, in the SVG's own units, for the element
+        // to take from the `<g>` around it. An element that writes a
+        // `stroke-dashoffset` of its own would keep that one: none of the
+        // examples does.
+        let dash: String = dash_strokes
+            .iter()
+            .find(|dash| dash.planned == planned)
+            .and_then(|dash| Some(format!(" style=\"stroke-dashoffset:{}\"", pose.dash_offset(dash.stroke)? / dash.units)))
+            .unwrap_or_default();
+        text = text.replacen(&format!("<g id=\"{}\">", svg_motion::marker(planned)), &format!("<g transform=\"matrix({a} {b} {c} {d} {e} {f})\" opacity=\"{opacity}\"{dash}>"), 1);
     }
     if let Some([r, g, b]) = plan.current_color {
         text = text.replacen(&format!(" color=\"#{r:02x}{g:02x}{b:02x}\""), "", 1);
@@ -130,26 +141,26 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
         Some([_, _, w, h]) => [*w, *h],
         _ => [size.width(), size.height()],
     };
-    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()] };
+    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0 };
     walk.group(tree.root(), Transform::identity(), Transform::identity())?;
-    let Walk { commands, motion, part_ids, .. } = walk;
+    let Walk { commands, motion, part_ids, dash_strokes, .. } = walk;
     let (mut open, mut deepest): (usize, usize) = (0, 0);
     for command in &commands {
         match command {
             Command::Group(_) | Command::Part(_) => open += 1,
             Command::End => open -= 1,
-            Command::Fill(_) | Command::Pixels(_) => {}
+            Command::Fill(_) | Command::Stroke(_) | Command::Pixels(_) => {}
         }
         deepest = deepest.max(open);
     }
-    let most_keys: usize = motion.tracks.iter().map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.len(), TrackKeys::PartOpacity(_, keys) => keys.len() }).max().unwrap_or(0);
-    let most_steps: usize = motion.tracks.iter().filter_map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.iter().map(|k| k.value.len()).max(), TrackKeys::PartOpacity(..) => None }).max().unwrap_or(0);
+    let most_keys: usize = motion.tracks.iter().map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.len(), TrackKeys::PartOpacity(_, keys) | TrackKeys::StrokeDashOffset(_, keys) => keys.len() }).max().unwrap_or(0);
+    let most_steps: usize = motion.tracks.iter().filter_map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.iter().map(|k| k.value.len()).max(), TrackKeys::PartOpacity(..) | TrackKeys::StrokeDashOffset(..) => None }).max().unwrap_or(0);
     for (what, count, most) in [("groups and animated elements inside each other", deepest, MAX_NESTING), ("animated properties", motion.tracks.len(), MAX_TRACKS), ("keyframes in one animation", most_keys, MAX_KEYS), ("functions in one `transform`", most_steps, MAX_STEPS)] {
         if count > most {
             return Err(Diagnostic::error("A0016", 0, format!("{count} {what}: a picture holds {most} at most")));
         }
     }
-    Ok(ReadSvg { outlines: Outlines { size: [size.width(), size.height()], commands, motion }, plan, part_ids })
+    Ok(ReadSvg { outlines: Outlines { size: [size.width(), size.height()], commands, motion }, plan, part_ids, dash_strokes })
 }
 
 /// What a program carries for the picture file `file`, read from the
@@ -409,6 +420,76 @@ struct Walk<'a, 'input> {
     motion: Motion,
     /// `ReadSvg::part_ids`.
     part_ids: Vec<Option<PartId>>,
+    /// How many parts are open around what is walked.
+    part_depth: usize,
+    /// The `stroke-dashoffset` tracks of the nearest part around what is
+    /// walked that has any, in the SVG's units, with that part's place
+    /// in `Plan::parts`. Every stroke inside takes them: the property is
+    /// inherited.
+    dash_tracks: Vec<(Timing, Vec<Key<f32>>)>,
+    dash_planned: usize,
+    /// `ReadSvg::dash_strokes`.
+    dash_strokes: Vec<DashStroke>,
+    /// How many strokes are kept as strokes so far.
+    strokes: u16,
+}
+
+/// A stroke whose dashes a track moves: which part of `Plan::parts` its
+/// track is written on, which stroke of the picture it is, and how many
+/// of the picture's units one unit of the SVG's `stroke-dashoffset` is.
+struct DashStroke {
+    planned: usize,
+    stroke: StrokeId,
+    units: f32,
+}
+
+/// How long a path is, in its own space, with each curve measured as 128
+/// straight pieces: near enough that a dash ends within a hundredth of a
+/// pixel of where `usvg` ends it.
+fn length_of(data: &tiny_skia_path::Path) -> f32 {
+    const PIECES: usize = 128;
+    let far = |a: tiny_skia_path::Point, b: tiny_skia_path::Point| (b.x - a.x).hypot(b.y - a.y);
+    let (mut start, mut at) = (tiny_skia_path::Point::zero(), tiny_skia_path::Point::zero());
+    let mut length: f32 = 0.0;
+    for segment in data.segments() {
+        match segment {
+            PathSegment::MoveTo(p) => (start, at) = (p, p),
+            PathSegment::LineTo(p) => {
+                length += far(at, p);
+                at = p;
+            }
+            PathSegment::QuadTo(c, p) => {
+                let mut before = at;
+                for piece in 1..=PIECES {
+                    let t: f32 = piece as f32 / PIECES as f32;
+                    let u: f32 = 1.0 - t;
+                    let on = tiny_skia_path::Point::from_xy(u * u * at.x + 2.0 * u * t * c.x + t * t * p.x, u * u * at.y + 2.0 * u * t * c.y + t * t * p.y);
+                    length += far(before, on);
+                    before = on;
+                }
+                at = p;
+            }
+            PathSegment::CubicTo(c1, c2, p) => {
+                let mut before = at;
+                for piece in 1..=PIECES {
+                    let t: f32 = piece as f32 / PIECES as f32;
+                    let u: f32 = 1.0 - t;
+                    let on = tiny_skia_path::Point::from_xy(
+                        u * u * u * at.x + 3.0 * u * u * t * c1.x + 3.0 * u * t * t * c2.x + t * t * t * p.x,
+                        u * u * u * at.y + 3.0 * u * u * t * c1.y + 3.0 * u * t * t * c2.y + t * t * t * p.y,
+                    );
+                    length += far(before, on);
+                    before = on;
+                }
+                at = p;
+            }
+            PathSegment::Close => {
+                length += far(at, start);
+                at = start;
+            }
+        }
+    }
+    length
 }
 
 impl Walk<'_, '_> {
@@ -487,11 +568,27 @@ impl Walk<'_, '_> {
             let keys: TrackKeys = match &track.keys {
                 svg_motion::PlannedKeys::Transform(keys) => TrackKeys::PartTransform(id, keys.clone()),
                 svg_motion::PlannedKeys::Opacity(keys) => TrackKeys::PartOpacity(id, keys.clone()),
+                // A track of each stroke inside, made where the stroke is.
+                svg_motion::PlannedKeys::DashOffset(_) => continue,
             };
             self.motion.tracks.push(MotionTrack { timing: track.timing, keys });
         }
+        let own_dash_tracks: Vec<(Timing, Vec<Key<f32>>)> = planned.tracks.iter().filter_map(|track| if let svg_motion::PlannedKeys::DashOffset(keys) = &track.keys { Some((track.timing, keys.clone())) } else { None }).collect();
+        // A part with none of its own is inside the dashes of the one
+        // around it.
+        let outer: Option<(Vec<(Timing, Vec<Key<f32>>)>, usize)> = match own_dash_tracks.is_empty() {
+            true => None,
+            false => Some((std::mem::replace(&mut self.dash_tracks, own_dash_tracks), std::mem::replace(&mut self.dash_planned, self.plan.parts.iter().position(|p| std::ptr::eq(p, planned)).unwrap_or(0)))),
+        };
         self.commands.push(Command::Part(id));
-        self.children(group, Transform::identity(), to_picture)?;
+        self.part_depth += 1;
+        let walked = self.children(group, Transform::identity(), to_picture);
+        self.part_depth -= 1;
+        if let Some((tracks, planned)) = outer {
+            self.dash_tracks = tracks;
+            self.dash_planned = planned;
+        }
+        walked?;
         self.commands.push(Command::End);
         Ok(())
     }
@@ -503,6 +600,16 @@ impl Walk<'_, '_> {
             return Ok(());
         }
         let crisp: bool = !path.rendering_mode().use_shape_antialiasing();
+        // A stroke stays a stroke where the shape it covers changes while
+        // the picture plays: its dashes move, or it keeps its width in a
+        // part that grows.
+        let keeps_width: bool = self.part_depth > 0 && self.plan.keeps_width_ids.iter().any(|id| id == path.id());
+        let is_kept_a_stroke: bool = path.stroke().is_some() && (keeps_width || !self.dash_tracks.is_empty());
+        // How much longer a length of the path's own space is in the
+        // space its part keeps it in. A line that keeps its width is
+        // measured in the picture's own pixels as written.
+        let grows: f32 = if keeps_width { 1.0 } else { (transform.sx * transform.sy - transform.kx * transform.ky).abs().sqrt() };
+        let first_command: usize = self.commands.len();
         let (lines, current_color) = (&self.lines, self.current_color);
         let line = || lines.of_id(path.id());
         let fill = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
@@ -520,6 +627,32 @@ impl Walk<'_, '_> {
         let stroke = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
             let Some(stroke) = path.stroke() else { return Ok(()) };
             let paint: Paint = paint(stroke.paint(), stroke.opacity().get(), transform, current_color, line)?;
+            if is_kept_a_stroke {
+                let dashes: Vec<f32> = stroke.dasharray().map(|dashes| dashes.iter().map(|dash| dash * grows).collect()).unwrap_or_default();
+                if dashes.len() > MAX_DASHES {
+                    return Err(Diagnostic::error("A0016", line(), format!("{} dashes and gaps in one `stroke-dasharray`: a line holds {MAX_DASHES} at most", dashes.len())));
+                }
+                out.push(Command::Stroke(Stroke {
+                    shape: Shape { path: outline_path(path.data(), transform), even_odd: false, crisp },
+                    paint,
+                    width: stroke.width().get() * grows,
+                    cap: match stroke.linecap() {
+                        usvg::LineCap::Butt => Cap::Butt,
+                        usvg::LineCap::Round => Cap::Round,
+                        usvg::LineCap::Square => Cap::Square,
+                    },
+                    join: match stroke.linejoin() {
+                        usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => Join::Miter,
+                        usvg::LineJoin::Round => Join::Round,
+                        usvg::LineJoin::Bevel => Join::Bevel,
+                    },
+                    miter_limit: stroke.miterlimit().get(),
+                    dashes,
+                    dash_offset: stroke.dashoffset() * grows,
+                    keeps_width,
+                }));
+                return Ok(());
+            }
             let mut how: tiny_skia_path::Stroke = stroke.to_tiny_skia();
             let detail: f32 = tiny_skia_path::PathStroker::compute_resolution_scale(&to_picture) * STROKE_DETAIL;
             let dashed: Option<tiny_skia_path::Path> = match how.dash.take() {
@@ -533,11 +666,27 @@ impl Walk<'_, '_> {
         };
         if path.paint_order() == usvg::PaintOrder::FillAndStroke {
             fill(&mut self.commands)?;
-            stroke(&mut self.commands)
+            stroke(&mut self.commands)?;
         } else {
             stroke(&mut self.commands)?;
-            fill(&mut self.commands)
+            fill(&mut self.commands)?;
         }
+        if self.commands[first_command..].iter().any(|c| matches!(c, Command::Stroke(_))) {
+            let id = StrokeId(self.strokes);
+            self.strokes += 1;
+            if !self.dash_tracks.is_empty() {
+                // The SVG's units: the picture's, or with a `pathLength`
+                // that share of how long the path is.
+                let path_length: Option<f32> = self.plan.parts.get(self.dash_planned).and_then(|planned| planned.path_length);
+                let units: f32 = grows * path_length.map_or(1.0, |written| length_of(path.data()) / written);
+                for (timing, keys) in &self.dash_tracks {
+                    let keys: Vec<Key<f32>> = keys.iter().map(|key| Key { at: key.at, easing: key.easing, value: key.value * units }).collect();
+                    self.motion.tracks.push(MotionTrack { timing: *timing, keys: TrackKeys::StrokeDashOffset(id, keys) });
+                }
+                self.dash_strokes.push(DashStroke { planned: self.dash_planned, stroke: id, units });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -785,7 +934,7 @@ mod tests {
             Command::Part(_) => "part",
             Command::Fill(_) => "fill",
             Command::End => "end",
-            Command::Group(_) | Command::Pixels(_) => "other",
+            Command::Group(_) | Command::Stroke(_) | Command::Pixels(_) => "other",
         }).collect();
         assert_eq!(kinds, ["part", "fill", "end", "part", "fill", "end"]);
         let [arm, dot] = outlines.motion.parts.as_slice() else { panic!("two parts: {:?}", outlines.motion.parts) };
@@ -831,6 +980,7 @@ mod tests {
             Command::Group(_) => "opacity",
             Command::Part(_) => "part",
             Command::Fill(_) => "fill",
+            Command::Stroke(_) => "stroke",
             Command::End => "end",
             Command::Pixels(_) => "pixels",
         }).collect();

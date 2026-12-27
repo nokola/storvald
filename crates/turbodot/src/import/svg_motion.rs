@@ -22,6 +22,9 @@ use gogo_ui::outlines::motion::{Affine, Direction, Key, KeyEasing, Outside, Seco
 /// What starts the id of each `<g>` the import puts around an element
 /// that moves.
 const MARKER: &str = "gogo-import-part-";
+/// What the id starts with that the import gives an element whose line
+/// keeps its width and that has no id (`Plan::keeps_width_ids`).
+const KEEPS_WIDTH_MARKER: &str = "gogo-import-keeps-width-";
 
 /// What `plan` found in an SVG's text.
 pub(crate) struct Plan {
@@ -34,6 +37,10 @@ pub(crate) struct Plan {
     /// tree: one that no shape of the SVG has. `None` when the SVG gives
     /// `currentColor` a color itself.
     pub current_color: Option<[u8; 3]>,
+    /// The ids, in `text`, of the elements whose line keeps its width
+    /// (`vector-effect="non-scaling-stroke"`). One with no id of its own
+    /// has one of the import's in `text`.
+    pub keeps_width_ids: Vec<String>,
 }
 
 /// An element that moves, as its text says. In `Plan::text` it is inside
@@ -52,6 +59,9 @@ pub(crate) struct PlannedPart {
     /// The element's own opacity, which an opacity track takes the place
     /// of. 1 when no track moves it: then `Plan::text` keeps it.
     pub rest_opacity: f32,
+    /// The element's `pathLength`: how long its author says its path
+    /// is, which its dashes are measured against.
+    pub path_length: Option<f32>,
     pub tracks: Vec<PlannedTrack>,
 }
 
@@ -63,6 +73,9 @@ pub(crate) struct PlannedTrack {
 pub(crate) enum PlannedKeys {
     Transform(Vec<Key<Vec<TransformStep>>>),
     Opacity(Vec<Key<f32>>),
+    /// `stroke-dashoffset`, in the units the SVG writes: of the
+    /// element's `pathLength` when it has one.
+    DashOffset(Vec<Key<f32>>),
 }
 
 /// The point an element turns and grows about: CSS `transform-origin`,
@@ -354,7 +367,7 @@ fn value_of(node: roxmltree::Node, sheet: &Sheet, name: &str) -> Option<String> 
             best = Some((w, value));
         }
     }
-    best.map(|(_, value)| value.to_string()).or_else(|| matches!(name, "transform" | "opacity" | "transform-origin").then(|| node.attribute(name).map(str::to_string)).flatten())
+    best.map(|(_, value)| value.to_string()).or_else(|| matches!(name, "transform" | "opacity" | "transform-origin" | "stroke-dashoffset" | "vector-effect").then(|| node.attribute(name).map(str::to_string)).flatten())
 }
 
 /// A CSS time (`1.6s`, `200ms`, `-.5s`) in seconds.
@@ -745,6 +758,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         let own_transform: Option<String> = value_of(node, &sheet, "transform");
         let own_steps: Vec<TransformStep> = transform_steps(own_transform.as_deref().unwrap_or("")).map_err(|why| refused("A0012", line, why))?;
         let own_opacity: f32 = value_of(node, &sheet, "opacity").and_then(|v| share(&v)).unwrap_or(1.0).clamp(0.0, 1.0);
+        let own_dash_offset: f32 = value_of(node, &sheet, "stroke-dashoffset").and_then(|v| units(&v)).unwrap_or(0.0);
         let mut tracks: Vec<PlannedTrack> = Vec::new();
         for animation in &animations {
             if animation.is_paused {
@@ -754,8 +768,8 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
                 return Err(refused("A0014", line, format!("`animation: {}`: the SVG has no `@keyframes {}`", animation.name, animation.name)));
             };
             for block in blocks {
-                if let Some(other) = block.declarations.iter().find(|d| !matches!(d.name.as_str(), "transform" | "opacity" | "animation-timing-function")) {
-                    return Err(refused("A0013", line, format!("`@keyframes {}` changes `{}`: the import moves `transform` and `opacity`", animation.name, other.name)));
+                if let Some(other) = block.declarations.iter().find(|d| !matches!(d.name.as_str(), "transform" | "opacity" | "stroke-dashoffset" | "animation-timing-function")) {
+                    return Err(refused("A0013", line, format!("`@keyframes {}` changes `{}`: the import moves `transform`, `opacity` and `stroke-dashoffset`", animation.name, other.name)));
                 }
             }
             let transform_keys = keys_of(blocks, "transform", animation.easing, &own_steps, |value| transform_steps(value).map_err(|why| refused("A0012", line, why)))?;
@@ -765,6 +779,10 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             let opacity_keys = keys_of(blocks, "opacity", animation.easing, &own_opacity, |value| share(value).map(|o| o.clamp(0.0, 1.0)).ok_or_else(|| refused("A0012", line, format!("`opacity: {value}`: the import reads a number or a percentage"))))?;
             if let Some(keys) = opacity_keys {
                 tracks.push(PlannedTrack { timing: animation.timing, keys: PlannedKeys::Opacity(keys) });
+            }
+            let dash_keys = keys_of(blocks, "stroke-dashoffset", animation.easing, &own_dash_offset, |value| units(value).ok_or_else(|| refused("A0012", line, format!("`stroke-dashoffset: {value}`: the import reads a number, with `px` or no unit"))))?;
+            if let Some(keys) = dash_keys {
+                tracks.push(PlannedTrack { timing: animation.timing, keys: PlannedKeys::DashOffset(keys) });
             }
         }
         if tracks.is_empty() {
@@ -806,8 +824,25 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             origin: own_origin,
             rest_steps: if moves_transform { own_steps } else { Vec::new() },
             rest_opacity: if moves_opacity { own_opacity } else { 1.0 },
+            path_length: node.attribute("pathLength").and_then(|v| v.trim().parse::<f32>().ok()).filter(|length| *length > 0.0),
             tracks,
         });
+    }
+    // An element whose line keeps its width is found again in `usvg`'s
+    // tree by its id, which keeps none of `vector-effect`.
+    let mut keeps_width_ids: Vec<String> = Vec::new();
+    for node in document.descendants().filter(|n| n.is_element()) {
+        if value_of(node, &sheet, "vector-effect").as_deref() != Some("non-scaling-stroke") {
+            continue;
+        }
+        match node.attribute("id") {
+            Some(id) => keeps_width_ids.push(id.to_string()),
+            None => {
+                let id: String = format!("{KEEPS_WIDTH_MARKER}{}", keeps_width_ids.len());
+                changes.push(TextChange { at: tag_name_end(text, node.range().start), length: 0, text: format!(" id=\"{id}\"") });
+                keeps_width_ids.push(id);
+            }
+        }
     }
     // `currentColor` is the page's to give unless the SVG gives it a
     // color: on its root, where every shape gets it.
@@ -827,7 +862,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         at = change.at + change.length;
     }
     out.push_str(&text[at..]);
-    Ok(Plan { text: out, parts, current_color })
+    Ok(Plan { text: out, parts, current_color, keeps_width_ids })
 }
 
 /// The id of the `<g>` around part `at` of `Plan::parts` in `Plan::text`.

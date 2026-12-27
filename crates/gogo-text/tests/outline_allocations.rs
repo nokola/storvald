@@ -9,8 +9,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use gogo_text::{OutlinesBytes, TextEngine};
-use gogo_ui::outlines::motion::{Affine, Direction, Key, KeyEasing, Motion, MotionTrack, Outside, Part, PartId, Seconds, Timing, TrackKeys, TransformStep};
-use gogo_ui::outlines::{Command, Fill, Group, Outlines, Paint, Path, Shape, Verb};
+use gogo_ui::outlines::motion::{Affine, Direction, Key, KeyEasing, Motion, MotionTrack, Outside, Part, PartId, Seconds, StrokeId, Timing, TrackKeys, TransformStep};
+use gogo_ui::outlines::{Cap, Command, Fill, Group, Join, Outlines, Paint, Path, Shape, Stroke, Verb};
 use gogo_ui::{ImageKey, PictureLook};
 
 thread_local! {
@@ -67,9 +67,10 @@ fn disc(x: f32, y: f32, r: f32) -> Shape {
 }
 
 /// A picture of the kinds of things a spinner has: a still ring in a
-/// see-through, clipped group, a part that turns and grows, and a part
-/// in it that fades.
-fn spinner() -> Vec<u8> {
+/// see-through, clipped group, a part that turns and grows, a part in it
+/// that fades, and a line that keeps its width. With `has_moving_dashes`
+/// the line has dashes that a track moves.
+fn spinner(has_moving_dashes: bool) -> Vec<u8> {
     let forever = |length: f32| Timing { length: Seconds(length), delay: Seconds(0.0), repeats: f32::INFINITY, direction: Direction::ThereAndBack, outside: Outside::Rest };
     let part = |origin: [f32; 2]| Part { id: String::new(), to_parent: Affine::IDENTITY, origin, rest_transform: Affine::IDENTITY, rest_opacity: 1.0 };
     let turn = MotionTrack {
@@ -80,6 +81,7 @@ fn spinner() -> Vec<u8> {
         ]),
     };
     let fade = MotionTrack { timing: forever(0.7), keys: TrackKeys::PartOpacity(PartId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 1.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 0.2 }]) };
+    let dash = MotionTrack { timing: forever(0.9), keys: TrackKeys::StrokeDashOffset(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 0.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 30.0 }]) };
     Outlines {
         size: [48.0, 48.0],
         commands: vec![
@@ -91,9 +93,10 @@ fn spinner() -> Vec<u8> {
             Command::Part(PartId(1)),
             Command::Fill(Fill { shape: disc(14.0, 24.0, 4.0), paint: Paint::Solid(gogo_ui::Color_Straight_Srgb_4xU8_RGBA([250, 20, 20, 255])) }),
             Command::End,
+            Command::Stroke(Stroke { shape: disc(24.0, 24.0, 12.0), paint: Paint::Current { opacity: 1.0 }, width: 2.0, cap: Cap::Round, join: Join::Round, miter_limit: 4.0, dashes: if has_moving_dashes { vec![20.0, 10.0] } else { Vec::new() }, dash_offset: 0.0, keeps_width: true }),
             Command::End,
         ],
-        motion: Motion { parts: vec![part([24.0, 24.0]), part([14.0, 24.0])], tracks: vec![turn, fade] },
+        motion: Motion { parts: vec![part([24.0, 24.0]), part([14.0, 24.0])], tracks: if has_moving_dashes { vec![turn, fade, dash] } else { vec![turn, fade] } },
     }
     .to_bytes()
 }
@@ -105,25 +108,43 @@ const VELLO_CPU_RENDER_ALLOCATIONS: usize = 4;
 /// How many more it makes for each layer: a see-through group, a clipped
 /// group, a part that fades.
 const VELLO_CPU_LAYER_ALLOCATIONS: usize = 4;
+/// How many `kurbo` 0.13 makes for each line kept as a line
+/// (`Command::Stroke`) with round corners, when it makes the shape the
+/// line covers.
+const KURBO_LINE_ALLOCATIONS: usize = 1;
 
 /// A picture that plays is drawn again each frame, at a new time, with no
 /// allocation of this crate's: the drawer, its pixels and the picture's
 /// texels are kept from frame to frame. What is left is `vello_cpu`'s
-/// own, a fixed few a frame.
+/// own and `kurbo`'s, a fixed few a frame.
 ///
 /// Needed because a spinner plays for as long as a program waits, and an
 /// allocation that grows with the picture in each of its frames is a
 /// pause a slow phone shows.
 ///
+/// A line whose dashes move costs a few more: `kurbo` makes room anew
+/// for some of the dashes it cuts, about two times a frame here.
+///
 /// Red when a frame of a playing picture allocates more: a list made
 /// anew for its pose, its path or its pixels. Red too when `vello_cpu`
 /// allocates less than it did: then lower the two numbers above.
 #[test]
-fn a_frame_of_a_picture_that_plays_allocates_only_in_vello_cpus_render() {
+fn a_frame_of_a_picture_that_plays_allocates_only_in_vello_cpu_and_kurbo() {
+    // The picture's two layers: its see-through, clipped group, and its
+    // part that fades.
+    let of_others: usize = 200 * (VELLO_CPU_RENDER_ALLOCATIONS + 2 * VELLO_CPU_LAYER_ALLOCATIONS + KURBO_LINE_ALLOCATIONS);
+    assert_eq!(allocations_of_200_frames(false), of_others, "allocations of 200 more frames of a picture that plays");
+    let with_dashes: usize = allocations_of_200_frames(true);
+    assert!((of_others..=of_others + 200 * 3).contains(&with_dashes), "allocations of 200 more frames of one whose dashes move: {with_dashes}");
+}
+
+/// How many allocations 200 frames of `spinner` make, after 200 frames
+/// that made what the engine keeps.
+fn allocations_of_200_frames(has_moving_dashes: bool) -> usize {
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
     let mut text: TextEngine = TextEngine::new([("assets/Fonts/Roboto Regular.ttf", font)]);
     let key: ImageKey = ImageKey::new(0);
-    text.set_outlines(key, OutlinesBytes::Read(spinner().into()));
+    text.set_outlines(key, OutlinesBytes::Read(spinner(has_moving_dashes).into()));
     let green = gogo_ui::Color_Straight_Srgb_4xU8_RGBA([20, 250, 20, 255]);
     let mut seconds: f32 = 0.0;
     let mut frame = |text: &mut TextEngine| {
@@ -138,12 +159,9 @@ fn a_frame_of_a_picture_that_plays_allocates_only_in_vello_cpus_render() {
         frame(&mut text);
     }
     assert_eq!(text.take_outline_work().pictures_drawn, 200, "each frame drew the picture again");
-    let count: usize = allocations(|| {
+    allocations(|| {
         for _ in 0..200 {
             frame(&mut text);
         }
-    });
-    // The picture's two layers: its see-through, clipped group, and its
-    // part that fades.
-    assert_eq!(count, 200 * (VELLO_CPU_RENDER_ALLOCATIONS + 2 * VELLO_CPU_LAYER_ALLOCATIONS), "allocations of 200 more frames of a picture that plays");
+    })
 }

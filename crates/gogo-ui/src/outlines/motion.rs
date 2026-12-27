@@ -112,6 +112,17 @@ pub struct PartPose {
     pub opacity: f32,
 }
 
+/// Which stroke of a picture: its place among the picture's
+/// `outlines::Command::Stroke` commands, in the order they are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StrokeId(pub u16);
+
+impl StrokeId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// Where every part of a picture is at a time: what `Motion::pose_at`
 /// fills and a drawing reads.
 ///
@@ -121,6 +132,17 @@ pub struct PartPose {
 pub struct Pose {
     /// One entry for each part, in the order of `Motion::parts`.
     pub parts: Vec<PartPose>,
+    /// Where the dashes of each stroke that a track moves start, by
+    /// `StrokeId`; `None`, or no entry, for a stroke at its own
+    /// `outlines::Stroke::dash_offset`.
+    pub dash_offsets: Vec<Option<f32>>,
+}
+
+impl Pose {
+    /// Where the dashes of the stroke `id` start, when a track says.
+    pub fn dash_offset(&self, id: StrokeId) -> Option<f32> {
+        self.dash_offsets.get(id.index()).copied().flatten()
+    }
 }
 
 /// One step of a CSS transform list (`translate(4px, 0) rotate(20deg)`).
@@ -509,6 +531,9 @@ pub enum TrackKeys {
     PartTransform(PartId, Vec<Key<Vec<TransformStep>>>),
     /// A part's opacity, in place of its `Part::rest_opacity`.
     PartOpacity(PartId, Vec<Key<f32>>),
+    /// Where the dashes of a stroke start, in place of its
+    /// `outlines::Stroke::dash_offset`: a line that draws itself.
+    StrokeDashOffset(StrokeId, Vec<Key<f32>>),
 }
 
 /// One value of a picture that changes over time: a part's transform or
@@ -557,6 +582,7 @@ impl Motion {
     pub fn rest_pose(&self, pose: &mut Pose) {
         pose.parts.clear();
         pose.parts.extend(self.parts.iter().map(|part| PartPose { transform: part.to_parent.times(part.rest_transform), opacity: part.rest_opacity }));
+        pose.dash_offsets.clear();
     }
 
     /// Fills `pose` with where every part is at `time`.
@@ -576,6 +602,13 @@ impl Motion {
                 TrackKeys::PartOpacity(part_id, keys) => {
                     let (Some(part_pose), Some((from, to, between))) = (pose.parts.get_mut(part_id.index()), keys_around(keys, share)) else { continue };
                     part_pose.opacity = (from.value + (to.value - from.value) * between).clamp(0.0, 1.0);
+                }
+                TrackKeys::StrokeDashOffset(stroke_id, keys) => {
+                    let Some((from, to, between)) = keys_around(keys, share) else { continue };
+                    if pose.dash_offsets.len() <= stroke_id.index() {
+                        pose.dash_offsets.resize(stroke_id.index() + 1, None);
+                    }
+                    pose.dash_offsets[stroke_id.index()] = Some(from.value + (to.value - from.value) * between);
                 }
             }
         }

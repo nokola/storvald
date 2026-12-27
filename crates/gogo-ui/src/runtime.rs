@@ -9548,13 +9548,15 @@ impl Runtime {
         self.resolved = r;
         // With this frame's look: an Image shown in this frame plays
         // from this frame on, and `is_moving` asks for the next.
-        let mut players: Vec<Player> = std::mem::take(&mut self.players);
-        for player in &mut players {
-            if let Some(picture) = player.picture {
-                player.is_picture_off_screen = !self.is_picture_played(page, picture.node);
+        if self.players.iter().any(|player| player.picture.is_some()) {
+            let mut players: Vec<Player> = std::mem::take(&mut self.players);
+            for player in &mut players {
+                if let Some(picture) = player.picture {
+                    player.is_picture_off_screen = !self.is_picture_played(page, picture.node);
+                }
             }
+            self.players = players;
         }
-        self.players = players;
         &self.resolved
     }
 

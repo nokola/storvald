@@ -311,9 +311,9 @@ says so.
 | SA3 | **The user's picks** SA-P1 to SA-P9 | <span style='color:lightgreen'>DONE</span> 2026-12-24: all nine decided as proposed; later that day SA-P2 (`Drawing`) was cut for one control, `Image`; SA-P10 is open |
 | SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:lightgreen'>DONE</span> 2026-12-26: the profile is in `assets.md` ("An SVG that moves"), the codes are A0011 to A0016 with their entries, the build's warning is G4006. A page that wants a moving SVG still has no word to say so, and keeps its warning |
 | SA5 | **Outlines version 2**: lengths and "may skip" marks, parts as a tree with each part's own transform and fixed point, strokes kept as strokes where a part needs them, a motion section. Laid out so a Lottie file fits too (SA-P13): shape numbers as lanes; trim start, end and offset; a curve for each key; a tree of parents; the time in which a layer shows. With AS9 (blur) if both are ready, so the bytes change once | <span style='color:red'>TODO</span>: version 2 is built with records, parts, tracks for a part's transform and opacity, limits, and how long the motion lasts in the first bytes. Not built: strokes kept as strokes, tracks for shape numbers, trim and color, the time in which a layer shows, blur |
-| SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:lightgreen'>DONE</span> 2026-12-26: 121 of 123 files import (`crates/turbodot/tests/svg_motion.rs`); `caption-thief.svg` has `<text>` (A0003), `untangling.svg` waits for SA8 (A0013). `steps()` and `cubic-bezier()` are read too |
-| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:lightgreen'>DONE</span> 2026-12-26. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock. Allocations in a frame: none in gogo's runtime (`anim_allocations.rs`) and none in the text engine's own code; `vello_cpu` 0.5.0 makes 4 each time it draws and 4 more for each see-through or clipped group (`outline_allocations.rs` pins the count) |
-| SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:red'>TODO</span> |
+| SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:lightgreen'>DONE</span> 2026-12-26: 121 of 123 files import (`crates/turbodot/tests/svg_motion.rs`); `caption-thief.svg` has `<text>` (A0003), `untangling.svg` waited for SA8 (A0013), which read it: 122 now. `steps()` and `cubic-bezier()` are read too |
+| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:lightgreen'>DONE</span> 2026-12-26. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock. Allocations in a frame: none in gogo's runtime (`anim_allocations.rs`) and none in the text engine's own code; `vello_cpu` 0.5.0 makes 4 each time it draws and 4 more for each see-through or clipped group, and `kurbo` 0.13 makes 1 for each line kept as a line and about 2 more when its dashes move (`outline_allocations.rs` pins the counts) |
+| SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:lightgreen'>DONE</span> 2026-12-26: a stroke stays a stroke (`Command::Stroke`) where its dashes move (`stroke-dashoffset` keys, `pathLength` too) or where it keeps its width inside an element that moves (18 files, not 6, have the word). 122 of 123 files import. `skewY` and the inner `<svg>` needed nothing. A line that keeps its width outside an element that moves is still a filled shape: at a view box of another size than the picture it is as wide as the view box makes it, not as a browser's |
 | SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span> |
 | SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:orange'>LATER</span> |
 | SA11 | **Speedups, only if SA2's timing asks**: parts that only slide or fade drawn once and moved as quads; still parts kept as one layer; a short loop's frames kept in the atlas | <span style='color:orange'>LATER</span> |
@@ -353,7 +353,7 @@ Checked by tests that ran green on a Windows PC with a GPU (Vulkan):
   before.
 - **The language**: `anim <name> for=<Image>` (G4005), `color=` on an
   `Image`, `prop::PICTURE_TIME` for code.
-- **Checks**: `svg_motion.rs` draws each of the 121 files at five times
+- **Checks**: `svg_motion.rs` draws each of the 122 files at five times
   and compares with `resvg` drawing the same pose as a still SVG;
   `crates/gogo-ui/tests/picture_anim.rs` (ten tests: the clock, the end
   the host says, `speed=`, `repeat=forever`, a hidden Image, another
@@ -371,7 +371,9 @@ Names Claude decided (the user reviews them at the end):
 `Outlines::still`, `PictureLook`, `Draw::PictureLook`, `OutlineDrawer`,
 `PropKey::PictureTime`, `prop::PICTURE_TIME`,
 `Runtime::set_picture_motion_ends`, `PictureClock`, `svg_still_at`,
-`UnplayedPicture`, codes A0011 to A0016, G4005 and G4006.
+`UnplayedPicture`, `Command::Stroke`, `Stroke`, `Cap`, `Join`,
+`StrokeId`, `TrackKeys::StrokeDashOffset`, codes A0011 to A0016, G4005
+and G4006.
 
 Where it differs from the picks:
 
@@ -388,6 +390,11 @@ Where it differs from the picks:
 - **A gradient stop in `currentColor` is black.**
 - **`submarine.svg`** is one row of pixels darker than `resvg` where two
   lines lie on each other: `vello_cpu` adds their cover.
+- **A line that keeps its width** (`vector-effect="non-scaling-stroke"`)
+  is twice as wide in a picture shown at twice its size. A browser
+  keeps it as wide on the screen whatever the picture's size. `resvg`
+  does not read the word, so the check against it runs without the
+  word, and a test of its own checks the width.
 
 What changed for a program that builds these crates:
 
@@ -399,6 +406,16 @@ What changed for a program that builds these crates:
   field `version`.
 - `color=` on an `Image` whose picture is an SVG no longer multiplies
   its pixels: it is the picture's `currentColor`.
+
+Parked for one pass over speed at the end (GitHub's `perf` job, counts
+of instructions, commit `2768dae` against the one before):
+`slide_frame` 2992 to 3043 (+1.7 %), `leave_and_come_back` 111784 to
+113404 (+1.45 %), `still_frame` 2369 to 2383 (+0.59 %),
+`open_controls_page` +0.38 %. By function: `Runtime::tick` asks each
+player whether it plays a picture, `Runtime::is_moving` looks at each
+player where it asked whether the list is empty, `PageUi::frame`
+compares one number, and a `Player` is 16 bytes larger to move. One
+loop of `resolve_retained` was taken out after that run.
 
 ## If it is built all at once (Claude's proposal, 2026-12-24)
 

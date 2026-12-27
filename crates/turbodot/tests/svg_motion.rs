@@ -15,7 +15,7 @@ use gogo_ui::outlines::motion::Seconds;
 use turbodot::import::{svg_outlines, svg_still_at};
 
 /// The examples the import refuses, each with the code it gives.
-const REFUSED: &[(&str, &str)] = &[("caption-thief.svg", "A0003"), ("untangling.svg", "A0013")];
+const REFUSED: &[(&str, &str)] = &[("caption-thief.svg", "A0003")];
 
 fn examples() -> Vec<(String, String)> {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/svg_motion");
@@ -29,11 +29,15 @@ fn every_example_is_read_with_its_motion() {
     let examples = examples();
     assert_eq!(examples.len(), 123, "the examples in tests/svg_motion");
     let mut read: usize = 0;
+    // The files with a stroke kept as a stroke: one that keeps its width
+    // in a part, or whose dashes move.
+    let mut kept_strokes: usize = 0;
     for (name, svg) in &examples {
         let refused: Option<&str> = REFUSED.iter().find(|(file, _)| file == name).map(|(_, code)| *code);
         match (svg_outlines(svg.as_bytes()), refused) {
             (Ok(outlines), None) => {
                 assert!(!outlines.motion.parts.is_empty() && !outlines.motion.tracks.is_empty(), "{name}: read with no motion");
+                kept_strokes += usize::from(outlines.commands.iter().any(|c| matches!(c, gogo_ui::outlines::Command::Stroke(_))));
                 assert_eq!(Outlines::from_bytes(&outlines.to_bytes()).as_ref(), Ok(&outlines), "{name}: its bytes read back");
                 read += 1;
             }
@@ -43,19 +47,75 @@ fn every_example_is_read_with_its_motion() {
         }
     }
     assert_eq!(read, examples.len() - REFUSED.len());
+    assert_eq!(kept_strokes, 17, "the files with `vector-effect=\"non-scaling-stroke\"` in a part that moves, and `untangling.svg`'s line that draws itself");
+}
+
+/// The alpha of each pixel of row `y` of `svg`, drawn `scale` times its
+/// own size at `seconds`.
+fn row_drawn(svg: &str, scale: u32, seconds: f32, y: u32) -> Vec<u8> {
+    let outlines: Outlines = svg_outlines(svg.as_bytes()).unwrap_or_else(|e| panic!("{}: {} {}", e.line, e.code, e.message));
+    let (w, h) = (outlines.size[0] as u32 * scale, outlines.size[1] as u32 * scale);
+    let pixels: Vec<u8> = gogo_text::OutlineDrawer::default().pixels(&outlines, w, h, gogo_ui::PictureLook { time: Some(Seconds(seconds)), ..gogo_ui::PictureLook::AT_REST }).to_vec();
+    (0..w).map(|x| pixels[((y * w + x) * 4 + 3) as usize]).collect()
+}
+
+/// How many pixels of a row are more than half covered.
+fn covered(row: &[u8]) -> usize {
+    row.iter().filter(|alpha| **alpha > 127).count()
+}
+
+/// A line with `vector-effect="non-scaling-stroke"` is as wide however
+/// the part it is in grows, and twice as wide in a picture shown at
+/// twice its size. Without the word, the line grows with its part.
+///
+/// Needed apart from the examples' check: `resvg`, which that check
+/// compares with, does not read `vector-effect`.
+///
+/// Red when the line is kept as the shape it covers at rest, which the
+/// part's growth then widens.
+#[test]
+fn a_line_that_keeps_its_width_is_as_wide_however_its_part_grows() {
+    let svg = |effect: &str| format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><style>@keyframes grow{{to{{transform:scale(4,1)}}}}</style><g style="animation:grow 1s linear forwards;transform-origin:20px 20px"><path d="M20 5V35" stroke="#000" stroke-width="2"{effect}/></g></svg>"##);
+    let keeps: String = svg(r#" vector-effect="non-scaling-stroke""#);
+    let grows: String = svg("");
+    assert_eq!((covered(&row_drawn(&keeps, 1, 0.0, 20)), covered(&row_drawn(&grows, 1, 0.0, 20))), (2, 2), "at the start both are 2 wide");
+    assert_eq!(covered(&row_drawn(&grows, 1, 1.0, 20)), 8, "four times as wide with its part");
+    assert_eq!(covered(&row_drawn(&keeps, 1, 1.0, 20)), 2, "as wide as before");
+    assert_eq!(covered(&row_drawn(&keeps, 2, 1.0, 40)), 4, "a picture shown twice as large has it twice as wide");
+}
+
+/// A line whose `stroke-dashoffset` a keyframe changes draws itself: at
+/// half time, half of it shows. So too with a `pathLength`, which the
+/// dashes are then a share of.
+///
+/// Red when the import keeps the line as the shape its dashes cover at
+/// rest, or reads a `pathLength`'s share as a length.
+#[test]
+fn a_line_whose_dashes_move_draws_itself() {
+    let plain: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><style>@keyframes draw{from{stroke-dashoffset:30}to{stroke-dashoffset:0}}</style><path d="M5 20H35" stroke="#000" stroke-width="4" stroke-dasharray="30 30" style="animation:draw 1s linear both"/></svg>"##;
+    let with_path_length: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><style>@keyframes draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}</style><path pathLength="100" d="M5 20H35" stroke="#000" stroke-width="4" stroke-dasharray="100 100" style="animation:draw 1s linear both"/></svg>"##;
+    for svg in [plain, with_path_length] {
+        assert_eq!(covered(&row_drawn(svg, 1, 0.0, 20)), 0, "nothing of the line at the start");
+        let half: Vec<u8> = row_drawn(svg, 1, 0.5, 20);
+        assert_eq!((covered(&half), half[10], half[30]), (15, 255, 0), "its first half at half time");
+        assert_eq!(covered(&row_drawn(svg, 1, 1.0, 20)), 30, "all of it at the end");
+    }
 }
 
 /// Examples that may be further from resvg than the others, each with how
 /// far.
 ///
-/// Needed because one difference is a known limit of how the pictures are
-/// filled, and not a fault in the motion.
+/// Needed because each difference is a known limit of how the pictures
+/// are drawn, and not a fault in the motion.
 ///
 /// `submarine.svg`: a short line lies exactly on the top edge of the
 /// hull's outline. Where the two overlap, the pixel row that the edge
 /// covers by 60 % is drawn fully covered by `vello_cpu`, which adds the
 /// two, and half covered by resvg.
-const LOOSER: [(&str, u8); 1] = [("submarine.svg", 60)];
+///
+/// `untangling.svg`: at one of the five times, the line that draws itself
+/// ends under a pixel from where resvg ends it.
+const LOOSER: [(&str, u8); 2] = [("submarine.svg", 60), ("untangling.svg", 80)];
 
 /// The largest difference of any one channel, averaged over the 3 x 3
 /// pixels around each pixel, between `ours` and `theirs` (both `w` x `h`,
@@ -95,6 +155,11 @@ fn a_time_of_each_example_is_drawn_as_resvg_draws_it_stopped_there() {
     let mut failed: Vec<String> = Vec::new();
     let mut compared: usize = 0;
     for (name, svg) in examples().iter().filter(|(name, _)| !REFUSED.iter().any(|(file, _)| file == name)) {
+        // Without the word for a line that keeps its width: resvg does
+        // not read it, so with it the two draw such a line unlike each
+        // other. `a_line_that_keeps_its_width_is_as_wide_however_its_part_grows`
+        // checks the word.
+        let svg: String = svg.replace(" vector-effect=\"non-scaling-stroke\"", "");
         let outlines: Outlines = svg_outlines(svg.as_bytes()).expect("read above");
         for time in [0.0, 0.4, 1.3, 2.9, 7.7] {
             let still: String = svg_still_at(svg.as_bytes(), Seconds(time)).expect("read above");
@@ -121,7 +186,7 @@ fn a_time_of_each_example_is_drawn_as_resvg_draws_it_stopped_there() {
             }
         }
     }
-    assert_eq!(compared, 121 * 5);
+    assert_eq!(compared, (123 - REFUSED.len()) * 5);
     assert!(failed.is_empty(), "pixels unlike resvg's:\n{}", failed.join("\n"));
 }
 
