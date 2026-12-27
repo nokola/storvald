@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::motion::{Affine, Direction, Key, KeyEasing, Outside, Seconds, StepPlace, Timing, TransformStep};
+use gogo_ui::outlines::motion::{Affine, Direction, Key, KeyColor, KeyEasing, Outside, Seconds, StepPlace, Timing, TransformStep};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 
 /// What starts the id of each `<g>` the import puts around an element
@@ -174,8 +174,8 @@ pub(crate) struct PlannedColor {
     pub painted: Painted,
     pub stand_in: [u8; 3],
     /// The element's own color: what shows where no track says.
-    pub rest: Color_Straight_Srgb_4xU8_RGBA,
-    pub tracks: Vec<(Timing, Vec<Key<Color_Straight_Srgb_4xU8_RGBA>>)>,
+    pub rest: KeyColor,
+    pub tracks: Vec<(Timing, Vec<Key<KeyColor>>)>,
 }
 
 /// An opacity of an element's paint that animations change. In
@@ -222,11 +222,13 @@ pub(crate) struct PlannedPart {
     pub tracks: Vec<PlannedTrack>,
 }
 
+#[derive(Clone)]
 pub(crate) struct PlannedTrack {
     pub timing: Timing,
     pub keys: PlannedKeys,
 }
 
+#[derive(Clone)]
 pub(crate) enum PlannedKeys {
     Transform(Vec<Key<Vec<TransformStep>>>),
     Opacity(Vec<Key<f32>>),
@@ -234,7 +236,7 @@ pub(crate) enum PlannedKeys {
     /// element's `pathLength` when it has one.
     DashOffset(Vec<Key<f32>>),
     /// `fill`, `stroke` or `color`.
-    Color(Painted, Vec<Key<Color_Straight_Srgb_4xU8_RGBA>>),
+    Color(Painted, Vec<Key<KeyColor>>),
     /// `fill-opacity` or `stroke-opacity`.
     PaintOpacity(Painted, Vec<Key<f32>>),
     /// One of `SHAPE_NAMES`, with each value as written. `None`: the
@@ -591,7 +593,7 @@ struct Animation {
 
 impl Animation {
     fn new() -> Animation {
-        Animation { name: String::new(), timing: Timing { length: Seconds(0.0), delay: Seconds(0.0), repeats: 1.0, direction: Direction::Forward, outside: Outside::Rest }, easing: KeyEasing::EASE, is_paused: false }
+        Animation { name: String::new(), timing: Timing { length: Seconds(0.0), delay: Seconds(0.0), repeats: 1.0, direction: Direction::Forward, outside: Outside::Rest, starts_again_every: None }, easing: KeyEasing::EASE, is_paused: false }
     }
 }
 
@@ -888,18 +890,27 @@ fn inherited(node: roxmltree::Node, sheet: &Sheet, name: &str) -> Option<String>
     node.ancestors().filter(|around| around.is_element()).find_map(|around| value_of(around, sheet, name))
 }
 
-/// The color an element has by itself for `painted`.
+/// A color of a key: a written one, or `currentColor`, which is
+/// `current`: the `color` of the element the key is on.
 ///
-/// Returns `None` when it is no written color: the page's
-/// (`currentColor` with no `color` in the SVG) or a gradient.
-fn own_color(node: roxmltree::Node, sheet: &Sheet, painted: Painted) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+/// Returns `None` for a `url(…)` and what is no color.
+pub(super) fn key_color(word: &str, current: Option<KeyColor>) -> Option<KeyColor> {
+    if word.trim().eq_ignore_ascii_case("currentcolor") { current } else { color(word).map(KeyColor::Written) }
+}
+
+/// The color an element has by itself for `painted`: a written one, or
+/// the page's (`currentColor` with no `color` written in the SVG).
+///
+/// Returns `None` for a gradient, and for what is no color.
+fn own_color(node: roxmltree::Node, sheet: &Sheet, painted: Painted) -> Option<KeyColor> {
     let written: Option<String> = inherited(node, sheet, painted.color_name());
     match (written.as_deref().map(str::trim), painted) {
         (Some(word), Painted::Fill | Painted::Stroke) if word.eq_ignore_ascii_case("currentcolor") => own_color(node, sheet, Painted::Color),
-        (Some(word), _) => color(word),
-        (None, Painted::Fill) => color("black"),
-        (None, Painted::Stroke) => color("none"),
-        (None, Painted::Color) => None,
+        (Some(word), Painted::Color) if word.eq_ignore_ascii_case("currentcolor") => Some(KeyColor::Current),
+        (Some(word), _) => color(word).map(KeyColor::Written),
+        (None, Painted::Fill) => color("black").map(KeyColor::Written),
+        (None, Painted::Stroke) => color("none").map(KeyColor::Written),
+        (None, Painted::Color) => Some(KeyColor::Current),
     }
 }
 
@@ -936,7 +947,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             return Err(refused("A0012", rule.line, "an `animation` in a rule whose selector the import does not read: it reads tags, `.class`, `#id`, and those inside each other (`g .dot`, `g > path`)"));
         }
     }
-    let elements: Vec<super::svg_smil::Element> = super::svg_smil::elements(document);
+    let (elements, event_start): (Vec<super::svg_smil::Element>, Option<super::svg_smil::EventStart>) = super::svg_smil::elements(document)?;
     let mut changes: Vec<TextChange> = Vec::new();
     let mut parts: Vec<PlannedPart> = Vec::new();
     let mut colors: Vec<PlannedColor> = Vec::new();
@@ -951,6 +962,9 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         let line: u32 = line_of(node);
         let tag: &str = node.tag_name().name();
         let animations: Vec<Animation> = animations_of(node, &sheet, line)?;
+        if let (false, Some(event)) = (animations.is_empty(), &event_start) {
+            return Err(refused("A0011", line, format!("a CSS `animation`, which starts by itself, in a file where an animation element waits for `{}` (line {}): the import gives a file one start, which the page plays (`on:tap=play(…)`)", event.name, event.line)));
+        }
         // What changes the element: CSS's `animation`, or the first of
         // the SVG's own animation elements for it.
         let own_element: Option<&str> = elements.iter().find(|element| element.target == node.id()).map(|element| element.node.tag_name().name());
@@ -975,7 +989,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         let own_steps: Vec<TransformStep> = transform_steps(own_transform.as_deref().unwrap_or("")).map_err(|why| refused("A0012", line, why))?;
         let own_opacity: f32 = value_of(node, &sheet, "opacity").and_then(|v| share(&v)).unwrap_or(1.0).clamp(0.0, 1.0);
         let own_dash_offset: f32 = value_of(node, &sheet, "stroke-dashoffset").and_then(|v| units(&v)).unwrap_or(0.0);
-        let own_colors: [Option<Color_Straight_Srgb_4xU8_RGBA>; 3] = Painted::ALL.map(|painted| own_color(node, &sheet, painted));
+        let own_colors: [Option<KeyColor>; 3] = Painted::ALL.map(|painted| own_color(node, &sheet, painted));
         let own_paint_opacities: [f32; 3] = Painted::ALL.map(|painted| painted.opacity_name().and_then(|name| inherited(node, &sheet, name)).and_then(|v| share(&v)).unwrap_or(1.0).clamp(0.0, 1.0));
         let mut tracks: Vec<PlannedTrack> = Vec::new();
         for animation in &animations {
@@ -1009,8 +1023,8 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             }
             for (at, painted) in Painted::ALL.into_iter().enumerate() {
                 let name: &str = painted.color_name();
-                let rest: Color_Straight_Srgb_4xU8_RGBA = own_colors[at].unwrap_or(Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255]));
-                let color_keys = keys_of(blocks, name, animation.easing, &rest, |value| color(value).ok_or_else(|| refused("A0012", line, format!("`{name}: {value}`: the import mixes a color written as `#hex`, `rgb(…)`, `hsl(…)` or a name"))))?;
+                let rest: KeyColor = own_colors[at].unwrap_or(KeyColor::Current);
+                let color_keys = keys_of(blocks, name, animation.easing, &rest, |value| key_color(value, own_colors[2]).ok_or_else(|| refused("A0012", line, format!("`{name}: {value}`: the import mixes a color written as `#hex`, `rgb(…)`, `hsl(…)` or a name, and `currentColor`"))))?;
                 if let Some(keys) = color_keys {
                     if own_colors[at].is_none() {
                         return Err(refused("A0012", line, own_color_is_not_written(name)));
@@ -1100,7 +1114,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
                         let [r, g, b] = stand_in;
                         stand_ins.push((painted.color_name(), format!("#{r:02x}{g:02x}{b:02x}")));
                         color_at[of] = Some(colors.len());
-                        colors.push(PlannedColor { line, painted, stand_in, rest: own_colors[of].unwrap_or(Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255])), tracks: Vec::new() });
+                        colors.push(PlannedColor { line, painted, stand_in, rest: own_colors[of].unwrap_or(KeyColor::Current), tracks: Vec::new() });
                     }
                     colors[color_at[of].unwrap_or(0)].tracks.push((track.timing, keys));
                 }
@@ -1213,9 +1227,9 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
 }
 
 /// Why an animation of the color `name` is refused on an element whose
-/// own color is the page's or a gradient.
+/// own color is a gradient.
 pub(super) fn own_color_is_not_written(name: &str) -> String {
-    format!("an animation of `{name}` on an element whose own `{name}` is `currentColor` or a gradient: the import mixes written colors, and shows the element's own where nothing plays — write a color on the element")
+    format!("an animation of `{name}` on an element whose own `{name}` is a gradient: the import mixes colors, and shows the element's own where nothing plays — write a color on the element")
 }
 
 /// The id of the `<g>` around part `at` of `Plan::parts` in `Plan::text`.
@@ -1302,12 +1316,15 @@ mod tests {
         let plan: Plan = planned(svg).expect("read");
         assert!(plan.parts.is_empty(), "nothing moves, so no `<g>` goes around the rect");
         let [color] = plan.colors.as_slice() else { panic!("one color") };
-        assert_eq!((color.painted, color.rest), (Painted::Fill, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), "the rect's own fill is the group's");
+        assert_eq!((color.painted, color.rest), (Painted::Fill, KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]))), "the rect's own fill is the group's");
         assert_eq!(color.stand_in, [1, 253, 1], "`#01fd00` is written in the file, so the next one stands in");
         let [opacity] = plan.opacities.as_slice() else { panic!("one opacity") };
         assert_eq!((opacity.painted, opacity.rest, opacity.stand_in), (Painted::Stroke, 1.0, stand_in_opacity(0)));
         assert!(plan.text.contains(r##"style="stroke: #01fd00;fill:#01fd01;stroke-opacity:0.7391""##), "{}", plan.text);
-        assert_eq!(color.tracks[0].1.iter().map(|key| key.value.0).collect::<Vec<_>>(), [[255, 0, 0, 255], [0, 0, 255, 255]], "the open start is the rect's own color");
+        assert_eq!(color.tracks[0].1.iter().map(|key| key.value).collect::<Vec<_>>(), [KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 255]))], "the open start is the rect's own color");
+        let page: Plan = planned(r##"<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes warm { 50% { fill: #00f } }</style><rect width="4" height="4" fill="currentColor" style="animation: warm 2s"/></svg>"##).expect("read");
+        assert_eq!(page.colors[0].rest, KeyColor::Current, "an element in the page's color keeps it where nothing plays");
+        assert_eq!(page.colors[0].tracks[0].1.iter().map(|key| key.value).collect::<Vec<_>>(), [KeyColor::Current, KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 255])), KeyColor::Current]);
     }
 
     #[test]
@@ -1343,14 +1360,14 @@ mod tests {
         let code = |svg: &str| planned(svg).err().map(|d| (d.code, d.line));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<rect><animateMotion dur=\"1s\" path=\"M0 0H9\" calcMode=\"spline\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"visibility\" to=\"hidden\" dur=\"1s\"/></rect></svg>"), Some(("A0013".to_string(), 2)));
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\" begin=\"click\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect><animateTransform type=\"scale\" to=\"2\" dur=\"1s\"/>\n<animateTransform type=\"rotate\" to=\"90\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\" begin=\"click; 2s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect><animateTransform type=\"scale\" to=\"2\" dur=\"1s\"/>\n<animateTransform type=\"rotate\" to=\"90\" dur=\"1s\" additive=\"sum\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes m{to{transform:scale(2)}}</style><rect style=\"animation:m 1s\"><animateTransform type=\"rotate\" to=\"90\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\"/></svg>"), Some(("A0015".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{filter:blur(2px)}}</style>\n<circle style=\"animation:c 1s\"/></svg>"), Some(("A0013".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{fill:url(#g)}}</style>\n<rect style=\"animation:c 1s\"/></svg>"), Some(("A0012".to_string(), 2)));
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{fill:red}}</style>\n<rect fill=\"currentColor\" style=\"animation:c 1s\"/></svg>"), Some(("A0012".to_string(), 2)), "the page's color is no written color to mix from");
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"currentColor\">\n<animate attributeName=\"fill\" to=\"red\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{fill:red}}</style>\n<rect fill=\"url(#g)\" style=\"animation:c 1s\"/></svg>"), Some(("A0012".to_string(), 2)), "a gradient is no color to mix from");
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"url(#g)\">\n<animate attributeName=\"fill\" to=\"red\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"animation:gone 1s\"/></svg>"), Some(("A0014".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes m{to{transform:translate(1em,0)}}</style><rect style=\"animation:m 1s\"/></svg>"), Some(("A0012".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes m{to{opacity:0}}</style><clipPath><rect style=\"animation:m 1s\"/></clipPath></svg>"), Some(("A0015".to_string(), 1)));

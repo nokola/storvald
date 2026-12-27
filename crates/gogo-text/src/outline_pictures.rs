@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gogo_ui::outlines;
-use gogo_ui::outlines::motion::{FillId, PartPose, Pose, Seconds, StrokeId};
+use gogo_ui::outlines::motion::{FillId, KeyColor, PartPose, Pose, Seconds, StrokeId, TrackKeys};
 use gogo_ui::outlines::{Command, MAX_NESTING, Outlines, Paint, PastEnds, Pixels, Shape, Stops, Verb};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, PictureLook};
 use vello_cpu::color::{AlphaColor, DynamicColor, Srgb};
@@ -367,7 +367,14 @@ impl TextEngine {
         if read.is_none() {
             *read = Some(match Outlines::from_bytes(bytes) {
                 Ok(outlines) => {
-                    *has_current_color = outlines.commands.iter().any(|c| matches!(c, Command::Fill(outlines::Fill { paint: Paint::Current { .. }, .. }) | Command::Stroke(outlines::Stroke { paint: Paint::Current { .. }, .. })));
+                    // A paint in the page's color, or one that a track
+                    // takes to it.
+                    let is_current = |paint: &Paint| matches!(paint, Paint::Current { .. } | Paint::Tracked { color: KeyColor::Current, .. });
+                    *has_current_color = outlines.commands.iter().any(|c| match c {
+                        Command::Fill(fill) => is_current(&fill.paint),
+                        Command::Stroke(stroke) => is_current(&stroke.paint),
+                        _ => false,
+                    }) || outlines.motion.tracks.iter().any(|track| matches!(&track.keys, TrackKeys::PaintColor(_, keys) if keys.iter().any(|key| key.value == KeyColor::Current)));
                     Some(Arc::new(outlines))
                 }
                 Err(e) => {
@@ -655,7 +662,7 @@ fn set_paint(ctx: &mut RenderContext, paint: &Paint, look: PictureLook, pose: &P
     match paint {
         Paint::Tracked { .. } => {
             ctx.reset_paint_transform();
-            let [r, g, b, a] = paint.tracked_color(pose).map_or([0; 4], |c| c.0);
+            let [r, g, b, a] = paint.tracked_color(pose, current_color(look)).map_or([0; 4], |c| c.0);
             ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(r, g, b, a));
         }
         Paint::Solid(c) => {

@@ -112,8 +112,16 @@ The SVG moves with `<animate>`, `<animateTransform>`, `<animateMotion>` or
 `<set>`, and the message names what the import does not read on one. What
 it reads:
 
-- `dur` and `begin` as one time (`2s`, `500ms`, `1.5`, `01:30`),
-  `repeatCount` as a number or `indefinite`, and `fill="freeze"`.
+- `dur` as a time (`2s`, `500ms`, `1.5`, `01:30`), `repeatCount` as a
+  number or `indefinite`, `repeatDur`, and `fill="freeze"`.
+- `begin` and `end`: a time, or another animation's start or end
+  (`a.end+1s`, `a.begin`, `a.repeat(2)`), or a list of them. Animations
+  that start each other in a ring (`begin="0s; c.end"`) run again each
+  time round.
+- `begin` on an event (`click`, `mouseover+0.5s`, `indefinite`), when
+  every animation of the file waits for that one event: the event is
+  the start of the picture's clock, and the page plays the picture
+  (`on:tap=play(…)`).
 - `values`, or `from` and `to`, or `to` alone. `keyTimes`. `calcMode`:
   `linear`, `discrete`, and `spline` with `keySplines`.
 - `<animateTransform>`: `type` `translate`, `scale`, `rotate` (about a
@@ -132,10 +140,11 @@ it reads:
 </svg>
 ```
 
-Not read: a start on a click or tied to another animation
-(`begin="click"`, `begin="a.end"`), a list of starts, `end`, `repeatDur`,
-`by` and `accumulate="sum"`. Two elements that move one element's
-transform: put one of the two on a `<g>` around the element.
+Not read: a file where some animations wait for an event and others
+start by themselves, or that waits for two events; an `end` on an
+event; `by` and `accumulate="sum"`. An `additive="sum"` next to another
+animation of the same element's transform: put one of the two on a
+`<g>` around the element.
 
 ## A0012 — a value of an SVG's CSS animation the import does not read
 
@@ -154,9 +163,9 @@ The message names the value. What the import reads:
 - `opacity`, `fill-opacity`, `stroke-opacity`: a number or a percentage.
 - `stroke-dashoffset`: a number, with `px` or no unit.
 - `fill`, `stroke`, `color`: a color written as `#hex`, `rgb(…)`,
-  `hsl(…)` or a name, and `none` or `transparent`. Not `currentColor`
-  and not a gradient, in the keyframes or on the element itself: the
-  import mixes written colors. Not a color that a gradient's stop takes.
+  `hsl(…)` or a name, `none` or `transparent`, and `currentColor`,
+  which is the `Image`'s `color=`. Not a gradient, in the keyframes or
+  on the element itself. Not a color that a gradient's stop takes.
 - A shape's own numbers, on the shape itself: `d` (as `path("…")`, each
   shape made of the same commands in the same order), `cx`, `cy`, `r`,
   `rx`, `ry`, `x`, `y`, `width`, `height`, `x1`, `y1`, `x2`, `y2`,

@@ -37,7 +37,7 @@ use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 
 pub mod motion;
 
-use motion::{Affine, Direction, FillId, Key, KeyEasing, Motion, MotionTrack, Outside, PaintId, Part, PartId, Seconds, StepPlace, StrokeId, Timing, TrackKeys, TransformStep};
+use motion::{Affine, Direction, FillId, Key, KeyColor, KeyEasing, Motion, MotionTrack, Outside, PaintId, Part, PartId, Seconds, StepPlace, StrokeId, Timing, TrackKeys, TransformStep};
 
 /// The first four bytes of every outlines file.
 pub const MAGIC: [u8; 4] = *b"GGOL";
@@ -247,18 +247,19 @@ pub enum Paint {
     /// (`TrackKeys::PaintColor`, `TrackKeys::PaintOpacity`). `color` and
     /// `opacity`, 0 to 1, are the paint's own: what it shows where no
     /// track says. The opacity multiplies the color's alpha.
-    Tracked { paint: PaintId, color: Color_Straight_Srgb_4xU8_RGBA, opacity: f32 },
+    Tracked { paint: PaintId, color: KeyColor, opacity: f32 },
 }
 
 impl Paint {
     /// The color a `Tracked` paint shows in `pose`: what the tracks
     /// give it, or else its own, with the opacity in its alpha.
+    /// `current`: the page's color, for a key that is `KeyColor::Current`.
     ///
     /// Returns `None` for a paint of another kind.
-    pub fn tracked_color(&self, pose: &motion::Pose) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    pub fn tracked_color(&self, pose: &motion::Pose, current: Color_Straight_Srgb_4xU8_RGBA) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         let Paint::Tracked { paint, color, opacity } = self else { return None };
         let posed: motion::PaintPose = pose.paint(*paint);
-        let [r, g, b, a] = posed.color.unwrap_or(*color).0;
+        let [r, g, b, a] = posed.color.map_or(color.with(current), |mix| mix.with(current)).0;
         let opacity: f32 = posed.opacity.unwrap_or(*opacity).clamp(0.0, 1.0);
         Some(Color_Straight_Srgb_4xU8_RGBA([r, g, b, (a as f32 * opacity).round() as u8]))
     }
@@ -367,6 +368,8 @@ const PAINT_LINEAR: u8 = 1;
 const PAINT_RADIAL: u8 = 2;
 const PAINT_CURRENT: u8 = 3;
 const PAINT_TRACKED: u8 = 4;
+const KEY_COLOR_WRITTEN: u8 = 0;
+const KEY_COLOR_CURRENT: u8 = 1;
 const SHAPE_EVEN_ODD: u8 = 1;
 const SHAPE_CRISP: u8 = 2;
 const MOTION_NONE: u8 = 0;
@@ -689,6 +692,18 @@ fn put_shape(out: &mut Vec<u8>, shape: &Shape) {
     }
 }
 
+/// Writes a color of a paint that tracks change: one byte that says
+/// whether it is written, then a written color's four.
+fn put_key_color(out: &mut Vec<u8>, color: KeyColor) {
+    match color {
+        KeyColor::Written(written) => {
+            out.push(KEY_COLOR_WRITTEN);
+            out.extend_from_slice(&written.0);
+        }
+        KeyColor::Current => out.push(KEY_COLOR_CURRENT),
+    }
+}
+
 fn put_paint(out: &mut Vec<u8>, paint: &Paint) {
     match paint {
         Paint::Solid(c) => {
@@ -713,7 +728,7 @@ fn put_paint(out: &mut Vec<u8>, paint: &Paint) {
         Paint::Tracked { paint, color, opacity } => {
             out.push(PAINT_TRACKED);
             out.extend_from_slice(&paint.0.to_le_bytes());
-            out.extend_from_slice(&color.0);
+            put_key_color(out, *color);
             put_f32s(out, &[*opacity]);
         }
     }
@@ -744,7 +759,8 @@ fn put_part(out: &mut Vec<u8>, part: &Part) {
 
 fn put_track(out: &mut Vec<u8>, track: &MotionTrack) {
     let timing: &Timing = &track.timing;
-    put_f32s(out, &[timing.length.0, timing.delay.0, timing.repeats]);
+    // No time for a track that starts once.
+    put_f32s(out, &[timing.length.0, timing.delay.0, timing.repeats, timing.starts_again_every.map_or(0.0, |every| every.0)]);
     out.push(match timing.direction {
         Direction::Forward => 0,
         Direction::Backward => 1,
@@ -801,7 +817,7 @@ fn put_track(out: &mut Vec<u8>, track: &MotionTrack) {
             out.extend_from_slice(&(keys.len() as u32).to_le_bytes());
             for key in keys {
                 put_key_start(out, key.at, key.easing);
-                out.extend_from_slice(&key.value.0);
+                put_key_color(out, key.value);
             }
         }
         TrackKeys::FillPoints(FillId(id), keys) | TrackKeys::StrokePoints(StrokeId(id), keys) | TrackKeys::StrokeDashes(StrokeId(id), keys) => {
@@ -951,6 +967,14 @@ impl<'a> Reader<'a> {
         Ok(Shape { path: Path { verbs, points }, even_odd: flags & SHAPE_EVEN_ODD != 0, crisp: flags & SHAPE_CRISP != 0 })
     }
 
+    fn key_color(&mut self) -> Result<KeyColor, OutlinesError> {
+        match self.u8()? {
+            KEY_COLOR_WRITTEN => Ok(KeyColor::Written(self.color()?)),
+            KEY_COLOR_CURRENT => Ok(KeyColor::Current),
+            _ => Err(OutlinesError::Damaged("an unknown kind of color in a paint that tracks change")),
+        }
+    }
+
     fn paint(&mut self) -> Result<Paint, OutlinesError> {
         match self.u8()? {
             PAINT_SOLID => Ok(Paint::Solid(self.color()?)),
@@ -970,7 +994,7 @@ impl<'a> Reader<'a> {
                 if paint.index() >= MAX_PAINTS {
                     return Err(OutlinesError::Damaged("more paints that tracks change than a picture may have"));
                 }
-                Ok(Paint::Tracked { paint, color: self.color()?, opacity: self.f32()? })
+                Ok(Paint::Tracked { paint, color: self.key_color()?, opacity: self.f32()? })
             }
             _ => Err(OutlinesError::Damaged("an unknown paint")),
         }
@@ -1006,7 +1030,7 @@ impl<'a> Reader<'a> {
     /// Returns `None` for a track that moves something this program does
     /// not know.
     fn track(&mut self) -> Result<Option<MotionTrack>, OutlinesError> {
-        let (length, delay, repeats): (f32, f32, f32) = (self.f32()?, self.f32()?, self.f32()?);
+        let (length, delay, repeats, again): (f32, f32, f32, f32) = (self.f32()?, self.f32()?, self.f32()?, self.f32()?);
         let direction = match self.u8()? {
             0 => Direction::Forward,
             1 => Direction::Backward,
@@ -1021,7 +1045,7 @@ impl<'a> Reader<'a> {
             3 => Outside::HoldBoth,
             _ => return Err(OutlinesError::Damaged("an unknown way a track holds its ends")),
         };
-        let timing = Timing { length: Seconds(length), delay: Seconds(delay), repeats, direction, outside };
+        let timing = Timing { length: Seconds(length), delay: Seconds(delay), repeats, direction, outside, starts_again_every: (again > 0.0).then_some(Seconds(again)) };
         let moved: u8 = self.u8()?;
         if !(KEYS_PART_TRANSFORM..=KEYS_STROKE_DASHES).contains(&moved) {
             return Ok(None);
@@ -1052,10 +1076,10 @@ impl<'a> Reader<'a> {
                 _ => TrackKeys::StrokeDashes(StrokeId(id), keys),
             }
         } else if moved == KEYS_PAINT_COLOR {
-            let mut keys: Vec<Key<Color_Straight_Srgb_4xU8_RGBA>> = Vec::with_capacity(count);
+            let mut keys: Vec<Key<KeyColor>> = Vec::with_capacity(count);
             for _ in 0..count {
                 let (at, easing) = self.key_start()?;
-                keys.push(Key { at, easing, value: self.color()? });
+                keys.push(Key { at, easing, value: self.key_color()? });
             }
             TrackKeys::PaintColor(PaintId(id), keys)
         } else if moved != KEYS_PART_TRANSFORM {
@@ -1159,13 +1183,14 @@ mod tests {
     }
 
     fn moving() -> Outlines {
-        let timing = |repeats: f32| Timing { length: Seconds(2.0), delay: Seconds(-0.5), repeats, direction: Direction::ThereAndBack, outside: Outside::HoldEnd };
+        let timing = |repeats: f32| Timing { length: Seconds(2.0), delay: Seconds(-0.5), repeats, direction: Direction::ThereAndBack, outside: Outside::HoldEnd, starts_again_every: None };
         Outlines {
             size: [8.0, 8.0],
             commands: vec![
                 Command::Part(PartId(0)),
                 square_fill(Paint::Current { opacity: 1.0 }),
-                square_fill(Paint::Tracked { paint: PaintId(2), color: Color_Straight_Srgb_4xU8_RGBA([9, 8, 7, 200]), opacity: 0.5 }),
+                square_fill(Paint::Tracked { paint: PaintId(2), color: KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([9, 8, 7, 200])), opacity: 0.5 }),
+                square_fill(Paint::Tracked { paint: PaintId(3), color: KeyColor::Current, opacity: 1.0 }),
                 Command::Part(PartId(1)),
                 square_fill(Paint::Solid(Color_Straight_Srgb_4xU8_RGBA([1, 2, 3, 255]))),
                 Command::Stroke(Stroke {
@@ -1201,7 +1226,7 @@ mod tests {
                     },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::PartOpacity(PartId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 0.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 1.0 }]) },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokeDashOffset(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 3.0 }, Key { at: 1.0, easing: KeyEasing::EASE_IN, value: 0.0 }]) },
-                    MotionTrack { timing: timing(1.0), keys: TrackKeys::PaintColor(PaintId(2), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]) }, Key { at: 1.0, easing: KeyEasing::EASE_IN, value: Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 128]) }]) },
+                    MotionTrack { timing: timing(1.0), keys: TrackKeys::PaintColor(PaintId(2), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])) }, Key { at: 1.0, easing: KeyEasing::EASE_IN, value: KeyColor::Current }]) },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::PaintOpacity(PaintId(2), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 1.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 0.25 }]) },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::FillPoints(FillId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![0.0; 8] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] }]) },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokePoints(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::EASE, value: vec![0.5; 8] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![0.0; 8] }]) },
@@ -1218,6 +1243,11 @@ mod tests {
         let bytes = picture.to_bytes();
         assert_eq!(Outlines::from_bytes(&bytes), Ok(picture));
         assert_eq!(Outlines::motion_end_of(&bytes), Ok(Some(MotionEnd::At(Seconds(5.5)))), "the longer track: three runs of 2 s that start half a second in");
+        let mut ring = moving();
+        ring.motion.tracks[1].timing.starts_again_every = Some(Seconds(7.5));
+        let bytes = ring.to_bytes();
+        assert_eq!(Outlines::from_bytes(&bytes), Ok(ring), "a track that starts again reads back with the time between two starts");
+        assert_eq!(Outlines::motion_end_of(&bytes), Ok(Some(MotionEnd::Loops { from: Seconds(5.5), every: Seconds(7.5) })));
         let mut forever = moving();
         forever.motion.tracks[1].timing.repeats = f32::INFINITY;
         let bytes = forever.to_bytes();
@@ -1245,7 +1275,7 @@ mod tests {
         // A track that moves something unknown: its timing, then a kind of
         // keys this crate does not write.
         let mut unknown_track: Vec<u8> = Vec::new();
-        put_f32s(&mut unknown_track, &[1.0, 0.0, 1.0]);
+        put_f32s(&mut unknown_track, &[1.0, 0.0, 1.0, 0.0]);
         unknown_track.extend_from_slice(&[0, 0, 99, 7, 7, 7]);
         let mut bytes = picture.to_bytes();
         bytes.extend(record(RECORD_TRACK, RECORD_MAY_SKIP, &unknown_track));

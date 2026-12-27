@@ -323,6 +323,13 @@ says so.
   DECIDED 2026-12-26 (the user): tied starts are worked out at the
   import ("yes to all"); on an event, "go with your suggestion A": the
   page starts it.
+  - SHIPPED (2026-12-26): `svg_smil::runs_of` works the starts out;
+    `Timing::starts_again_every` is a track that starts again each time
+    round a ring. Tests
+    `animation_elements_that_start_each_other_run_in_turn`,
+    `a_start_on_an_event_is_the_start_of_the_pictures_clock`. Also read
+    now: `end=`, `repeatDur=`, and two `<animateTransform>` of one
+    element that do not add.
   Two cases, apart:
   - *Tied to another animation* (`a.end`, `a.begin+0.5s`,
     `a.repeat(2)`, a list such as `0s; c.end`, and `end=`,
@@ -351,7 +358,10 @@ says so.
 - <span style='color:deepskyblue'>DECIDED</span> **SA-P15: a color that changes on an element
   whose own color is `currentColor`** (refused today with A0012). Shown
   to the user on 2026-12-26. DECIDED 2026-12-26 (the user): "yes to
-  all": a key may say "the page's color". Why refused: a key holds a
+  all": a key may say "the page's color".
+  - SHIPPED (2026-12-26): `KeyColor::Current`, in a
+    `TrackKeys::PaintColor` key and as a `Paint::Tracked`'s own color;
+    checked in `a_color_that_an_animation_changes_is_drawn_mixed_in_oklab`. Why refused: a key holds a
   written color, and the page's color is known only when the picture is
   drawn. Claude's proposal: a key may say "the page's color", mixed
   with the `Image`'s `color=` at the frame that draws it, so an icon in

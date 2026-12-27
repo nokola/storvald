@@ -150,11 +150,48 @@ impl PaintId {
     }
 }
 
+/// A color of a paint that tracks change: a written one, or the page's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyColor {
+    Written(Color_Straight_Srgb_4xU8_RGBA),
+    /// The color the page gives the picture, an SVG's `currentColor`:
+    /// an `Image`'s `color=`. Known only when the picture is drawn, so
+    /// an icon in the page's color can go to a written color and back.
+    Current,
+}
+
+impl KeyColor {
+    /// The color itself, where `current` is the page's.
+    pub fn with(self, current: Color_Straight_Srgb_4xU8_RGBA) -> Color_Straight_Srgb_4xU8_RGBA {
+        match self {
+            KeyColor::Written(color) => color,
+            KeyColor::Current => current,
+        }
+    }
+}
+
+/// A paint's color between two keys: `share` of the way from `from` to
+/// `to`. Kept as the two keys, not as one color: a key may be the
+/// page's color, which a pose does not know.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColorMix {
+    pub from: KeyColor,
+    pub to: KeyColor,
+    pub share: f32,
+}
+
+impl ColorMix {
+    /// The color, mixed in Oklab, where `current` is the page's.
+    pub fn with(self, current: Color_Straight_Srgb_4xU8_RGBA) -> Color_Straight_Srgb_4xU8_RGBA {
+        mix_rgba(self.from.with(current), self.to.with(current), self.share)
+    }
+}
+
 /// What the tracks give a paint at a time. `None`: the paint's own, as
 /// its `outlines::Paint::Tracked` holds it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaintPose {
-    pub color: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    pub color: Option<ColorMix>,
     pub opacity: Option<f32>,
 }
 
@@ -536,6 +573,11 @@ pub struct Timing {
     pub repeats: f32,
     pub direction: Direction,
     pub outside: Outside,
+    /// How long after each start the track starts again, runs and all.
+    /// `None`: it starts once. Needed for an animation that another
+    /// one starts each time round (SVG's `begin="0s; c.end"`): between
+    /// its end and its next start it gives nothing, or holds its end.
+    pub starts_again_every: Option<Seconds>,
 }
 
 impl Timing {
@@ -545,7 +587,11 @@ impl Timing {
     /// Returns `None` while the track gives nothing: before its start or
     /// after its end, unless `outside` holds a value there.
     pub fn share_at(&self, time: Seconds) -> Option<f32> {
-        let local: f32 = time.0 - self.delay.0;
+        let since_first_start: f32 = time.0 - self.delay.0;
+        let local: f32 = match self.starts_again_every {
+            Some(every) if since_first_start >= 0.0 && every.0 > 0.0 => since_first_start % every.0,
+            _ => since_first_start,
+        };
         let length: f32 = self.length.0.max(0.0);
         let repeats: f32 = self.repeats.max(0.0);
         let whole: f32 = if repeats.is_infinite() { f32::INFINITY } else { length * repeats };
@@ -578,7 +624,7 @@ impl Timing {
 
     /// When the track ends, or `None` for one that never does.
     pub fn end(&self) -> Option<Seconds> {
-        if self.repeats.is_infinite() {
+        if self.repeats.is_infinite() || self.starts_again_every.is_some() {
             return None;
         }
         Some(Seconds(self.delay.0 + self.length.0.max(0.0) * self.repeats.max(0.0)))
@@ -621,7 +667,7 @@ pub enum TrackKeys {
     /// A paint's color, in place of its own. Two keys mix in Oklab, as
     /// every color of gogo does (`color::mix_rgba`), where a browser
     /// mixes the sRGB numbers.
-    PaintColor(PaintId, Vec<Key<Color_Straight_Srgb_4xU8_RGBA>>),
+    PaintColor(PaintId, Vec<Key<KeyColor>>),
     /// A paint's opacity (`fill-opacity`, `stroke-opacity`), in place of
     /// its own.
     PaintOpacity(PaintId, Vec<Key<f32>>),
@@ -725,7 +771,7 @@ impl Motion {
                     if pose.paints.len() <= paint_id.index() {
                         pose.paints.resize(paint_id.index() + 1, PaintPose::default());
                     }
-                    pose.paints[paint_id.index()].color = Some(mix_rgba(from.value, to.value, between));
+                    pose.paints[paint_id.index()].color = Some(ColorMix { from: from.value, to: to.value, share: between });
                 }
                 TrackKeys::FillPoints(FillId(id), keys) | TrackKeys::StrokePoints(StrokeId(id), keys) => {
                     let Some((from, to, between)) = keys_around(keys, share) else { continue };
@@ -782,7 +828,10 @@ impl Motion {
                 None => {
                     from = from.max(timing.delay.0);
                     let is_there_and_back: bool = matches!(timing.direction, Direction::ThereAndBack | Direction::BackAndThere);
-                    let run_ms: f32 = timing.length.0 * 1000.0 * if is_there_and_back { 2.0 } else { 1.0 };
+                    let run_ms: f32 = match timing.starts_again_every {
+                        Some(every) => every.0 * 1000.0,
+                        None => timing.length.0 * 1000.0 * if is_there_and_back { 2.0 } else { 1.0 },
+                    };
                     if run_ms < 1.0 || (run_ms - run_ms.round()).abs() > 1e-2 {
                         return None;
                     }
@@ -821,7 +870,18 @@ mod tests {
     }
 
     fn timing(length: f32, delay: f32, repeats: f32, direction: Direction, outside: Outside) -> Timing {
-        Timing { length: Seconds(length), delay: Seconds(delay), repeats, direction, outside }
+        Timing { length: Seconds(length), delay: Seconds(delay), repeats, direction, outside, starts_again_every: None }
+    }
+
+    #[test]
+    fn a_track_that_starts_again_gives_nothing_between_its_end_and_its_next_start() {
+        let ring = Timing { starts_again_every: Some(Seconds(3.0)), ..timing(1.0, 0.5, 1.0, Direction::Forward, Outside::Rest) };
+        assert_eq!([0.25, 0.75, 1.75, 3.75, 6.5].map(|at| ring.share_at(Seconds(at))), [None, Some(0.25), None, Some(0.25), Some(0.0)]);
+        let holds = Timing { outside: Outside::HoldEnd, ..ring };
+        assert_eq!([1.75, 3.4, 3.75].map(|at| holds.share_at(Seconds(at))), [Some(1.0), Some(1.0), Some(0.25)], "its end holds up to the next start");
+        assert_eq!(ring.end(), None);
+        let motion = Motion { parts: vec![part("a")], tracks: vec![MotionTrack { timing: ring, keys: TrackKeys::PartOpacity(PartId(0), Vec::new()) }] };
+        assert_eq!(motion.loops(), Some((Seconds(0.5), Seconds(3.0))), "the picture shows the same again each time round");
     }
 
     #[test]
@@ -961,13 +1021,14 @@ mod tests {
         let motion = Motion {
             parts: Vec::new(),
             tracks: vec![
-                MotionTrack { timing: timing(2.0, 0.0, 1.0, Direction::Forward, Outside::Rest), keys: TrackKeys::PaintColor(PaintId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: red }, Key { at: 1.0, easing: KeyEasing::Linear, value: blue }]) },
+                MotionTrack { timing: timing(2.0, 0.0, 1.0, Direction::Forward, Outside::Rest), keys: TrackKeys::PaintColor(PaintId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: KeyColor::Written(red) }, Key { at: 1.0, easing: KeyEasing::Linear, value: KeyColor::Current }]) },
                 MotionTrack { timing: timing(2.0, 0.0, 1.0, Direction::Forward, Outside::Rest), keys: TrackKeys::PaintOpacity(PaintId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 1.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 0.0 }]) },
             ],
         };
         let mut pose = Pose::default();
         motion.pose_at(Seconds(1.0), &mut pose);
-        assert_eq!(pose.paint(PaintId(1)), PaintPose { color: Some(mix_rgba(red, blue, 0.5)), opacity: Some(0.5) });
+        assert_eq!(pose.paint(PaintId(1)), PaintPose { color: Some(ColorMix { from: KeyColor::Written(red), to: KeyColor::Current, share: 0.5 }), opacity: Some(0.5) });
+        assert_eq!(pose.paint(PaintId(1)).color.map(|mix| mix.with(blue)), Some(mix_rgba(red, blue, 0.5)), "the page's color is given where the picture is drawn");
         assert_ne!(mix_rgba(red, blue, 0.5), Color_Straight_Srgb_4xU8_RGBA([128, 0, 128, 255]), "not the middle of the sRGB numbers");
         assert_eq!(pose.paint(PaintId(0)), PaintPose::default(), "a paint no track names keeps its own");
         motion.pose_at(Seconds(3.0), &mut pose);

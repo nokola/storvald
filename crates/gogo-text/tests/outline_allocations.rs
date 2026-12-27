@@ -71,7 +71,7 @@ fn disc(x: f32, y: f32, r: f32) -> Shape {
 /// that fades, and a line that keeps its width. With `has_moving_dashes`
 /// the line has dashes that a track moves.
 fn spinner(has_moving_dashes: bool) -> Vec<u8> {
-    let forever = |length: f32| Timing { length: Seconds(length), delay: Seconds(0.0), repeats: f32::INFINITY, direction: Direction::ThereAndBack, outside: Outside::Rest };
+    let forever = |length: f32| Timing { length: Seconds(length), delay: Seconds(0.0), repeats: f32::INFINITY, direction: Direction::ThereAndBack, outside: Outside::Rest, starts_again_every: None };
     let part = |origin: [f32; 2]| Part { id: String::new(), to_parent: Affine::IDENTITY, origin, rest_transform: Affine::IDENTITY, rest_opacity: 1.0 };
     let turn = MotionTrack {
         timing: forever(1.3),

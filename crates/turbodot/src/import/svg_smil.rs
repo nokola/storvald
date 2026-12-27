@@ -8,21 +8,23 @@
 //! run is (`dur`), when it starts (`begin`), how often it runs
 //! (`repeatCount`), and whether its end stays (`fill="freeze"`).
 //!
+//! A start tied to another animation (`begin="a.end+1s"`) is worked
+//! out to a time (`runs_of`). A start on an event (`begin="click"`) is
+//! the start of the picture's clock, when every animation of the file
+//! waits for that one event: the page plays such a picture.
+//!
 //! What is not read, each refused with a code and the element's line:
-//! a start on an event (`begin="click"`), `repeatDur`, `by`,
-//! `accumulate="sum"`, `calcMode="paced"` with more than two values,
-//! two elements that move one element's transform (A0011); an
-//! attribute other than `opacity`, `stroke-dashoffset` and `transform`
-//! (A0013).
+//! a file where some animations wait for an event and others do not,
+//! `by`, `accumulate="sum"`, `calcMode="paced"` with more than two
+//! values, an `additive="sum"` next to another animation of the same
+//! transform (A0011); a property the import does not move (A0013).
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::motion::{Direction, Key, KeyEasing, Outside, Seconds, StepPlace, Timing, TransformStep};
+use gogo_ui::outlines::motion::{Direction, Key, KeyColor, KeyEasing, Outside, Seconds, StepPlace, Timing, TransformStep};
 
 use usvg::tiny_skia_path::{self, PathSegment};
 
-use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
-
-use super::svg_motion::{Painted, PlannedKeys, PlannedTrack, SHAPE_NAMES, color, own_color_is_not_written, share, units};
+use super::svg_motion::{Painted, PlannedKeys, PlannedTrack, SHAPE_NAMES, key_color, own_color_is_not_written, share, units};
 
 /// The tags of the elements this module reads.
 pub(super) const TAGS: [&str; 4] = ["animate", "animateTransform", "set", "animateMotion"];
@@ -34,24 +36,320 @@ pub(super) struct Own<'a> {
     pub opacity: f32,
     pub dash_offset: f32,
     /// The element's own `fill`, `stroke` and `color`, in the order of
-    /// `Painted::ALL`. `None`: no written color.
-    pub colors: [Option<Color_Straight_Srgb_4xU8_RGBA>; 3],
+    /// `Painted::ALL`. `None`: a gradient.
+    pub colors: [Option<KeyColor>; 3],
     /// Its own `fill-opacity` and `stroke-opacity`, in that order too.
     pub paint_opacities: [f32; 3],
 }
 
-/// An animation element of an SVG, with the element it changes.
+/// An animation element of an SVG, with the element it changes and
+/// when it runs.
 pub(super) struct Element<'a, 'input> {
     pub target: roxmltree::NodeId,
     pub node: roxmltree::Node<'a, 'input>,
+    pub runs: Runs,
+}
+
+/// When an animation element runs: what its `begin`, `dur`,
+/// `repeatCount`, `repeatDur`, `end` and `fill` come to once every
+/// start tied to another animation is a time.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Runs {
+    /// Each time it starts, and how long it then goes on, in seconds
+    /// (`f32::INFINITY`: without end). Empty: it never starts.
+    pub starts: Vec<(f32, f32)>,
+    /// One run through its values. `None`: it has no `dur`.
+    pub length: Option<f32>,
+    pub outside: Outside,
+    /// How long after each start it starts again: the time round a ring
+    /// of animations that start each other (`begin="0s; c.end"`).
+    pub starts_again_every: Option<f32>,
+}
+
+/// The one event that starts a file's animations, with the line of the
+/// first element that waits for it.
+///
+/// Needed because the time of a click is not in the file: the page
+/// starts such a picture (`on:tap=play(…)`), and the event is where
+/// the picture's clock starts.
+pub(super) struct EventStart {
+    pub name: String,
+    pub line: u32,
+}
+
+/// One way an animation element may start or end, as `begin` and `end`
+/// write it.
+#[derive(Clone, Debug, PartialEq)]
+enum Start {
+    /// A time on the picture's clock.
+    At(f32),
+    /// `after` seconds after another animation starts, or after it ends
+    /// (`a.end+1s`), or after it has run `runs` times (`a.repeat(2)`).
+    With { id: String, is_end: bool, runs: f32, after: f32 },
+    /// `after` seconds after an event (`click`, `btn.mouseover+1s`), or
+    /// when a script says (`indefinite`).
+    Event { name: String, after: f32 },
+}
+
+/// The ways one `begin` or `end` lists, split at `;`.
+///
+/// Returns `None` when one of them is nothing the import reads.
+fn starts_of(written: &str) -> Option<Vec<Start>> {
+    written
+        .split(';')
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .map(|term| {
+            if let Some(at) = clock(term) {
+                return Some(Start::At(at));
+            }
+            // A time after the last `+` or `-`: `a.end+1s`, `click-0.5s`.
+            let (head, after): (&str, f32) = match term.char_indices().skip(1).filter(|(_, c)| matches!(c, '+' | '-')).last() {
+                Some((at, sign)) => match clock(&term[at + 1..]) {
+                    Some(after) => (term[..at].trim(), if sign == '-' { -after } else { after }),
+                    None => (term, 0.0),
+                },
+                None => (term, 0.0),
+            };
+            if let Some(id) = head.strip_suffix(".begin") {
+                return Some(Start::With { id: id.to_string(), is_end: false, runs: 0.0, after });
+            }
+            if let Some(id) = head.strip_suffix(".end") {
+                return Some(Start::With { id: id.to_string(), is_end: true, runs: 0.0, after });
+            }
+            if let Some((id, count)) = head.split_once(".repeat(") {
+                let runs: f32 = count.strip_suffix(')')?.trim().parse::<f32>().ok()?;
+                return Some(Start::With { id: id.to_string(), is_end: false, runs, after });
+            }
+            head.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '(' | ')')).then(|| Start::Event { name: head.to_string(), after })
+        })
+        .collect()
+}
+
+/// What one animation element says of its own time, before the starts
+/// tied to other animations are worked out.
+struct Timed<'a> {
+    id: Option<&'a str>,
+    line: u32,
+    begins: Vec<Start>,
+    ends: Vec<Start>,
+    length: Option<f32>,
+    /// How long it goes on after a start with nothing to cut it short.
+    lasts: f32,
+    outside: Outside,
+}
+
+/// Reads the time words of one animation element.
+fn timed<'a>(element: roxmltree::Node<'a, '_>, line: u32) -> Result<Timed<'a>, Diagnostic> {
+    let tag: &str = element.tag_name().name();
+    let refused = |why: String| Diagnostic::error("A0011", line, why);
+    for (name, value) in [("by", None), ("accumulate", Some("none")), ("min", None), ("max", None), ("restart", Some("always"))] {
+        if let Some(written) = element.attribute(name)
+            && Some(written) != value
+        {
+            return Err(refused(format!("`{name}=\"{written}\"` on `<{tag}>`: the import does not read it")));
+        }
+    }
+    let list = |name: &str| -> Result<Option<Vec<Start>>, Diagnostic> {
+        let Some(written) = element.attribute(name) else { return Ok(None) };
+        starts_of(written).map(Some).ok_or_else(|| refused(format!("`{name}=\"{written}\"` on `<{tag}>`: the import reads times (`0.5s`), other animations (`a.end+1s`, `a.begin`, `a.repeat(2)`) and one event (`click`)")))
+    };
+    let length: Option<f32> = match element.attribute("dur") {
+        None | Some("indefinite") => None,
+        Some(written) => Some(clock(written).filter(|seconds| *seconds > 0.0).ok_or_else(|| refused(format!("`dur=\"{written}\"` on `<{tag}>`: the import reads a time above zero, such as `2s`")))?),
+    };
+    let repeats: Option<f32> = match element.attribute("repeatCount") {
+        None => None,
+        Some("indefinite") => Some(f32::INFINITY),
+        Some(written) => Some(written.trim().parse::<f32>().ok().filter(|count| *count > 0.0).ok_or_else(|| refused(format!("`repeatCount=\"{written}\"` on `<{tag}>`: the import reads a number above zero or `indefinite`")))?),
+    };
+    let repeats_for: Option<f32> = match element.attribute("repeatDur") {
+        None => None,
+        Some("indefinite") => Some(f32::INFINITY),
+        Some(written) => Some(clock(written).filter(|seconds| *seconds > 0.0).ok_or_else(|| refused(format!("`repeatDur=\"{written}\"` on `<{tag}>`: the import reads a time above zero or `indefinite`")))?),
+    };
+    // As SMIL: the shorter of the two when both are written, one run
+    // when neither is. With no `dur` a run has no end of its own.
+    let lasts: f32 = match (length, repeats, repeats_for) {
+        (None, _, for_time) => for_time.unwrap_or(f32::INFINITY),
+        (Some(length), None, None) => length,
+        (Some(length), repeats, for_time) => repeats.map_or(f32::INFINITY, |count| length * count).min(for_time.unwrap_or(f32::INFINITY)),
+    };
+    let outside: Outside = match element.attribute("fill") {
+        None | Some("remove") => Outside::Rest,
+        Some("freeze") => Outside::HoldEnd,
+        Some(written) => return Err(refused(format!("`fill=\"{written}\"` on `<{tag}>`: the import reads `freeze` and `remove`"))),
+    };
+    let ends: Vec<Start> = list("end")?.unwrap_or_default();
+    if ends.iter().any(|end| matches!(end, Start::Event { .. })) {
+        return Err(refused(format!("`end=\"{}\"` on `<{tag}>`: the import reads an end at a time or with another animation, not on an event", element.attribute("end").unwrap_or(""))));
+    }
+    Ok(Timed { id: element.attribute("id"), line, begins: list("begin")?.unwrap_or_else(|| vec![Start::At(0.0)]), ends, length, lasts, outside })
+}
+
+/// The times a list of starts comes to, with the starts of each
+/// animation of `timed` as far as they are known (`known`). A start
+/// with an animation that is not known, or that never ends, is left
+/// out.
+fn times_of(starts: &[Start], timed: &[Timed], known: &[Option<Vec<f32>>]) -> Vec<f32> {
+    let mut times: Vec<f32> = Vec::new();
+    for start in starts {
+        match start {
+            Start::At(at) => times.push(*at),
+            // Read once the file's one event is the clock's start.
+            Start::Event { after, .. } => times.push(*after),
+            Start::With { id, is_end, runs, after } => {
+                let Some(other) = timed.iter().position(|other| other.id == Some(id.as_str())) else { continue };
+                let Some(other_starts) = &known[other] else { continue };
+                let since_start: f32 = if *is_end { timed[other].lasts } else { runs * timed[other].length.unwrap_or(0.0) };
+                times.extend(other_starts.iter().map(|at| at + since_start + after).filter(|at| at.is_finite()));
+            }
+        }
+    }
+    times.sort_by(f32::total_cmp);
+    times.dedup();
+    times
+}
+
+/// Works out when each animation element starts.
+///
+/// A start tied to another animation waits for that one's starts. A
+/// ring (`a` starts at `0s; c.end`, `b` at `a.end`, `c` at `b.end`) is
+/// walked once round with the start that closes it left out; that
+/// start then says how long once round takes, and every animation the
+/// ring starts runs again each time round.
+fn runs_of(timed: &[Timed]) -> Result<Vec<Runs>, Diagnostic> {
+    let other_of = |start: &Start| -> Option<usize> {
+        let Start::With { id, .. } = start else { return None };
+        timed.iter().position(|other| other.id == Some(id.as_str()))
+    };
+    // When `start` comes, with each animation's first start in `first`.
+    let time_of = |start: &Start, first: &[f32]| -> f32 {
+        match start {
+            Start::At(at) | Start::Event { after: at, .. } => *at,
+            Start::With { is_end, runs, after, .. } => match other_of(start) {
+                Some(other) => first[other] + if *is_end { timed[other].lasts } else { runs * timed[other].length.unwrap_or(0.0) } + after,
+                None => f32::INFINITY,
+            },
+        }
+    };
+    // The first start of each: the earliest any of its starts comes,
+    // found by going over them until none comes earlier.
+    let mut first: Vec<f32> = vec![f32::INFINITY; timed.len()];
+    for _ in 0..=timed.len() {
+        for at in 0..timed.len() {
+            let earliest: f32 = timed[at].begins.iter().map(|start| time_of(start, &first)).fold(first[at], f32::min);
+            first[at] = earliest;
+        }
+    }
+    // Whether `at` starts, directly or through others, with `with`.
+    fn is_started_by(at: usize, with: usize, timed: &[Timed], seen: &mut Vec<usize>) -> bool {
+        if seen.contains(&at) {
+            return false;
+        }
+        seen.push(at);
+        timed[at].begins.iter().any(|start| {
+            let Start::With { id, .. } = start else { return false };
+            timed.iter().position(|other| other.id == Some(id.as_str())).is_some_and(|other| other == with || is_started_by(other, with, timed, seen))
+        })
+    }
+    // A start that closes a ring: one with an animation that this one
+    // itself starts, coming after this one's first start.
+    let mut closing: Vec<(usize, Start)> = Vec::new();
+    for (at, one) in timed.iter().enumerate() {
+        for start in &one.begins {
+            let Some(other) = other_of(start) else { continue };
+            if (other == at || is_started_by(other, at, timed, &mut Vec::new())) && time_of(start, &first) > first[at] {
+                closing.push((at, start.clone()));
+            }
+        }
+    }
+    // Every start of each, with the closing ones left out: those an
+    // animation is known by come first.
+    fn starts_at(at: usize, timed: &[Timed], state: &mut [u8], known: &mut [Option<Vec<f32>>], closing: &[(usize, Start)]) {
+        // 0: not looked at, 1: being worked out, 2: known.
+        state[at] = 1;
+        let mut open: Vec<Start> = Vec::new();
+        for start in timed[at].begins.iter().filter(|start| !closing.iter().any(|(of, closes)| *of == at && closes == *start)) {
+            if let Start::With { id, .. } = start
+                && let Some(other) = timed.iter().position(|other| other.id == Some(id.as_str()))
+            {
+                match state[other] {
+                    0 => starts_at(other, timed, state, known, closing),
+                    // Two that only start each other never start.
+                    1 => continue,
+                    _ => {}
+                }
+            }
+            open.push(start.clone());
+        }
+        known[at] = Some(times_of(&open, timed, known));
+        state[at] = 2;
+    }
+    let mut state: Vec<u8> = vec![0; timed.len()];
+    let mut known: Vec<Option<Vec<f32>>> = vec![None; timed.len()];
+    for at in 0..timed.len() {
+        if state[at] == 0 {
+            starts_at(at, timed, &mut state, &mut known, &closing);
+        }
+    }
+    // How long once round each ring takes: from the first start of the
+    // animation a closing start is written on to when that start comes.
+    let mut every: Vec<Option<f32>> = vec![None; timed.len()];
+    for (at, start) in &closing {
+        let (Some(first), Some(again)) = (known[*at].as_ref().and_then(|starts| starts.first().copied()), times_of(std::slice::from_ref(start), timed, &known).first().copied()) else { continue };
+        if again - first <= 0.0 {
+            return Err(Diagnostic::error("A0011", timed[*at].line, "a `begin` that starts its own animation again at once: the animations that start each other take no time"));
+        }
+        every[*at] = Some(again - first);
+    }
+    // What a ring starts runs again each time round too.
+    loop {
+        let mut has_changed: bool = false;
+        for at in 0..timed.len() {
+            for start in &timed[at].begins {
+                if let Start::With { id, .. } = start
+                    && let Some(other) = timed.iter().position(|other| other.id == Some(id.as_str()))
+                    && every[at].is_none()
+                    && every[other].is_some()
+                {
+                    every[at] = every[other];
+                    has_changed = true;
+                }
+            }
+        }
+        if !has_changed {
+            break;
+        }
+    }
+    let mut all: Vec<Runs> = Vec::with_capacity(timed.len());
+    for (at, one) in timed.iter().enumerate() {
+        let ends: Vec<f32> = times_of(&one.ends, timed, &known);
+        // An `end` cuts the run it falls in; a start again does too.
+        let starts: Vec<(f32, f32)> = known[at]
+            .iter()
+            .flatten()
+            .map(|start| {
+                let cut: f32 = ends.iter().copied().find(|end| end > start).map_or(f32::INFINITY, |end| end - start);
+                (*start, one.lasts.min(cut).min(every[at].unwrap_or(f32::INFINITY)))
+            })
+            .collect();
+        all.push(Runs { starts, length: one.length, outside: one.outside, starts_again_every: every[at] });
+    }
+    Ok(all)
 }
 
 /// The animation elements of `document`, in the order of the file, each
-/// with the element it changes: the one it names with `href`, or else
-/// the one it is written in. One that names an id the file does not
-/// have is left out: it changes nothing.
-pub(super) fn elements<'a, 'input>(document: &'a roxmltree::Document<'input>) -> Vec<Element<'a, 'input>> {
-    let mut found: Vec<Element<'a, 'input>> = Vec::new();
+/// with the element it changes (the one it names with `href`, or else
+/// the one it is written in) and when it runs. One that names an id the
+/// file does not have is left out: it changes nothing.
+///
+/// With them, the event the file's animations wait for, when they do.
+/// Refused: a file where some wait for an event and others start by
+/// themselves, or that waits for two events.
+pub(super) fn elements<'a, 'input>(document: &'a roxmltree::Document<'input>) -> Result<(Vec<Element<'a, 'input>>, Option<EventStart>), Diagnostic> {
+    let mut found: Vec<(roxmltree::NodeId, roxmltree::Node<'a, 'input>)> = Vec::new();
+    let mut all_timed: Vec<Timed> = Vec::new();
     for node in document.descendants().filter(|n| n.is_element() && TAGS.contains(&n.tag_name().name())) {
         let named: Option<&str> = node.attributes().find(|a| a.name() == "href").map(|a| a.value());
         let target: Option<roxmltree::Node> = match named {
@@ -59,10 +357,28 @@ pub(super) fn elements<'a, 'input>(document: &'a roxmltree::Document<'input>) ->
             None => node.parent().filter(|parent| parent.is_element()),
         };
         if let Some(target) = target {
-            found.push(Element { target: target.id(), node });
+            found.push((target.id(), node));
+            all_timed.push(timed(node, document.text_pos_at(node.range().start).row)?);
         }
     }
-    found
+    let mut event: Option<EventStart> = None;
+    for one in &all_timed {
+        for start in &one.begins {
+            let Start::Event { name, .. } = start else { continue };
+            match &event {
+                Some(first) if first.name != *name => return Err(Diagnostic::error("A0011", one.line, format!("animations that wait for `{}` and for `{name}`: the import gives a file one start, which the page plays — make every animation wait for the same event", first.name))),
+                Some(_) => {}
+                None => event = Some(EventStart { name: name.clone(), line: one.line }),
+            }
+        }
+    }
+    if let Some(event) = &event
+        && let Some(by_itself) = all_timed.iter().find(|one| one.begins.iter().any(|start| matches!(start, Start::At(_))))
+    {
+        return Err(Diagnostic::error("A0011", by_itself.line, format!("an animation that starts by itself in a file where another waits for `{}` (line {}): the import gives a file one start, which the page plays (`on:tap=play(…)`) — make every animation wait for `{}`, or none", event.name, event.line, event.name)));
+    }
+    let runs: Vec<Runs> = runs_of(&all_timed)?;
+    Ok((found.into_iter().zip(runs).map(|((target, node), runs)| Element { target, node, runs }).collect(), event))
 }
 
 /// The tracks that those of `elements` which change `node` give it.
@@ -70,13 +386,51 @@ pub(super) fn elements<'a, 'input>(document: &'a roxmltree::Document<'input>) ->
 /// Returns them in the order of the file, or why one is not read.
 pub(super) fn tracks_of(node: roxmltree::Node, elements: &[Element<'_, '_>], document: &roxmltree::Document, own: &Own<'_>) -> Result<Vec<PlannedTrack>, Diagnostic> {
     let mut tracks: Vec<PlannedTrack> = Vec::new();
-    for element in elements.iter().filter(|element| element.target == node.id()).map(|element| element.node) {
-        let line: u32 = document.text_pos_at(element.range().start).row;
-        if let Some(track) = track_of(element, document, own, line)? {
-            if matches!(track.keys, PlannedKeys::Transform(_)) && tracks.iter().any(|t| matches!(t.keys, PlannedKeys::Transform(_))) {
-                return Err(Diagnostic::error("A0011", line, "a second `<animateTransform>` or `<animateMotion>` on one element: the import reads one — put the other on a `<g>` around the element"));
+    // Two that move the element's transform one after the other are two
+    // tracks, of which the later one stands while both give a value.
+    // One that adds to the element's own would have to add to the other
+    // too.
+    let mut transforms: usize = 0;
+    let mut has_added: Option<u32> = None;
+    for element in elements.iter().filter(|element| element.target == node.id()) {
+        let line: u32 = document.text_pos_at(element.node.range().start).row;
+        let made: Vec<PlannedTrack> = tracks_of_element(element.node, document, own, &element.runs, line)?;
+        if made.iter().any(|track| matches!(track.keys, PlannedKeys::Transform(_))) {
+            transforms += 1;
+            if element.node.attribute("additive") == Some("sum") {
+                has_added = Some(line);
             }
-            tracks.push(track);
+        }
+        tracks.extend(made);
+    }
+    if let (Some(line), true) = (has_added, transforms > 1) {
+        return Err(Diagnostic::error("A0011", line, "an `<animateTransform additive=\"sum\">` on an element that another `<animateTransform>` or `<animateMotion>` moves too: the import adds one to what the element has, not to another — put one of the two on a `<g>` around the element"));
+    }
+    Ok(tracks)
+}
+
+/// The tracks one animation element gives its target: one for each
+/// time it starts.
+fn tracks_of_element(element: roxmltree::Node, document: &roxmltree::Document, own: &Own<'_>, runs: &Runs, line: u32) -> Result<Vec<PlannedTrack>, Diagnostic> {
+    let is_set: bool = element.tag_name().name() == "set";
+    let mut tracks: Vec<PlannedTrack> = Vec::new();
+    for (start, lasts) in &runs.starts {
+        let starts_again_every: Option<Seconds> = runs.starts_again_every.map(Seconds);
+        let timing: Timing = match (runs.length, is_set) {
+            (Some(length), _) => Timing { length: Seconds(length), delay: Seconds(*start), repeats: lasts / length, direction: Direction::Forward, outside: runs.outside, starts_again_every },
+            // A `<set>` with no `dur` holds its value from its start
+            // for as long as it goes on: one run of that length, or of
+            // any length whose end stays when it goes on for good.
+            (None, true) if lasts.is_finite() => Timing { length: Seconds(*lasts), delay: Seconds(*start), repeats: 1.0, direction: Direction::Forward, outside: runs.outside, starts_again_every },
+            (None, true) => Timing { length: Seconds(1.0), delay: Seconds(*start), repeats: 1.0, direction: Direction::Forward, outside: Outside::HoldEnd, starts_again_every },
+            (None, false) => break,
+        };
+        match &tracks.first() {
+            Some(first) => tracks.push(PlannedTrack { timing, keys: first.keys.clone() }),
+            None => match track_of(element, document, own, timing, line)? {
+                Some(track) => tracks.push(track),
+                None => break,
+            },
         }
     }
     Ok(tracks)
@@ -107,46 +461,15 @@ fn numbers(value: &str) -> Option<Vec<f32>> {
     value.split([' ', ',', '\t', '\n']).filter(|word| !word.is_empty()).map(|word| word.parse::<f32>().ok()).collect()
 }
 
-/// The track one animation element gives its target.
+/// The track one animation element gives its target, played as
+/// `timing` says.
 ///
 /// Returns `None` for an element that changes nothing: one with no
-/// `dur`, or with no value.
-fn track_of(element: roxmltree::Node, document: &roxmltree::Document, own: &Own<'_>, line: u32) -> Result<Option<PlannedTrack>, Diagnostic> {
+/// value.
+fn track_of(element: roxmltree::Node, document: &roxmltree::Document, own: &Own<'_>, timing: Timing, line: u32) -> Result<Option<PlannedTrack>, Diagnostic> {
     let tag: &str = element.tag_name().name();
     let refused = |code: &str, why: String| Diagnostic::error(code, line, why);
     let is_set: bool = tag == "set";
-    for (name, value) in [("repeatDur", None), ("by", None), ("accumulate", Some("none")), ("end", None), ("min", None), ("max", None), ("restart", Some("always"))] {
-        if let Some(written) = element.attribute(name)
-            && Some(written) != value
-        {
-            return Err(refused("A0011", format!("`{name}=\"{written}\"` on `<{tag}>`: the import does not read it")));
-        }
-    }
-    let begin: f32 = match element.attribute("begin") {
-        None => 0.0,
-        Some(written) => clock(written).ok_or_else(|| refused("A0011", format!("`begin=\"{written}\"` on `<{tag}>`: the import reads one time, such as `0.5s`, not an event or a list")))?,
-    };
-    let length: Option<f32> = match element.attribute("dur") {
-        None | Some("indefinite") => None,
-        Some(written) => Some(clock(written).filter(|seconds| *seconds > 0.0).ok_or_else(|| refused("A0011", format!("`dur=\"{written}\"` on `<{tag}>`: the import reads a time above zero, such as `2s`")))?),
-    };
-    let repeats: f32 = match element.attribute("repeatCount") {
-        None => 1.0,
-        Some("indefinite") => f32::INFINITY,
-        Some(written) => written.trim().parse::<f32>().ok().filter(|count| *count > 0.0).ok_or_else(|| refused("A0011", format!("`repeatCount=\"{written}\"` on `<{tag}>`: the import reads a number above zero or `indefinite`")))?,
-    };
-    let outside: Outside = match element.attribute("fill") {
-        None | Some("remove") => Outside::Rest,
-        Some("freeze") => Outside::HoldEnd,
-        Some(written) => return Err(refused("A0011", format!("`fill=\"{written}\"` on `<{tag}>`: the import reads `freeze` and `remove`"))),
-    };
-    let timing: Timing = match (length, is_set) {
-        (Some(length), _) => Timing { length: Seconds(length), delay: Seconds(begin), repeats, direction: Direction::Forward, outside },
-        // A `<set>` with no `dur` holds its value from its start for
-        // good: one run of any length whose end stays.
-        (None, true) => Timing { length: Seconds(1.0), delay: Seconds(begin), repeats: 1.0, direction: Direction::Forward, outside: Outside::HoldEnd },
-        (None, false) => return Ok(None),
-    };
     if tag == "animateMotion" {
         return motion_track(element, document, own, timing, line);
     }
@@ -265,7 +588,7 @@ fn track_of(element: roxmltree::Node, document: &roxmltree::Document, own: &Own<
         }
         "fill" | "stroke" | "color" => {
             let of: usize = Painted::ALL.iter().position(|painted| painted.color_name() == attribute).unwrap_or(0);
-            let mut values: Vec<Color_Straight_Srgb_4xU8_RGBA> = written.iter().map(|value| color(value).ok_or_else(|| refused("A0011", format!("`{value}` for `{attribute}` on `<{tag}>`: the import mixes a color written as `#hex`, `rgb(…)`, `hsl(…)` or a name")))).collect::<Result<Vec<_>, Diagnostic>>()?;
+            let mut values: Vec<KeyColor> = written.iter().map(|value| key_color(value, own.colors[2]).ok_or_else(|| refused("A0011", format!("`{value}` for `{attribute}` on `<{tag}>`: the import mixes a color written as `#hex`, `rgb(…)`, `hsl(…)` or a name, and `currentColor`")))).collect::<Result<Vec<_>, Diagnostic>>()?;
             let Some(own_color) = own.colors[of] else { return Err(refused("A0011", own_color_is_not_written(attribute))) };
             if starts_from_own {
                 values.insert(0, own_color);

@@ -994,7 +994,7 @@ fn sliding_square() -> Vec<u8> {
         paint: Paint::Current { opacity: 1.0 },
     };
     let slide = MotionTrack {
-        timing: Timing { length: Seconds(2.0), delay: Seconds(0.0), repeats: 1.0, direction: Direction::Forward, outside: Outside::HoldEnd },
+        timing: Timing { length: Seconds(2.0), delay: Seconds(0.0), repeats: 1.0, direction: Direction::Forward, outside: Outside::HoldEnd, starts_again_every: None },
         keys: TrackKeys::PartTransform(PartId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(0.0, 0.0)] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(30.0, 0.0)] }]),
     };
     let part = Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0 };

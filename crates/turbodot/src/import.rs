@@ -21,7 +21,7 @@ mod svg_smil;
 use std::io::Read;
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::motion::{Affine, FillId, Key, Motion, MotionTrack, PaintId, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
+use gogo_ui::outlines::motion::{Affine, FillId, Key, KeyColor, Motion, MotionTrack, PaintId, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
 use gogo_ui::outlines::{Cap, Circle, Command, Fill, Group, Join, LinearGradient, MAX_DASHES, MAX_KEYS, MAX_NESTING, MAX_PAINTS, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Stroke, Verb};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use usvg::tiny_skia_path::{self, PathSegment};
@@ -139,7 +139,10 @@ pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
     paints.pose_at(time, &mut pose);
     for (at, planned) in plan.colors.iter().enumerate() {
         let [r, g, b] = planned.stand_in;
-        let [red, green, blue, alpha] = pose.paint(PaintId(at as u16)).color.unwrap_or(planned.rest).0;
+        // The page's color is black here: what `resvg` draws
+        // `currentColor` as when nothing gives it a color.
+        let black = Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255]);
+        let [red, green, blue, alpha] = pose.paint(PaintId(at as u16)).color.map_or(planned.rest.with(black), |mix| mix.with(black)).0;
         text = text.replacen(&format!(":#{r:02x}{g:02x}{b:02x}"), &format!(":rgba({red},{green},{blue},{})", alpha as f32 / 255.0), 1);
     }
     for (at, planned) in plan.opacities.iter().enumerate() {
@@ -549,7 +552,7 @@ struct Walk<'a, 'input> {
     /// The paints that tracks change, in the order of their `PaintId`:
     /// which of `Plan::colors` and of `Plan::opacities` each takes, and
     /// its own color and opacity. Shapes with the same four share one.
-    tracked_paints: Vec<(Option<usize>, Option<usize>, Color_Straight_Srgb_4xU8_RGBA, u32)>,
+    tracked_paints: Vec<(Option<usize>, Option<usize>, KeyColor, u32)>,
     /// How many fills the picture has so far: the `FillId` of the next.
     fills: usize,
     /// The outline of each copy of a shape whose numbers change, by the
@@ -604,10 +607,11 @@ impl Walk<'_, '_> {
         if color_at.is_none() && opacity_at.is_none() {
             return Ok(None);
         }
-        let color: Color_Straight_Srgb_4xU8_RGBA = match (color_at, paint) {
+        let color: KeyColor = match (color_at, paint) {
             (Some(at), _) => plan.colors[at].rest,
-            (None, usvg::Paint::Color(c)) if Some(*c) != self.current_color => Color_Straight_Srgb_4xU8_RGBA([c.red, c.green, c.blue, 255]),
-            _ => return Err(Diagnostic::error("A0012", line, "an animated `fill-opacity` or `stroke-opacity` on a shape painted with `currentColor` or a gradient: the import changes the opacity of a written color")),
+            (None, usvg::Paint::Color(c)) if Some(*c) == self.current_color => KeyColor::Current,
+            (None, usvg::Paint::Color(c)) => KeyColor::Written(Color_Straight_Srgb_4xU8_RGBA([c.red, c.green, c.blue, 255])),
+            _ => return Err(Diagnostic::error("A0012", line, "an animated `fill-opacity` or `stroke-opacity` on a shape painted with a gradient: the import changes the opacity of a color")),
         };
         let opacity: f32 = opacity_at.map_or(opacity, |at| plan.opacities[at].rest).clamp(0.0, 1.0);
         let wanted = (color_at, opacity_at, color, opacity.to_bits());

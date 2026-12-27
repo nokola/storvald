@@ -236,7 +236,9 @@ What the import reads:
   in its `style` or in a rule for a tag, `.class` or `#id`.
 - `@keyframes` that change `fill`, `stroke`, `color`, `fill-opacity`
   and `stroke-opacity`. Two colors mix in Oklab, as every color of gogo
-  does: halfway from red to blue is not a browser's purple.
+  does: halfway from red to blue is not a browser's purple. An element
+  in `currentColor` goes from the `Image`'s `color=` to a written color
+  and back.
 - `@keyframes` that change a shape's own numbers: `d` (two shapes made
   of the same commands), `r`, `cx`, `cy`, `rx`, `ry`, `x`, `y`,
   `width`, `height`, and of its line `stroke-width` and
@@ -247,14 +249,18 @@ What the import reads:
 - SVG's own animation elements: `<animateTransform>`, `<animate>` and
   `<set>` for `opacity`, `stroke-dashoffset`, the colors, their
   opacities and a shape's numbers, and `<animateMotion>` along a path,
-  with `rotate="auto"`.
+  with `rotate="auto"`. They may start each other (`begin="a.end"`),
+  also in a ring that runs again and again.
+- Animations that all wait for one event (`begin="click"`): the page
+  starts such a picture, with `on:tap=play(…)` on what is tapped.
 - `transform-origin`, and `transform-box: fill-box`.
 - `vector-effect="non-scaling-stroke"` on a line in an element that
   moves: the line is as wide however the element grows.
 - `currentColor`: the Image's `color=`.
 
 What it refuses, each with a code, the file and the line: a word of
-SVG's own animation elements it does not read, such as `begin="click"`
+SVG's own animation elements it does not read, such as `by`, or a file
+where one animation waits for a click and another starts by itself
 (A0011), a CSS value it does not read (A0012), an animation that changes
 another property, such as `filter` (A0013), a name with no
 `@keyframes` (A0014), and an animation on the `<svg>` itself or inside

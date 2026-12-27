@@ -442,6 +442,16 @@ fn a_color_that_an_animation_changes_is_drawn_mixed_in_oklab() {
     assert_eq!(pixel_drawn(&animate, Some(2.0), 4, 4), blue);
     let set: String = picture("", r##"<rect width="8" height="8" fill="#f00"><set attributeName="fill" to="#00f" begin="0.5s"/></rect>"##);
     assert_eq!([pixel_drawn(&set, Some(0.25), 4, 4), pixel_drawn(&set, Some(0.75), 4, 4)], [red, blue]);
+    // An element in the page's color: it goes to a written color and
+    // back, and shows the page's color where nothing plays.
+    let pulse: String = picture("@keyframes c{50%{fill:#00f}}", r##"<rect width="8" height="8" fill="currentColor" style="animation:c 2s linear"/>"##);
+    let outlines: Outlines = svg_outlines(pulse.as_bytes()).expect("read");
+    let in_color = |color: [u8; 4], seconds: Option<f32>| -> [u8; 4] {
+        let pixels: Vec<u8> = gogo_text::OutlineDrawer::default().pixels(&outlines, 16, 8, gogo_ui::PictureLook { current_color: Some(Rgba(color)), time: seconds.map(Seconds) }).to_vec();
+        [pixels[4 * (4 * 16 + 4)], pixels[4 * (4 * 16 + 4) + 1], pixels[4 * (4 * 16 + 4) + 2], pixels[4 * (4 * 16 + 4) + 3]]
+    };
+    assert_eq!([in_color(red, None), in_color(green, None), in_color(red, Some(1.0)), in_color(green, Some(0.0))], [red, green, blue, green]);
+    assert!(is_near(in_color(red, Some(0.5)), half), "{:?}", in_color(red, Some(0.5)));
 }
 
 /// A shape's own numbers that an animation changes are drawn as the
@@ -495,4 +505,56 @@ fn a_shape_the_import_cannot_mix_is_refused() {
     assert_eq!(refused("\n<path d=\"M0 0H8V8H0Z\"><animate attributeName=\"d\" to=\"M0 0C8 0 8 8 0 8Z\" dur=\"1s\"/></path>"), Some(("A0012".to_string(), 2)));
     assert_eq!(refused("\n<g><animate attributeName=\"stroke-width\" to=\"4\" dur=\"1s\"/><path d=\"M0 0H8\" stroke=\"#000\"/></g>"), Some(("A0012".to_string(), 2)));
     assert_eq!(refused("\n<circle r=\"4\"><animate attributeName=\"width\" to=\"4\" dur=\"1s\"/></circle>"), Some(("A0012".to_string(), 2)));
+}
+
+/// Animation elements that start each other move a square one after
+/// the other: a chain once, a ring again and again, with a wait
+/// between, and cut short by `end` and `repeatDur`.
+///
+/// Red when a start tied to another animation is read as the start of
+/// the clock, when a ring plays once, or when an animation of a ring
+/// that has ended hides the one that runs.
+#[test]
+fn animation_elements_that_start_each_other_run_in_turn() {
+    let moved = |inside: &str, seconds: f32| left_edge_of_square("", inside, seconds);
+    let go = |words: &str, from: u32, to: u32| format!(r#"<animateTransform attributeName="transform" type="translate" from="{from}" to="{to}" dur="1s" {words}/>"#);
+    // One after the other, once: right, then on to the far end.
+    let chain: String = go(r#"id="a" fill="freeze""#, 0, 8) + &go(r#"begin="a.end" fill="freeze""#, 8, 32);
+    assert_eq!([0.5, 1.5, 2.5].map(|at| moved(&chain, at)), [Some(4), Some(20), Some(32)]);
+    // A ring of two: each starts when the other ends, without end.
+    let ring: String = go(r#"id="a" begin="0s; b.end""#, 0, 16) + &go(r#"id="b" begin="a.end""#, 16, 32);
+    assert_eq!([0.5, 1.5, 2.5, 3.5, 20.5, 21.5].map(|at| moved(&ring, at)), [Some(8), Some(24), Some(8), Some(24), Some(8), Some(24)]);
+    // Half a second after the other one starts, and after it ends.
+    let waits: String = go(r#"id="a""#, 0, 8) + &go(r#"begin="a.begin+0.5s""#, 16, 32);
+    assert_eq!([0.25, 1.0, 1.75].map(|at| moved(&waits, at)), [Some(2), Some(24), Some(0)]);
+    let later: String = go(r#"id="a""#, 0, 8) + &go(r#"begin="a.end+0.5s""#, 16, 32);
+    assert_eq!([1.25, 2.0].map(|at| moved(&later, at)), [Some(0), Some(24)]);
+    // After the other has run twice.
+    let counted: String = go(r#"id="a" repeatCount="3""#, 0, 8) + &go(r#"begin="a.repeat(2)""#, 16, 32);
+    assert_eq!([1.5, 2.5].map(|at| moved(&counted, at)), [Some(4), Some(24)]);
+    // Cut short: by a time, by another animation's start, by `repeatDur`.
+    let cut: String = go(r#"repeatCount="indefinite" end="1.5s""#, 0, 16);
+    assert_eq!([1.25, 1.75].map(|at| moved(&cut, at)), [Some(4), Some(0)]);
+    let cut_by: String = go(r#"id="a" begin="2s""#, 32, 32) + &go(r#"repeatCount="indefinite" end="a.begin""#, 0, 16);
+    assert_eq!([1.5, 2.5, 3.5].map(|at| moved(&cut_by, at)), [Some(8), Some(32), Some(0)]);
+    let for_a_time: String = go(r#"repeatDur="1.5s" fill="freeze""#, 0, 16);
+    assert_eq!([1.25, 9.0].map(|at| moved(&for_a_time, at)), [Some(4), Some(8)], "it stops half way through its second run, and stays there");
+}
+
+/// A file whose animations all wait for one event starts with the
+/// picture's clock: the page plays it. A file where some wait and
+/// others start by themselves is refused with a code and a line.
+#[test]
+fn a_start_on_an_event_is_the_start_of_the_pictures_clock() {
+    let moved = |inside: &str, seconds: f32| left_edge_of_square("", inside, seconds);
+    let on_click: &str = r#"<animateTransform id="a" attributeName="transform" type="translate" to="16" dur="1s" begin="click"/><animateTransform attributeName="transform" type="translate" from="16" to="32" dur="1s" begin="a.end"/>"#;
+    assert_eq!([0.5, 1.5].map(|at| moved(on_click, at)), [Some(8), Some(24)]);
+    let a_while_after: &str = r#"<animateTransform attributeName="transform" type="translate" to="16" dur="1s" begin="click+0.5s"/>"#;
+    assert_eq!([0.25, 1.0].map(|at| moved(a_while_after, at)), [Some(0), Some(8)]);
+    let refused = |inside: &str, style: &str| svg_outlines(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 8\" width=\"40\" height=\"8\"><style>{style}</style>\n<rect width=\"8\" height=\"8\">{inside}</rect>\n<circle r=\"2\" class=\"spins\"/></svg>").as_bytes()).err().map(|e| (e.code, e.line));
+    let waits: &str = r#"<animate attributeName="opacity" to="0" dur="1s" begin="click"/>"#;
+    assert_eq!(refused(&format!(r#"{waits}<animate attributeName="opacity" to="0" dur="1s"/>"#), ""), Some(("A0011".to_string(), 2)), "one waits, one starts by itself");
+    assert_eq!(refused(&format!(r#"{waits}<animate attributeName="opacity" to="0" dur="1s" begin="mouseover"/>"#), ""), Some(("A0011".to_string(), 2)), "two events");
+    assert_eq!(refused(waits, "@keyframes k{to{opacity:0}} .spins{animation:k 1s}"), Some(("A0011".to_string(), 3)), "a CSS animation starts by itself");
+    assert_eq!(refused(r#"<animate attributeName="opacity" to="0" dur="1s" end="click"/>"#, ""), Some(("A0011".to_string(), 2)), "an end on an event");
 }
