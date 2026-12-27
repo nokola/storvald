@@ -1,10 +1,10 @@
-# `dock_drag_step` at commit 29c9f2df5d4ef640f9bab92954a7972f2b7ebaa5: instructions by function, 547432 in all.
+# `dock_drag_step` at commit 9ddcf529b1fc7bfec467a30cb1d505a77b2a6ae7: instructions by function, 539681 in all.
 # A function's own code only: what it calls is counted at the called function.
-89740 <gogo_ui::layout::LookCopy>::diff
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
+81970 <gogo_ui::layout::LookCopy>::diff
 57358 <gogo_ui::runtime::Resolved>::override_of_by_id
 54926 <gogo_ui::runtime::Resolved>::prop_as_written
-47910 gogo_ui::runtime::resolve_into
+47914 gogo_ui::runtime::resolve_into
 45525 <gogo_ui::page::Page>::prop_by_id
 28210 gogo_ui::runtime::resolve_into::{closure#47}
 17402 <gogo_ui::draw::DrawCache>::patch
@@ -33,7 +33,7 @@
 309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 288 gogo_ui::input::is_out_of_sight
 278 <gogo_ui::input::Input>::drag_tab
-238 <gogo_ui::runtime::Runtime>::frame_retained
+251 <gogo_ui::runtime::Runtime>::frame_retained
 205 <gogo_ui::layout::LayoutCache>::patch
 204 <gogo_ui::input::Input>::tick
 170 <turbodot::pages::PageUi>::frame
@@ -79,7 +79,7 @@
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 roundf
 37 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_at::{closure#1}>'2
-35 <gogo_ui::runtime::Runtime>::compose_motion
+37 <gogo_ui::runtime::Runtime>::compose_motion
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 34 gogo_ui::zoom::settle
 34 storvald_perf::counts::counted::<storvald_perf::scenarios::dock_drag_step::{closure#0}>::{closure#0}

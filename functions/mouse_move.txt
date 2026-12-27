@@ -1,7 +1,7 @@
-# `mouse_move` at commit 29c9f2df5d4ef640f9bab92954a7972f2b7ebaa5: instructions by function, 117628 in all.
+# `mouse_move` at commit 9ddcf529b1fc7bfec467a30cb1d505a77b2a6ae7: instructions by function, 117691 in all.
 # A function's own code only: what it calls is counted at the called function.
-16771 gogo_ui::runtime::resolve_into
-15735 gogo_ui::draw::walk'2
+16775 gogo_ui::runtime::resolve_into
+15742 gogo_ui::draw::walk'2
 15133 <gogo_ui::page::Page>::kind_default::{closure#0}
 11504 <gogo_ui::runtime::Resolved>::prop_as_written
 9858 <gogo_ui::page::Page>::prop_by_id
@@ -19,10 +19,10 @@
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
-713 gogo_ui::draw::walk
-645 <gogo_ui::input::Input>::apply_hover
+714 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
+446 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 374 gogo_ui::draw::own_opacity
 366 gogo_ui::runtime::find_rule
@@ -34,9 +34,10 @@
 277 gogo_ui::runtime::kind_visual_default
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
+241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
+239 <gogo_ui::runtime::Runtime>::frame_retained
 227 <gogo_ui::input::Input>::tick
-226 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
 218 gogo_ui::scroll_bar::bars_of
 210 gogo_ui::runtime::shown_for_key
@@ -59,8 +60,8 @@
 122 <gogo_ui::runtime::Runtime>::resolve_retained
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-118 <gogo_ui::layout::LookCopy>::diff
 118 <gogo_ui::runtime::Resolved>::kind_default_of
+116 <gogo_ui::layout::LookCopy>::diff
 115 gogo_ui::input::event_action
 104 <gogo_ui::layout::LookCopy>::follow
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
@@ -75,9 +76,9 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
-69 <gogo_ui::runtime::Runtime>::compose_motion
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
+67 <gogo_ui::runtime::Runtime>::compose_motion
 66 gogo_ui::draw::hit_reaching
 64 <gogo_ui::runtime::Resolved>::num_by_id
 62 <turbodot::pages::PageStack>::next_settled_arrangements
