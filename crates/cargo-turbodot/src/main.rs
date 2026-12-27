@@ -18,6 +18,7 @@
 //! cargo turbodot android install --variant dev [--apk <file>] [--serial <id>] [--no-start]
 //! cargo turbodot icons [-p <package>] [--manifest-path <path>]
 //! cargo turbodot assets why <file>
+//! cargo turbodot assets motion <file>
 //! cargo turbodot release-key <file>
 //! cargo turbodot release --key <file> --build <n> --out <folder> <program>...
 //! ```
@@ -28,6 +29,7 @@
 //!
 //! `assets why` prints each import setting of a file of a program's
 //! `assets/` folder, with the `assets.toml` line it comes from.
+//! `assets motion` prints what moves in an SVG, as the import reads it.
 //!
 //! `release` makes the folder to upload (`release.rs`), signed with the key
 //! that `release-key` made.
@@ -55,6 +57,7 @@ Usage:
   cargo turbodot android install --variant <name> [install options]
   cargo turbodot icons [-p <name>] [--manifest-path <path>]
   cargo turbodot assets why <file>
+  cargo turbodot assets motion <file>
   cargo turbodot release-key <file>
   cargo turbodot release --key <file> --build <n> --out <folder> <program>...
 
@@ -70,6 +73,9 @@ Usage:
   assets why
             prints each import setting of a file of a program's assets/
             folder, with the assets.toml line it comes from
+  assets motion
+            prints what moves in an SVG, as the import reads it: how long
+            it plays, and each element that moves with its animations
   release-key
             makes the key a program's releases are signed with, and prints
             its public half for the program
@@ -149,6 +155,8 @@ enum Parsed {
     Icons { package: Option<String>, manifest_path: Option<PathBuf> },
     /// `assets why`: the file whose import settings it prints.
     AssetsWhy(PathBuf),
+    /// `assets motion`: the SVG whose motion it prints.
+    AssetsMotion(PathBuf),
     /// `release-key`: the file the key goes into.
     ReleaseKey(PathBuf),
     Release(ReleaseOptions),
@@ -191,7 +199,8 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
         Some("assets") => {
             return match (words.next().map(String::as_str), words.next(), words.next()) {
                 (Some("why"), Some(file), None) => Ok(Parsed::AssetsWhy(PathBuf::from(file))),
-                _ => Err("`cargo turbodot assets why <file>`: one file of a program's assets/ folder".to_string()),
+                (Some("motion"), Some(file), None) => Ok(Parsed::AssetsMotion(PathBuf::from(file))),
+                _ => Err("`cargo turbodot assets why <file>`: one file of a program's assets/ folder; `cargo turbodot assets motion <file>`: one SVG".to_string()),
             };
         }
         Some(other) => return Err(format!("unknown command `{other}`: android, icons, assets, release or release-key")),
@@ -291,6 +300,7 @@ fn main() -> ExitCode {
         Ok(Parsed::Run(options)) => options,
         Ok(Parsed::Icons { package, manifest_path }) => return finish(draw_icons(package.as_deref(), manifest_path.as_deref())),
         Ok(Parsed::AssetsWhy(file)) => return finish(assets_why(&file)),
+        Ok(Parsed::AssetsMotion(file)) => return finish(assets_motion(&file)),
         Ok(Parsed::ReleaseKey(file)) => return finish(make_release_key(&file)),
         Ok(Parsed::Release(options)) => return finish(make_release(&options)),
         Ok(Parsed::Help) => {
@@ -341,6 +351,18 @@ fn assets_why(file: &std::path::Path) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// Prints what moves in the SVG `file`, as the import reads it
+/// (`turbodot::import::svg_motion_story`).
+///
+/// Returns that the file can't be read, or the import's error with the
+/// file and its line.
+fn assets_motion(file: &std::path::Path) -> Result<(), String> {
+    let svg: Vec<u8> = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let story: String = turbodot::import::svg_motion_story(&svg).map_err(|e| e.to_text(&file.display().to_string()))?;
+    print!("{story}");
+    Ok(())
 }
 
 /// The tool's exit code for a run's result, after printing its error.

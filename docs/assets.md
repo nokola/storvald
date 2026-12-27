@@ -255,6 +255,16 @@ the anim is not playing.
 The build warns of an Image that shows such an SVG and that no anim
 plays (G4006): it would show the picture still.
 
+`cargo turbodot assets motion` prints what the import read of a file's
+animation:
+
+```text
+$ cargo turbodot assets motion assets/icons/spinner.svg
+24 x 24: plays without end, the same again each 0.9 s from 0 s on
+line 1:
+  transform: 0.9 s a run, without end, 2 keys
+```
+
 **Asking a chat or a tool for such an SVG?** Give it these lines:
 
 ```text

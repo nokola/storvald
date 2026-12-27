@@ -1974,6 +1974,58 @@ fn a_previews_svg_is_imported_and_a_refused_one_says_why() {
     assert!(card.starts_with("**Explanation of Error A0002**"), "{card}");
 }
 
+/// A page whose anim plays the motion in its Image's SVG, and that SVG:
+/// a square that slides to the right, for as long as it is played.
+const PLAYS_AN_SVG: &str = "anim slide for=dot\nView menu background=#000000 {\n    Label hello text=\"Icon\"\n    Image dot source=\"res://art/dot.svg\", width=64, height=64, on:show=play(slide)\n}\n";
+const SLIDING_SQUARE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><style>@keyframes go{to{transform:translateX(8px)}}</style><rect width="8" height="8" fill="#FA1414" style="animation:go 2s linear infinite alternate"/></svg>"##;
+
+/// A `.gogo` file's preview plays the motion in an SVG its page plays,
+/// as the program built from it does: the picture's clock runs with the
+/// frames. Saved again while it plays, the SVG plays on from its start.
+///
+/// Red when the preview's import drops the motion, when the preview's
+/// page is not told how long the picture plays, or when a saved SVG
+/// stops the play.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_previews_svg_plays_its_motion() {
+    let folder: PathBuf = project("preview_svg_motion");
+    std::fs::create_dir_all(folder.join("art")).expect("the folder can be made");
+    std::fs::write(folder.join("art/dot.svg"), SLIDING_SQUARE_SVG).expect("written");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), PLAYS_AN_SVG).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Icon".to_string())));
+    // Where the picture's clock is, in seconds; `None` while nothing
+    // plays the picture.
+    let clock = |program: &mut Program<AppState>| -> Option<f32> {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let mut seconds: Option<f32> = None;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let dot: NodeId = host.ui.page.find("dot").expect("the page has its Image");
+                seconds = host.ui.runtime.resolved().prop(&host.ui.page, dot, turbodot::gogo::PropKey::PictureTime).and_then(|value| value.as_num());
+            });
+            seconds
+        })
+        .expect("the file has a preview")
+    };
+    frame(&mut program, 0.25);
+    let before: f32 = clock(&mut program).expect("the picture plays");
+    frame(&mut program, 0.25);
+    let after: f32 = clock(&mut program).expect("the picture plays");
+    assert!((after - before - 0.25).abs() < 1e-3, "a quarter of a second on: {after} after {before}");
+
+    std::fs::write(folder.join("art/dot.svg"), SLIDING_SQUARE_SVG.replace("2s", "3s")).expect("written");
+    assert!(program.files_changed(&[folder.join("art/dot.svg")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Icon".to_string())));
+    frame(&mut program, 0.25);
+    let before: f32 = clock(&mut program).expect("the saved picture plays");
+    frame(&mut program, 0.25);
+    let after: f32 = clock(&mut program).expect("the saved picture plays");
+    assert!((after - before - 0.25).abs() < 1e-3, "the saved picture's clock runs: {after} after {before}");
+}
+
 /// A previewed page's SVG is the same pixels in the CPU's first frame as
 /// in the GPU's frames: both copy them from the text engine's color
 /// atlas, where they were drawn once.

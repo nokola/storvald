@@ -227,3 +227,29 @@ fn how_long_a_redraw_of_each_example_takes() {
         println!("{what}: {ms:.3} ms a redraw ({name}, {w} x {h} pixels)");
     }
 }
+
+/// Where the left edge of a square is that an animation moves 32 pixels
+/// to the right in a second, with `easing` as its curve, at `seconds`.
+fn left_edge_with(easing: &str, seconds: f32) -> usize {
+    let svg: String = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 8" width="40" height="8"><style>@keyframes go{{to{{transform:translateX(32px)}}}}</style><rect width="8" height="8" style="animation:go 1s {easing} both"/></svg>"##);
+    row_drawn(&svg, 1, seconds, 4).iter().position(|alpha| *alpha > 127).expect("the square shows")
+}
+
+/// The curves CSS names are read and played: `steps()` moves in jumps,
+/// and `cubic-bezier()` and the named curves bend time as CSS says.
+///
+/// Red when a curve is read as another one, or as a straight line.
+#[test]
+fn a_css_curve_bends_the_time_between_two_keys() {
+    assert_eq!(left_edge_with("linear", 0.5), 16);
+    // Four jumps, each at the end of its quarter.
+    assert_eq!([0.2, 0.3, 0.6, 0.99].map(|at| left_edge_with("steps(4)", at)), [0, 8, 16, 24]);
+    assert_eq!(left_edge_with("steps(4, jump-start)", 0.2), 8);
+    assert_eq!(left_edge_with("step-end", 0.99), 0);
+    // CSS's `ease-in` is `cubic-bezier(0.42, 0, 1, 1)`: 0.315 of the way
+    // at half time.
+    assert_eq!(left_edge_with("ease-in", 0.5), 10);
+    assert_eq!(left_edge_with("cubic-bezier(0.42, 0, 1, 1)", 0.5), 10);
+    // `ease-out` is its mirror: 0.685.
+    assert_eq!(left_edge_with("cubic-bezier(0, 0, 0.58, 1)", 0.5), 22);
+}

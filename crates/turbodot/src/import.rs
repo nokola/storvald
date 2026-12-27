@@ -127,6 +127,65 @@ pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
     Ok(text)
 }
 
+/// What moves in an SVG, as lines of text for a person: how long it
+/// plays, then each element that moves with its line in the file and
+/// each of its animations (`cargo turbodot assets motion`).
+///
+/// Needed so the person who placed an SVG sees what the import read of
+/// its animation, without a program to play it in.
+///
+/// Returns the import's error for an SVG it refuses.
+pub fn svg_motion_story(svg: &[u8]) -> Result<String, Diagnostic> {
+    use gogo_ui::outlines::MotionEnd;
+    use gogo_ui::outlines::motion::Direction;
+    use std::fmt::Write as _;
+    let ReadSvg { outlines, plan, part_ids, dash_strokes } = read_svg(svg)?;
+    let mut story: String = format!("{} x {}: ", outlines.size[0], outlines.size[1]);
+    story.push_str(&match outlines.motion_end() {
+        None => "nothing moves".to_string(),
+        Some(MotionEnd::At(end)) => format!("plays for {} s", end.0),
+        Some(MotionEnd::Loops { from, every }) => format!("plays without end, the same again each {} s from {} s on", every.0, from.0),
+        Some(MotionEnd::Never) => "plays without end".to_string(),
+    });
+    story.push('\n');
+    let timing_words = |timing: &Timing, keys: usize| -> String {
+        let mut words: String = format!("{} s a run", timing.length.0);
+        if timing.delay.0 != 0.0 {
+            let _ = write!(words, ", starts at {} s", timing.delay.0);
+        }
+        let _ = match timing.repeats {
+            repeats if repeats.is_infinite() => write!(words, ", without end"),
+            repeats if repeats == 1.0 => write!(words, ", once"),
+            repeats => write!(words, ", {repeats} times"),
+        };
+        words.push_str(match timing.direction {
+            Direction::Forward => "",
+            Direction::Backward => ", backward",
+            Direction::ThereAndBack => ", there and back",
+            Direction::BackAndThere => ", back and there",
+        });
+        let _ = write!(words, ", {keys} keys");
+        words
+    };
+    for (planned_at, planned) in plan.parts.iter().enumerate() {
+        let Some(part) = part_ids.get(planned_at).copied().flatten() else { continue };
+        let _ = match planned.id.as_str() {
+            "" => writeln!(story, "line {}:", planned.line),
+            id => writeln!(story, "line {}, id \"{id}\":", planned.line),
+        };
+        for track in &outlines.motion.tracks {
+            let (what, keys): (&str, usize) = match &track.keys {
+                TrackKeys::PartTransform(of, keys) if *of == part => ("transform", keys.len()),
+                TrackKeys::PartOpacity(of, keys) if *of == part => ("opacity", keys.len()),
+                TrackKeys::StrokeDashOffset(of, keys) if dash_strokes.iter().any(|dash| dash.planned == planned_at && dash.stroke == *of) => ("stroke-dashoffset", keys.len()),
+                _ => continue,
+            };
+            let _ = writeln!(story, "  {what}: {}", timing_words(&track.timing, keys));
+        }
+    }
+    Ok(story)
+}
+
 fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
     let text: &str = std::str::from_utf8(svg).map_err(|_| Diagnostic::error("A0001", 0, "the file is not UTF-8 text, so it is not an SVG"))?;
     let document: roxmltree::Document = roxmltree::Document::parse(text).map_err(|e| Diagnostic::error("A0001", e.pos().row, format!("the file is not an SVG the import can read: {e}")))?;
@@ -919,6 +978,20 @@ mod tests {
         assert!(code.contains(r#"pictures: &[("res://assets/levels/cave/rock.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Lazy, load_group: Some(turbodot::LoadGroup::from_index(0)) }), ("res://assets/levels/forest/tree.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Eager, load_group: Some(turbodot::LoadGroup::from_index(1)) }), ("res://assets/sky.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Lazy, load_group: None }), ], groups: &["cave", "forest", ] }"#), "{code}");
         assert!(code.contains("pub const CAVE: turbodot::LoadGroup = turbodot::LoadGroup::from_index(0);") && code.contains("pub const FOREST: turbodot::LoadGroup = turbodot::LoadGroup::from_index(1);"), "{code}");
         assert!(!code.contains("wind") && !code.contains("icon.svg"), "a sound's settings are not used, and an eager picture in no group needs no line: {code}");
+    }
+
+    /// What `cargo turbodot assets motion` prints: how long the SVG
+    /// plays, and each element that moves with its animations.
+    #[test]
+    fn the_story_of_an_svgs_motion_names_each_element_and_animation() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10" width="40" height="20"><style>@keyframes turn{to{transform:rotate(90deg)}}@keyframes fade{50%{opacity:0}}@keyframes draw{to{stroke-dashoffset:0}}</style>
+<rect id="arm" width="4" height="4" style="animation:turn 2s linear infinite alternate, fade 1s -0.5s 3"/>
+<path d="M0 8H20" stroke="red" stroke-dasharray="20" stroke-dashoffset="20" style="animation:draw 1.5s forwards"/></svg>"##;
+        assert_eq!(
+            svg_motion_story(svg).expect("reads"),
+            "40 x 20: plays without end, the same again each 4 s from 2.5 s on\nline 2, id \"arm\":\n  transform: 2 s a run, without end, there and back, 2 keys\n  opacity: 1 s a run, starts at -0.5 s, 3 times, 3 keys\nline 3:\n  stroke-dashoffset: 1.5 s a run, once, 2 keys\n"
+        );
+        assert_eq!(svg_motion_story(br##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"##).expect("reads"), "4 x 4: nothing moves\n");
     }
 
     /// An element a CSS animation moves is a part: its shapes stay in the

@@ -9,6 +9,8 @@ What changed in Storvald for the people who use it, newest first.
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.
 - **`color=` on an `Image`** is the color of the `currentColor` shapes of its SVG:
   one icon file shows in any color.
+- **`cargo turbodot assets motion <file>`** prints what moves in an SVG: how long it
+  plays, and each element that moves with its animations.
 
 ## 0.7.3
 
