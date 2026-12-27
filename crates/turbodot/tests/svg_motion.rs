@@ -17,8 +17,13 @@ use turbodot::import::{svg_outlines, svg_still_at};
 /// The examples the import refuses, each with the code it gives.
 const REFUSED: &[(&str, &str)] = &[("caption-thief.svg", "A0003")];
 
+/// The examples: each file's name and its text.
+///
+/// `TURBODOT_SVG_MOTION_EXAMPLES=<folder>` reads them from another
+/// folder. Needed to run `how_long_a_redraw_of_each_example_takes` on a
+/// phone, which has no copy of the repository.
 fn examples() -> Vec<(String, String)> {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/svg_motion");
+    let folder: std::path::PathBuf = std::env::var_os("TURBODOT_SVG_MOTION_EXAMPLES").map_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/svg_motion"), std::path::PathBuf::from);
     let mut examples: Vec<(String, String)> = std::fs::read_dir(&folder).expect("the examples' folder").map(|entry| entry.expect("a file").path()).filter(|path| path.extension().is_some_and(|e| e == "svg")).map(|path| (path.file_name().expect("a name").to_string_lossy().into_owned(), std::fs::read_to_string(&path).expect("reads"))).collect();
     examples.sort();
     examples

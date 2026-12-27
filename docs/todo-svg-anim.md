@@ -307,7 +307,7 @@ says so.
 | id | scope | status |
 |---|---|---|
 | SA1 | **Count what the real animations use**, to fix what the import must read | <span style='color:lightgreen'>DONE</span> 2026-12-24: 69 files counted, table above |
-| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE. On a PC, 2026-12-26 (`svg_motion.rs`, `how_long_a_redraw_of_each_example_takes`, built for speed): one redraw of an example at 216 x 84 pixels takes 0.055 ms for the middle file, 0.077 ms for the slowest tenth, 0.099 ms for the slowest. Not run: the OnePlus, and the look at a turned picture of a part |
+| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE. On a PC, 2026-12-26 (`svg_motion.rs`, `how_long_a_redraw_of_each_example_takes`, built for speed): one redraw of an example at 216 x 84 pixels takes 0.055 ms for the middle file, 0.077 ms for the slowest tenth, 0.099 ms for the slowest. On the OnePlus One, 2026-12-26 (the same test built for 32-bit ARM and run on the phone from `adb shell`, with `TURBODOT_SVG_MOTION_EXAMPLES`): 0.80 ms for the middle file, 1.11 ms for the slowest tenth, 1.28 ms for the slowest, of a frame's 16.7 ms. The numbers are the drawing alone: sending the pixels to the GPU is not in them. Not made: the look at a turned picture of a part |
 | SA3 | **The user's picks** SA-P1 to SA-P9 | <span style='color:lightgreen'>DONE</span> 2026-12-24: all nine decided as proposed; later that day SA-P2 (`Drawing`) was cut for one control, `Image`; SA-P10 is open |
 | SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:lightgreen'>DONE</span> 2026-12-26: the profile is in `assets.md` ("An SVG that moves"), the codes are A0011 to A0016 with their entries, the build's warning is G4006. A page that wants a moving SVG still has no word to say so, and keeps its warning |
 | SA5 | **Outlines version 2**: lengths and "may skip" marks, parts as a tree with each part's own transform and fixed point, strokes kept as strokes where a part needs them, a motion section. Laid out so a Lottie file fits too (SA-P13): shape numbers as lanes; trim start, end and offset; a curve for each key; a tree of parents; the time in which a layer shows. With AS9 (blur) if both are ready, so the bytes change once | <span style='color:red'>TODO</span>: version 2 is built with records, parts, tracks for a part's transform and opacity, limits, and how long the motion lasts in the first bytes. Since then (2026-12-26): strokes kept as strokes, and tracks for a paint's color and opacity, a shape's points, a line's width, dashes and where its dashes start (a trim is dashes that move). Not built: the time in which a layer shows, blur |
@@ -450,6 +450,14 @@ is in the difference, and `Runtime::resolve_retained` fell from 139 to
 Red once more at `f6f9247` against `2f3474c`: `many_carets_down`
 +0.26 %, `field_letter_typed` +0.24 %, both scenarios of typed text
 that draw no picture.
+
+Red at `012cb8a` against `f6f9247`: `start_program` 798062 to 813244
+(+1.9 %), `color_code` +0.30 %. In `start_program` the rise is
+`memcpy`, 92412 to 107538: `Pose` holds four more lists since that
+commit, it is inside `OutlineDrawer` inside `TextEngine`, and a
+program's start moves the `TextEngine` by value. Once a start, not a
+frame. A fix to try: the drawer's `Pose` in a `Box`, or the
+`TextEngine` made in place.
 
 ## If it is built all at once (Claude's proposal, 2026-12-24)
 
