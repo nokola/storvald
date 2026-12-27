@@ -1,31 +1,31 @@
-# `text_change` at commit 07d42056187c989a95be4f42b105f4ff084fa836: instructions by function, 68066 in all.
+# `text_change` at commit 8075db1e1d927320365de7752d9ba1ef901b1540: instructions by function, 69155 in all.
 # A function's own code only: what it calls is counted at the called function.
-14666 gogo_ui::draw::walk'2
-8086 <gogo_ui::page::Page>::kind_default::{closure#0}
-6425 <gogo_ui::runtime::Resolved>::override_of_by_id
-5701 <gogo_ui::page::Page>::prop_by_id
-5575 <gogo_ui::runtime::Resolved>::prop_as_written
+14528 gogo_ui::draw::walk'2
+8383 <gogo_ui::page::Page>::kind_default::{closure#0}
+6617 <gogo_ui::runtime::Resolved>::override_of_by_id
+5851 <gogo_ui::page::Page>::prop_by_id
+5755 <gogo_ui::runtime::Resolved>::prop_as_written
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3117 __memcpy_avx_unaligned_erms
+3119 __memcpy_avx_unaligned_erms
 2228 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
-947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+1083 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-759 gogo_ui::draw::walk
 756 <gogo_ui::draw::DrawCache>::patch
+736 gogo_ui::draw::walk
 566 <gogo_ui::layout::LookCopy>::diff
 529 <gogo_ui::layout::LayoutCache>::patch
 466 gogo_ui::runtime::settle_seats
-360 <gogo_ui::runtime::Runtime>::tick
+366 <gogo_ui::runtime::Runtime>::tick
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
 313 <gogo_ui::runtime::Resolved>::follow
 309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+298 <gogo_ui::layout::Lay>::text_extent
 291 <gogo_ui::layout::Lay>::size_at_flag
-288 <gogo_ui::layout::Lay>::text_extent
+270 gogo_text::parley_parts::layout_key
 264 <gogo_ui::runtime::Resolved>::gone_by_id
-256 gogo_text::parley_parts::layout_key
 238 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
@@ -36,16 +36,17 @@
 192 <gogo_ui::layout::LookCopy>::follow
 184 <gogo_ui::layout::Lay>::content_min
 170 <turbodot::pages::PageUi>::frame
-168 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 168 <gogo_ui::runtime::Resolved>::font
-157 gogo_ui::runtime::compose_anim
+163 gogo_ui::runtime::compose_anim
+160 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 153 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
+147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+144 gogo_ui::draw::seen_in_depth
 142 gogo_ui::runtime::resolve_into::{closure#47}
+140 <gogo_text::TextEngine>::measured_keyed
 140 <gogo_ui::layout::Lay>::inner_inset
-136 <gogo_text::TextEngine>::measured_keyed
-135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-122 <gogo_ui::runtime::Runtime>::resolve_retained
+124 <gogo_ui::runtime::Runtime>::resolve_retained
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
@@ -53,27 +54,28 @@
 120 roundf
 118 gogo_ui::runtime::shown_for_key
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 95 <gogo_ui::runtime::Runtime>::root_pose
-95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 91 <gogo_ui::runtime::Runtime>::set_text
+87 <gogo_ui::runtime::Resolved>::letter_spacing
 84 <gogo_ui::layout::Lay>::shown_text
+78 <gogo_ui::runtime::Runtime>::is_moving
 78 gogo_ui::draw::clips
+76 <gogo_ui::runtime::Runtime>::compose_motion
 76 __memset_avx2_unaligned_erms
+75 __memcmp_avx2_movbe
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_text::parley_parts::laid_key
 74 gogo_ui::runtime::compose_anim::{closure#0}
-73 <gogo_ui::runtime::Runtime>::compose_motion
-72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
-72 <gogo_ui::runtime::Runtime>::is_moving
 72 <gogo_ui::runtime::Runtime>::write_prop_by_id
+70 <gogo_ui::input::Input>::follow_runtime
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
-69 __memcmp_avx2_movbe
 66 malloc
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Resolved>::push_override
@@ -100,10 +102,10 @@
 33 <gogo_ui::runtime::Resolved>::text_size
 33 <turbodot::pages::PageStack>::get_mut
 31 gogo_ui::draw::push_shown
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
 28 gogo_ui::font_style::split_style
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
@@ -124,6 +126,7 @@
 9 __rustc::__rust_alloc
 8 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 5 <turbodot::pages::PageUi>::set_text
+4 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
 3 __rustc::__rust_no_alloc_shim_is_unstable_v2
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
