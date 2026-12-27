@@ -84,7 +84,11 @@ sub-line.
 | PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27 (the user): left until a program needs it |
 | PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
 | PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:lightgreen'>DONE</span> 2026-12-27: sliders for speed, stagger and field of view, and "Replay" |
-| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> the user (2026-12-27): build all; held for PT43 to PT46 |
+| PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT45 | A box cannot be darkened without changing its colors | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
 
 ## Built so far (2026-12-27)
 
@@ -1293,6 +1297,90 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       the user's word ("plan the texture way").
     Claude's pick of order: PT42.1 and PT42.2 first (`burst`), then
     PT42.3 (`revolve`), PT42.4 with PT40, the strips last.
+  - 2026-12-27 (the user): "Build all mentioned above. If any potential
+    generalization in gogo that helps with other stuff (how were things
+    built in the html?) stop and discuss first". Stopped: the demo is
+    built on four general pieces, PT43 to PT46, and each of PT42.1 to
+    PT42.4 is a special case of one. Nothing of PT42 is built.
+- <span style='color:red'>TODO</span> **PT43: a step's number that depends on its item.**
+  How the demo is built: an effect is two functions, one for a page that
+  leaves and one for a page that comes. Each is called once for each
+  item and returns that item's hinge, its poses and its timing, worked
+  out from the item's box, its place in the order, where the person
+  pressed and the direction. `zipper` reads the item's place (even or
+  odd), `burst` the line from the press to the item, `ripple`, `tiles`
+  and `burst` make an item's delay from its distance, not from its
+  place. The demo's tilt of a pressed tile is the same kind of number,
+  from where the pointer is in the box. gogo has one word for each such
+  function so far: `every_other_item=mirrored`, `pivot_page=`,
+  `pivot_item=`, the seven words of `order=`; PT42.2 would add
+  `translate.from_tap` and `rotate.from_tap`. USER SEES (the person who
+  writes an effect): an effect whose number depends on the item can be
+  written only once gogo gets a word for it.
+  PROPOSED (Claude), not ruled on:
+  - (a) a word for each case, as PT42.2. Small. The next effect needs
+    the next word.
+  - (b) the item's facts as numbers, and arithmetic in a step's numbers
+    inside `each`: `translate.x to=150 * item.from_tap.x`,
+    `rotate to=6 * item.index`, `delay=0.0004 * item.from_tap.distance`.
+    Facts: `item.index`, `item.count`, `item.from_tap.x`, `.y`,
+    `.distance`, `item.x`, `item.y` (its middle, as a share of the
+    page), `item.random`. Worked out once for each item when the anim
+    starts: no cost a frame. Opens "expressions", which `gogo-spec.md`
+    lists as out of scope for v1; the lexer keeps `-` free for it.
+    Scope fork: in an anim's steps only, or wherever a number goes
+    (`$spacing * 2`).
+  - What (b) helps besides `burst`: a true wave (delay by distance; our
+    `ripple` staggers by rank today), a fan of cards, a scatter, any
+    `each` of an anim, not only a page's. With a fact for where the
+    press is in a box, the Windows Phone tilt of a pressed tile.
+  - Claude's pick: (b), in an anim's steps only at first, with a parser
+    that takes any number expression so `$spacing * 2` is the same work
+    later.
+- <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
+  every item has one pose of nine numbers (three turns, three moves, the
+  camera's distance, a scale, a brightness) and a hinge with a depth,
+  under one camera. gogo has `rotate.x` and `rotate.y` for any box, no
+  move toward the person, no hinge depth, and one camera for many boxes
+  only for the items of a page in a transition. USER SEES: no `burst`,
+  no `revolve`; outside a page transition, a row of cards that turn
+  each look like a separate door.
+  PROPOSED (Claude), not ruled on:
+  - `translate.z` as a channel of every box (an anim, a `when` state,
+    a property), not a word of `page_transition`.
+  - a third number of `pivot=` and of `pivot_page=`: the hinge's depth
+    behind the box, in widths of the box.
+  - LATER, when a program needs it: a box whose children share its
+    camera (`field_of_view=` on that box), for a carousel or a grid of
+    cards that flip; and a word for a box turned past 90 degrees (drawn
+    from behind, or not drawn).
+  - Claude's pick: the first two now, for every box.
+- <span style='color:red'>TODO</span> **PT45: brightness for every box.** How the demo is
+  built: a pose's brightness, which CSS applies to all the box draws.
+  gogo has `opacity=` for a whole box and nothing that darkens one;
+  `tint` and `modulate` are refused with a line that names `opacity=`
+  and `color=`. USER SEES: a page that turns away does not darken (the
+  nine built effects leave that out); a pressed or disabled look is
+  written color by color.
+  PROPOSED (Claude), not ruled on: `brightness=`, 0 (black) to 1 (as
+  drawn), a property, a `when` state's and an anim's channel of every
+  box, applied to all it draws as `opacity=` is. One piece of work with
+  PT40. Other shape: `tint=<color>`, which multiplies by a color; it
+  was decided against once.
+- <span style='color:red'>TODO</span> **PT46: a box drawn once into a picture.** How the demo
+  is built: for `blinds` and `louvers` it copies the whole page once for
+  each strip and cuts each copy to its strip: the page is drawn 6 to 14
+  times a frame. The user ruled the texture way (PT12). The general
+  piece under it: a box is drawn once into a picture, and the picture
+  is shown in its place, whole or in pieces. The renderer has
+  `render_to_texture` for tiles already. USER SEES: no `blinds`, no
+  `louvers`; a `Surface draw=gpu` in a turning item is not drawn turned
+  (PT11).
+  PROPOSED (Claude), not ruled on: build the piece in the renderer for
+  any box, and give it two uses now: `each page_strip columns=8 { … }`
+  (or `rows=`) in a slot, and PT11. Later uses of the same piece: a
+  blur behind a dialog, a page shown small in a list of pages, a box
+  that is costly to draw and seldom changes.
 
 ## From the demo
 
