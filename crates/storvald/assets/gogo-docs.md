@@ -1390,7 +1390,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
 
-What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `duration_each=`, `wait_for_completion=`.
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -1707,9 +1707,6 @@ Document todo width=fill, height=fill, on:task_toggle=Ticked
 ```
 
 The handler carries the task: its place, whether it is done, and `write_into`, which writes that into the Markdown.
-
-<!-- event uncover -->
-`on:uncover` is gone. A page says how it comes back onto the screen in the `back_enter` slot of its `page_transition`.
 
 <!-- event wheel -->
 When the mouse wheel turns over a box. The box needs `interactive=true`, and takes the turn before a Scroll around it does.
@@ -3689,6 +3686,41 @@ Document code width=fill, height=fill, editable=true, line_numbers=true,
 
 `on:edit=` hears each change, `on:change=` that the keyboard left a text that changed. The code reads the text with `source_of`. For a name or a message, take an `Input`.
 
+<!-- property every_other_item, step every_other_item -->
+On a `page_transition`: `every_other_item=mirrored` plays each slot as its mirror image, left to right, for the second item, the fourth and so on. The items are counted in the block's `order=`.
+
+```gogo
+page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_down, stagger_by=0.036 {
+    forward_enter {
+        each page_item {
+            rotate.y from=-46, to=0, duration=0.54, easing=expo_out
+            and opacity from=0, to=1, duration=0.1
+        }
+    }
+    forward_exit {
+        each page_item {
+            rotate.y to=80, duration=0.3, easing=expo_in
+        }
+    }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=zipper {
+    Column spacing=8 {
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+        Label third page_item=true, text="Eggs"
+    }
+}
+```
+
+"Milk" and "Eggs" swing on the page's left edge, "Bread" on its right edge and the other way.
+
+- For a mirrored item `rotate.y`, `rotate` and `translate.x` go the other way.
+- The point of [`pivot_page=`](pivot_page.md) or [`pivot_item=`](pivot_item.md) is as far from the right edge as it is written from the left. A box's own `pivot=` stays as it is.
+- The same word makes rows slide in from the left and from the right in turns: `translate.x from=-60, to=0`.
+
 <!-- property extends, step extends -->
 What a `style` starts from: all of that style, with its `when` and `transition`. What the new one says itself counts more.
 
@@ -4383,6 +4415,7 @@ View page page_transition=person {
 ```
 
 - The box that comes starts at the other one's place, as large as fits inside it, and fades in. The other one flies the same way and fades out.
+- The animation box is determined by what the node draws: a `Label` flies by the box of its text and an `Image` by the box of its picture, whatever room the node takes. A title that fills its row starts with its letters exactly on the name it flies from.
 - While its page leaves, the other box stays lit where it is, above both pages.
 - Of several boxes with one label (each row of a list) the one in the item that was pressed flies, or the only one on screen. Code names another with `host.ui.set_page_shared_item(node)`.
 - At Back the box flies to the box it came from: write the `each page_shared_item` line in `back_enter` of the page under.
@@ -4398,6 +4431,38 @@ Panel door 60x90, background=accent, pivot=0x0.5 {
 ```
 
 This door turns on its left edge.
+
+<!-- property pivot_item, step pivot_item -->
+On a `page_transition`: the point of its own box that each item turns about with `rotate.x` and `rotate.y`, whatever the box's `pivot=` says. `0.5x1` is the middle of the bottom edge, `0x0.5` the middle of the left edge. Each item then turns as a piece of its own.
+
+```gogo
+page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046 {
+    forward_enter {
+        each page_item {
+            rotate.x from=90, to=0, duration=0.88, easing=elastic_out
+            and opacity from=0, to=1, duration=0.03
+        }
+    }
+    forward_exit {
+        each page_item {
+            rotate.x to=90, duration=0.36, easing=cubic_in
+        }
+    }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=domino {
+    Column spacing=8 {
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+- A block takes `pivot_item=` or [`pivot_page=`](pivot_page.md), not both.
+- One camera, in front of the page's middle, still sees every item.
+- With [`every_other_item=mirrored`](every_other_item.md) the point is on the other side for every second item.
 
 <!-- property pivot_page, step pivot_page -->
 On a `page_transition`: the point of the page that its items turn about with `rotate.x` and `rotate.y`. `0x0.5` is the page's left edge, `0.5x0` its top edge. Without it each item turns about its own `pivot=`.
@@ -4428,6 +4493,8 @@ View page page_transition=feather {
 ```
 
 The items of a page are seen by one camera, in front of the page's middle, so they turn as one page does.
+
+For a hinge on each item's own box, write [`pivot_item=`](pivot_item.md) in its place.
 
 <!-- property placeholder_text, step placeholder_text -->
 The words in an `Input` while it is empty. What is typed is `text=`.
@@ -6842,10 +6909,10 @@ View listPage page_transition=rows, background=#17181C {
   in any order. A `page_item` inside another does not build.
 
 <!-- question How do I turn a page in and out, as on Windows Phone? -->
-Seven such transitions are written out in
+Nine such transitions are written out in
 [`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
-`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles` and
-`flap`.
+`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`,
+`zipper`, `domino` and `flap`.
 
 1. Copy the file into your project's `ui` folder.
 2. In a page's file write `uses "turnstile.gogo"`, and
@@ -6897,6 +6964,15 @@ View peoplePage page_transition=feather, background=#17181C {
 - `pivot_page=0x0.5` hinges every item on the page's left edge,
   `0.5x0` on its top edge. Without it each item turns about its own
   `pivot=`, its middle when not written.
+- `pivot_item=0.5x1` hinges each item on its own bottom edge, whatever
+  the box's `pivot=` says: `domino`. A block takes `pivot_page=` or
+  `pivot_item=`, not both.
+- `every_other_item=mirrored` plays each slot as its mirror image,
+  left to right, for the second item, the fourth and so on, counted in
+  the block's `order=`: `rotate.y`, `rotate` and `translate.x` go the
+  other way, and the block's hinge is on the other side. `zipper` is
+  `feather` with that word: one item swings on the page's left edge,
+  the next on its right edge.
 - One camera, in front of the page's middle, sees every item, so the
   items turn as one page does.
 - A row half under a list's edge stays cut along that edge while it
@@ -6970,8 +7046,13 @@ View peoplePage page_transition=people {
 - A slot may hold both lines: `each page_shared_item { … }`, then
   `and each page_item { … }` for the boxes that come one after
   another. `continuum` in the tour's `turnstile.gogo` does.
-- The boxes are matched by their own rectangles: give a `Label` that
-  flies `width=hug`, or it counts as wide as its row.
+- **The animation box is determined by what the node draws.** A
+  `Label` flies by the box of its text and an `Image` by the box of
+  its picture, whatever room the node takes: a title that fills its
+  row starts with its letters exactly on the letters of the name it
+  flies from. Any other box flies by its own rectangle. The same holds
+  for a text with `text_fit=stretch` and a picture with `fit=cover` or
+  `fit=distort`, which fill their boxes.
 - Nothing flies with page transitions off, or when the page that
   leaves shows no box of the label.
 
@@ -6983,9 +7064,11 @@ that turns page transitions off and on:
 
 ```rust
 Handler::Motion => {
-    // For the whole program: every page fades in and out
-    // from now on, or plays its file's transition again.
-    // Other anims are left as they are.
+    // For the whole program: from now on no page moves
+    // as it comes and goes, and one fades only where its
+    // transition writes `opacity`; or every page plays
+    // its file's transition again. Other anims are left
+    // as they are.
     let was: MotionSettings = host.nav.motion_settings();
     let is_turned_off: bool = was.page_transitions != MotionSetting::Off;
     host.nav.set_motion_settings(MotionSettings { page_transitions: if is_turned_off { MotionSetting::Off } else { MotionSetting::On }, ..was });
@@ -6997,9 +7080,14 @@ Handler::Motion => {
   `On`: a program that wants to follow the device says so at start,
   `program.set_motion_settings(…)`. macOS, Linux and iOS are not read
   yet: there `OsPreferred` plays.
-- **Page transitions off**: a page that names a `page_transition` fades
-  in as it opens and fades out at Back, in 0.15 s. Nothing slides or
-  turns, and no page waits for another (`wait_for_completion=true`).
+- **Page transitions off**: a slot plays its `opacity` lines and
+  nothing else. Each line keeps its `duration=` and `easing=` and
+  starts with the slot, for every item at once, whatever `offset=` and
+  `stagger_by=` say. Nothing slides, turns or flies, and no page waits
+  for another (`wait_for_completion=true`), so two pages that fade do
+  it together. A transition that writes no `opacity` has its page there
+  at once: write `opacity from=0, to=1, duration=0.15` in
+  `forward_enter` for a page that should still fade in.
 - **Other anims off**: an `anim` shows its end at once, and what follows
   its end runs. A state's `transition` timing and `tap_pulse` play
   nothing. An anim with `repeat=forever`, or a picture that loops,

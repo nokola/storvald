@@ -1739,11 +1739,6 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   through it on the next frame: any change of a node's visibility plays
   the pair (a code write, a `when`, a pose), and a hide waits for its
   `on:hide` anim. A node with no `on:hide` anim hides at once.
-- A host that opens and closes pages may play one node's hook by
-  itself (`Runtime::play_hook`). The node stays shown and laid out.
-  When an `on:hide` played this way ends, what it moved goes back to
-  what the file says. Playing a node's `on:show` this way stops its
-  `on:hide` if that still plays, and puts back what it moved.
 - **`page_transition <name> { … }`** says how a page comes onto the
   screen and leaves it (decided 2026-12-24). The page's root names the
   block: `page_transition=<name>`, on the root only (G4011); a style
@@ -1782,8 +1777,15 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     `left_right`, `diagonal`, `from_tap`, `random`), `stagger_by=`,
     `stagger_max_total=` (the longest the last item waits),
     `pivot_page=` (the point of the page that `rotate.x` and `rotate.y`
-    turn about; without it, each item's own pivot), `duration_each=`,
-    `easing=`.
+    turn about; without it, each item's own pivot), `pivot_item=` (that
+    point of each item's own box, whatever its `pivot=` says; a block
+    takes one of the two, G4009), `every_other_item=mirrored`,
+    `duration_each=`, `easing=`.
+  - `every_other_item=mirrored`: of the items in the block's `order=`,
+    the second, the fourth and so on play each slot as its mirror
+    image left to right. Their `rotate.y`, `rotate` and `translate.x`
+    change sign, and the x share of `pivot_page=` or `pivot_item=` is 1
+    minus what is written. A box's own `pivot=` is not mirrored.
   - `rotate.y` and `rotate.x` in an anim turn a node in 3D, about the
     vertical and the horizontal line through its pivot; the right side
     and the top go away for a positive angle. The camera is in front
@@ -1801,8 +1803,23 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - The build gives each page module that sees a block
     `enum PageTransition`, and `Runtime::set_page_transition` picks
     another block of the page from code.
-  `Runtime::is_hook_playing` says whether a node's hook anim still
-  plays. A host may draw the root's `translate.x`, `translate.y` and
+  - `page_shared_as=<label>` on a box of two pages, and
+    `each page_shared_item { fly duration=… }` in an enter slot: the
+    box of the page that comes starts on the box of the page that
+    leaves and flies to its own place. The animation box is determined
+    by what the node draws: a Label's is the box of its text, an
+    Image's the box of its picture (`fit=contain`), any other node's
+    its own rectangle. The two centers are matched, and the box that
+    flies is scaled evenly to fit inside the other.
+  - While the program plays no page transitions
+    (`Runtime::set_motion`, `MotionSettings::page_transitions`), a slot
+    plays its `opacity` lines and nothing else: each for its own
+    `duration=` and `easing=`, from the slot's start, for every item at
+    once. `offset=`, `stagger_by=` and `wait_for_completion=` are not
+    read, and no shared item flies. A slot with no `opacity` line plays
+    nothing.
+  `Runtime::is_on_show_playing` and `is_on_hide_playing` say whether
+  the anim of a node's `on:show` or `on:hide` still plays. A host may draw the root's `translate.x`, `translate.y` and
   `opacity` anim lanes itself (`Runtime::is_root_posed_by_host`,
   `Runtime::root_pose`): it moves the page's finished picture, and the
   page is not drawn again on each frame of a slide. The anim's value

@@ -26,3 +26,5 @@ View page page_transition=feather {
 ```
 
 The items of a page are seen by one camera, in front of the page's middle, so they turn as one page does.
+
+For a hinge on each item's own box, write [`pivot_item=`](pivot_item.md) in its place.

@@ -322,6 +322,12 @@ pub enum Channel {
 /// separate doors, not like one page that turns.
 pub const PAGE_TURN_BIT: u16 = 1 << 15;
 
+/// The bit of `Resolved::anim_owned` that says a `page_transition`
+/// plays the node as the mirror image of its other items
+/// (`every_other_item=mirrored`): the point it turns about is on the
+/// other side (`draw::turn_of`).
+pub const PAGE_MIRROR_BIT: u16 = 1 << 14;
+
 impl Channel {
     /// `translate.x`, `scale`, `rotate`, `opacity`, `color.a` → channels
     /// (uniform `scale` = both axes). `modulate.a` is a Godot engine word,
@@ -368,6 +374,14 @@ impl Channel {
     /// The channel's bit in `Resolved::anim_owned`.
     pub fn bit(self) -> u16 {
         1 << (self as u16)
+    }
+
+    /// True for a channel whose number changes sign in a mirror that
+    /// swaps left and right: a move to the right is one to the left, a
+    /// turn clockwise is one the other way, and the side that goes away
+    /// from the viewer is the other side.
+    pub fn is_mirrored_left_to_right(self) -> bool {
+        matches!(self, Channel::TranslateX | Channel::Rotate | Channel::RotateY)
     }
 }
 
@@ -617,8 +631,10 @@ impl MotionSetting {
 /// page writes one field without the other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MotionSettings {
-    /// A page's `page_transition`. Off: a page that names one fades in
-    /// as it opens and fades out at Back, with no other move.
+    /// A page's `page_transition`. Off: each slot plays its `opacity`
+    /// lines and nothing else (`SlotLines::OpacityAtOnce`), so a block
+    /// that writes none has its page there at once, and no page waits
+    /// for another.
     pub page_transitions: MotionSetting,
     /// Every other anim: an `anim` block, the `transition` timing of a
     /// state, `tap_pulse`. Off: an anim is at its end at once, and what
@@ -641,8 +657,22 @@ pub enum OsMotion {
     Less,
 }
 
-/// Seconds a page takes to fade in or out while page transitions are off.
-pub const PAGE_FADE_SECONDS: f32 = 0.15;
+/// Which lines of a slot of a `page_transition` a player plays
+/// (`Player::for_items`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotLines {
+    /// Every line, when the slot says.
+    All,
+    /// The `opacity` lines alone, for every item at once: the first
+    /// starts with the slot, whatever `offset=` and `stagger_by=` say,
+    /// and each next one when the one before it ends. Each keeps its
+    /// own `duration=` and `easing=`.
+    ///
+    /// Needed while page transitions are off
+    /// (`MotionSettings::page_transitions`): a page still fades where
+    /// its block says so, and nothing moves.
+    OpacityAtOnce,
+}
 
 /// One channel of one node on its way to a value (`Player::of_moves`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -667,9 +697,10 @@ pub enum Finish {
     /// because a code write would outrank the `when` forever (GPAR57); the
     /// `when`'s own `gone` takes over the moment the override lifts.
     HideWhen(NodeId),
-    /// A hide hook a host plays by itself (`Runtime::play_hook`): the
-    /// finish puts back every lane the anim moved and writes no
-    /// visibility. Host takes the node off screen at that moment.
+    /// A `back_exit` slot of a `page_transition`
+    /// (`Runtime::play_page_slot`): the finish puts back every lane the
+    /// slot moved and writes no visibility. Host takes the page off
+    /// screen at that moment.
     PutBack,
 }
 
@@ -716,18 +747,22 @@ pub struct Player {
 /// `node` is `t.node` for an anim. For the body of an `each page_item`
 /// it is the item the page's root stands in for.
 ///
+/// `is_mirrored`: the step plays as its mirror image left to right
+/// (`Channel::is_mirrored_left_to_right`).
+///
 /// `layer`, `live`, `held`, `boxes`: as `Player::new`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn add_motion_tracks(tracks: &mut Vec<Track>, owns: &mut Vec<(NodeId, Channel)>, t: &AnimTrack, node: NodeId, starts_after: f32, channels: &[Channel], easing: Easing, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], boxes: &[RectEpx]) {
+fn add_motion_tracks(tracks: &mut Vec<Track>, owns: &mut Vec<(NodeId, Channel)>, t: &AnimTrack, node: NodeId, starts_after: f32, is_mirrored: bool, channels: &[Channel], easing: Easing, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], boxes: &[RectEpx]) {
     for &channel in channels {
         let axis: f32 = match channel {
             Channel::TranslateX => boxes.get(node.index()).map(|r| r.w.0).unwrap_or(0.0),
             Channel::TranslateY => boxes.get(node.index()).map(|r| r.h.0).unwrap_or(0.0),
             _ => 100.0,
         };
-        let raw_from: Option<f32> = t.from.and_then(Value::as_num);
-        let raw_to: f32 = t.to.as_num().unwrap_or(0.0);
+        let side: f32 = if is_mirrored && channel.is_mirrored_left_to_right() { -1.0 } else { 1.0 };
+        let raw_from: Option<f32> = t.from.and_then(Value::as_num).map(|v| v * side);
+        let raw_to: f32 = t.to.as_num().unwrap_or(0.0) * side;
         let track_from = raw_from.map(|v| if t.from_percent { v / 100.0 * axis } else { v });
         let track_to = if t.to_percent { raw_to / 100.0 * axis } else { raw_to };
         // No box yet (a hidden node): the percents wait for the
@@ -837,7 +872,7 @@ impl Player {
                 }
                 continue;
             };
-            add_motion_tracks(&mut tracks, &mut owns, t, t.node, 0.0, channels, easing, layer, live, held, boxes);
+            add_motion_tracks(&mut tracks, &mut owns, t, t.node, 0.0, false, channels, easing, layer, live, held, boxes);
         }
         let total = tracks.iter().map(Track::end).chain(ptracks.iter().map(PropTrack::end)).fold(0.0, f32::max);
         let picture: Option<PictureClock> = ptracks.iter().find(|t| t.key == PropKey::PictureTime).map(|t| PictureClock { node: t.node, source: NO_IMAGE, loops: None });
@@ -853,9 +888,16 @@ impl Player {
     /// is known when the slot plays. The body moves motion channels
     /// alone, so this player has no prop lane.
     ///
+    /// `lines`: which of the body's lines play. `SlotLines::OpacityAtOnce`
+    /// reads no item's seconds.
+    ///
+    /// `is_every_other_item_mirrored`: the second item of `items`, the
+    /// fourth and so on play the body as its mirror image left to right
+    /// (`every_other_item=mirrored`).
+    ///
     /// `layer`, `live`, `held`, `finish`, `boxes`, `lists_of`: as `new`.
     #[allow(clippy::too_many_arguments)]
-    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
+    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], lines: SlotLines, is_every_other_item_mirrored: bool, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
         let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
             Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
             None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -864,36 +906,34 @@ impl Player {
         ptracks.clear();
         owns.clear();
         owns_props.clear();
-        for &(node, starts_after) in items {
+        for (place, &(node, starts_after)) in items.iter().enumerate() {
+            let is_mirrored: bool = is_every_other_item_mirrored && place % 2 == 1;
+            // Where the item's next `opacity` line starts
+            // (`SlotLines::OpacityAtOnce`).
+            let mut opacity_end: f32 = 0.0;
             for t in page.anims.iter().filter(|t| t.anim == anim) {
                 let Some(channels) = Channel::parse(page.str(t.channel)) else { continue };
                 let easing: Easing = if t.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(t.easing)).unwrap_or(Easing::LINEAR) };
-                add_motion_tracks(&mut tracks, &mut owns, t, node, starts_after, channels, easing, layer, live, held, boxes);
+                match lines {
+                    SlotLines::All => add_motion_tracks(&mut tracks, &mut owns, t, node, starts_after, is_mirrored, channels, easing, layer, live, held, boxes),
+                    SlotLines::OpacityAtOnce if channels == [Channel::Opacity] => {
+                        let line: AnimTrack = AnimTrack { start: opacity_end, ..*t };
+                        add_motion_tracks(&mut tracks, &mut owns, &line, node, 0.0, false, channels, easing, layer, live, held, boxes);
+                        opacity_end += if t.autoreverse { 2.0 * t.duration } else { t.duration };
+                    }
+                    SlotLines::OpacityAtOnce => {}
+                }
             }
         }
         let total: f32 = tracks.iter().map(Track::end).fold(0.0, f32::max);
         Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
     }
 
-    /// A player named `anim` that takes the opacity of `node` to `to`
-    /// in `seconds`, from `from` (`None`: from what shows).
-    ///
-    /// Needed for the fade a page comes and goes by while page
-    /// transitions are off: no file writes that anim, so no page holds
-    /// its tracks.
-    ///
-    /// `layer`, `live`, `held`, `finish`, `lists_of`: as `new`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn fade(anim: StrId, node: NodeId, from: Option<f32>, to: f32, seconds: f32, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, lists_of: Option<Player>) -> Player {
-        Player::of_moves(anim, &[ChannelMove { node, channel: Channel::Opacity, from, to }], 0.0, seconds, Easing::LINEAR, layer, live, held, finish, lists_of)
-    }
-
     /// A player named `anim` that plays `moves`, all of them from
     /// `starts_after` seconds on, for `seconds`, along `easing`.
     ///
     /// Needed for motion no file writes, which is known when it starts:
-    /// a page's fade, the flight of a shared item from one page's box to
-    /// another's.
+    /// the flight of a shared item from one page's box to another's.
     ///
     /// `layer`, `live`, `held`, `finish`, `lists_of`: as `new`.
     #[allow(clippy::too_many_arguments)]

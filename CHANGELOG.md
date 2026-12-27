@@ -10,23 +10,31 @@ What changed in Storvald for the people who use it, newest first.
   by itself, one after another (`order=`, `stagger_by=`, `stagger_max_total=`).
   `wait_for_completion=true` on an exit holds the other page back until the exit ends.
   `rotate.y` and `rotate.x` turn a box in 3D, in a slot and in any anim, and `pivot_page=0x0.5`
-  hinges a page's items on its left edge, as a Windows Phone page turns. Seven such transitions
-  are written out in `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `continuum`,
-  `ripple`, `swivel`, `tiles`, `flap`. The tour's "Transitions" page shows them.
+  hinges a page's items on its left edge, as a Windows Phone page turns. `pivot_item=0.5x1` hinges
+  each item on its own bottom edge, and `every_other_item=mirrored` plays the mirror image, left to
+  right, for every second item. Nine such transitions are written out in
+  `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`,
+  `tiles`, `zipper`, `domino`, `flap`. The tour's "Transitions" page shows them. In Storvald's
+  editor Ctrl+click on `slide` of `page_transition=slide` goes to the block, and the blocks' names
+  are offered after `page_transition=`.
   **Breaking:** `on:uncover` is gone, and a root's `on:show` and `on:hide` no longer play when
   TurboDot opens and closes its page; `swing` in an anim is `rotate.y` now, with `pivot=0x0.5`
   on the box. Move them into the slots: the cookbook's "How do I slide
-  a page in and out?" has the new `sliding_page.gogo`.
+  a page in and out?" has the new `sliding_page.gogo`. `Runtime::play_hook` and `Hook` are gone
+  with them; `Runtime::is_hook_playing(page, node, Hook::Show)` is
+  `Runtime::is_on_show_playing(page, node)` now, and `is_on_hide_playing` for `on:hide`.
 - **A box flies from one page to the next.** `page_shared_as=person_photo` on a box of each page,
   and `each page_shared_item { fly duration=0.5 }` in an enter slot of the page that comes: the
-  pressed row's photo grows into the next page's photo, and flies back at Back. `continuum` in
-  `examples/tour/ui/turnstile.gogo` shows it. The cookbook's "How do I make the pressed item fly
-  to the next page?" has the lines.
+  pressed row's photo grows into the next page's photo, and flies back at Back. A `Label` flies by
+  the box of its text and an `Image` by the box of its picture, so a name in a row lands exactly
+  on a title that fills its page's width. `continuum` in `examples/tour/ui/turnstile.gogo` shows
+  it. The cookbook's "How do I make the pressed item fly to the next page?" has the lines.
 - **A person can turn motion off.** `host.nav.set_motion_settings(…)` takes two settings, one for
   page transitions and one for every other anim, each `On`, `Off` or `OsPreferred` (plays unless
-  the person asked Windows or Android for less motion). With page transitions off a page fades in
-  and out; with the other anims off an anim shows its end at once. Both start as `On`. The
-  cookbook's "How do I let a person turn motion off?" has the lines.
+  the person asked Windows or Android for less motion). With page transitions off nothing moves:
+  a slot plays its `opacity` lines alone, all items at once, and a transition that writes none
+  has its page there at once. With the other anims off an anim shows its end at once. Both start
+  as `On`. The cookbook's "How do I let a person turn motion off?" has the lines.
 - **An SVG that moves plays in your app.** `anim think for=spark` plays the CSS
   animation in the SVG of the `Image` named `spark`: `@keyframes` that move
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.

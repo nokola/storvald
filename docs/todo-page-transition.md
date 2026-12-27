@@ -55,24 +55,24 @@ sub-line.
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:lightgreen'>DONE</span> 2026-12-26; decided 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
-| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> the flight is built (2026-12-26); PENDING - the box of what a Label or an Image draws, and the build check for a label on one page only |
+| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> the flight is built (2026-12-26), the animation box 2026-12-27; PENDING - the build check for a label on one page only |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
 | PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
-| PT17 | A page that takes another's place stays under the new page until that one is in place | <span style='color:lightgreen'>DONE</span> 2026-12-26, Claude's call while building: the user has not ruled |
-| PT18 | The page under plays its `forward_exit` and `back_enter` when the page over it names a `page_transition`; under a page with none it does not move | <span style='color:lightgreen'>DONE</span> 2026-12-26, Claude's call |
+| PT17 | A page that takes another's place stays under the new page until that one is in place | <span style='color:lightgreen'>DONE</span> 2026-12-26; the user agreed 2026-12-27 |
+| PT18 | The page under plays its `forward_exit` and `back_enter` when the page over it names a `page_transition`; under a page with none it does not move | <span style='color:lightgreen'>DONE</span> 2026-12-26; the user agreed 2026-12-27 |
 | PT19 | A page in a box: `forward_enter` at its first show; no `forward_exit` of the page under it, no waiting | <span style='color:lightgreen'>DONE</span> 2026-12-26, Claude's call |
 | PT20 | `Runtime::set_page_transition` picks the page's block from then on, not for one open | <span style='color:lightgreen'>DONE</span> 2026-12-26, differs from PT9's "for one open" |
 | PT21 | `order=from_tap` starts from the last press; a key or Back forgets the press | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
-| PT22 | `Hook`, `Runtime::play_hook` and `is_hook_playing` stay in gogo though TurboDot no longer calls them | <span style='color:red'>TODO</span> keep or remove: the user's call |
-| PT23 | The card `docs/cards/event/uncover.md` is one line that points to `back_enter`: Claude may not run `git rm` | <span style='color:red'>TODO</span> the user deletes the file |
-| PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:red'>TODO</span> |
+| PT22 | `Hook`, `Runtime::play_hook` and `is_hook_playing` stay in gogo though TurboDot no longer calls them | <span style='color:lightgreen'>DONE</span> 2026-12-27: `play_hook` and `Hook` removed, `is_on_show_playing` and `is_on_hide_playing` in their place |
+| PT23 | The card `docs/cards/event/uncover.md` is one line that points to `back_enter`: Claude may not run `git rm` | <span style='color:lightgreen'>DONE</span> 2026-12-27: the user deleted the file |
+| PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:lightgreen'>DONE</span> 2026-12-27: go to the block, and its names offered; the editor renames no name of any kind |
 | PT25 | A cached page opened again while it slides out is taken back as it is: no `left`, no new page | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
 | PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed |
-| PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:red'>TODO</span> PROPOSED 2026-12-27: `pivot_item=`, `mirror_every_other=true` |
+| PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:lightgreen'>DONE</span> 2026-12-27: `pivot_item=`, `every_other_item=mirrored` |
 | PT28 | `rotate.x` and `rotate.y` are words of an anim only: no box stands turned at rest | <span style='color:orange'>LATER</span> |
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
-| PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:red'>TODO</span> DECIDED 2026-12-27: no fade the block does not write; not built yet, two points PROPOSED |
+| PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:lightgreen'>DONE</span> 2026-12-27: a slot plays its `opacity` lines alone |
 | PT31 | The OS's "less motion" switch is read on Windows and Android only | <span style='color:red'>TODO</span> macOS, Linux, iOS |
 
 ## Built so far (2026-12-26)
@@ -90,10 +90,13 @@ phone, or on a screen: the checks read numbers and draw lists.
 | PT6 | `on:uncover=` is refused with a line that names `back_enter`; TurboDot plays the slots | `on_uncover_names_the_slot_that_took_its_place`, `a_page_comes_and_goes_as_its_file_says` |
 | PT8 | `rotate.x`, `rotate.y`, `pivot_page=`, one camera for a page's items, a cut that turns with its item, `order=`, `stagger_max_total=`; `swing` in an anim is refused with a line that names `rotate.y` | `items_turn_about_the_pages_point_under_the_pages_camera`, `what_cuts_a_pages_item_turns_with_it` (GPU), `a_box_turned_about_the_horizontal_line_shrinks_at_its_far_side` (GPU), `swing_names_rotate_y_as_what_to_write` |
 | PT9 | `enum PageTransition` in each page module that sees a block | the examples build with it |
-| PT13 | the flight: `page_shared_as=`, `each page_shared_item { fly }`, which box (code-named, pressed, flown last, the only one), the held item drawn above both pages, Back; `continuum` in the tour. PENDING - a Label's or an Image's box is its node's box, not what it draws; a label on one page of a program only still builds | `page_shared_item::` in `crates/gogo-ui/tests/page_shared_item.rs`, `the_pressed_item_flies_to_the_next_pages_title` (`examples/tour`) |
+| PT13 | the flight: `page_shared_as=`, `each page_shared_item { fly }`, which box (code-named, pressed, flown last, the only one), the held item drawn above both pages, Back; the animation box (a Label's text, an Image's picture); `continuum` in the tour. PENDING - a label on one page of a program only still builds | `page_shared_item::` in `crates/gogo-ui/tests/page_shared_item.rs` (`the_animation_box_is_determined_by_what_the_node_draws`), `the_pressed_item_flies_to_the_next_pages_title` (`examples/tour`) |
 | PT14 | the VS Code grammar and Storvald's editor color the words | `a_page_transitions_words_are_keywords_and_a_nodes_are_properties` |
-| PT7 | seven effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `flap`), and the tour's "Transitions" page that shows them. PENDING - `zipper` and `domino` (PT27) | `a_picked_transition_turns_both_pages` (`examples/tour`) |
-| PT10 | `MotionSetting`, `MotionSettings`, `OsMotion`; `host.nav.set_motion_settings`, `Program::set_motion_settings`; the fade; an anim at its end at once; `DeviceFacts::os_motion` on Windows and Android. PENDING - the OS on macOS, Linux and iOS (PT31) | `less_motion::` in `crates/gogo-ui/tests/less_motion.rs`, `a_page_fades_while_page_transitions_are_off` (`examples/notes`) |
+| PT7 | nine effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`), and the tour's "Transitions" page that shows them | `a_picked_transition_turns_both_pages` (`examples/tour`) |
+| PT27 | `pivot_item=` (each item about a point of its own box), `every_other_item=mirrored` (every second item plays the mirror image) | `each_item_turns_about_the_blocks_point_of_its_own_box`, `every_other_item_plays_the_mirror_image`, `the_words_for_an_items_point_and_its_mirror_image` |
+| PT24 | Storvald's editor: Ctrl+click on a block's name goes to the block, in the file or in one it uses; the names are offered after `page_transition=` | `each_kind_of_name_leads_to_its_line`, `the_page_transitions_a_file_can_name` |
+| PT22 | `Runtime::is_on_show_playing`, `is_on_hide_playing`; `play_hook` and `Hook` are gone | `code_asks_whether_a_nodes_on_show_or_on_hide_plays` |
+| PT10, PT30 | `MotionSetting`, `MotionSettings`, `OsMotion`; `host.nav.set_motion_settings`, `Program::set_motion_settings`; with page transitions off a slot plays its `opacity` lines alone; an anim at its end at once; `DeviceFacts::os_motion` on Windows and Android. PENDING - the OS on macOS, Linux and iOS (PT31) | `less_motion::` in `crates/gogo-ui/tests/less_motion.rs`, `a_page_plays_its_opacity_lines_alone_while_page_transitions_are_off` (`examples/notes`) |
 | PT11 | PENDING - not started | - |
 
 ## What exists today
@@ -553,6 +556,21 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     box. The same name at two sizes and the same picture at two sizes then
     land exactly; a square picture and a wide one cross over at one
     height. Not planned: a stretch that is not even.
+  - 2026-12-27 (the user), on the box of what a node draws: "do it.
+    Let's name it "animation box is determinied by what node draws"".
+  - SHIPPED (2026-12-27): the animation box (`draw::animation_box`). A
+    Label's is the box of its text, where its alignment and padding
+    put it; an Image's the box of its picture (`fit=contain`); any
+    other node's, and a text or picture that fills its box, the node's
+    own rectangle. `Runtime::hold_page_shared_items` takes the page's
+    text measure for it, and a flight in starts in its page's next
+    frame, which has that measure. USER SEES: a name in a row and a
+    title that both fill their rows start with the letters of one
+    exactly on the other's; before, the title started half as large
+    in the middle of the row. Check:
+    `the_animation_box_is_determined_by_what_the_node_draws`. PENDING -
+    a label on one page of a program only still builds. Not looked at
+    on a screen: the tests read the boxes and the motion.
   - DECIDED 2026-12-25 (the user): "page_shared_as with each
     page_shared_item, three rules sound good". So the mark is
     `page_shared_as=<label>`, the target is `each page_shared_item { }`
@@ -688,6 +706,9 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   `a_page_whose_file_names_no_anim_comes_and_goes_at_once`,
   `a_page_opened_in_place_of_another_takes_its_place`. Claude's call
   while building; the user has not ruled.
+  - 2026-12-27 (the user): "do it". Asked whether a page turned in 3D
+    then shows under another: no. A page whose exit leaves it lit
+    shows flat, at rest, under the page that comes.
 - <span style='color:lightgreen'>DONE</span> **PT18: when the page under
   takes part.** Before, the page under played its `on:uncover` only when
   the page over it took time to leave. Now the page under plays its
@@ -701,6 +722,10 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   in place at once. Check:
   `a_page_whose_file_names_no_anim_comes_and_goes_at_once`. Claude's call
   while building; the user has not ruled.
+  - 2026-12-27 (the user): "do it". Asked whether it changes what a
+    person saw before: no, it keeps it. Read literally, "each page
+    plays its own slots" would slide FanRust's effects list in after
+    the effect page, which leaves at once.
 - <span style='color:lightgreen'>DONE</span> **PT19: a page in a box**
   (`set_child_page`, `show_child_page`, `open_pages_inside=true`). It
   plays its `forward_enter` the first time the box shows it, as its
@@ -718,17 +743,41 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   `top_down`. USER SEES: after a tap on a tile, the items of both pages
   start from that tile. Check:
   `order_from_tap_starts_nearest_to_the_press`.
-- <span style='color:red'>TODO</span> **PT22: the hook calls.**
+- <span style='color:lightgreen'>DONE</span> **PT22: the hook calls.**
   `gogo_ui::Hook`, `Runtime::play_hook` and `Runtime::is_hook_playing`
   were there for TurboDot's page stack, which now plays slots. A host of
   another kind may still use them. Keep or remove: the user's call.
-- <span style='color:red'>TODO</span> **PT23: the old card.**
+  - 2026-12-27 (the user): "ok to remove play_hook. or maybe we need it
+    for some cases e.g. demo tour? why do we call it hook? maybe
+    is_page_transition_playing?"
+  - SHIPPED (2026-12-27): `play_hook` and `Hook` are removed: nothing
+    but their own test called `play_hook`, the tour not either.
+    `is_hook_playing(page, node, Hook::Show)` is
+    `is_on_show_playing(page, node)`, with `is_on_hide_playing` beside
+    it: named after `on:show=` and `on:hide=` as a page writes them. It
+    asks about one box's own anim (the notes example waits for a count
+    to come in), not about a page: `is_page_slot_playing` is the
+    question for a page's transition. Check:
+    `code_asks_whether_a_nodes_on_show_or_on_hide_plays`.
+- <span style='color:lightgreen'>DONE</span> **PT23: the old card.**
   `docs/cards/event/uncover.md` should be deleted. Claude's session may
   not run `git rm`, so the file is one line that points to `back_enter`.
-- <span style='color:red'>TODO</span> **PT24: the name in Storvald's
+  - 2026-12-27: the user deleted the file (`27c515fe`).
+- <span style='color:lightgreen'>DONE</span> **PT24: the name in Storvald's
   editor.** `written.rs` knows an anim's name, a style's, an
   arrangement's. A `page_transition`'s name is not there yet, so a click
   on `page_transition=slide` does not go to the block.
+  - 2026-12-27 (the user): "do it".
+  - SHIPPED (2026-12-27): `NameKind::PageTransition`. Ctrl+click on the
+    name after `page_transition=`, on a View or in a style, goes to the
+    block, in the file or in one it uses; the word beside it is "page
+    transition"; after `page_transition=` the blocks' names are offered
+    and no `$value`. USER SEES: a click on `feather` of
+    `page_transition=feather` opens `turnstile.gogo` at the block. Check:
+    `each_kind_of_name_leads_to_its_line`, `a_name_says_what_it_is`,
+    `the_page_transitions_a_file_can_name`. Not built: a rename. The
+    editor renames no name of any kind (an anim's and a style's
+    neither): that is a feature of its own.
 
 - <span style='color:lightgreen'>DONE</span> **PT25: a cached page opened
   again while it leaves.** PT15 said a new navigation ends the transition
@@ -791,6 +840,29 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     - Not in this: the demo starts with the other side on Back
       (`zipLeft`). The four slots are written out here, so Back plays
       what `back_exit` and `back_enter` say.
+  - 2026-12-27 (the user): "pivot_item proposal sounds good"; "zipper -
+    mirror_every_other idea is ok, would like a better name. every other
+    what? motion? item? etc", and "is there potential generalization of
+    this or not yet?"
+  - SHIPPED (2026-12-27): `pivot_item=0.5x1` as proposed
+    (`ItemPivot::OfItem`). The other word is
+    `every_other_item=mirrored` (Claude's name): it says what is
+    counted, the item, and its value says what happens to it, so a
+    later value needs no new word. `zipper` and `domino` are in
+    `examples/tour/ui/turnstile.gogo`, nine effects now. Only the
+    block's point is mirrored: a box's own `pivot=` stays. USER SEES:
+    in the tour, "zipper" swings the list's rows away on the left edge
+    and the right edge in turns; "domino" tips each row over on its
+    bottom edge. Check:
+    `each_item_turns_about_the_blocks_point_of_its_own_box`,
+    `every_other_item_plays_the_mirror_image`.
+  - A wider form, not built (Claude, 2026-12-27): a second body for
+    some of the items (`each page_item { … }` twice, the second for
+    every other one, or for the first or last). It would cover an
+    effect where two groups of items do two different things. One
+    effect of the demo's fourteen needs every other item, and none
+    needs two bodies; two bodies must be kept in step by hand. So: not
+    yet.
 - <span style='color:orange'>LATER</span> **PT28: a box turned at rest.**
   `rotate.x` and `rotate.y` are lanes of an anim, as `swing` was. A
   `Panel card rotate.y=20` does not build. They become properties when a
@@ -826,6 +898,19 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       0.76 s to blink its items out one after another.
     - No page waits for another (`wait_for_completion=true` is not read):
       the two pages' fades play together, which is the crossfade.
+  - 2026-12-27 (the user): "ok with suggestions, build it".
+  - SHIPPED (2026-12-27): `SlotLines::OpacityAtOnce`. The fixed fade is
+    gone (`PAGE_FADE_SECONDS`, `PAGE_FADE_ANIM`, `Player::fade`,
+    `Runtime::play_page_fade`). Two `opacity` lines of one body play
+    one after the other. USER SEES: with the setting off, a page of the
+    notes example fades in for the 0.24 s its file writes and stays in
+    place, and so does a FanRust page, whose `slide` writes the same
+    `opacity` lines. A page whose block writes none is there at once.
+    Check:
+    `a_slot_plays_its_opacity_lines_alone_while_page_transitions_are_off`,
+    `a_page_whose_block_writes_no_opacity_is_there_at_once_while_page_transitions_are_off`,
+    `a_page_plays_its_opacity_lines_alone_while_page_transitions_are_off`
+    (`examples/notes`).
 - <span style='color:red'>TODO</span> **PT31: the OS's switch on macOS,
   Linux and iOS.** `DeviceFacts::os_motion` answers `OsMotion::Full`
   there, so `OsPreferred` plays. macOS:

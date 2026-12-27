@@ -168,7 +168,7 @@ pub const NO_NODE: NodeId = NodeId(u32::MAX);
 /// which holds its code. So that code is compiled once, in its own
 /// crate. A call with its code in it would be compiled again in every
 /// crate that calls it, where the functions of this crate it used to
-/// take in are calls: `is_hook_playing` written that way made a frame
+/// take in are calls: `is_on_show_playing` written that way made a frame
 /// of a page slide 23 instructions longer.
 pub trait NodeName: Copy {
     /// The node's id.
@@ -301,10 +301,6 @@ pub const BUTTON_FOCUS_RING: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb
 pub const BUTTON_FOCUS_RING_EPX: Epx = Epx(2.0);
 /// The empty string; `name == NO_STR` = unnamed.
 pub const NO_STR: StrId = StrId(0);
-/// Name of the fade a page comes and goes by while page transitions are
-/// off (`anim::MotionSettings`). No string of a page has this id: do not
-/// look it up.
-pub(crate) const PAGE_FADE_ANIM: StrId = StrId(u32::MAX);
 /// Name of the flight a held shared item leaves its page by
 /// (`Runtime::fly_page_shared_items_out`). No string of a page has this
 /// id: do not look it up.
@@ -2992,6 +2988,33 @@ impl PageSlotPlan {
     }
 }
 
+/// The point the items of a `page_transition` turn about in 3D
+/// (`rotate.x`, `rotate.y`).
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum ItemPivot {
+    /// Each item's own `pivot=`.
+    #[default]
+    Own,
+    /// `pivot_page=`: one point of the page's box for every item, each
+    /// side 0 to 1. The page then turns as one piece.
+    OfPage(f32, f32),
+    /// `pivot_item=`: that point of each item's own box, each side 0 to
+    /// 1, whatever the box's `pivot=` says. Each item then turns as a
+    /// piece of its own.
+    OfItem(f32, f32),
+}
+
+/// Written with its type, as a built page's code needs it.
+impl std::fmt::Debug for ItemPivot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ItemPivot::Own => write!(f, "ItemPivot::Own"),
+            ItemPivot::OfPage(x, y) => write!(f, "ItemPivot::OfPage({x:?}, {y:?})"),
+            ItemPivot::OfItem(x, y) => write!(f, "ItemPivot::OfItem({x:?}, {y:?})"),
+        }
+    }
+}
+
 /// A `page_transition` block: how a page comes onto screen and leaves
 /// it, forward and back.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3001,10 +3024,15 @@ pub struct PageTransition {
     /// `stagger_max_total=`: the latest the last item may start, in
     /// seconds after the first.
     pub stagger_max_total: Option<f32>,
-    /// `pivot_page=`: point of the page's box, each side 0 to 1, that
-    /// every item turns about. `None`: each item turns about its own
-    /// `pivot=`.
-    pub pivot_page: Option<(f32, f32)>,
+    /// `pivot_page=` or `pivot_item=`: the point its items turn about.
+    pub item_pivot: ItemPivot,
+    /// `every_other_item=mirrored`: of the items in the order `order`
+    /// says, the second, the fourth and so on play each slot as its
+    /// mirror image left to right. A step that moves an item to the
+    /// right moves these to the left, a turn goes the other way, and the
+    /// point of `item_pivot` is as far from the right edge as it is from
+    /// the left for the others.
+    pub is_every_other_item_mirrored: bool,
     /// By `PageSlot::index`.
     pub slots: [PageSlotPlan; 4],
 }

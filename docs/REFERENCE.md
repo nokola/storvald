@@ -5260,8 +5260,10 @@ What `on:` takes:
   later than `stagger_max_total=` (G4010, G4011). `rotate.y` and
   `rotate.x` turn a node in 3D about its pivot, in an anim and in a
   slot; in a slot the hinge is the block's `pivot_page=` point of the
-  page when it has one, and one camera in front of the page's center
-  sees every item.
+  page or its `pivot_item=` point of each item's own box when it has
+  one, and one camera in front of the page's center sees every item.
+  `every_other_item=mirrored` plays each slot as its mirror image,
+  left to right, for the second item, the fourth and so on.
   `wait_for_completion=true` on an exit slot holds the other page back
   until the slot ends. A host plays a slot with
   `Runtime::play_page_slot`; TurboDot does at each open and Back.
@@ -6508,7 +6510,7 @@ glide freezes mid-flight until the next input.
 | `rt.row_at_top(&page, list, rects)` / `set_row_at_top(&page, list, &at)` | Where a List or a Tree is scrolled to, as its first row in view (`RowAtTop`: the row's key, and how much of it is over the top edge). It shows the same rows after items above came, went or grew, and at a program's next start. On TurboDot: `host.ui.row_at_top(NAMES.files)`. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
 | `rt.play_page_slot(&page, slot, pressed_at)`, `rt.is_page_slot_playing`, `rt.end_page_slots_now(&mut page)`, `rt.rest_page_slots()` | One slot of the page's `page_transition` (`PageSlot::ForwardEnter`, `ForwardExit`, `BackExit`, `BackEnter`): played, asked about and taken to its end by a host that opens and closes pages. `pressed_at` is where the person pressed, for `order=from_tap`. `rt.must_page_slot_complete_first` says whether the other page waits for an exit slot. `rt.set_page_transition(page_module::PageTransition::Name)` picks another block of the page. |
-| `rt.play_hook(&page, node, hook)`, `rt.is_hook_playing` | One node's `on:show` or `on:hide` anim (`Hook::Show`, `Hide`): played and asked about by a host that opens and closes pages. The node stays shown; a played `on:hide` puts back what it moved when it ends, and a played `on:show` stops an `on:hide` that still plays. |
+| `rt.is_on_show_playing(&page, node)`, `rt.is_on_hide_playing(&page, node)` | Whether the anim of the node's own `on:show=play(…)` or `on:hide=play(…)` plays now. A node that is hidden stays drawn while its `on:hide` plays. |
 | `gogo_ui::drawn_shift(&page, frame, node)` | How far anims moved a node together with the nodes it sits under, and how see-through they are together. For what a host draws in a node's rectangle: a picture, another page. |
 | `rt.is_root_posed_by_host = true`, `rt.root_pose()` | The host draws the root's `translate.x`, `translate.y` and `opacity` anim lanes itself: it reads them here and moves the page's finished picture. The page is then not laid out or drawn again while only they move (a page that slides in). While an anim has such a lane the look has it at rest, so the anim's value replaces what was written on the root, as on any node. A touch meanwhile lands where the page is laid out. |
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |

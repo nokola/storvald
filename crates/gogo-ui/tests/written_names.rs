@@ -16,6 +16,13 @@ text_theme Body {
     h1 font_size=30
 }
 widget Badge $text="" { Label text=$text }
+page_transition slide {
+    forward_enter { translate.x from=60, to=0, duration=0.3 }
+    forward_exit { }
+    back_exit { translate.x to=60, duration=0.2 }
+    back_enter { }
+}
+style Sliding page_transition=slide
 "#;
 
 const PAGE: &str = r#"uses "look.gogo"
@@ -38,7 +45,7 @@ anim fade {
 when open {
     menu.visibility = visible
 }
-View v background=surface {
+View v background=surface, page_transition=turn {
     Column .Wide, .Card {
         theme text_theme=Body
         Label title text="Hello", font_color=$accent, background=$faint
@@ -55,6 +62,13 @@ View v background=surface {
         }
     }
 }
+page_transition turn {
+    forward_enter { rotate.y from=-48, to=0, duration=0.5 }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+style Slides page_transition=slide
 "#;
 
 fn names_of(source: &str) -> (WrittenNames, Vec<Diagnostic>) {
@@ -114,6 +128,9 @@ fn each_kind_of_name_leads_to_its_line() {
         ("text=$task.title", "$task", "$task.title -> :30 $task"),
         ("text=$task.name", "$task", "$task.name -> :33 $task"),
         ("when open", "open", "open -> :14 open"),
+        // A `page_transition` block: the page's own, and one of a file it uses.
+        ("page_transition=turn", "turn", "turn -> :38 turn"),
+        ("page_transition=slide", "slide", "slide -> look.gogo:12 slide"),
         // A widget's box before the View's of the same name.
         ("title.font_color = white", "title", "title -> :10 title"),
     ];
@@ -152,6 +169,7 @@ fn a_name_says_what_it_is() {
         ("text=$task.title", "$task", "item"),
         ("play(fade)", "fade", "anim"),
         ("go(open)", "open", "arrangement"),
+        ("page_transition=turn", "turn", "page transition"),
         ("title.opacity", "title", "Label"),
     ];
     for (place, name, wanted) in cases {

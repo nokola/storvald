@@ -164,37 +164,86 @@ const SLIDE: &str = "page_transition slide {
 View v page_transition=slide { Panel p width=10, height=10 }
 anim spin repeat=forever { p.rotate from=0, to=360, duration=1, easing=linear }";
 
-/// With page transitions off, a page that names a `page_transition`
-/// fades in as it opens and fades out at Back, and moves no other way.
-/// The page under it plays nothing, and no page waits for another.
+/// With page transitions off, a page whose `page_transition` writes no
+/// `opacity` line is there at once and gone at once: no slot plays, and
+/// no page waits for another.
 ///
-/// Red when the slide still plays, or the page is there with no fade.
+/// Red when the slide still plays, or a fade nobody wrote does.
 #[test]
-fn a_page_fades_while_page_transitions_are_off() {
+fn a_page_whose_block_writes_no_opacity_is_there_at_once_while_page_transitions_are_off() {
     let mut fx = Fx::new(SLIDE);
     let v: NodeId = fx.node("v");
     fx.set_motion(NO_PAGE_TRANSITIONS);
+    for slot in PageSlot::ALL {
+        assert!(!fx.rt.play_page_slot(&fx.page, slot, None), "{slot:?} plays nothing");
+        assert!(!fx.rt.is_page_slot_playing(&fx.page, slot));
+        assert_eq!((fx.rt.motion[v].translate.x.0, fx.rt.motion[v].opacity), (0.0, 1.0), "{slot:?}: in place, solid");
+    }
+    assert!(!fx.rt.must_page_slot_complete_first(&fx.page, PageSlot::ForwardExit), "nothing to wait for");
+    assert!(!fx.tick(0.1), "nothing moves");
+}
+
+const FEATHER: &str = "page_transition feather stagger_by=0.1 {
+    forward_enter {
+        each page_item {
+            rotate.y from=-80, to=0, duration=0.4
+            and opacity from=0, to=1, duration=0.2, offset=0.1
+        }
+    }
+    forward_exit wait_for_completion=true {
+        translate.x to=-60, duration=0.3
+        and opacity to=0, duration=0.1, offset=0.2
+    }
+    back_exit { each page_item { translate.x to=60, duration=0.2 } }
+    back_enter { }
+}
+View v page_transition=feather {
+    Panel a page_item=true, width=10, height=10
+    Panel b page_item=true, width=10, height=10, valign=bottom
+}";
+
+/// With page transitions off, a slot plays the `opacity` lines its
+/// block writes and nothing else: each for its own duration, from the
+/// slot's start, for every item at once. No `offset=`, no
+/// `stagger_by=`, and no page waits for another.
+///
+/// Red when an item turns, when the second item starts after the first,
+/// or when the fade waits for its `offset=`.
+#[test]
+fn a_slot_plays_its_opacity_lines_alone_while_page_transitions_are_off() {
+    let mut fx = Fx::new(FEATHER);
+    let (v, a, b): (NodeId, NodeId, NodeId) = (fx.node("v"), fx.node("a"), fx.node("b"));
+    fx.set_motion(NO_PAGE_TRANSITIONS);
     assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
-    assert_eq!((fx.rt.motion[v].translate.x.0, fx.rt.motion[v].opacity), (0.0, 0.0), "starts clear, in place");
-    fx.tick(0.075);
-    assert!((fx.rt.motion[v].opacity - 0.5).abs() < 1e-4, "half way: {}", fx.rt.motion[v].opacity);
+    for item in [a, b] {
+        assert_eq!((fx.rt.motion[item].rotate_y, fx.rt.motion[item].opacity), (0.0, 0.0), "starts clear, not turned");
+    }
+    fx.tick(0.1);
+    for item in [a, b] {
+        assert!((fx.rt.motion[item].opacity - 0.5).abs() < 1e-4, "half way after 0.1 s, both items: {}", fx.rt.motion[item].opacity);
+        assert_eq!(fx.rt.motion[item].rotate_y, 0.0);
+    }
     assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter));
     fx.tick(0.1);
     fx.tick(0.0);
-    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter));
-    assert_eq!(fx.rt.motion[v].opacity, 1.0);
-    assert!(fx.rt.take_finished().is_empty(), "the fade is no anim of the file");
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter), "over after the line's 0.2 s");
+    assert_eq!((fx.rt.motion[a].opacity, fx.rt.motion[b].opacity), (1.0, 1.0));
 
-    assert!(!fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None), "the page under stands still");
-    assert!(!fx.rt.must_page_slot_complete_first(&fx.page, PageSlot::ForwardExit), "nothing to wait for");
-    assert!(!fx.rt.play_page_slot(&fx.page, PageSlot::BackEnter, None));
-
-    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::BackExit, None));
-    fx.tick(0.075);
-    assert!((fx.rt.motion[v].opacity - 0.5).abs() < 1e-4);
+    // The whole page's steps: the fade from the start, the slide not at all.
+    assert!(!fx.rt.must_page_slot_complete_first(&fx.page, PageSlot::ForwardExit), "the two pages fade together");
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None));
+    fx.tick(0.05);
+    assert!((fx.rt.motion[v].opacity - 0.5).abs() < 1e-4, "half way after 0.05 s: {}", fx.rt.motion[v].opacity);
     assert_eq!(fx.rt.motion[v].translate.x.0, 0.0);
-    fx.rt.end_page_slots_now(&mut fx.page);
-    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::BackExit));
+    fx.tick(0.05);
+    fx.tick(0.0);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
+    assert_eq!(fx.rt.motion[v].opacity, 0.0, "the page under stays clear, as its exit left it");
+
+    // A slot with steps and no `opacity` among them, and an empty one.
+    assert!(!fx.rt.play_page_slot(&fx.page, PageSlot::BackExit, None));
+    assert!(!fx.rt.play_page_slot(&fx.page, PageSlot::BackEnter, None));
+    assert_eq!(fx.rt.motion[v].opacity, 1.0, "an enter slot shows the page at rest");
 }
 
 /// Each setting covers its own kind: a page slides with anims off, and

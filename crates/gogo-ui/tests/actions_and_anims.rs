@@ -11,7 +11,7 @@ use gogo_ui::compile;
 use gogo_ui::input::{EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{ArrangementId, BASE, Kind, NodeId, Page, StrId};
-use gogo_ui::runtime::{Hook, Resolved, Runtime, resolve, resolve_animated};
+use gogo_ui::runtime::{Resolved, Runtime, resolve, resolve_animated};
 use gogo_ui::{Epx, PointEpx};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -55,7 +55,7 @@ impl Fx {
 
     fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), VIEW, &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id: 1, ..Touch::PLAIN })
     }
 
     /// The look after this frame's state changes have met their rules.
@@ -137,44 +137,31 @@ fn on_uncover_names_the_slot_that_took_its_place() {
     assert!(said.contains("G0049") && said.contains("`back_enter` slot") && said.contains("`page_transition`"), "{said}");
 }
 
-/// Host plays one node's hook by itself: node stays shown and laid out
-/// while its `on:hide` plays and after, and what that anim moved goes
-/// back when it ends. What another anim left standing stays.
+/// `is_on_hide_playing` and `is_on_show_playing` say whether the anim
+/// of a node's own `on:hide=play(…)` or `on:show=play(…)` plays: a node
+/// that is hidden stays drawn while its `on:hide` plays, and is gone
+/// once it ended.
 ///
-/// Needed by host that opens and closes pages: a page kept for a later
-/// open plays its root's `on:hide`, and must come back as it was
-/// before, with every standing value page's own anims left.
+/// Red when either answers for the other's anim, or for a node that
+/// has none.
 #[test]
-fn a_host_plays_one_hook_and_a_hide_puts_back_what_it_moved() {
-    let mut fx = Fx::new("anim out { p.opacity to=0, duration=0.2\n and p.translate.x to=60, duration=0.2 }\nanim open { q.translate.y to=40, duration=0.1 }\nView v { Panel p width=10, height=10, on:hide=play(out); Panel q width=10, height=10 }");
+fn code_asks_whether_a_nodes_on_show_or_on_hide_plays() {
+    let mut fx = Fx::new("anim out { p.opacity to=0, duration=0.2 }\nanim come { p.opacity from=0, to=1, duration=0.2 }\nView v { Panel p width=10, height=10, on:hide=play(out), on:show=play(come); Panel q width=10, height=10 }");
     let (p, q) = (fx.node("p"), fx.node("q"));
     fx.look();
-    let open = fx.anim("open");
-    fx.rt.play_id(&fx.page, open, Finish::Nothing);
-    fx.tick(0.15);
-    assert_eq!(fx.look().motion[q.index()].translate.y, Epx(40.0), "page's own anim left its last value standing");
-
-    assert!(!fx.rt.play_hook(&fx.page, q, Hook::Hide), "node with no such hook: nothing plays");
-    assert!(fx.rt.play_hook(&fx.page, p, Hook::Hide) && fx.rt.is_hook_playing(&fx.page, p, Hook::Hide));
+    assert!(!fx.rt.is_on_hide_playing(&fx.page, p) && !fx.rt.is_on_show_playing(&fx.page, p), "at rest neither plays");
+    fx.rt.show(&mut fx.page, p, false);
     fx.tick(0.1);
-    let look = fx.look();
-    assert!(fx.rt.is_hook_playing(&fx.page, p, Hook::Hide) && !look.gone(&fx.page, p), "half way: still shown");
-    assert!(look.motion[p.index()].translate.x > Epx(0.0) && look.get(&fx.page, p, prop::OPACITY).unwrap_or(1.0) < 1.0, "moved and see-through");
+    assert!(fx.rt.is_on_hide_playing(&fx.page, p) && !fx.rt.is_on_show_playing(&fx.page, p), "half way out");
+    assert!(!fx.look().gone(&fx.page, p), "still drawn");
+    assert!(!fx.rt.is_on_hide_playing(&fx.page, q), "a node with no `on:hide`");
     fx.tick(0.15);
-    assert!(!fx.rt.is_hook_playing(&fx.page, p, Hook::Hide), "anim over");
-    let look = fx.look();
-    assert!(!look.gone(&fx.page, p), "node was not hidden: it is laid out as before");
-    assert_eq!((look.motion[p.index()].translate.x, look.get(&fx.page, p, prop::OPACITY).unwrap_or(1.0)), (Epx(0.0), 1.0), "what the hide moved is back");
-    assert_eq!(look.motion[q.index()].translate.y, Epx(40.0), "what another anim left stays");
-
-    // Shown again mid way: its way out stops, and with no `on:show` to
-    // play node is in place at once.
-    fx.rt.play_hook(&fx.page, p, Hook::Hide);
+    assert!(!fx.rt.is_on_hide_playing(&fx.page, p) && fx.look().gone(&fx.page, p), "over, and gone");
+    fx.rt.show(&mut fx.page, p, true);
     fx.tick(0.1);
-    assert!(!fx.rt.play_hook(&fx.page, p, Hook::Show), "node has no `on:show`");
-    let look = fx.look();
-    assert!(!fx.rt.is_hook_playing(&fx.page, p, Hook::Hide), "its way out stopped");
-    assert_eq!((look.motion[p.index()].translate.x, look.get(&fx.page, p, prop::OPACITY).unwrap_or(1.0)), (Epx(0.0), 1.0), "as before the hide");
+    assert!(fx.rt.is_on_show_playing(&fx.page, p) && !fx.rt.is_on_hide_playing(&fx.page, p), "half way in");
+    fx.tick(0.15);
+    assert!(!fx.rt.is_on_show_playing(&fx.page, p), "in place");
 }
 
 /// Host that says it draws the root's translate and opacity itself gets

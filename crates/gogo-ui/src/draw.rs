@@ -413,7 +413,11 @@ fn own_turn_focal(rect: RectEpx) -> Epx {
 ///
 /// - A lane of a `page_transition` (`PAGE_TURN_BIT`): the camera is in
 ///   front of the page's center, one for every item. The hinge is the
-///   block's `pivot_page` point of the page, or the node's own pivot.
+///   block's `pivot_page=` point of the page, its `pivot_item=` point
+///   of the node's box, or the node's own pivot. For a node the block
+///   mirrors (`PAGE_MIRROR_BIT`) the block's point is on the other
+///   side: as far from the right edge as it is from the left for the
+///   others.
 /// - Any other `rotate.x` or `rotate.y`: the camera is in front of the
 ///   node's center, the hinge is the node's pivot.
 /// - The `tap_pulse` turnstile: a door on the node's left edge.
@@ -432,7 +436,13 @@ fn turn_of(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: &crate::anim::
     let is_in_page_transition: bool = owned & crate::anim::PAGE_TURN_BIT != 0;
     let (hinge, eye, focal): (PointEpx, PointEpx, Epx) = match rects.first().filter(|_| is_in_page_transition) {
         Some(page_rect) => {
-            let hinge: PointEpx = res.page_pivot.map_or(own_hinge, |(x, y)| PointEpx { x: page_rect.x + page_rect.w * x, y: page_rect.y + page_rect.h * y });
+            let is_mirrored: bool = owned & crate::anim::PAGE_MIRROR_BIT != 0;
+            let across = |x: f32| -> f32 { if is_mirrored { 1.0 - x } else { x } };
+            let hinge: PointEpx = match res.page_item_pivot {
+                ItemPivot::Own => own_hinge,
+                ItemPivot::OfPage(x, y) => PointEpx { x: page_rect.x + page_rect.w * across(x), y: page_rect.y + page_rect.h * y },
+                ItemPivot::OfItem(x, y) => PointEpx { x: rect.x + rect.w * across(x), y: rect.y + rect.h * y },
+            };
             (hinge, page_rect.center(), swing_focal(page_rect.h))
         }
         None => (own_hinge, center, own_turn_focal(rect)),
@@ -1970,6 +1980,71 @@ pub(crate) fn pivot_frac(page: &Page, res: &Resolved, id: NodeId) -> (f32, f32) 
     match res.prop(page, id, PropKey::Pivot) {
         Some(Value::VPair(x, y)) => (x, y),
         _ => (0.5, 0.5),
+    }
+}
+
+/// The animation box of node `id`, whose own box is `rect`: the box of
+/// what the node draws. For a Label the lines of its text, for an
+/// Image its picture. `rect` for a node of any other kind, and for a
+/// text or picture that fills its box (`text_fit=stretch`, `fit=cover`,
+/// `fit=distort`, a picture whose size `text` does not know, an atlas
+/// slice with edges that stretch).
+///
+/// Needed for a shared item that flies from one page to the next
+/// (`page_shared_as=`): matched by the node's box, a title that fills
+/// its row would start with its letters far beside the name it flies
+/// from, though the two texts are one.
+pub(crate) fn animation_box(page: &Page, res: &Resolved, id: NodeId, rect: RectEpx, text: &dyn crate::layout::TextMeasure) -> RectEpx {
+    match page.nodes[id].kind {
+        Kind::Label => {
+            if is_stretched_label(page, res, id) {
+                return rect;
+            }
+            // Where the walk draws the text: inside padding and border.
+            let border: Epx = res.length(page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
+            let text_rect: RectEpx = rect.inset(EdgesEpx::from_array(res.placement_of(id).padding.map(|side| side + border)));
+            let font_size: Epx = res.text_size(page, id);
+            let font: Option<&str> = res.font(page, id).map(|font| page.str(font));
+            let wrap_at: Option<Epx> = res.bool(page, id, PropKey::Wrap).unwrap_or(false).then_some(text_rect.w);
+            let size: SizeEpx = match res.prop_as_written(page, id, PropKey::Text) {
+                Some(Value::VText { text: words, key }) => text.measure(crate::locale::display(page, res.locale.as_deref(), words, key), font_size, wrap_at, font),
+                Some(Value::VRich(rich)) => text.measure_rich(page.rich(rich).zoomed(res.zoom_of(id)), font_size, wrap_at, font),
+                _ => return rect,
+            };
+            // A text longer than its box is cut there, or runs over it:
+            // the box stands in for what shows of it.
+            let (w, h): (Epx, Epx) = (size.w.min(text_rect.w), size.h.min(text_rect.h));
+            if w <= Epx::ZERO || h <= Epx::ZERO {
+                return rect;
+            }
+            let (halign, valign): (TextAlign, TextAlign) = label_text_align(page, res, id);
+            let along = |align: TextAlign, room: Epx| -> Epx {
+                match align {
+                    TextAlign::Start => Epx::ZERO,
+                    TextAlign::Center => room / 2.0,
+                    TextAlign::End => room,
+                }
+            };
+            RectEpx { x: text_rect.x + along(halign, text_rect.w - w), y: text_rect.y + along(valign, text_rect.h - h), w, h }
+        }
+        Kind::Image | Kind::Surface => {
+            let Some(Value::VImage(source)) = res.prop_as_written(page, id, PropKey::Source) else { return rect };
+            if source == NO_IMAGE || Fit::read(res, page, id, PropKey::Fit).unwrap_or(Fit::Contain) != Fit::Contain {
+                return rect;
+            }
+            let size: Option<SizePx> = match page.atlas_slice(source) {
+                Some(slice) if slice.has_edge() => None,
+                Some(slice) => Some(slice.natural_size()),
+                None => match res.window(page, id) {
+                    Some([_, _, w, h]) => Some(SizePx::new(w, h)),
+                    None => text.image_size(source),
+                },
+            };
+            let Some(size) = size.filter(|size| size.w.0 > 0.0 && size.h.0 > 0.0) else { return rect };
+            let ([x, y, w, h], _) = Fit::Contain.place([rect.x.0, rect.y.0, rect.w.0, rect.h.0], [size.w.0, size.h.0]);
+            RectEpx::new(x, y, w, h)
+        }
+        _ => rect,
     }
 }
 

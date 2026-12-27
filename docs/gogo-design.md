@@ -1344,8 +1344,10 @@ emulator-verified):
   its distance), and the renderer projects it like Silverlight's
   PlaneProjection. The camera is in front of the node's center. In a
   `page_transition` it is in front of the page's center, one for every
-  item, the hinge is the block's `pivot_page=` point of the page when it
-  has one, and what cuts an item at rest turns with it. `tap_pulse`
+  item, the hinge is the block's `pivot_page=` point of the page or its
+  `pivot_item=` point of the item's own box when it has one (on the
+  other side for an item that `every_other_item=mirrored` mirrors:
+  `PAGE_MIRROR_BIT`), and what cuts an item at rest turns with it. `tap_pulse`
   turns its node about the left edge (D23). A press lands on a node
   turned about the vertical line where its door is drawn; `rotate.x`
   and a page's transition are not read for a press.

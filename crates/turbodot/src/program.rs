@@ -5327,7 +5327,10 @@ impl<A: App> Program<A> {
         let pressed_at: Option<PointEpx> = self.pressed_at.map(|at| leaves.to_page(at));
         let mut held: Vec<(StrId, RectEpx)> = Vec::new();
         let leaves: &mut PageUi = self.stack.get_mut(exiting);
-        leaves.runtime.hold_page_shared_items(&leaves.page, &labels, pressed_at, &mut held);
+        // Where a Label's text and an Image's picture are drawn in its
+        // box: the item flies by that box.
+        let measure: crate::pages::PageMeasure<'_> = self.assets.page_measure(leaves.laid_out_px_per_epx());
+        leaves.runtime.hold_page_shared_items(&leaves.page, &labels, pressed_at, &measure, &mut held);
         if held.is_empty() {
             return;
         }

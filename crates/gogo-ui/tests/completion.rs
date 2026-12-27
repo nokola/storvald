@@ -167,6 +167,18 @@ fn a_property_s_words_and_the_values_that_fit_it() {
     assert_eq!(picked("repeat more as $task by $task.id { Label text=$ta|"), "repeat more as $task by $task.id { Label text=$task.");
 }
 
+/// After `page_transition=` the blocks of the file and of the files it
+/// uses are offered, the file's own first.
+///
+/// Red when a page's root is typed with nothing to pick from.
+#[test]
+fn the_page_transitions_a_file_can_name() {
+    const BLOCK: &str = "{\n forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { }\n}\n";
+    let source: String = format!("uses \"look.gogo\"\npage_transition turn {BLOCK}page_transition slide {BLOCK}View v page_transition=| {{\n}}\n");
+    assert_eq!(words(&offered_in(&source).0), ["turn", "slide"]);
+    assert_eq!(words(&offered_in(&source.replace("=|", "=sl|")).0), ["slide"]);
+}
+
 #[test]
 fn the_names_a_file_has() {
     assert_eq!(words(&offered("Button a .|")), ["Big", "Quiet"], "those for its kind, then those for any");

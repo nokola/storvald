@@ -104,7 +104,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
 
-What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `duration_each=`, `wait_for_completion=`.
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 

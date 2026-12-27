@@ -449,6 +449,78 @@ fn items_with_no_page_point_turn_about_their_own_pivot_from_the_first_frame() {
     assert!(turns(&fx.draws).is_empty(), "flat once it is in place");
 }
 
+/// `pivot_item=` turns each item about that point of its own box,
+/// whatever the box's `pivot=` says, under the page's one camera, from
+/// the first frame on.
+///
+/// Red when the hinge is the item's own `pivot=` or a point of the page.
+#[test]
+fn each_item_turns_about_the_blocks_point_of_its_own_box() {
+    let src = "page_transition domino pivot_item=0.5x1 {
+            forward_enter { each page_item { rotate.x from=90, to=0, duration=0.2, easing=linear } }
+            forward_exit { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=domino {
+            Panel a page_item=true, width=100, height=50, halign=left, valign=top
+            Panel b page_item=true, width=100, height=50, halign=right, valign=bottom, pivot=0x0
+        }";
+    let mut fx = Fx::new(src);
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    fx.frame();
+    let hinges: Vec<((Epx, Epx), (Epx, Epx))> = turns(&fx.draws).iter().map(|turn| (turn.1, turn.2)).collect();
+    let camera: (Epx, Epx) = (Epx(200.0), Epx(400.0));
+    assert_eq!(hinges, [((Epx(50.0), Epx(50.0)), camera), ((Epx(350.0), Epx(800.0)), camera)], "the middle of each item's bottom edge, one camera");
+    fx.tick(0.1);
+    assert_eq!(turns(&fx.draws).iter().map(|turn| turn.1).collect::<Vec<(Epx, Epx)>>(), [(Epx(50.0), Epx(50.0)), (Epx(350.0), Epx(800.0))], "in a later frame too");
+}
+
+/// `every_other_item=mirrored`: the second item in the block's order
+/// plays the slot as its mirror image left to right. It turns the other
+/// way about the page's other edge and moves the other way.
+///
+/// Red when both items turn about the left edge, or the same way.
+#[test]
+fn every_other_item_plays_the_mirror_image() {
+    let src = "page_transition zipper pivot_page=0x0.5, order=top_down, every_other_item=mirrored {
+            forward_enter { }
+            forward_exit { each page_item {
+                rotate.y to=80, duration=0.2, easing=linear
+                and translate.x to=40, duration=0.2, easing=linear
+            } }
+            back_exit { }\n back_enter { }
+        }
+        View v page_transition=zipper { Column c {
+            Panel a page_item=true, width=100, height=50
+            Panel b page_item=true, width=100, height=50
+            Panel c3 page_item=true, width=100, height=50
+        } }";
+    let mut fx = Fx::new(src);
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.1);
+    let found: Vec<(f32, Epx)> = turns(&fx.draws).iter().map(|turn| (turn.0, turn.1.0)).collect();
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(near(found[0].0, 40.0) && near(found[1].0, -40.0) && near(found[2].0, 40.0), "the second turns the other way: {found:?}");
+    assert_eq!((found[0].1, found[1].1, found[2].1), (Epx(0.0), Epx(400.0), Epx(0.0)), "the second about the page's right edge");
+    let moved: Vec<f32> = ["a", "b", "c3"].iter().map(|name| fx.rt.motion[fx.node(name)].translate.x.0).collect();
+    assert!(near(moved[0], 20.0) && near(moved[1], -20.0) && near(moved[2], 20.0), "the second moves the other way: {moved:?}");
+}
+
+/// A block takes one of `pivot_page=` and `pivot_item=`, and
+/// `every_other_item=` takes `mirrored`.
+#[test]
+fn the_words_for_an_items_point_and_its_mirror_image() {
+    let all = "forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { }";
+    let page = "View v { Label l text=\"x\" }";
+    assert!(codes(&format!("page_transition t pivot_item=0.5x1, every_other_item=mirrored {{ {all} }}\n{page}")).is_empty());
+    let both: String = messages(&format!("page_transition t pivot_page=0x0.5, pivot_item=0.5x1 {{ {all} }}\n{page}"));
+    assert!(both.contains("G4009") && both.contains("not both"), "{both}");
+    let far: String = messages(&format!("page_transition t pivot_item=2x0 {{ {all} }}\n{page}"));
+    assert!(far.contains("G4009") && far.contains("each side 0 to 1"), "{far}");
+    let word: String = messages(&format!("page_transition t every_other_item=sometimes {{ {all} }}\n{page}"));
+    assert!(word.contains("G4009") && word.contains("`mirrored`"), "{word}");
+}
+
 /// A bare step turns the whole page about the block's point, and a
 /// turn outside a `page_transition` keeps a camera of its own.
 #[test]

@@ -33,6 +33,9 @@ pub(crate) enum NameKind {
     TextTheme,
     Anim,
     Arrangement,
+    /// The name of a `page_transition` block: `slide` of
+    /// `page_transition slide { … }`.
+    PageTransition,
     Signal,
     Atlas,
     /// The name of a box: `title` of `Label title text="Hello"`.
@@ -160,6 +163,7 @@ impl WrittenNames {
             "text_theme" => NameKind::TextTheme,
             "anim" => NameKind::Anim,
             "arrangement" => NameKind::Arrangement,
+            "page_transition" => NameKind::PageTransition,
             "atlas" => NameKind::Atlas,
             "widget" | "control" => NameKind::Widget,
             "page" => {
@@ -318,6 +322,7 @@ impl WrittenNames {
             NameKind::TextTheme => "text theme",
             NameKind::Anim => "anim",
             NameKind::Arrangement => "arrangement",
+            NameKind::PageTransition => "page transition",
             NameKind::Signal => "signal",
             NameKind::Atlas => "atlas",
             NameKind::Box => &name.says,
@@ -503,6 +508,7 @@ impl<'a> WordInLine<'a> {
                 "text_theme" => whole(Says::Name(NameKind::TextTheme)),
                 "for" => whole(Says::Name(NameKind::Widget)),
                 "anim" => whole(Says::Name(NameKind::Anim)),
+                "page_transition" => whole(Says::Name(NameKind::PageTransition)),
                 "in" | "seat" | "unused_keys_to" | "keyboard_target" => whole(Says::Name(NameKind::Box)),
                 key if key.starts_with("on:") => whole(Says::Handler),
                 "source" => box_of_path().map(|word| WordInLine { says: Says::Name(NameKind::Atlas), ..word }),

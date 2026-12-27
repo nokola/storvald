@@ -1844,10 +1844,10 @@ View listPage page_transition=rows, background=#17181C {
 
 ## How do I turn a page in and out, as on Windows Phone?
 
-Seven such transitions are written out in
+Nine such transitions are written out in
 [`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
-`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles` and
-`flap`.
+`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`,
+`zipper`, `domino` and `flap`.
 
 1. Copy the file into your project's `ui` folder.
 2. In a page's file write `uses "turnstile.gogo"`, and
@@ -1899,6 +1899,15 @@ View peoplePage page_transition=feather, background=#17181C {
 - `pivot_page=0x0.5` hinges every item on the page's left edge,
   `0.5x0` on its top edge. Without it each item turns about its own
   `pivot=`, its middle when not written.
+- `pivot_item=0.5x1` hinges each item on its own bottom edge, whatever
+  the box's `pivot=` says: `domino`. A block takes `pivot_page=` or
+  `pivot_item=`, not both.
+- `every_other_item=mirrored` plays each slot as its mirror image,
+  left to right, for the second item, the fourth and so on, counted in
+  the block's `order=`: `rotate.y`, `rotate` and `translate.x` go the
+  other way, and the block's hinge is on the other side. `zipper` is
+  `feather` with that word: one item swings on the page's left edge,
+  the next on its right edge.
 - One camera, in front of the page's middle, sees every item, so the
   items turn as one page does.
 - A row half under a list's edge stays cut along that edge while it
@@ -1975,8 +1984,13 @@ View peoplePage page_transition=people {
 - A slot may hold both lines: `each page_shared_item { … }`, then
   `and each page_item { … }` for the boxes that come one after
   another. `continuum` in the tour's `turnstile.gogo` does.
-- The boxes are matched by their own rectangles: give a `Label` that
-  flies `width=hug`, or it counts as wide as its row.
+- **The animation box is determined by what the node draws.** A
+  `Label` flies by the box of its text and an `Image` by the box of
+  its picture, whatever room the node takes: a title that fills its
+  row starts with its letters exactly on the letters of the name it
+  flies from. Any other box flies by its own rectangle. The same holds
+  for a text with `text_fit=stretch` and a picture with `fit=cover` or
+  `fit=distort`, which fill their boxes.
 - Nothing flies with page transitions off, or when the page that
   leaves shows no box of the label.
 
@@ -1991,9 +2005,11 @@ that turns page transitions off and on:
 
 ```rust
 Handler::Motion => {
-    // For the whole program: every page fades in and out
-    // from now on, or plays its file's transition again.
-    // Other anims are left as they are.
+    // For the whole program: from now on no page moves
+    // as it comes and goes, and one fades only where its
+    // transition writes `opacity`; or every page plays
+    // its file's transition again. Other anims are left
+    // as they are.
     let was: MotionSettings = host.nav.motion_settings();
     let is_turned_off: bool = was.page_transitions != MotionSetting::Off;
     host.nav.set_motion_settings(MotionSettings { page_transitions: if is_turned_off { MotionSetting::Off } else { MotionSetting::On }, ..was });
@@ -2005,9 +2021,14 @@ Handler::Motion => {
   `On`: a program that wants to follow the device says so at start,
   `program.set_motion_settings(…)`. macOS, Linux and iOS are not read
   yet: there `OsPreferred` plays.
-- **Page transitions off**: a page that names a `page_transition` fades
-  in as it opens and fades out at Back, in 0.15 s. Nothing slides or
-  turns, and no page waits for another (`wait_for_completion=true`).
+- **Page transitions off**: a slot plays its `opacity` lines and
+  nothing else. Each line keeps its `duration=` and `easing=` and
+  starts with the slot, for every item at once, whatever `offset=` and
+  `stagger_by=` say. Nothing slides, turns or flies, and no page waits
+  for another (`wait_for_completion=true`), so two pages that fade do
+  it together. A transition that writes no `opacity` has its page there
+  at once: write `opacity from=0, to=1, duration=0.15` in
+  `forward_enter` for a page that should still fade in.
 - **Other anims off**: an `anim` shows its end at once, and what follows
   its end runs. A state's `transition` timing and `tap_pulse` play
   nothing. An anim with `repeat=forever`, or a picture that loops,

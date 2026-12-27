@@ -4,12 +4,27 @@
 
 use gogo_ui::anim::Easing;
 use gogo_ui::compile;
-use gogo_ui::layout::{FixedAdvance, RectEpx};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure};
 use gogo_ui::page::{NodeId, Page, PageSlot, StrId};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Draw, Epx, MotionSetting, MotionSettings, OsMotion, PointEpx};
+use gogo_ui::{Draw, Epx, ImageKey, MotionSetting, MotionSettings, OsMotion, PointEpx, SizeEpx, SizePx};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
+
+/// What the pages here are laid out with: `FixedAdvance` for text (a
+/// letter is 0.55 of its size wide, a line 1.25 of it high), and every
+/// picture is 80 by 40 px.
+struct Ruler;
+
+impl TextMeasure for Ruler {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        FixedAdvance.measure(text, font_size, max_width, font)
+    }
+
+    fn image_size(&self, _key: ImageKey) -> Option<SizePx> {
+        Some(SizePx::new(80.0, 40.0))
+    }
+}
 
 /// A compiled page with its runtime, drawn in a 400x800 view as a host
 /// draws it: the shared items that are held or fly go into `above`.
@@ -45,7 +60,7 @@ impl Fx {
         if top.is_none() {
             self.above.clear();
         }
-        self.rt.frame_retained(&mut self.page, VIEW, &FixedAdvance, &mut self.rects, &mut self.draws, top.map(|top| (top, &mut self.above)));
+        self.rt.frame_retained(&mut self.page, VIEW, &Ruler, &mut self.rects, &mut self.draws, top.map(|top| (top, &mut self.above)));
     }
 
     fn tick(&mut self, dt: f32) {
@@ -112,7 +127,7 @@ fn a_shared_item_flies_from_one_pages_box_to_the_others() {
 
     // The page that leaves: the pressed row's picture is held.
     let mut held: Vec<(StrId, RectEpx)> = Vec::new();
-    people.rt.hold_page_shared_items(&people.page, &[people.label("photo")], Some(pressed), &mut held);
+    people.rt.hold_page_shared_items(&people.page, &[people.label("photo")], Some(pressed), &Ruler, &mut held);
     assert_eq!(held, vec![(people.label("photo"), thumb)], "the picture in the row that was pressed");
     people.rt.play_page_slot(&people.page, PageSlot::ForwardExit, Some(pressed));
     people.tick(0.2);
@@ -161,6 +176,58 @@ fn a_shared_item_flies_from_one_pages_box_to_the_others() {
     assert!(!people.rt.is_page_shared_flight_playing() && people.rt.page_shared_lifted().is_empty());
 }
 
+/// The animation box is determined by what the node draws: a Label's
+/// is the box of its text, an Image's the box of its picture, whatever
+/// room the node takes. So a name and a title that both fill their
+/// rows start with one text exactly on the other.
+///
+/// Red when the node's own box is matched: the title would start half
+/// as large in the middle of the name's row, 178 epx beside the name.
+#[test]
+fn the_animation_box_is_determined_by_what_the_node_draws() {
+    let mut people: Fx = Fx::new(&format!(
+        "{FLY}View v page_transition=come {{ Column c valign=top {{
+            Label name text=\"Anna\", font_size=20, width=fill, page_shared_as=who
+            Image thumb source=\"res://pic.png\", width=50, height=50, halign=left, page_shared_as=photo
+        }} }}"
+    ));
+    let mut person: Fx = Fx::new(&format!(
+        "{FLY}View v page_transition=come {{ Column c valign=top {{
+            Image portrait source=\"res://pic.png\", width=fill, height=300, page_shared_as=photo
+            Label title text=\"Anna\", font_size=40, width=fill, page_shared_as=who
+        }} }}"
+    ));
+    let (name, thumb, title, portrait): (RectEpx, RectEpx, RectEpx, RectEpx) = (people.rect("name"), people.rect("thumb"), person.rect("title"), person.rect("portrait"));
+    assert_eq!((name.w, title.w, portrait.w), (Epx(400.0), Epx(400.0), Epx(400.0)), "each fills its row");
+    // Four letters: 44 by 25 at size 20, 88 by 50 at size 40, from the
+    // row's left. The picture, 2 to 1, in the middle of its box.
+    let name_text: RectEpx = RectEpx { w: Epx(44.0), h: Epx(25.0), ..name };
+    let title_text: RectEpx = RectEpx { w: Epx(88.0), h: Epx(50.0), ..title };
+    let thumb_picture: RectEpx = RectEpx { y: thumb.y + Epx(12.5), h: Epx(25.0), ..thumb };
+    let portrait_picture: RectEpx = RectEpx { y: portrait.y + Epx(50.0), h: Epx(200.0), ..portrait };
+
+    let mut held: Vec<(StrId, RectEpx)> = Vec::new();
+    people.rt.hold_page_shared_items(&people.page, &[people.label("who"), people.label("photo")], None, &Ruler, &mut held);
+    assert_eq!(held, vec![(people.label("who"), name_text), (people.label("photo"), thumb_picture)], "the text's box and the picture's");
+
+    person.rt.set_page_shared_boxes(&[(person.label("who"), name_text), (person.label("photo"), thumb_picture)]);
+    assert!(person.rt.play_page_slot(&person.page, PageSlot::ForwardEnter, None));
+    person.frame();
+    let mut arrivals: Vec<(StrId, RectEpx)> = Vec::new();
+    assert!(person.rt.take_page_shared_arrivals(&mut arrivals));
+    assert_eq!(arrivals, vec![(person.label("who"), title_text), (person.label("photo"), portrait_picture)]);
+    // Where each node's own box and its animation box are, as the
+    // flight's first frame has them: a node scales about its center.
+    let shown = |fx: &Fx, node: &str, laid_out: RectEpx, drawn: RectEpx| -> RectEpx {
+        let motion: &gogo_ui::Motion = &fx.rt.motion[fx.node(node)];
+        let center: PointEpx = laid_out.center();
+        let scale: f32 = motion.scale[0];
+        RectEpx { x: center.x + (drawn.x - center.x) * scale + motion.translate.x, y: center.y + (drawn.y - center.y) * scale + motion.translate.y, w: drawn.w * scale, h: drawn.h * scale }
+    };
+    assert_eq!(shown(&person, "title", title, title_text), name_text, "the title's letters start exactly on the name's");
+    assert_eq!(shown(&person, "portrait", portrait, portrait_picture), thumb_picture, "the large picture starts exactly on the small one");
+}
+
 /// Of several boxes with one label the shared one is the box code
 /// named, else the one in the item pressed, else the one that flew
 /// last, else the only one on screen. With none of these nothing is
@@ -170,10 +237,10 @@ fn which_box_is_the_shared_one() {
     let mut people: Fx = people_page();
     let photo: StrId = people.label("photo");
     let mut held: Vec<(StrId, RectEpx)> = Vec::new();
-    people.rt.hold_page_shared_items(&people.page, &[photo], None, &mut held);
+    people.rt.hold_page_shared_items(&people.page, &[photo], None, &Ruler, &mut held);
     assert!(held.is_empty() && people.rt.page_shared_lifted().is_empty(), "three boxes, no press: none");
 
-    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &mut held);
+    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &Ruler, &mut held);
     assert_eq!(held, vec![(photo, people.rect("veraThumb"))], "the pressed row's");
     people.rt.rest_page_slots();
     assert!(people.rt.page_shared_lifted().is_empty(), "let go when the page is at rest again");
@@ -182,17 +249,19 @@ fn which_box_is_the_shared_one() {
     people.rt.set_page_shared_boxes(&[(photo, RectEpx::new(20.0, 20.0, 200.0, 100.0))]);
     assert!(people.rt.play_page_slot(&people.page, PageSlot::BackEnter, None));
     let mut arrivals: Vec<(StrId, RectEpx)> = Vec::new();
+    assert!(!people.rt.take_page_shared_arrivals(&mut arrivals) && people.rt.is_page_slot_playing(&people.page, PageSlot::BackEnter), "the flight starts in the page's next frame");
+    people.frame();
     assert!(people.rt.take_page_shared_arrivals(&mut arrivals));
     assert_eq!(arrivals, vec![(photo, people.rect("veraThumb"))], "the box it flew from");
     people.rt.end_page_slots_now(&mut people.page);
 
     let anna_thumb: NodeId = people.node("annaThumb");
     people.rt.set_page_shared_item(anna_thumb);
-    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &mut held);
+    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &Ruler, &mut held);
     assert_eq!(held, vec![(photo, people.rect("annaThumb"))], "the box code named, whatever was pressed");
 
     let mut person: Fx = person_page();
-    person.rt.hold_page_shared_items(&person.page, &[person.label("photo")], None, &mut held);
+    person.rt.hold_page_shared_items(&person.page, &[person.label("photo")], None, &Ruler, &mut held);
     assert_eq!(held.len(), 1, "the only one on screen");
 }
 
@@ -204,7 +273,7 @@ fn no_pair_no_flight() {
     let mut people: Fx = people_page();
     let photo: StrId = people.label("photo");
     let mut held: Vec<(StrId, RectEpx)> = Vec::new();
-    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("anna").center()), &mut held);
+    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("anna").center()), &Ruler, &mut held);
     people.rt.fly_page_shared_items_out(&people.page, &[], 0.4, Easing::LINEAR);
     assert!(people.rt.page_shared_lifted().is_empty() && !people.rt.is_page_shared_flight_playing(), "let go");
 

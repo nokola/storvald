@@ -5027,12 +5027,13 @@ impl Compiler<'_> {
     /// is no slot. All four are written so a reader sees what the page
     /// does at each moment; one that moves nothing is `forward_exit { }`.
     fn compile_page_transition(&mut self, n: &AstNode) {
-        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `duration_each=` and `easing=` (+ its parameters)";
+        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `duration_each=` and `easing=` (+ its parameters)";
         let name: String = n.name.clone().unwrap_or_default();
         let mut order: ItemOrder = ItemOrder::File;
         let mut stagger_by: f32 = 0.0;
         let mut stagger_max_total: Option<f32> = None;
-        let mut pivot_page: Option<(f32, f32)> = None;
+        let mut item_pivot: ItemPivot = ItemPivot::Own;
+        let mut is_every_other_item_mirrored: bool = false;
         for p in &n.props {
             match p.key.as_str() {
                 "order" => match p.value.as_ident().and_then(ItemOrder::from_word) {
@@ -5044,9 +5045,18 @@ impl Compiler<'_> {
                     Some(seconds) if seconds >= 0.0 => stagger_max_total = Some(seconds),
                     _ => self.error_in(p.origin, "G4009", p.line, format!("`{}=` takes seconds, 0 or more", p.key)),
                 },
+                "pivot_page" | "pivot_item" if item_pivot != ItemPivot::Own => self.error_in(p.origin, "G4009", p.line, "a `page_transition` takes `pivot_page=` or `pivot_item=`, not both: its items turn about one point of the page, or each about a point of its own box"),
                 "pivot_page" => match self.value(&p.value, p.line, Some(PropKey::Pivot)) {
-                    Value::VPair(x, y) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => pivot_page = Some((x, y)),
+                    Value::VPair(x, y) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => item_pivot = ItemPivot::OfPage(x, y),
                     _ => self.error_in(p.origin, "G4009", p.line, "`pivot_page=` is a point of the page's box, each side 0 to 1 — `pivot_page=0x0.5` is the middle of the page's left edge"),
+                },
+                "pivot_item" => match self.value(&p.value, p.line, Some(PropKey::Pivot)) {
+                    Value::VPair(x, y) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => item_pivot = ItemPivot::OfItem(x, y),
+                    _ => self.error_in(p.origin, "G4009", p.line, "`pivot_item=` is a point of each item's own box, each side 0 to 1 — `pivot_item=0.5x1` is the middle of an item's bottom edge"),
+                },
+                "every_other_item" => match p.value.as_ident() {
+                    Some("mirrored") => is_every_other_item_mirrored = true,
+                    _ => self.error_in(p.origin, "G4009", p.line, "`every_other_item=` takes `mirrored`: the second item, the fourth and so on play each slot as its mirror image left to right"),
                 },
                 "duration_each" | "easing" => {}
                 other if EASING_PARAM_KEYS.contains(&other) => {}
@@ -5079,7 +5089,7 @@ impl Compiler<'_> {
         if !missing.is_empty() {
             self.error_in(n.origin, "G4009", n.line, format!("page_transition `{name}` lacks {} — write all four slots; one that moves nothing is `{} {{ }}`", missing.iter().map(|word| format!("`{word}`")).collect::<Vec<String>>().join(", "), missing[0]));
         }
-        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, pivot_page, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
+        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
         self.page.page_transitions.push(transition);
     }
 

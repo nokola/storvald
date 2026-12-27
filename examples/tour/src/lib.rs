@@ -743,7 +743,7 @@ pub mod downloads {
 }
 
 /// Recipe "How do I turn a page in and out, as on Windows Phone?": the
-/// seven effects of `ui/turnstile.gogo` (`ui/transitions_page.gogo`), and
+/// nine effects of `ui/turnstile.gogo` (`ui/transitions_page.gogo`), and
 /// the page a pick opens (`ui/turned_page.gogo`).
 pub mod transitions {
     use turbodot::prelude::*;
@@ -763,13 +763,15 @@ pub mod transitions {
             use turned_page::PageTransition as Comes;
             let (leaves, comes, name): (Leaves, Comes, &'static str) = match event.handler {
                 Handler::Motion => {
-                    // For the whole program: every page fades in and out
-                    // from now on, or plays its file's transition again.
-                    // Other anims are left as they are.
+                    // For the whole program: from now on no page moves
+                    // as it comes and goes, and one fades only where its
+                    // transition writes `opacity`; or every page plays
+                    // its file's transition again. Other anims are left
+                    // as they are.
                     let was: MotionSettings = host.nav.motion_settings();
                     let is_turned_off: bool = was.page_transitions != MotionSetting::Off;
                     host.nav.set_motion_settings(MotionSettings { page_transitions: if is_turned_off { MotionSetting::Off } else { MotionSetting::On }, ..was });
-                    host.ui.set_text(transitions_page::NAMES.motion, if is_turned_off { "Page transitions: off (pages fade)" } else { "Page transitions: on" });
+                    host.ui.set_text(transitions_page::NAMES.motion, if is_turned_off { "Page transitions: off" } else { "Page transitions: on" });
                     return;
                 }
                 Handler::Turnstile => (Leaves::Turnstile, Comes::Turnstile, "turnstile"),
@@ -778,6 +780,8 @@ pub mod transitions {
                 Handler::Swivel => (Leaves::Swivel, Comes::Swivel, "swivel"),
                 Handler::Tiles => (Leaves::Tiles, Comes::Tiles, "tiles"),
                 Handler::Flap => (Leaves::Flap, Comes::Flap, "flap"),
+                Handler::Zipper => (Leaves::Zipper, Comes::Zipper, "zipper"),
+                Handler::Domino => (Leaves::Domino, Comes::Domino, "domino"),
                 Handler::Continuum => (Leaves::Continuum, Comes::Continuum, "continuum"),
             };
             // This page leaves the way the next one comes, and comes
@@ -3292,18 +3296,34 @@ mod tests {
         assert!(program.page::<TransitionsPage>().is_some());
         assert_eq!(turned_boxes::<TransitionsPage>(&mut program), 0, "the list is back, flat");
 
-        // With page transitions off no box turns: the page that opens
-        // fades in over the list, and does not wait for it.
+        // With page transitions off no box turns: the items of the page
+        // that opens fade in as `tiles` writes it, all at once, while
+        // those of the list fade out. No page waits for the other.
         program.tap(PICKS.motion, 2.0);
         frame(&mut program, 0.016);
         program.tap(PICKS.tiles, 3.0);
-        frame(&mut program, 0.05);
+        frame(&mut program, 0.01);
         assert!(program.is_drawn::<TurnedPage>() && program.is_page_arriving_or_leaving(), "the page that opens is drawn at once, on its way in");
         assert_eq!((turned_boxes::<TransitionsPage>(&mut program), turned_boxes::<TurnedPage>(&mut program)), (0, 0), "no box turns");
-        let_the_turn_end(&mut program);
-        assert!(program.back());
         frame(&mut program, 0.05);
+        assert!(!program.is_page_arriving_or_leaving(), "over after the 0.03 s that `tiles` fades an item in, with no item after another");
+        assert!(program.back());
+        frame(&mut program, 0.01);
         assert_eq!(turned_boxes::<TurnedPage>(&mut program), 0, "it fades out, flat");
+        let_the_turn_end(&mut program);
+
+        // Each of the nine effects is a block both pages know.
+        program.tap(PICKS.motion, 4.0);
+        frame(&mut program, 0.016);
+        for (pick, name) in [(PICKS.zipper, "zipper"), (PICKS.domino, "domino")] {
+            program.tap(pick, 5.0);
+            frame(&mut program, 0.1);
+            assert!(turned_boxes::<TransitionsPage>(&mut program) > 0, "{name}: the list's items turn away");
+            let_the_turn_end(&mut program);
+            assert_eq!(program.page::<TurnedPage>().map(|page| page.name), Some(name));
+            assert!(program.back());
+            let_the_turn_end(&mut program);
+        }
     }
 
     /// A page under one opened in its box hears `covered` as it opens, gets no

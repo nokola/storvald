@@ -20,7 +20,7 @@ const TOP: [&str; 15] = ["uses", "theme", "style", "widget", "page", "anim", "pa
 const PAGE_SLOTS: [&str; 4] = ["forward_enter", "forward_exit", "back_exit", "back_enter"];
 
 /// What the line of a `page_transition` takes after its name.
-const OF_A_PAGE_TRANSITION: [&str; 6] = ["order", "stagger_by", "stagger_max_total", "pivot_page", "duration_each", "easing"];
+const OF_A_PAGE_TRANSITION: [&str; 8] = ["order", "stagger_by", "stagger_max_total", "pivot_page", "pivot_item", "every_other_item", "duration_each", "easing"];
 
 /// What starts a line of a widget's block beside its box.
 const IN_WIDGET: [&str; 11] = ["code", "signal", "state", "state_builtin", "keys", "behavior", "arrangement", "anim", "style", "when", "transition"];
@@ -45,6 +45,7 @@ fn words_of(key: &str) -> Vec<String> {
         "easing" => return EASINGS.iter().flat_map(|easing| [easing.to_string(), format!("{easing}_in"), format!("{easing}_in_out")]).collect(),
         "autoreverse" | "jump" | "wait_for_completion" => return owned(&["true", "false"]),
         "order" => return ItemOrder::WORDS.iter().map(|(word, _)| word.to_string()).collect(),
+        "every_other_item" => return owned(&["mirrored"]),
         _ => {}
     }
     let Some(key) = PropKey::from_word(key) else { return Vec::new() };
@@ -66,6 +67,7 @@ fn names_of(key: &str, head: Option<&str>) -> Option<NameKind> {
         "extends" => NameKind::Style,
         "text_theme" => NameKind::TextTheme,
         "anim" => NameKind::Anim,
+        "page_transition" => NameKind::PageTransition,
         "seat" | "unused_keys_to" => NameKind::Box,
         _ => return None,
     })
@@ -538,6 +540,8 @@ impl<'a> Rows<'a> {
         }
         match names_of(own, self.spot.head()) {
             Some(NameKind::Box) => return self.seats(own),
+            // A block's name alone: no `$value` stands for one.
+            Some(NameKind::PageTransition) => return self.push_names(NameKind::PageTransition),
             Some(kind) => self.push_names(kind),
             None => {}
         }

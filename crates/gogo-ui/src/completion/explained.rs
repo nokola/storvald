@@ -382,6 +382,8 @@ words! {
     "stagger_by" => "How many seconds each item starts after the one before it.",
     "stagger_max_total" => "The longest the last item waits, in seconds, however many items.",
     "pivot_page" => "The point of the page its items turn about: `0x0.5` is the left edge.",
+    "pivot_item" => "The point of its own box each item turns about: `0.5x1` is the bottom edge.",
+    "every_other_item" => "`mirrored`: the second item, the fourth and so on play the mirror image, left to right.",
     "duration_each" => "How many seconds each step takes that says no `duration`.",
     "wait_for_completion" => "`true`: the other page comes in once this one is gone.",
     "anim" => "An anim that plays with the change.",
