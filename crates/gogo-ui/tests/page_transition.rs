@@ -3,7 +3,7 @@
 
 use gogo_ui::compile;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{ItemOrder, NO_STR, NodeId, Page, PageSlot, StrId};
+use gogo_ui::page::{ItemsOrder, NO_STR, NodeId, Page, PageSlot, StrId};
 use gogo_ui::runtime::Runtime;
 use gogo_ui::{Draw, Epx, PointEpx};
 
@@ -86,7 +86,7 @@ fn a_block_with_four_slots_builds() {
     let fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
     let transition = fx.rt.page_transition(&fx.page).expect("root names it");
     assert_eq!(fx.page.str(transition.name), "slide");
-    assert_eq!(transition.order, ItemOrder::File);
+    assert_eq!(transition.order, ItemsOrder::FILE);
     assert!(transition.slot(PageSlot::ForwardExit).is_empty(), "`forward_exit {{ }}` moves nothing");
     assert!(!transition.slot(PageSlot::ForwardEnter).is_empty() && transition.slot(PageSlot::ForwardEnter).item_anim == NO_STR);
     // A page that names none has none.
@@ -1006,9 +1006,15 @@ fn translate_z_outside_a_page_transition_and_the_words_of_pivot_depth() {
 /// at 360x660 for `far`, 60x260 for `near` and 160x260 for `beside`,
 /// and a slot whose `each page_item` holds `steps`.
 fn page_of_three(header: &str, steps: &str) -> Fx {
+    page_of_three_with(header, "", steps)
+}
+
+/// `page_of_three`, with `each_words` on the slot's `each page_item`
+/// line.
+fn page_of_three_with(header: &str, each_words: &str, steps: &str) -> Fx {
     let mut fx = Fx::new(&format!(
         "page_transition burst {header} {{
-            forward_exit {{ each page_item as $item {{ {steps} }} }}
+            forward_exit {{ each page_item {each_words} as $item {{ {steps} }} }}
             forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }}
         }}
         View v page_transition=burst {{ Layers l width=fill, height=fill {{
@@ -1035,6 +1041,61 @@ fn a_steps_number_is_worked_out_for_each_item() {
     // first; `far` is the lowest.
     let (near, beside, far): (f32, f32, f32) = (fx.x(fx.node("near")), fx.x(fx.node("beside")), fx.x(fx.node("far")));
     assert_eq!((near, beside, far), (3.0, 13.0, 23.0), "10 times the place, and 3 items");
+}
+
+/// `order=reversed(<order>)` takes an order from its other end,
+/// `right_left` starts at the screen's right, and an `each` line's own
+/// `order=` is its slot's, over the block's.
+///
+/// Red when `reversed` is not read, or a slot plays in the block's
+/// order though its `each` line writes another.
+#[test]
+fn an_order_is_reversed_and_an_each_line_has_its_own() {
+    const STEPS: &str = "translate.x to=10 * $item.index + $item.count, duration=0.2";
+    // Where `near`, `beside` and `far` are after their slot: 10 times
+    // each one's place in the order, and 3.
+    fn places(mut fx: Fx) -> (f32, f32, f32) {
+        fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+        fx.tick(0.25);
+        (fx.x(fx.node("near")), fx.x(fx.node("beside")), fx.x(fx.node("far")))
+    }
+    assert_eq!(places(page_of_three("order=top_down", STEPS)), (3.0, 13.0, 23.0));
+    assert_eq!(places(page_of_three("order=reversed(top_down)", STEPS)), (23.0, 13.0, 3.0), "top down from its other end: `far` first, `near` last");
+    assert_eq!(places(page_of_three("order=right_left", STEPS)), (23.0, 13.0, 3.0), "`far` is the rightmost, `near` the leftmost");
+    assert_eq!(places(page_of_three("order=reversed(right_left)", STEPS)), (3.0, 13.0, 23.0));
+    assert_eq!(places(page_of_three_with("order=top_down", "order=reversed(top_down)", STEPS)), (23.0, 13.0, 3.0), "the `each` line's order, not the block's");
+    assert_eq!(places(page_of_three_with("order=reversed(top_down)", "order=top_down", STEPS)), (3.0, 13.0, 23.0));
+    let page: &str = "View v page_transition=t { Panel p page_item=true, width=10, height=10 }";
+    let block = |header: &str, each_words: &str| -> Vec<String> { codes(&format!("page_transition t {header} {{ forward_exit {{ each page_item {each_words} {{ translate.x to=10, duration=0.2 }} }}\n forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }} }}\n{page}")) };
+    assert!(block("order=reversed(from_tap)", "order=right_left").is_empty());
+    assert_eq!(block("order=reversed(sideways)", ""), ["G4009"]);
+    assert_eq!(block("order=reversed(top_down, left_right)", ""), ["G4009"]);
+    assert_eq!(block("", "order=sideways"), ["G4010"]);
+}
+
+/// The strips of a page take the `order=` of their `each page_strip`
+/// line: with `reversed(left_right)` the rightmost strip turns first.
+///
+/// Red when the strips start in the block's order.
+#[test]
+fn page_strips_take_the_order_of_their_each_line() {
+    let mut fx = Fx::new(
+        "page_transition blinds order=left_right, stagger_by=0.1 {
+            forward_exit { each page_strip columns=4, order=reversed(left_right) { rotate.y to=90, duration=0.2, easing=linear } }
+            forward_enter { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=blinds, background=#FF0000 { }",
+    );
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.rt.set_page_strip_picture(gogo_ui::ImageKey::new(7), gogo_ui::WholeSizePx::new(800, 1600));
+    fx.tick(0.1);
+    let mut shown: Vec<Draw> = Vec::new();
+    assert!(fx.rt.page_strip_draws(&fx.page, &mut shown));
+    let turned = turns(&shown);
+    let [(angle, hinge, ..)] = turned[..] else { panic!("one strip turns: {turned:?}") };
+    assert!(near(angle, 45.0), "{angle}");
+    assert_eq!(hinge, (Epx(350.0), Epx(400.0)), "the rightmost strip's middle");
 }
 
 /// `$item.direction_from_tap` is the direction from where the person

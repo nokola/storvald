@@ -4407,7 +4407,11 @@ View page page_transition=rows {
 }
 ```
 
-The words: `file`, `top_down`, `bottom_up`, `left_right`, `diagonal`, `from_tap`, `random`. `from_tap` starts with the item nearest to where the person pressed, and is `top_down` after a key.
+The words: `file`, `top_down`, `bottom_up`, `left_right`, `right_left`, `diagonal`, `from_tap`, `random`. All but `file` go by where a box is on the screen: `left_right` starts at the screen's left. `from_tap` starts with the item nearest to where the person pressed, and is `top_down` after a key.
+
+`order=reversed(diagonal)` is an order from its other end: the last item starts first.
+
+An `each` line may write its own, for its slot: `each page_strip columns=8, order=right_left { … }` in the two back slots plays Back from the other side.
 
 <!-- property orientation, step orientation -->
 Which way a `Flow` goes. `horizontal`, the default: side by side, then on in the next row. `vertical`: down, then on in the next column.
@@ -7066,9 +7070,12 @@ View listPage page_transition=rows, background=#17181C {
   `page_item=true`.
 - A page with no `page_item` is one item: its `View`.
 - `order=` says which item starts first: `file` (as written),
-  `top_down`, `bottom_up`, `left_right`, `diagonal`, `from_tap` (the
-  nearest to where the person pressed; `top_down` after a key),
-  `random`.
+  `top_down`, `bottom_up`, `left_right`, `right_left`, `diagonal`,
+  `from_tap` (the nearest to where the person pressed; `top_down`
+  after a key), `random`. `order=reversed(diagonal)` is an order from
+  its other end. An `each` line may write its own `order=` for its
+  slot: with `order=reversed(top_down)` on the `each page_item` of
+  `back_exit` and `back_enter`, Back plays from the bottom up.
 - `stagger_by=` is how many seconds each item starts after the one
   before it. `stagger_max_total=` caps the wait of the last one: 40
   rows at 0.04 would take 1.6 seconds, and with

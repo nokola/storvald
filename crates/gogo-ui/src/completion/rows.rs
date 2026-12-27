@@ -44,7 +44,7 @@ fn words_of(key: &str) -> Vec<String> {
     match key {
         "easing" => return EASINGS.iter().flat_map(|easing| [easing.to_string(), format!("{easing}_in"), format!("{easing}_in_out")]).collect(),
         "autoreverse" | "jump" | "wait_for_completion" => return owned(&["true", "false"]),
-        "order" => return ItemOrder::WORDS.iter().map(|(word, _)| word.to_string()).collect(),
+        "order" => return ItemOrder::WORDS.iter().map(|(word, _)| word.to_string()).chain(["reversed(top_down)".to_string()]).collect(),
         "every_other_item" => return owned(&["mirrored"]),
         "back_side" => return owned(&["hidden", "shown"]),
         "pressed_item" => return owned(&["last", "in_order"]),

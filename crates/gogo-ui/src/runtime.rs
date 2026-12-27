@@ -345,7 +345,7 @@ fn page_slot_finish(slot: PageSlot, stays_for_flight: bool) -> Finish {
 /// `rects`. `pressed_at`: where the person pressed, for
 /// `ItemOrder::FromTap`. `seed` differs from play to play, for
 /// `ItemOrder::Random`.
-fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: ItemOrder, pressed_at: Option<PointEpx>, seed: u32) {
+fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: crate::page::ItemsOrder, pressed_at: Option<PointEpx>, seed: u32) {
     // Each item's place in the file, in its number until the caller
     // writes the item's start there: two items at one place stay in the
     // file's order, and the sort needs no list of its own.
@@ -354,7 +354,7 @@ fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: ItemO
     }
     let top_left = |node: NodeId| -> (f32, f32) { (rects[node.index()].x.0, rects[node.index()].y.0) };
     type Item = (NodeId, f32);
-    match (order, pressed_at) {
+    match (order.by, pressed_at) {
         (ItemOrder::File, _) => {}
         (ItemOrder::TopDown, _) | (ItemOrder::FromTap, None) => items.sort_unstable_by(|a: &Item, b: &Item| {
             let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
@@ -367,6 +367,10 @@ fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: ItemO
         (ItemOrder::LeftRight, _) => items.sort_unstable_by(|a: &Item, b: &Item| {
             let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
             ax.total_cmp(&bx).then(ay.total_cmp(&by)).then(a.1.total_cmp(&b.1))
+        }),
+        (ItemOrder::RightLeft, _) => items.sort_unstable_by(|a: &Item, b: &Item| {
+            let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
+            bx.total_cmp(&ax).then(ay.total_cmp(&by)).then(a.1.total_cmp(&b.1))
         }),
         (ItemOrder::Diagonal, _) => items.sort_unstable_by(|a: &Item, b: &Item| {
             let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
@@ -390,6 +394,9 @@ fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: ItemO
                 items.swap(last, state as usize % (last + 1));
             }
         }
+    }
+    if order.is_reversed {
+        items.reverse();
     }
 }
 
@@ -3898,7 +3905,7 @@ impl Runtime {
             self.page_items = items;
             return;
         }
-        order_page_items(&mut items, rects, transition.order, pressed_at, self.page_slot_plays);
+        order_page_items(&mut items, rects, plan.order.unwrap_or(transition.order), pressed_at, self.page_slot_plays);
         self.stagger_page_items(&mut items, plan, transition);
         let is_every_other_item_mirrored: bool = transition.is_every_other_item_mirrored && lines == SlotLines::All;
         self.page_items_mirrored.clear();
@@ -3966,7 +3973,7 @@ impl Runtime {
         rects.extend((0..count).map(|at| plan.strips.rect(page_box, at)));
         // A strip stands in the lists as a node would, after the page.
         let mut items: Vec<(NodeId, f32)> = (1..=count).map(|at| (NodeId::from_index(at), 0.0)).collect();
-        order_page_items(&mut items, &rects, transition.order, pressed_at, self.page_slot_plays);
+        order_page_items(&mut items, &rects, plan.order.unwrap_or(transition.order), pressed_at, self.page_slot_plays);
         self.stagger_page_items(&mut items, plan, transition);
         let mut layer: Vec<Motion> = vec![Motion::IDENTITY; count + 1];
         let live: Vec<Motion> = layer.clone();

@@ -4,6 +4,12 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **`order=` on an `each` line of a `page_transition`, and `order=reversed(…)`.** A slot's
+  `each page_item` or `each page_strip` line takes its own `order=`, over the block's.
+  `order=reversed(diagonal)` is any order from its other end, and `right_left` is new beside
+  `left_right`. So a block can play Back from the other side, as the tour's `blinds`, `louvers`
+  and `tiles` now do. `PageTransition::order` is an `ItemsOrder` (an order, and whether it is
+  reversed); `PageSlotPlan` has an `order`.
 - **Breaking: `expo` is sharper.** `easing=expo_in`, `expo_out` and `expo_in_out` with no
   `exponent=` now use 7, the curve CSS easing lists and Godot call expo: `expo_out` is half way
   after a tenth of its time (it was a fifth of the way). It was 2, WPF's value, a curve gentler

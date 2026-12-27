@@ -88,7 +88,7 @@ sub-line.
 | PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
 | PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:lightgreen'>DONE</span> 2026-12-27: `translate.z`, `pivot_depth=`; the shared camera for other boxes is LATER |
 | PT45 | A box cannot be darkened without changing its colors | <span style='color:lightgreen'>DONE</span> 2026-12-27: `brightness=` |
-| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27: `order=` on a slot's `each` line, `order=reversed(<order>)`, and `right_left`; not built yet |
+| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:lightgreen'>DONE</span> 2026-12-27: `order=` on a slot's `each` line, `order=reversed(<order>)`, `right_left` |
 | PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
 | PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
 | PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:lightgreen'>DONE</span> 2026-12-27: 7 when `exponent=` is not written |
@@ -1832,7 +1832,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     does; `each page_strip` takes the place of `each page_item` in a
     slot, not both.
 
-- <span style='color:deepskyblue'>DECIDED</span> **PT47: the other order on Back.**
+- <span style='color:lightgreen'>DONE</span> **PT47: the other order on Back.**
   The demo plays `blinds`, `louvers` and `tiles` last strip first on
   Back: what came in from the left goes out to the left. A block has
   one `order=`, for its four slots.
@@ -1894,6 +1894,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (compile.rs) read `order=` as a word or as `reversed(<word>)`;
     the built page's code writes both (`emit.rs`, the `Debug` of
     `ItemOrder`); the words an editor offers (`completion/rows.rs`).
+  - SHIPPED (2026-12-27): as planned. `page::ItemsOrder { by,
+    is_reversed }` is `PageTransition::order` and
+    `PageSlotPlan::order` (`None`: the block's);
+    `ItemOrder::RightLeft`. A wrong `order=` on a block's line is
+    G4009, on an `each` line G4010. The tour: `tiles` says
+    `order=reversed(diagonal)` in its two back slots, `blinds`
+    `order=right_left`, `louvers` `order=bottom_up`.
+    Checks: `an_order_is_reversed_and_an_each_line_has_its_own` and
+    `page_strips_take_the_order_of_their_each_line`, seen red three
+    ways (no reversal; items in the block's order; strips in the
+    block's order). Not seen in a window by a person.
 
 - <span style='color:lightgreen'>DONE</span> **PT48: a pressed tile does not lean.**
   In the demo a tile leans away under the finger while it is held

@@ -610,12 +610,33 @@ struct SlotBuild {
     /// What the slot's `each page_strip` says; `PageStrips::NONE` with
     /// none.
     strips: PageStrips,
+    /// `order=` of the slot's `each` line; `None`: the block's.
+    order: Option<ItemsOrder>,
     /// `stagger_by=` of the `each page_item`, else the block's header's.
     stagger_by: f32,
     /// The slot's `each page_shared_item { fly … }`.
     fly: Option<SharedFly>,
 }
 
+
+/// What `order=` of a `page_transition` says: one of
+/// `ItemOrder::WORDS`, or `reversed(<one of them>)`. `None` for
+/// anything else.
+fn items_order_of(value: &AstValue) -> Option<ItemsOrder> {
+    match value {
+        AstValue::Ident { word, .. } => ItemOrder::from_word(word).map(|by| ItemsOrder { by, is_reversed: false }),
+        AstValue::Call { name, args } if name == "reversed" => match args.as_slice() {
+            [AstValue::Ident { word, .. }] => ItemOrder::from_word(word).map(|by| ItemsOrder { by, is_reversed: true }),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The error text for an `order=` that `items_order_of` does not read.
+fn order_words_hint() -> String {
+    format!("`order=` takes one of {}, or one of them from its other end: `order=reversed(left_right)`", ItemOrder::WORDS.map(|(word, _)| word).join(", "))
+}
 
 /// Joins a `uses` path onto the including file's directory, folding
 /// `.` and `..` — the include chain's one path shape (GPAR35).
@@ -5065,7 +5086,7 @@ impl Compiler<'_> {
     fn compile_page_transition(&mut self, n: &AstNode) {
         const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pressed_item=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=` and `easing=` (+ its parameters)";
         let name: String = n.name.clone().unwrap_or_default();
-        let mut order: ItemOrder = ItemOrder::File;
+        let mut order: ItemsOrder = ItemsOrder::FILE;
         let mut stagger_by: f32 = 0.0;
         let mut stagger_max_total: Option<f32> = None;
         let mut item_pivot: ItemPivot = ItemPivot::Own;
@@ -5076,9 +5097,9 @@ impl Compiler<'_> {
         let mut is_pressed_item_last: bool = false;
         for p in &n.props {
             match p.key.as_str() {
-                "order" => match p.value.as_ident().and_then(ItemOrder::from_word) {
+                "order" => match items_order_of(&p.value) {
                     Some(written) => order = written,
-                    None => self.error_in(p.origin, "G4009", p.line, format!("`order=` takes one of {}", ItemOrder::WORDS.map(|(word, _)| word).join(", "))),
+                    None => self.error_in(p.origin, "G4009", p.line, order_words_hint()),
                 },
                 "stagger_by" | "stagger_max_total" => match p.value.as_num() {
                     Some(seconds) if seconds >= 0.0 && p.key == "stagger_by" => stagger_by = seconds,
@@ -5183,7 +5204,7 @@ impl Compiler<'_> {
         let item_anim: StrId = self.intern(&format!("page_transition {name} {} each page_item", slot.word()));
         let decls: Vec<(String, AstNode)> = Vec::new();
         let (mut compiled, mut stack): (Vec<bool>, Vec<String>) = (Vec::new(), Vec::new());
-        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, strips: PageStrips::NONE, stagger_by, fly: None }), item: None };
+        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, strips: PageStrips::NONE, order: None, stagger_by, fly: None }), item: None };
         let scopes: Vec<&AstNode> = vec![block, slot_node];
         self.anim_chain(page_anim, "", &slot_node.children, &scopes, 0.0, &mut st);
         self.flush_deferred(page_anim, "", &mut st);
@@ -5192,7 +5213,7 @@ impl Compiler<'_> {
         self.double_pin_check(item_anim, slot_node.line);
         let has_page_steps: bool = self.page.anims.iter().any(|t| t.anim == page_anim);
         let has_item_steps: bool = self.page.anims.iter().any(|t| t.anim == item_anim);
-        PageSlotPlan { page_anim: if has_page_steps { page_anim } else { NO_STR }, item_anim: if has_item_steps { item_anim } else { NO_STR }, strips: if has_item_steps { built.strips } else { PageStrips::NONE }, stagger_by: built.stagger_by, fly: built.fly, must_complete_first }
+        PageSlotPlan { page_anim: if has_page_steps { page_anim } else { NO_STR }, item_anim: if has_item_steps { item_anim } else { NO_STR }, strips: if has_item_steps { built.strips } else { PageStrips::NONE }, order: if has_item_steps { built.order } else { None }, stagger_by: built.stagger_by, fly: built.fly, must_complete_first }
     }
 
     /// Compiles an `each` line of a slot of a `page_transition`:
@@ -5344,9 +5365,9 @@ impl Compiler<'_> {
             (Some(each @ ("page_item" | "page_strip")), true) => {
                 let is_strips: bool = each == "page_strip";
                 if is_strips {
-                    self.anim_line_words(step, "an `each page_strip`", &["columns", "rows", "stagger_by", "duration_each", "offset"], true, "`columns=` or `rows=`, `stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
+                    self.anim_line_words(step, "an `each page_strip`", &["columns", "rows", "order", "stagger_by", "duration_each", "offset"], true, "`columns=` or `rows=`, `order=`, `stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
                 } else {
-                    self.anim_line_words(step, "an `each page_item`", &["stagger_by", "duration_each", "offset"], true, "`stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
+                    self.anim_line_words(step, "an `each page_item`", &["order", "stagger_by", "duration_each", "offset"], true, "`order=`, `stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
                 }
                 if slot.has_items {
                     self.error_in(step.origin, "G4010", step.line, "a slot takes one `each page_item` or one `each page_strip` — the page moves as its boxes or as strips of its picture, not both");
@@ -5367,6 +5388,12 @@ impl Compiler<'_> {
                 }
                 if let Some(written) = num("stagger_by") {
                     slot.stagger_by = written.max(0.0);
+                }
+                if let Some(p) = step.props.iter().find(|p| p.key == "order") {
+                    match items_order_of(&p.value) {
+                        Some(written) => slot.order = Some(written),
+                        None => self.error_in(p.origin, "G4010", p.line, order_words_hint()),
+                    }
                 }
                 let first_track: usize = self.page.anims.len();
                 let mut scopes: Vec<&AstNode> = scopes.to_vec();

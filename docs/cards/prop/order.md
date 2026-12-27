@@ -18,4 +18,8 @@ View page page_transition=rows {
 }
 ```
 
-The words: `file`, `top_down`, `bottom_up`, `left_right`, `diagonal`, `from_tap`, `random`. `from_tap` starts with the item nearest to where the person pressed, and is `top_down` after a key.
+The words: `file`, `top_down`, `bottom_up`, `left_right`, `right_left`, `diagonal`, `from_tap`, `random`. All but `file` go by where a box is on the screen: `left_right` starts at the screen's left. `from_tap` starts with the item nearest to where the person pressed, and is `top_down` after a key.
+
+`order=reversed(diagonal)` is an order from its other end: the last item starts first.
+
+An `each` line may write its own, for its slot: `each page_strip columns=8, order=right_left { … }` in the two back slots plays Back from the other side.

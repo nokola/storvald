@@ -3117,6 +3117,7 @@ pub enum ItemOrder {
     TopDown,
     BottomUp,
     LeftRight,
+    RightLeft,
     /// From top left to bottom right.
     Diagonal,
     /// Nearest to the place the person pressed first. `TopDown` for a
@@ -3127,7 +3128,7 @@ pub enum ItemOrder {
 
 impl ItemOrder {
     /// Each order with its word after `order=`.
-    pub const WORDS: [(&'static str, ItemOrder); 7] = [("file", ItemOrder::File), ("top_down", ItemOrder::TopDown), ("bottom_up", ItemOrder::BottomUp), ("left_right", ItemOrder::LeftRight), ("diagonal", ItemOrder::Diagonal), ("from_tap", ItemOrder::FromTap), ("random", ItemOrder::Random)];
+    pub const WORDS: [(&'static str, ItemOrder); 8] = [("file", ItemOrder::File), ("top_down", ItemOrder::TopDown), ("bottom_up", ItemOrder::BottomUp), ("left_right", ItemOrder::LeftRight), ("right_left", ItemOrder::RightLeft), ("diagonal", ItemOrder::Diagonal), ("from_tap", ItemOrder::FromTap), ("random", ItemOrder::Random)];
 
     /// Order a word after `order=` names.
     pub fn from_word(word: &str) -> Option<ItemOrder> {
@@ -3143,6 +3144,7 @@ impl std::fmt::Debug for ItemOrder {
             ItemOrder::TopDown => "TopDown",
             ItemOrder::BottomUp => "BottomUp",
             ItemOrder::LeftRight => "LeftRight",
+            ItemOrder::RightLeft => "RightLeft",
             ItemOrder::Diagonal => "Diagonal",
             ItemOrder::FromTap => "FromTap",
             ItemOrder::Random => "Random",
@@ -3183,6 +3185,25 @@ pub struct SharedFly {
 }
 
 /// How a slot's `each page_strip` cuts the page: `columns=8` into
+/// `order=` as a block's line or an `each` line writes it: an order,
+/// taken from its other end when the line says `reversed(<order>)`.
+///
+/// Needed for a page that leaves the way it came: on Back the last item
+/// of the way forward starts first. `reversed` turns any order round, so
+/// no order needs a second word for its other end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemsOrder {
+    pub by: ItemOrder,
+    /// `reversed(…)`: the last item in `by` starts first. For
+    /// `ItemOrder::FromTap` that is the farthest from the press.
+    pub is_reversed: bool,
+}
+
+impl ItemsOrder {
+    /// As the file lists the items: what a block with no `order=` has.
+    pub const FILE: ItemsOrder = ItemsOrder { by: ItemOrder::File, is_reversed: false };
+}
+
 /// strips side by side, `rows=6` into strips one under another. One of
 /// the two is written, and the other is 0. Both 0: the slot has no
 /// `each page_strip`.
@@ -3236,6 +3257,9 @@ pub struct PageSlotPlan {
     /// a picture of the page, not its boxes. `PageStrips::NONE`: it
     /// moves the boxes marked `page_item=true`.
     pub strips: PageStrips,
+    /// `order=` on the slot's `each page_item` or `each page_strip`
+    /// line. `None`: the block's own (`PageTransition::order`).
+    pub order: Option<ItemsOrder>,
     /// Seconds between one item's start and the next one's.
     pub stagger_by: f32,
     /// `each page_shared_item { fly … }`, when slot has one.
@@ -3247,7 +3271,7 @@ pub struct PageSlotPlan {
 
 impl PageSlotPlan {
     /// Slot that moves nothing: `forward_exit { }`.
-    pub const EMPTY: PageSlotPlan = PageSlotPlan { page_anim: NO_STR, item_anim: NO_STR, strips: PageStrips::NONE, stagger_by: 0.0, fly: None, must_complete_first: false };
+    pub const EMPTY: PageSlotPlan = PageSlotPlan { page_anim: NO_STR, item_anim: NO_STR, strips: PageStrips::NONE, order: None, stagger_by: 0.0, fly: None, must_complete_first: false };
 
     /// True for a slot that moves nothing.
     pub fn is_empty(&self) -> bool {
@@ -3287,7 +3311,9 @@ impl std::fmt::Debug for ItemPivot {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageTransition {
     pub name: StrId,
-    pub order: ItemOrder,
+    /// `order=` on the block's line: the order of the items of each
+    /// slot whose `each` line writes none (`PageSlotPlan::order`).
+    pub order: ItemsOrder,
     /// `stagger_max_total=`: the latest the last item may start, in
     /// seconds after the first.
     pub stagger_max_total: Option<f32>,

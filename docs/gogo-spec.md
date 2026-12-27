@@ -1818,7 +1818,11 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     one item, its root. A `page_item` inside another is refused
     (G4011).
   - Header words: `order=` (`file`, `top_down`, `bottom_up`,
-    `left_right`, `diagonal`, `from_tap`, `random`), `stagger_by=`,
+    `left_right`, `right_left`, `diagonal`, `from_tap`, `random`: all
+    but `file` by where a box is on the screen; or
+    `reversed(<one of them>)`, that order from its other end; an
+    `each page_item` or `each page_strip` line may write its own
+    `order=`, for its slot), `stagger_by=`,
     `stagger_max_total=` (the longest the last item waits),
     `pressed_item=last` (the item the person pressed leaves after
     every other one, in the two exit slots; `in_order` without it: at
