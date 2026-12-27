@@ -307,12 +307,12 @@ says so.
 | id | scope | status |
 |---|---|---|
 | SA1 | **Count what the real animations use**, to fix what the import must read | <span style='color:lightgreen'>DONE</span> 2026-12-24: 69 files counted, table above |
-| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE. Not run: no phone run and no timing on a PC yet |
+| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE. On a PC, 2026-12-26 (`svg_motion.rs`, `how_long_a_redraw_of_each_example_takes`, built for speed): one redraw of an example at 216 x 84 pixels takes 0.055 ms for the middle file, 0.077 ms for the slowest tenth, 0.099 ms for the slowest. Not run: the OnePlus, and the look at a turned picture of a part |
 | SA3 | **The user's picks** SA-P1 to SA-P9 | <span style='color:lightgreen'>DONE</span> 2026-12-24: all nine decided as proposed; later that day SA-P2 (`Drawing`) was cut for one control, `Image`; SA-P10 is open |
-| SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:red'>TODO</span>: the profile is in `assets.md` ("An SVG that moves"), the codes are A0011 to A0016 with their entries; the warning is not built |
+| SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:lightgreen'>DONE</span> 2026-12-26: the profile is in `assets.md` ("An SVG that moves"), the codes are A0011 to A0016 with their entries, the build's warning is G4006. A page that wants a moving SVG still has no word to say so, and keeps its warning |
 | SA5 | **Outlines version 2**: lengths and "may skip" marks, parts as a tree with each part's own transform and fixed point, strokes kept as strokes where a part needs them, a motion section. Laid out so a Lottie file fits too (SA-P13): shape numbers as lanes; trim start, end and offset; a curve for each key; a tree of parents; the time in which a layer shows. With AS9 (blur) if both are ready, so the bytes change once | <span style='color:red'>TODO</span>: version 2 is built with records, parts, tracks for a part's transform and opacity, limits, and how long the motion lasts in the first bytes. Not built: strokes kept as strokes, tracks for shape numbers, trim and color, the time in which a layer shows, blur |
 | SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:lightgreen'>DONE</span> 2026-12-26: 121 of 123 files import (`crates/turbodot/tests/svg_motion.rs`); `caption-thief.svg` has `<text>` (A0003), `untangling.svg` waits for SA8 (A0013). `steps()` and `cubic-bezier()` are read too |
-| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:red'>TODO</span>: built and checked but for the count of allocations. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock |
+| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:lightgreen'>DONE</span> 2026-12-26. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock. Allocations in a frame: none in gogo's runtime (`anim_allocations.rs`) and none in the text engine's own code; `vello_cpu` 0.5.0 makes 4 each time it draws and 4 more for each see-through or clipped group (`outline_allocations.rs` pins the count) |
 | SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:red'>TODO</span> |
 | SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span> |
 | SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:orange'>LATER</span> |
@@ -371,7 +371,7 @@ Names Claude decided (the user reviews them at the end):
 `Outlines::still`, `PictureLook`, `Draw::PictureLook`, `OutlineDrawer`,
 `PropKey::PictureTime`, `prop::PICTURE_TIME`,
 `Runtime::set_picture_motion_ends`, `PictureClock`, `svg_still_at`,
-codes A0011 to A0016 and G4005.
+`UnplayedPicture`, codes A0011 to A0016, G4005 and G4006.
 
 Where it differs from the picks:
 
@@ -388,8 +388,6 @@ Where it differs from the picks:
 - **A gradient stop in `currentColor` is black.**
 - **`submarine.svg`** is one row of pixels darker than `resvg` where two
   lines lie on each other: `vello_cpu` adds their cover.
-- **A moving SVG that no anim plays** shows at rest with no warning yet
-  (SA4).
 
 What changed for a program that builds these crates:
 
@@ -425,8 +423,9 @@ table above stays the order inside that one build. What changes:
 
 ## Not checked, not measured
 
-- No time or size in this file is measured. That holds on 2026-12-26
-  too: what a redraw costs, on a PC or a phone, was not timed.
+- No time or size in this file is measured, but SA2's one timing on a
+  PC. What a redraw costs on a phone was not timed, and neither was the
+  write of the picture's texture each frame.
 - Nothing was run on a phone, and nothing was looked at in a window: the
   checks read pixels back from the GPU.
 - Whether `usvg` keeps a group that only a `style=` marks as animated,

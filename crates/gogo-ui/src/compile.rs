@@ -1314,6 +1314,10 @@ pub struct Compiler<'a> {
     /// nodes): (the widget-instance scope they were declared in — `""` at
     /// the top of the file — and the declaration).
     anim_decls: Vec<(String, AstNode)>,
+    /// Every Image line with a picture file, as it was compiled; after
+    /// the anims, those no `anim … for=` names go to `unplayed_pictures`.
+    image_lines: Vec<UnplayedPicture>,
+    unplayed_pictures: Vec<UnplayedPicture>,
     /// style name -> the nodes wearing it (file order): `each .Style`
     /// fan-outs and per-wearer `self` anim binding read it (GP40).
     style_wearers: HashMap<String, Vec<NodeId>>,
@@ -1607,6 +1611,12 @@ pub struct Compiled {
     /// each `ChildPage` box that names this file, the handler each
     /// signal goes to.
     pub page_signals: Vec<SignalDecl>,
+    /// The Image lines that name a picture file and that no
+    /// `anim … for=` names.
+    ///
+    /// Needed by the build: it knows which pictures move, and warns of
+    /// each such line, whose Image would show its picture at rest.
+    pub unplayed_pictures: Vec<UnplayedPicture>,
     /// The nodes written in a `uses` file, each with that file's place
     /// in `uses` plus one, lowest node first (`file_of`).
     node_origins: Vec<(NodeId, u16)>,
@@ -1673,6 +1683,21 @@ pub struct WordLine<'a> {
     pub file: &'a str,
     /// The line, from 1.
     pub line: u32,
+}
+
+/// An Image line whose picture no `anim … for=` plays
+/// (`Compiled::unplayed_pictures`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnplayedPicture {
+    pub picture: ImageKey,
+    /// The line of the Image, from 1.
+    pub line: u32,
+    /// The file the line is in, as `uses` names it; `""` for the file
+    /// compiled.
+    pub file: String,
+    /// The Image's name, with the widgets around it (`card/spark`);
+    /// `None` for an Image with no name, which no anim can name.
+    pub node: Option<String>,
 }
 
 /// A line that places a widget (`WordLines::placing_lines`).
@@ -1839,6 +1864,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         written_names: WrittenNames::default(),
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
+        image_lines: Vec::new(),
+        unplayed_pictures: Vec::new(),
         style_wearers: HashMap::new(),
         self_lanes: Vec::new(),
         root_seen: false,
@@ -1963,7 +1990,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         let colors: ColorNames = c.color_names();
         c.written_names.set_colors(colors);
     }
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, unplayed_pictures: c.unplayed_pictures, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -8619,6 +8646,14 @@ impl<'a> Compiler<'a> {
             match source {
                 Some(Value::VImage(k)) if slice.is_none() && k != crate::page::NO_IMAGE => {
                     self.with_images(|im| im.release_lines.push((k, release)));
+                    // Kept for the build's warning of a picture that
+                    // moves and that no anim plays (`UnplayedPicture`).
+                    let outer: u16 = std::mem::replace(&mut self.origin, n.origin);
+                    let file: String = self.origin_file();
+                    self.origin = outer;
+                    let scope: String = self.prefix.join("/");
+                    let name: Option<String> = n.name.as_ref().map(|name| if scope.is_empty() { name.clone() } else { format!("{scope}/{name}") });
+                    self.image_lines.push(UnplayedPicture { picture: k, line: n.line, file, node: name });
                 }
                 _ if release && slice.is_some() => {
                     self.error_in(n.origin, "G2020", n.line, "this Image shows an atlas slice — the `atlas` line declares the picture, so `release=unused` goes there");
@@ -11498,6 +11533,16 @@ impl<'a> Compiler<'a> {
             self.compile_anim_decl(i, &decls, &mut anim_compiled, &mut anim_stack);
         }
         self.bind_self_anims();
+        // The Images no `anim … for=` names: the build warns of those
+        // whose picture moves.
+        let image_lines: Vec<UnplayedPicture> = std::mem::take(&mut self.image_lines);
+        for image in image_lines {
+            let node: Option<NodeId> = image.node.as_deref().and_then(|name| self.page.find(name));
+            let is_played: bool = node.is_some_and(|node| self.page.anims.iter().any(|t| t.node == node && self.page.str(t.channel) == crate::anim::PICTURE_TIME_LANE));
+            if !is_played {
+                self.unplayed_pictures.push(image);
+            }
+        }
         self.check_unused_keys_names();
         // Top-level `when <arrangement> { node.prop = value }`.
         let deferred = std::mem::take(&mut self.deferred_whens);

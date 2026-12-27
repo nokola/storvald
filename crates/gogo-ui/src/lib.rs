@@ -410,6 +410,9 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
     // Every page with its file, the files it `uses` and what they all say:
     // the `BUILD` table a hot reload compares the files with.
     let mut built: Vec<emit::BuiltPageRow> = Vec::new();
+    // Each Image line no anim plays, with the file it is in: a warning
+    // once the import says its picture moves.
+    let mut unplayed_pictures: Vec<(std::path::PathBuf, compile::UnplayedPicture)> = Vec::new();
     for path in &entries {
         let module = path.file_stem().and_then(|s| s.to_str()).unwrap_or("page").replace('-', "_");
         let text: std::rc::Rc<str> = texts.of(path)?;
@@ -447,6 +450,10 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
             }
         }
         modules.push(module.clone());
+        for unplayed in &compiled.unplayed_pictures {
+            let in_file: std::path::PathBuf = if unplayed.file.is_empty() { path.to_path_buf() } else { dir.join(&unplayed.file) };
+            unplayed_pictures.push((in_file, unplayed.clone()));
+        }
         for d in &compiled.diags {
             // A line of a `uses` file is named with that file.
             let in_file: std::path::PathBuf = if d.file.is_empty() { path.to_path_buf() } else { dir.join(&d.file) };
@@ -637,6 +644,20 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
             match asset_file(key).and_then(|path| Ok(imported.of(key)?.unwrap_or(path))) {
                 Ok(path) => source.push_str(&format!("    ({key:?}, Some(include_bytes!({path}))),\n")),
                 Err(e) => errors.push_str(&e),
+            }
+            if imported.has_motion(key) {
+                let rel: &str = key.strip_prefix("res://").unwrap_or(key);
+                for (file, unplayed) in unplayed_pictures.iter().filter(|(_, unplayed)| unplayed.picture.index() == index) {
+                    let how: String = match &unplayed.node {
+                        Some(node) => {
+                            let node: &str = node.rsplit('/').next().unwrap_or(node);
+                            format!("add `anim <name> for={node}`, and `on:show=play(<name>)` on this line")
+                        }
+                        None => "give this Image a name, add `anim <name> for=<its name>`, and `on:show=play(<name>)` on this line".to_string(),
+                    };
+                    let warning = Diagnostic { file: file.display().to_string(), ..Diagnostic::warning("G4006", unplayed.line, format!("`{rel}` moves, and no anim plays it on this Image: it shows still — {how}")) };
+                    println!("cargo:warning={}", warning.to_text(""));
+                }
             }
         }
         imported.finish()?;

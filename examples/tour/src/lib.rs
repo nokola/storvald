@@ -4176,6 +4176,32 @@ mod tests {
         assert_eq!(lazy, ["res://assets/levels/forest/sky.png"], "the folder's own `assets.toml`");
     }
 
+    /// Recipe "How do I play an SVG that moves (a spinner)?": the loading
+    /// page's spinner plays the motion in its SVG from the moment the page
+    /// shows, on the SVG's own clock, and keeps frames coming.
+    ///
+    /// Red when the build's import drops the SVG's motion, when the page's
+    /// runtime is not told how long the picture plays, or when `on:show`
+    /// does not start the anim.
+    #[test]
+    fn the_loading_pages_spinner_plays() {
+        use crate::forest::ForestLoadingPage;
+        use turbodot::gogo::{PropKey, Value};
+        const LOADING: ui::forest_loading_page::Names = ui::forest_loading_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(ForestLoadingPage::default());
+        let_the_slides_end(&mut program);
+        let seconds = |program: &Program<AppState>| -> f32 {
+            match program.ui().runtime.resolved().prop(&program.ui().page, LOADING.spinner, PropKey::PictureTime) {
+                Some(Value::VNum(seconds)) => seconds,
+                other => panic!("the spinner has no time: {other:?}"),
+            }
+        };
+        let before: f32 = seconds(&program);
+        assert!(frame(&mut program, 0.25), "the spinner asks for the next frame");
+        assert!((seconds(&program) - before - 0.25).abs() < 1e-3, "a quarter of a second on: {} after {before}", seconds(&program));
+    }
+
     /// Recipes "How do I load a level's art behind a loading screen?" and
     /// "How do I name a picture in Rust?": once a GPU has the forest's
     /// pictures, the loading page opens the forest, whose badge shows the

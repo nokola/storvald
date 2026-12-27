@@ -225,6 +225,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G4003", "two writers on one property"),
     ("G4004", "unknown anim"),
     ("G4005", "an anim with `for=`, which plays an Image's picture: what it names, and what its line takes"),
+    ("G4006", "an Image whose picture moves, and no anim that plays it"),
     ("G5001", "widget naming / `for=` host contract"),
     ("G5002", "unknown style"),
     ("G5003", "widget cycle"),

@@ -124,3 +124,41 @@ fn a_time_of_each_example_is_drawn_as_resvg_draws_it_stopped_there() {
     assert_eq!(compared, 121 * 5);
     assert!(failed.is_empty(), "pixels unlike resvg's:\n{}", failed.join("\n"));
 }
+
+/// Prints how long one redraw of each example takes, at three times its
+/// own size (what a phone of 3 pixels a unit shows): the middle one, the
+/// slowest tenth and the slowest, in milliseconds.
+///
+/// Needed to pick how a playing picture is drawn (docs/todo-svg-anim.md,
+/// SA2): a picture that plays is drawn again each frame.
+///
+/// Ignored: it measures, and passes whatever the numbers. Run it built
+/// for speed:
+///
+///     cargo test --release -p turbodot --features import,ui --test svg_motion -- --ignored --nocapture
+#[test]
+#[ignore = "a measurement: run it with --release, --ignored and --nocapture"]
+fn how_long_a_redraw_of_each_example_takes() {
+    const SCALE: f32 = 3.0;
+    const REDRAWS: u32 = 60;
+    let mut drawer = gogo_text::OutlineDrawer::default();
+    let mut times: Vec<(f32, &str, u32, u32)> = Vec::new();
+    let examples = examples();
+    for (name, svg) in examples.iter().filter(|(name, _)| !REFUSED.iter().any(|(file, _)| file == name)) {
+        let outlines: Outlines = svg_outlines(svg.as_bytes()).expect("read above");
+        let (w, h) = ((outlines.size[0] * SCALE).round() as u32, (outlines.size[1] * SCALE).round() as u32);
+        let look = |frame: u32| gogo_ui::PictureLook { time: Some(Seconds(frame as f32 / 60.0)), ..gogo_ui::PictureLook::AT_REST };
+        // Once before the clock: the drawer makes what it keeps.
+        let _ = drawer.pixels(&outlines, w, h, look(0));
+        let start = std::time::Instant::now();
+        for frame in 1..=REDRAWS {
+            let _ = drawer.pixels(&outlines, w, h, look(frame));
+        }
+        times.push((start.elapsed().as_secs_f32() * 1000.0 / REDRAWS as f32, name, w, h));
+    }
+    times.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let at = |share: f32| times[((times.len() - 1) as f32 * share) as usize];
+    for (what, (ms, name, w, h)) in [("middle", at(0.5)), ("slowest tenth", at(0.9)), ("slowest", at(1.0))] {
+        println!("{what}: {ms:.3} ms a redraw ({name}, {w} x {h} pixels)");
+    }
+}

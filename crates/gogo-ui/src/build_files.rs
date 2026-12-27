@@ -133,6 +133,15 @@ impl<'a> ImportedFiles<'a> {
         Ok(Some(format!("{:?}", plain_path(&written.canonicalize().unwrap_or(written)))))
     }
 
+    /// Whether the picture `key` moves: the import made outlines with
+    /// motion for it. Call it after `of`, which writes what it reads.
+    pub(crate) fn has_motion(&self, key: &str) -> bool {
+        let rel: &str = key.strip_prefix("res://").unwrap_or(key);
+        let name: String = rel.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>() + ".imported";
+        let Ok(bytes) = std::fs::read(self.folder.join(name)) else { return false };
+        matches!(crate::outlines::Outlines::motion_end_of(&bytes), Ok(Some(_)))
+    }
+
     /// `None`: nobody knows whether the import still makes the same.
     fn made_of(&self, file: &Path) -> Option<u64> {
         let mut number = DefaultHasher::new();

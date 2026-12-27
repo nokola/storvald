@@ -2,9 +2,15 @@
 // that shows while the forest's pictures load (`src/lib.rs`, `forest`).
 uses "look.gogo"
 
+// The spinner's motion is in its SVG: the anim plays it.
+anim spin for=spinner
+
 View forestLoadingPage background=$back, padding=16 {
     Column spacing=8 {
         Label title text="Into the forest"/_, font_color=$ink, font_size=20
-        Label progress text="", font_color=$ink
+        Row spacing=8 {
+            Image spinner 20x20, source="res://assets/icons/spinner.svg", color=$ink, valign=center, on:show=play(spin)
+            Label progress text="", font_color=$ink
+        }
     }
 }

@@ -143,6 +143,37 @@ impl Shown {
     }
 }
 
+/// A frame of an `anim … for=` that plays an Image's picture allocates
+/// nothing in the runtime: the clock moves, and the Image alone is
+/// drawn again.
+///
+/// Called by the one test of this file, whose allocator counts.
+fn a_picture_that_plays_allocates_nothing() {
+    use gogo_ui::outlines::MotionEnd;
+    use gogo_ui::page::{PropKey, Value};
+    let compiled = compile("anim think for=spark\nView v { Panel p width=10, height=10, background=#E51400; Image spark 40x40, source=\"res://spark.svg\" }", &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let rt: Runtime = Runtime::new(&page);
+    let mut shown: Shown = Shown { page, rt, kept: KeptFrame::default(), draws: Vec::new() };
+    let spark: NodeId = shown.page.find("spark").expect("the Image");
+    let Some(Value::VImage(picture)) = shown.page.prop(spark, PropKey::Source) else { panic!("the Image names a picture") };
+    shown.rt.set_picture_motion_ends([(picture, MotionEnd::Never)].into_iter());
+    let think: StrId = shown.page.intern_lookup("think");
+    shown.frame();
+    shown.rt.play_id(&shown.page, think, Finish::Nothing);
+    for _ in 0..30 {
+        shown.frame();
+    }
+    let count: usize = allocations(|| {
+        for _ in 0..60 {
+            shown.frame();
+        }
+    });
+    assert!(shown.rt.is_moving() && shown.draws.iter().any(|d| matches!(d, Draw::PictureLook { .. })), "the picture plays");
+    assert_eq!(count, 0, "allocations of a second of a picture that plays");
+}
+
 /// An anim allocates nothing once its page has played it before: not
 /// when it starts, not on a frame of it, not when it ends. So for a hook
 /// a host plays, for a play by name, and for a show that stops a hide.
@@ -153,6 +184,7 @@ impl Shown {
 /// node's pose, and an end copied the lists again.
 #[test]
 fn an_anim_that_played_before_allocates_nothing() {
+    a_picture_that_plays_allocates_nothing();
     for is_root_posed_by_host in [true, false] {
         let mut shown: Shown = Shown::new(is_root_posed_by_host);
         let root: NodeId = shown.page.find("v").expect("the root");

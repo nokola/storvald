@@ -250,6 +250,9 @@ draws the whole picture again each frame it plays, at the size shown.
 Small pictures are cheap. Nothing is drawn while the Image is hidden or
 the anim is not playing.
 
+The build warns of an Image that shows such an SVG and that no anim
+plays (G4006): it would show the picture still.
+
 **Asking a chat or a tool for such an SVG?** Give it these lines:
 
 ```text

@@ -219,6 +219,16 @@ fn color_on_an_image_is_its_pictures_current_color() {
     assert_eq!(plain.look().0, PictureLook::AT_REST);
 }
 
+/// The build warns of an Image whose picture moves and that no anim
+/// plays (G4006): the compile lists the lines it may warn of.
+#[test]
+fn the_images_no_anim_plays_are_listed_for_the_build() {
+    let c = compile("anim think for=spark\nView v {\n    Image spark 40x40, source=\"res://spark.svg\"\n    Image other 40x40, source=\"res://spark.svg\"\n    Image 40x40, source=\"res://spark.svg\"\n}", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let listed: Vec<(Option<&str>, u32)> = c.unplayed_pictures.iter().map(|u| (u.node.as_deref(), u.line)).collect();
+    assert_eq!(listed, [(Some("other"), 4), (None, 5)], "`spark` has its anim");
+}
+
 #[test]
 fn what_an_anim_for_a_picture_refuses() {
     let image: &str = "View v { Image spark 40x40, source=\"res://spark.svg\"; Panel box }";

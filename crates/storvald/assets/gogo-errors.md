@@ -1994,6 +1994,21 @@ The message says which of these the line broke:
   in its file, which the page's build does not read, so a chain cannot
   wait for it. Play it by itself.
 
+## G4006 — an Image whose picture moves, and no anim that plays it
+
+A warning of the build. The SVG the Image shows has CSS animation, and
+no `anim … for=` names the Image, so it shows the picture still. Name
+the Image in an anim and play it:
+
+```gogo
+anim think for=spark
+View page {
+    Image spark 48x48, source="res://pictures/spark.svg", on:show=play(think)
+}
+```
+
+An Image with no name gets one first: an anim names its Image.
+
 ## G5001 — widget naming / `for=` host contract
 
 A widget cannot wear a built-in kind's name (`widget Slider` — the
