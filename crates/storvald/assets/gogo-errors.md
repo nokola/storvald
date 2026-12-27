@@ -1972,7 +1972,8 @@ on a page cannot start the `pop` a widget declares.
 ## G4005 — an anim with `for=`, which plays an Image's picture
 
 `anim think for=spark` plays the motion that the picture of the Image
-`spark` holds: an SVG with CSS `@keyframes`. The anim has no lines of
+`spark` holds: an SVG with CSS `@keyframes` or with its own animation
+elements. The anim has no lines of
 its own, and its header takes `repeat=forever` and `speed=`.
 
 ```gogo
@@ -1996,7 +1997,7 @@ The message says which of these the line broke:
 
 ## G4006 — an Image whose picture moves, and no anim that plays it
 
-A warning of the build. The SVG the Image shows has CSS animation, and
+A warning of the build. The SVG the Image shows has animation, and
 no `anim … for=` names the Image, so it shows the picture still. Name
 the Image in an anim and play it:
 

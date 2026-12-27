@@ -16,6 +16,7 @@
 
 pub mod settings;
 mod svg_motion;
+mod svg_smil;
 
 use std::io::Read;
 
@@ -46,9 +47,9 @@ pub const CODES: &[(&str, &str)] = &[
     ("A0008", "a clip shape made of shapes that overlap"),
     ("A0009", "an SVG read by a program built without the import"),
     ("A0010", "a PNG or JPEG file with no picture in it"),
-    ("A0011", "an SVG's own animation elements, which the import does not read"),
+    ("A0011", "a word of an SVG's own animation element the import does not read"),
     ("A0012", "a value of an SVG's CSS animation the import does not read"),
-    ("A0013", "keyframes that change a property the import does not move"),
+    ("A0013", "an animation that changes a property the import does not move"),
     ("A0014", "an animation that names keyframes the SVG does not have"),
     ("A0015", "an animation on an element that is not drawn where it is written"),
     ("A0016", "more parts, tracks or keys than a picture may have"),
@@ -155,7 +156,7 @@ pub fn svg_motion_story(svg: &[u8]) -> Result<String, Diagnostic> {
         }
         let _ = match timing.repeats {
             repeats if repeats.is_infinite() => write!(words, ", without end"),
-            repeats if repeats == 1.0 => write!(words, ", once"),
+            1.0 => write!(words, ", once"),
             repeats => write!(words, ", {repeats} times"),
         };
         words.push_str(match timing.direction {
@@ -465,6 +466,10 @@ fn affine(t: Transform) -> Affine {
     Affine([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty])
 }
 
+/// A track that moves where the dashes of a line start: when, and the
+/// keys in the units the SVG writes.
+type DashTrack = (Timing, Vec<Key<f32>>);
+
 /// Turns usvg's tree of an SVG into commands, and the elements that move
 /// into parts with their tracks.
 struct Walk<'a, 'input> {
@@ -485,7 +490,7 @@ struct Walk<'a, 'input> {
     /// walked that has any, in the SVG's units, with that part's place
     /// in `Plan::parts`. Every stroke inside takes them: the property is
     /// inherited.
-    dash_tracks: Vec<(Timing, Vec<Key<f32>>)>,
+    dash_tracks: Vec<DashTrack>,
     dash_planned: usize,
     /// `ReadSvg::dash_strokes`.
     dash_strokes: Vec<DashStroke>,
@@ -632,10 +637,10 @@ impl Walk<'_, '_> {
             };
             self.motion.tracks.push(MotionTrack { timing: track.timing, keys });
         }
-        let own_dash_tracks: Vec<(Timing, Vec<Key<f32>>)> = planned.tracks.iter().filter_map(|track| if let svg_motion::PlannedKeys::DashOffset(keys) = &track.keys { Some((track.timing, keys.clone())) } else { None }).collect();
+        let own_dash_tracks: Vec<DashTrack> = planned.tracks.iter().filter_map(|track| if let svg_motion::PlannedKeys::DashOffset(keys) = &track.keys { Some((track.timing, keys.clone())) } else { None }).collect();
         // A part with none of its own is inside the dashes of the one
         // around it.
-        let outer: Option<(Vec<(Timing, Vec<Key<f32>>)>, usize)> = match own_dash_tracks.is_empty() {
+        let outer: Option<(Vec<DashTrack>, usize)> = match own_dash_tracks.is_empty() {
             true => None,
             false => Some((std::mem::replace(&mut self.dash_tracks, own_dash_tracks), std::mem::replace(&mut self.dash_planned, self.plan.parts.iter().position(|p| std::ptr::eq(p, planned)).unwrap_or(0)))),
         };

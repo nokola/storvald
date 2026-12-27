@@ -1590,7 +1590,8 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   depth, then the header). A line with `key` children can't also take
   `duration=` (keys own the timeline).
 - **`anim <name> for=<Image>`** plays the motion the Image's picture
-  holds: an SVG's CSS `@keyframes`, which TurboDot's import reads
+  holds: an SVG's CSS `@keyframes` or its own animation elements, which
+  TurboDot's import reads
   ([assets.md](assets.md#an-svg-that-moves)). `for=` names what a thing
   is for, as on `style` and `widget`: one keyword, one meaning. Such an
   anim has no body, and its header takes `repeat=forever` and `speed=`

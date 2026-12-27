@@ -322,7 +322,7 @@ says so.
 | SA13.1 | **`steps()` and `cubic-bezier()`** easings. Check: one small SVG each | <span style='color:lightgreen'>DONE</span> 2026-12-26: read with the rest of SA6; `svg_motion.rs`, `a_css_curve_bends_the_time_between_two_keys` |
 | SA13.2 | **A color that changes**: `fill`, `stroke`, `color` and their opacities in keyframes. A drawing with one is kept in color, not as coverage. Check: one small SVG | <span style='color:red'>TODO</span> (the colors mix in Oklab: SA-P12): not built. A0013 refuses such keyframes |
 | SA13.3 | **Shape numbers that change**: `d`, `r`, `cx`, `cy`, `rx`, `ry`, `x`, `y`, `width`, `height`, `stroke-width`, `stroke-dasharray`. A shape with one is kept as its numbers and built again each frame; two `d` shapes must have the same commands in the same order, else the file is refused. Check: small SVGs | <span style='color:red'>TODO</span>: not built, but for `stroke-dashoffset` (SA8). A0013 refuses such keyframes |
-| SA13.4 | **SVG's own animation elements**: `<animate>`, `<animateTransform>`, `<set>`, `<animateMotion>` (its path cut into keys at the import), read onto the same lanes as CSS keyframes. Refused with a code: a start on a click or another event; a start tied to another animation where that gives no fixed time. Check: small SVGs | <span style='color:red'>TODO</span>: not built. A0011 refuses the elements |
+| SA13.4 | **SVG's own animation elements**: `<animate>`, `<animateTransform>`, `<set>`, `<animateMotion>` (its path cut into keys at the import), read onto the same lanes as CSS keyframes. Refused with a code: a start on a click or another event; a start tied to another animation where that gives no fixed time. Check: small SVGs | <span style='color:lightgreen'>DONE</span> 2026-12-26 (`crates/turbodot/src/import/svg_smil.rs`; tests `an_svgs_own_animation_elements_move_a_square`, `a_turn_by_an_animation_element_is_drawn_as_that_turn_in_css`, `an_animate_motion_carries_a_square_along_its_path`, `an_animate_motion_turns_its_element_the_way_the_path_goes`). Deviations: every start tied to another animation is refused, also one that gives a fixed time; `end`, `repeatDur`, `by`, `accumulate="sum"` and a list of starts are refused; two elements that move one element's transform are refused; `<animateMotion>` reads `calcMode` `paced` and `linear` only; `<animate>` and `<set>` change `opacity` and `stroke-dashoffset` until SA13.2 and SA13.3. A0011 now names what is not read on an element |
 | SA13.5 | **A Lottie file** read onto the same bytes: shape layers, parents, fills, strokes, trim, keys with their curves. Refused with a code: expressions, mattes, merged paths, time remap, text, pictures. Check: real Lottie files, and something that draws one pose to compare with | <span style='color:orange'>LATER</span>: now SA18, a step of its own (the user, 2026-12-24, SA-P13) |
 | SA14 | **Large or many moving shapes** (with AS11): a trial of `vello_gpu` on the OnePlus's GL; meshes if it fails there | <span style='color:orange'>LATER</span> |
 | SA15 | A second player in the program: Rive, ThorVG, Skia, `velato` | <span style='color:gray'>CUT</span>: a second animation system beside `anim`; `velato` draws only through the GPU `vello`, which needs compute shaders |
@@ -346,6 +346,11 @@ Checked by tests that ran green on a Windows PC with a GPU (Vulkan):
   CSS, wraps each element that moves in a group of its own before
   `usvg` reads the file, and gives the root a color no shape of the file
   has, so a `currentColor` paint is told from a written one.
+- **SVG's own animation elements**
+  (`crates/turbodot/src/import/svg_smil.rs`): `<animate>`,
+  `<animateTransform>`, `<set>` and `<animateMotion>` become the same
+  tracks as CSS keyframes. A motion path is cut into keys at the import:
+  16 for each curve, two at a corner so `rotate="auto"` turns at once.
 - **Drawing** (`crates/gogo-text/src/outline_pictures.rs`): a picture
   with a time is a big glyph of its own, drawn again in place when the
   time differs, and its texture written again

@@ -3072,8 +3072,9 @@ View page {
 }
 ```
 
-- **The motion is the SVG's**: CSS `@keyframes` in its `<style>` that
-  move `transform` and `opacity`. The anim has no lines of its own.
+- **The motion is the SVG's**: CSS `@keyframes` in its `<style>`, or
+  SVG's own animation elements such as `<animateTransform>`. The anim
+  has no lines of its own.
 - **`on:show=play(think)`** starts it when the page shows. From code:
   `rt.play(&page, Anim::Think, Finish::Nothing)`, and
   `rt.stop(Anim::Think, true)` puts the picture back at rest.

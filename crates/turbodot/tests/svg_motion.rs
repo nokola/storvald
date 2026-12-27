@@ -253,3 +253,128 @@ fn a_css_curve_bends_the_time_between_two_keys() {
     // `ease-out` is its mirror: 0.685.
     assert_eq!(left_edge_with("cubic-bezier(0, 0, 0.58, 1)", 0.5), 22);
 }
+
+/// Where the left edge is of a square 8 wide in a picture 40 wide, with
+/// `inside` written in the square's element and `on` among its
+/// attributes, at `seconds`. `None` while the square does not show.
+fn left_edge_of_square(on: &str, inside: &str, seconds: f32) -> Option<usize> {
+    let svg: String = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 8" width="40" height="8"><rect width="8" height="8" {on}>{inside}</rect></svg>"##);
+    row_drawn(&svg, 1, seconds, 4).iter().position(|alpha| *alpha > 127)
+}
+
+/// An SVG's own animation elements move a square as a browser plays
+/// them: values with their times, a start that waits, runs that repeat,
+/// an end that stays or does not, a jump with no way between, a curve,
+/// and a move that adds to what the element has.
+///
+/// Red when an element is read with another rule than SVG's: a
+/// `discrete` run that glides, an end that stays without
+/// `fill="freeze"`, a move that takes the place of the element's own
+/// when it says `additive="sum"`.
+#[test]
+fn an_svgs_own_animation_elements_move_a_square() {
+    let moved = |inside: &str, seconds: f32| left_edge_of_square("", inside, seconds);
+    let go: &str = r#"<animateTransform attributeName="transform" type="translate" from="0 0" to="32 0" dur="1s"/>"#;
+    assert_eq!([0.0, 0.25, 0.5, 0.99].map(|at| moved(go, at)), [Some(0), Some(8), Some(16), Some(32)]);
+    assert_eq!(moved(go, 1.5), Some(0), "one run with no `fill`: the square is back where it is written");
+    let stays: &str = r#"<animateTransform attributeName="transform" type="translate" to="32" dur="1s" fill="freeze"/>"#;
+    assert_eq!([0.5, 1.5].map(|at| moved(stays, at)), [Some(16), Some(32)], "a `to` alone starts from the element's own place, and `freeze` keeps the end");
+    let waits: &str = r#"<animateTransform attributeName="transform" type="translate" values="0;32" begin="500ms" dur="0:01" repeatCount="2"/>"#;
+    assert_eq!([0.25, 1.0, 2.0, 2.75].map(|at| moved(waits, at)), [Some(0), Some(16), Some(16), Some(0)]);
+    let timed: &str = r#"<animateTransform attributeName="transform" type="translate" values="0;8;32" keyTimes="0;0.75;1" dur="1s"/>"#;
+    assert_eq!([0.375, 0.75, 0.875].map(|at| moved(timed, at)), [Some(4), Some(8), Some(20)]);
+    let jumps: &str = r#"<animateTransform attributeName="transform" type="translate" values="0;8;16;24" calcMode="discrete" dur="1s"/>"#;
+    assert_eq!([0.2, 0.3, 0.6, 0.99].map(|at| moved(jumps, at)), [Some(0), Some(8), Some(16), Some(24)]);
+    // CSS's `ease-in` as a spline: 0.315 of the way at half time.
+    let bends: &str = r#"<animateTransform attributeName="transform" type="translate" values="0;32" calcMode="spline" keySplines="0.42 0 1 1" dur="1s"/>"#;
+    assert_eq!(moved(bends, 0.5), Some(10));
+    let added: &str = r#"<animateTransform attributeName="transform" type="translate" from="0" to="16" dur="1s" additive="sum"/>"#;
+    let takes_place: &str = r#"<animateTransform attributeName="transform" type="translate" from="0" to="16" dur="1s"/>"#;
+    assert_eq!(left_edge_of_square(r#"transform="translate(8 0)""#, added, 0.5), Some(16));
+    assert_eq!(left_edge_of_square(r#"transform="translate(8 0)""#, takes_place, 0.5), Some(8));
+    assert_eq!(left_edge_of_square(r#"transform="translate(8 0)""#, takes_place, 1.5), Some(8), "after the run the element's own transform is back");
+    let fades: &str = r#"<animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/>"#;
+    assert_eq!([0.1, 0.5, 3.9].map(|at| moved(fades, at)), [Some(0), None, Some(0)]);
+    let hides: &str = r#"<set attributeName="opacity" to="0" begin="1s"/>"#;
+    assert_eq!([0.5, 1.5, 60.0].map(|at| moved(hides, at)), [Some(0), None, None], "a `<set>` with no `dur` holds for good");
+    // An element written elsewhere names the square by its id.
+    let named: String = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 40 8" width="40" height="8"><rect id="box" width="8" height="8"/><animateTransform xlink:href="#box" attributeName="transform" type="translate" to="32" dur="1s"/></svg>"##.to_string();
+    assert_eq!(row_drawn(&named, 1, 0.5, 4).iter().position(|alpha| *alpha > 127), Some(16));
+}
+
+/// A turn about a point written with `<animateTransform type="rotate">`
+/// draws the same pixels as that turn written in CSS, at each time.
+///
+/// Needed because the two say the point differently: the element's
+/// values carry it (`"90 16 16"`), CSS has `transform-origin`.
+///
+/// Red when the point is dropped, or the turn is mixed as two matrices,
+/// which sees no turn from 0 to 360 degrees.
+#[test]
+fn a_turn_by_an_animation_element_is_drawn_as_that_turn_in_css() {
+    let own: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><rect x="14" y="2" width="4" height="12"><animateTransform attributeName="transform" type="rotate" from="0 16 16" to="360 16 16" dur="2s" repeatCount="indefinite"/></rect></svg>"##;
+    let css: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><style>@keyframes turn{to{transform:rotate(360deg)}}</style><rect x="14" y="2" width="4" height="12" style="transform-origin:16px 16px;animation:turn 2s linear infinite"/></svg>"##;
+    for seconds in [0.0, 0.3, 0.5, 1.0, 1.7, 2.5] {
+        for y in [4, 10, 16, 22, 28] {
+            assert_eq!(row_drawn(own, 2, seconds, y), row_drawn(css, 2, seconds, y), "row {y} at {seconds} s");
+        }
+    }
+    assert!(covered(&row_drawn(own, 2, 0.5, 32)) > 12, "at a quarter turn the bar lies along the middle row");
+}
+
+/// An `<animateMotion>` carries a square along its path: at one speed
+/// unless it says otherwise, back and forth as `keyPoints` say, along a
+/// path written elsewhere, round a curve, and before the element's own
+/// transform.
+///
+/// Red when the path's corners get equal times with no `calcMode`
+/// (these elements start `paced`), when `keyPoints` are ignored with
+/// `calcMode="linear"`, or when the move is made inside the element's
+/// own transform, which would scale the way with the element.
+#[test]
+fn an_animate_motion_carries_a_square_along_its_path() {
+    let moved = |inside: &str, seconds: f32| left_edge_of_square("", inside, seconds);
+    // 8 to the right, then 24 more: one speed puts the corner at a quarter of the time.
+    let paced: &str = r#"<animateMotion path="M0 0h8h24" dur="1s"/>"#;
+    assert_eq!([0.25, 0.5, 0.75].map(|at| moved(paced, at)), [Some(8), Some(16), Some(24)]);
+    let by_commands: &str = r#"<animateMotion path="M0 0h8h24" dur="1s" calcMode="linear"/>"#;
+    assert_eq!([0.25, 0.5, 0.75].map(|at| moved(by_commands, at)), [Some(4), Some(8), Some(20)]);
+    let there_and_back: &str = r#"<animateMotion path="M0 0H32" dur="1s" calcMode="linear" keyPoints="0;1;0" keyTimes="0;0.5;1"/>"#;
+    assert_eq!([0.25, 0.5, 0.75].map(|at| moved(there_and_back, at)), [Some(16), Some(32), Some(16)]);
+    let points: &str = r#"<animateMotion values="0,0;8,0;32,0" dur="1s"/>"#;
+    assert_eq!(moved(points, 0.5), Some(16));
+    let two_points: &str = r#"<animateMotion from="8,0" to="24,0" dur="1s" fill="freeze"/>"#;
+    assert_eq!([0.5, 2.0].map(|at| moved(two_points, at)), [Some(16), Some(24)]);
+    let scaled: &str = r#"<animateMotion path="M0 0H32" dur="1s"/>"#;
+    let row = |seconds: f32| row_drawn(&format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 8" width="40" height="8"><rect width="8" height="8" transform="scale(0.5)">{scaled}</rect></svg>"##), 1, seconds, 2);
+    assert_eq!((row(0.5).iter().position(|alpha| *alpha > 127), covered(&row(0.5))), (Some(16), 4), "the way is not scaled, the square is");
+    let named: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 8" width="40" height="8"><defs><path id="way" d="M0 0H32"/></defs><rect width="8" height="8"><animateMotion dur="1s"><mpath href="#way"/></animateMotion></rect></svg>"##;
+    assert_eq!(row_drawn(named, 1, 0.5, 4).iter().position(|alpha| *alpha > 127), Some(16));
+    // A quarter circle about (0, 16): half way is 45 degrees round, at
+    // (11.3, 4.7), so row 8 is inside the square and starts at 11.
+    let round: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><rect width="8" height="8"><animateMotion path="M0 0A16 16 0 0 1 16 16" dur="1s"/></rect></svg>"##;
+    assert_eq!(row_drawn(round, 1, 0.5, 8).iter().position(|alpha| *alpha > 127), Some(11));
+}
+
+/// With `rotate="auto"` an element on a motion path points the way the
+/// path goes: a bar that lies flat stands upright on a path that goes
+/// down, and turns at once at a corner.
+///
+/// Red when the turn is left out, or when it is spread over the whole
+/// line before a corner.
+#[test]
+fn an_animate_motion_turns_its_element_the_way_the_path_goes() {
+    let bar = |inside: &str, seconds: f32, y: u32| -> usize {
+        let svg: String = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><rect y="-1" width="8" height="2">{inside}</rect></svg>"##);
+        covered(&row_drawn(&svg, 1, seconds, y))
+    };
+    // Right along y = 10 for 20, then down for 20.
+    let flat: &str = r#"<animateMotion path="M10 10h20v20" dur="2s"/>"#;
+    let turns: &str = r#"<animateMotion path="M10 10h20v20" dur="2s" rotate="auto"/>"#;
+    assert_eq!([bar(flat, 0.5, 10), bar(turns, 0.5, 10), bar(turns, 0.9, 10)], [8, 8, 8], "going right the bar lies flat, up to the corner");
+    assert_eq!([bar(flat, 1.5, 24), bar(turns, 1.5, 24)], [0, 2], "going down, the turned bar stands upright under its place");
+    let back: &str = r#"<animateMotion path="M10 10h20v20" dur="2s" rotate="auto-reverse"/>"#;
+    assert_eq!([bar(back, 1.5, 24), bar(back, 1.5, 16)], [0, 2], "turned about, the bar stands over its place");
+    let fixed: &str = r#"<animateMotion path="M10 10h20v20" dur="2s" rotate="90"/>"#;
+    assert_eq!(bar(fixed, 0.5, 14), 2, "a number of degrees turns the bar by that much all the way");
+}

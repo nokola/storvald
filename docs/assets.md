@@ -237,15 +237,20 @@ What the import reads:
 - Each animation's length, delay (below zero too), count or `infinite`,
   direction, fill mode, and curve: `linear`, the `ease` family,
   `cubic-bezier(…)`, `steps(…)`.
+- SVG's own animation elements: `<animateTransform>`, `<animate>` and
+  `<set>` for `opacity` and `stroke-dashoffset`, and `<animateMotion>`
+  along a path, with `rotate="auto"`.
 - `transform-origin`, and `transform-box: fill-box`.
 - `vector-effect="non-scaling-stroke"` on a line in an element that
   moves: the line is as wide however the element grows.
 - `currentColor`: the Image's `color=`.
 
-What it refuses, each with a code, the file and the line: SVG's own
-animation elements (A0011), a value it does not read (A0012), keyframes
-that change another property, such as `fill` or `d` (A0013), a name with no `@keyframes` (A0014), and an animation on the
-`<svg>` itself or inside `<defs>` (A0015).
+What it refuses, each with a code, the file and the line: a word of
+SVG's own animation elements it does not read, such as `begin="click"`
+(A0011), a CSS value it does not read (A0012), an animation that changes
+another property, such as `fill` or `d` (A0013), a name with no
+`@keyframes` (A0014), and an animation on the `<svg>` itself or inside
+`<defs>` (A0015).
 
 Each element that moves becomes a part of the picture, and the program
 draws the whole picture again each frame it plays, at the size shown.

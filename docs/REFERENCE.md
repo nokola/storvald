@@ -4798,7 +4798,7 @@ anim appear duration_each=0.2 {                  // each: who / when / what
   `easing=` and `autoreverse=`. Plain `duration=` on any header refuses,
   teaching `duration_each=`.
 - **`anim <name> for=<Image>`** plays the motion in the Image's picture:
-  an SVG's CSS `@keyframes`
+  an SVG's CSS `@keyframes` or its own animation elements
   ([assets.md](assets.md#an-svg-that-moves)). No body; the header takes
   `repeat=forever` and `speed=` alone (G4005).
 

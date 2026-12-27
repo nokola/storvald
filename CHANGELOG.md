@@ -7,6 +7,7 @@ What changed in Storvald for the people who use it, newest first.
 - **An SVG that moves plays in your app.** `anim think for=spark` plays the CSS
   animation in the SVG of the `Image` named `spark`: `@keyframes` that move
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.
+  SVG's own `<animateTransform>`, `<animate>`, `<set>` and `<animateMotion>` play too.
 - **`color=` on an `Image`** is the color of the `currentColor` shapes of its SVG:
   one icon file shows in any color.
 - **`cargo turbodot assets motion <file>`** prints what moves in an SVG: how long it

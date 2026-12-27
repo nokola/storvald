@@ -1,6 +1,8 @@
 //! Reads the animation an SVG carries as CSS (`@keyframes` and the
 //! `animation` properties) into the parts and tracks of
-//! `gogo_ui::outlines::motion`.
+//! `gogo_ui::outlines::motion`. An SVG's own animation elements
+//! (`<animate>` and the like) are read by `svg_smil` into tracks of the
+//! same parts.
 //!
 //! Needed because `usvg`, which reads the SVG's shapes, skips animation
 //! whole: without this an animated SVG imports as a still picture, with
@@ -538,7 +540,7 @@ fn animations_of(node: roxmltree::Node, sheet: &Sheet, line: u32) -> Result<Vec<
 }
 
 /// A CSS or SVG length in the SVG's own units: a plain number or `px`.
-fn units(word: &str) -> Option<f32> {
+pub(super) fn units(word: &str) -> Option<f32> {
     word.strip_suffix("px").unwrap_or(word).parse::<f32>().ok()
 }
 
@@ -559,7 +561,7 @@ fn degrees(word: &str) -> Option<f32> {
 }
 
 /// A share: a plain number, or a percentage (`50%` is 0.5).
-fn share(word: &str) -> Option<f32> {
+pub(super) fn share(word: &str) -> Option<f32> {
     match word.strip_suffix('%') {
         Some(percent) => percent.parse::<f32>().ok().map(|p| p / 100.0),
         None => word.parse::<f32>().ok(),
@@ -716,9 +718,9 @@ fn unused_color(text: &str) -> [u8; 3] {
 ///
 /// Returns the plan: the text for `usvg` and the parts that move. Or the
 /// first thing the import does not read, with an `A` code and its line:
-/// an animated property that is not `transform` or `opacity`, a value it
-/// has no rule for, keyframes the file does not have, an animated element
-/// that is not drawn where it is written.
+/// an animated property it does not move, a value it has no rule for,
+/// keyframes the file does not have, an animated element that is not
+/// drawn where it is written.
 pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, Diagnostic> {
     let line_of = |node: roxmltree::Node| document.text_pos_at(node.range().start).row;
     let mut sheet: Sheet = Sheet::default();
@@ -731,23 +733,26 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             return Err(refused("A0012", rule.line, "an `animation` in a rule whose selector the import does not read: it reads tags, `.class`, `#id`, and those inside each other (`g .dot`, `g > path`)"));
         }
     }
+    let elements: Vec<super::svg_smil::Element> = super::svg_smil::elements(document);
     let mut changes: Vec<TextChange> = Vec::new();
     let mut parts: Vec<PlannedPart> = Vec::new();
     for node in document.descendants().filter(|n| n.is_element()) {
         let line: u32 = line_of(node);
         let tag: &str = node.tag_name().name();
-        if matches!(tag, "animate" | "animateTransform" | "animateMotion" | "set") {
-            return Err(refused("A0011", line, format!("`<{tag}>`: the import reads an SVG's animation as CSS (`@keyframes` and `animation`), not as SVG's own animation elements — write it as CSS, or remove it for a still picture")));
-        }
         let animations: Vec<Animation> = animations_of(node, &sheet, line)?;
-        if animations.is_empty() {
-            continue;
-        }
+        // What changes the element: CSS's `animation`, or the first of
+        // the SVG's own animation elements for it.
+        let own_element: Option<&str> = elements.iter().find(|element| element.target == node.id()).map(|element| element.node.tag_name().name());
+        let what: String = match (animations.is_empty(), own_element) {
+            (true, None) => continue,
+            (true, Some(own_element)) => format!("`<{own_element}>`"),
+            (false, _) => "`animation`".to_string(),
+        };
         if node == document.root_element() {
-            return Err(refused("A0015", line, "`animation` on the `<svg>` itself: the import moves what is inside the SVG — put what moves in a `<g>`, and animate that"));
+            return Err(refused("A0015", line, format!("{what} on the `<svg>` itself: the import moves what is inside the SVG — put what moves in a `<g>`, and animate that")));
         }
         if let Some(around) = node.ancestors().skip(1).find(|a| matches!(a.tag_name().name(), "defs" | "clipPath" | "mask" | "pattern" | "marker" | "symbol")) {
-            return Err(refused("A0015", line, format!("`animation` on `<{tag}>` inside `<{}>`: the import moves only an element that is drawn where it is written", around.tag_name().name())));
+            return Err(refused("A0015", line, format!("{what} on `<{tag}>` inside `<{}>`: the import moves only an element that is drawn where it is written", around.tag_name().name())));
         }
         let is_of_own_box: bool = match value_of(node, &sheet, "transform-box").as_deref() {
             None | Some("view-box") => false,
@@ -783,6 +788,16 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             let dash_keys = keys_of(blocks, "stroke-dashoffset", animation.easing, &own_dash_offset, |value| units(value).ok_or_else(|| refused("A0012", line, format!("`stroke-dashoffset: {value}`: the import reads a number, with `px` or no unit"))))?;
             if let Some(keys) = dash_keys {
                 tracks.push(PlannedTrack { timing: animation.timing, keys: PlannedKeys::DashOffset(keys) });
+            }
+        }
+        if own_element.is_some() {
+            let has_css_transform: bool = tracks.iter().any(|t| matches!(t.keys, PlannedKeys::Transform(_)));
+            let own = super::svg_smil::Own { steps: &own_steps, opacity: own_opacity, dash_offset: own_dash_offset };
+            for track in super::svg_smil::tracks_of(node, &elements, document, &own)? {
+                if has_css_transform && matches!(track.keys, PlannedKeys::Transform(_)) {
+                    return Err(refused("A0011", line, format!("`<animateTransform>` or `<animateMotion>` on `<{tag}>` whose `animation` moves its transform too: the import reads one of the two — put one on a `<g>` around the element")));
+                }
+                tracks.push(track);
             }
         }
         if tracks.is_empty() {
@@ -961,7 +976,12 @@ mod tests {
     #[test]
     fn what_the_import_does_not_read_is_refused_with_its_line() {
         let code = |svg: &str| planned(svg).err().map(|d| (d.code, d.line));
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<rect><animate attributeName=\"x\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<rect><animateMotion dur=\"1s\" path=\"M0 0H9\" calcMode=\"spline\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"x\" to=\"4\" dur=\"1s\"/></rect></svg>"), Some(("A0013".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\" begin=\"click\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect><animateTransform type=\"scale\" to=\"2\" dur=\"1s\"/>\n<animateTransform type=\"rotate\" to=\"90\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes m{to{transform:scale(2)}}</style><rect style=\"animation:m 1s\"><animateTransform type=\"rotate\" to=\"90\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 1)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\"/></svg>"), Some(("A0015".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{fill:red}}</style>\n<rect style=\"animation:c 1s\"/></svg>"), Some(("A0013".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"animation:gone 1s\"/></svg>"), Some(("A0014".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes m{to{transform:translate(1em,0)}}</style><rect style=\"animation:m 1s\"/></svg>"), Some(("A0012".to_string(), 1)));

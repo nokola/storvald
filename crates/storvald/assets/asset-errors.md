@@ -106,21 +106,36 @@ The file is empty, was cut short, or is another kind of file with the ending
 `.png`, `.jpg` or `.jpeg`. Save it again from the program that made it, or
 name it after what it is.
 
-## A0011 — an SVG's own animation elements, which the import does not read
+## A0011 — a word of an SVG's own animation element the import does not read
 
 The SVG moves with `<animate>`, `<animateTransform>`, `<animateMotion>` or
-`<set>`. The import reads an SVG's animation as CSS: `@keyframes` in a
-`<style>`, and `animation` on what moves.
+`<set>`, and the message names what the import does not read on one. What
+it reads:
+
+- `dur` and `begin` as one time (`2s`, `500ms`, `1.5`, `01:30`),
+  `repeatCount` as a number or `indefinite`, and `fill="freeze"`.
+- `values`, or `from` and `to`, or `to` alone. `keyTimes`. `calcMode`:
+  `linear`, `discrete`, and `spline` with `keySplines`.
+- `<animateTransform>`: `type` `translate`, `scale`, `rotate` (about a
+  point too: `"90 16 16"`), `skewX` and `skewY`, and `additive="sum"`.
+- `<animateMotion>`: `path`, an `<mpath>`, or points in `values`, `from`
+  and `to`. `rotate`: `auto`, `auto-reverse` or degrees. `calcMode`:
+  `paced` and `linear`, with `keyPoints` and `keyTimes`.
+- `href`, which names the element that moves by its id.
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <style>@keyframes turn { to { transform: rotate(360deg) } }</style>
-  <path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="2"
-        style="animation: turn 1s linear infinite; transform-origin: 12px 12px"/>
+  <path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="2">
+    <animateTransform attributeName="transform" type="rotate"
+                      from="0 12 12" to="360 12 12" dur="1s" repeatCount="indefinite"/>
+  </path>
 </svg>
 ```
 
-Write the motion that way, or remove the elements for a still picture.
+Not read: a start on a click or tied to another animation
+(`begin="click"`, `begin="a.end"`), a list of starts, `end`, `repeatDur`,
+`by` and `accumulate="sum"`. Two elements that move one element's
+transform: put one of the two on a `<g>` around the element.
 
 ## A0012 — a value of an SVG's CSS animation the import does not read
 
@@ -142,12 +157,13 @@ The message names the value. What the import reads:
   `#id`, and those inside each other (`g .dot`, `g > path`). Not
   `:hover`, not `[attribute]`.
 
-## A0013 — keyframes that change a property the import does not move
+## A0013 — an animation that changes a property the import does not move
 
 The import moves an element's `transform`, `opacity` and
-`stroke-dashoffset`. The `@keyframes` the message names change another
-property, such as `fill` or `d`. Remove that property from the
-keyframes, or show the motion with the three it moves.
+`stroke-dashoffset`. The `@keyframes` or the animation element the
+message names changes another property, such as `fill`, `d` or `r`.
+Remove that property from the animation, or show the motion with the
+three it moves.
 
 ## A0014 — an animation that names keyframes the SVG does not have
 
