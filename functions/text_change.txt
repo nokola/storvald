@@ -1,4 +1,4 @@
-# `text_change` at commit 9a56f5b0f93f8afd22e6c3014d6cf4f861c9d17b: instructions by function, 67051 in all.
+# `text_change` at commit e19992eedf8575e8cfb2f7bc3190fd2df2c83711: instructions by function, 67069 in all.
 # A function's own code only: what it calls is counted at the called function.
 14105 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -8,14 +8,14 @@
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3119 __memcpy_avx_unaligned_erms
 2222 gogo_ui::runtime::resolve_into
-1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
 947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-748 <gogo_ui::draw::DrawCache>::patch
+920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+745 <gogo_ui::draw::DrawCache>::patch
 720 gogo_ui::draw::walk
-600 <gogo_ui::layout::LookCopy>::diff
-526 <gogo_ui::layout::LayoutCache>::patch
+602 <gogo_ui::layout::LookCopy>::diff
+529 <gogo_ui::layout::LayoutCache>::patch
 466 gogo_ui::runtime::settle_seats
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -26,7 +26,7 @@
 288 <gogo_ui::layout::Lay>::text_extent
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 256 gogo_text::parley_parts::layout_key
-230 <gogo_ui::runtime::Runtime>::frame_retained
+232 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
@@ -62,7 +62,6 @@
 81 gogo_ui::runtime::compose_anim
 78 gogo_ui::draw::clips
 76 __memset_avx2_unaligned_erms
-75 __memcmp_avx2_movbe
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_text::parley_parts::laid_key
 74 gogo_ui::runtime::compose_anim::{closure#0}
@@ -72,6 +71,7 @@
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
+69 __memcmp_avx2_movbe
 68 <gogo_ui::runtime::Runtime>::compose_motion
 66 malloc
 64 <gogo_ui::runtime::Runtime>::is_moving

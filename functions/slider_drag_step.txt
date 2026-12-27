@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 9a56f5b0f93f8afd22e6c3014d6cf4f861c9d17b: instructions by function, 61476 in all.
+# `slider_drag_step` at commit e19992eedf8575e8cfb2f7bc3190fd2df2c83711: instructions by function, 61472 in all.
 # A function's own code only: what it calls is counted at the called function.
 14135 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,12 +6,12 @@
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4491 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3351 __memcpy_avx_unaligned_erms
-2424 gogo_ui::runtime::resolve_into
-1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1102 <gogo_ui::layout::LookCopy>::diff
-906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-741 <gogo_ui::draw::DrawCache>::patch
+3327 __memcpy_avx_unaligned_erms
+2425 gogo_ui::runtime::resolve_into
+1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1100 <gogo_ui::layout::LookCopy>::diff
+920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+738 <gogo_ui::draw::DrawCache>::patch
 730 gogo_ui::input::event_action
 720 gogo_ui::draw::walk
 466 gogo_ui::runtime::settle_seats
@@ -23,7 +23,7 @@
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 267 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
-230 <gogo_ui::runtime::Runtime>::frame_retained
+232 <gogo_ui::runtime::Runtime>::frame_retained
 211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
 204 gogo_ui::draw::own_opacity
@@ -43,7 +43,7 @@
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
-126 gogo_ui::layout::mark_differing
+128 gogo_ui::layout::mark_differing
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 121 <gogo_ui::runtime::Runtime>::resolve_retained

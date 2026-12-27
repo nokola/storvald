@@ -1,4 +1,4 @@
-# `slide_frame` at commit 9a56f5b0f93f8afd22e6c3014d6cf4f861c9d17b: instructions by function, 3059 in all.
+# `slide_frame` at commit e19992eedf8575e8cfb2f7bc3190fd2df2c83711: instructions by function, 3066 in all.
 # A function's own code only: what it calls is counted at the called function.
 411 <gogo_ui::runtime::Runtime>::tick
 394 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
@@ -11,7 +11,7 @@
 98 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
-85 __memcmp_avx2_movbe
+92 __memcmp_avx2_movbe
 72 <gogo_ui::input::Input>::follow_runtime
 72 <turbodot::pages::PageUi>::relayout
 69 <turbodot::pages::PageStack>::next_autorepeats

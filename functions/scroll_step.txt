@@ -1,4 +1,4 @@
-# `scroll_step` at commit 9a56f5b0f93f8afd22e6c3014d6cf4f861c9d17b: instructions by function, 3361819 in all.
+# `scroll_step` at commit e19992eedf8575e8cfb2f7bc3190fd2df2c83711: instructions by function, 3366328 in all.
 # A function's own code only: what it calls is counted at the called function.
 706422 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,8 +6,8 @@
 413886 <gogo_ui::page::Page>::prop_by_id
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
-78594 <gogo_ui::layout::LookCopy>::diff
-63894 __memcpy_avx_unaligned_erms
+82996 <gogo_ui::layout::LookCopy>::diff
+63920 __memcpy_avx_unaligned_erms
 42705 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#47}
@@ -15,8 +15,8 @@
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
 22109 <gogo_ui::runtime::Resolved>::gone_by_id
 20622 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-20087 <gogo_ui::draw::DrawCache>::patch
-14677 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+20083 <gogo_ui::draw::DrawCache>::patch
+14701 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 13838 gogo_ui::draw::own_opacity
 13536 <gogo_ui::runtime::Resolved>::follow
 12745 gogo_ui::runtime::deref
@@ -37,7 +37,7 @@
 4140 roundf
 4098 <gogo_ui::layout::LookCopy>::follow
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
-3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1720 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1479 gogo_ui::runtime::settle_seats
@@ -45,11 +45,11 @@
 1185 <turbodot::pages::PageUi>::relayout
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-452 <gogo_ui::layout::LayoutCache>::patch
+457 <gogo_ui::layout::LayoutCache>::patch
 389 <gogo_ui::input::Input>::tell_kept
 304 <gogo_ui::input::Input>::touch_press
 300 <gogo_ui::runtime::Runtime>::tick
-267 <gogo_ui::runtime::Runtime>::frame_retained
+271 <gogo_ui::runtime::Runtime>::frame_retained
 266 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 234 <gogo_ui::input::Input>::tick
 218 gogo_ui::scroll_bar::bars_of
