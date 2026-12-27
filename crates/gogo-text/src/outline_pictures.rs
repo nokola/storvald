@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gogo_ui::outlines;
-use gogo_ui::outlines::motion::{PartPose, Pose, Seconds, StrokeId};
+use gogo_ui::outlines::motion::{FillId, PartPose, Pose, Seconds, StrokeId};
 use gogo_ui::outlines::{Command, MAX_NESTING, Outlines, Paint, PastEnds, Pixels, Shape, Stops, Verb};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, PictureLook};
 use vello_cpu::color::{AlphaColor, DynamicColor, Srgb};
@@ -480,7 +480,7 @@ impl OutlineDrawer {
         // Above zero inside a part that does not show: how many groups and
         // parts are open in it, itself counted.
         let mut unseen: usize = 0;
-        let mut strokes_seen: u16 = 0;
+        let (mut fills_seen, mut strokes_seen): (u16, u16) = (0, 0);
         // How much wider the size shown makes a line that keeps its
         // width.
         let picture_scale: f64 = scale.determinant().abs().sqrt();
@@ -490,9 +490,11 @@ impl OutlineDrawer {
                     Command::Group(_) | Command::Part(_) => unseen += 1,
                     Command::End => unseen -= 1,
                     // Counted though not drawn: a stroke's number is
-                    // its place among all of the picture's strokes.
+                    // its place among all of the picture's strokes, and
+                    // a fill's among all of its fills.
                     Command::Stroke(_) => strokes_seen += 1,
-                    Command::Fill(_) | Command::Pixels(_) => {}
+                    Command::Fill(_) => fills_seen += 1,
+                    Command::Pixels(_) => {}
                 }
                 continue;
             }
@@ -501,7 +503,8 @@ impl OutlineDrawer {
                 Command::Fill(fill) => {
                     set_shape_rule(ctx, &fill.shape);
                     set_paint(ctx, &fill.paint, look, pose, to_pixels);
-                    cut_into_lines(&fill.shape, to_pixels, path, lines);
+                    cut_into_lines(&fill.shape, pose.fill_move(FillId(fills_seen)), to_pixels, path, lines);
+                    fills_seen += 1;
                     ctx.fill_path(lines);
                     ctx.set_aliasing_threshold(None);
                 }
@@ -511,13 +514,14 @@ impl OutlineDrawer {
                     ctx.set_fill_rule(Fill::NonZero);
                     ctx.set_aliasing_threshold(stroke.shape.crisp.then_some(127));
                     set_paint(ctx, &stroke.paint, look, pose, to_pixels);
-                    path_of(&stroke.shape, path);
+                    path_of(&stroke.shape, pose.stroke_move(id), path);
                     // A line that keeps its width is made in the pixels
                     // drawn, as wide as the picture's own size asks; any
                     // other in its own space, and placed after.
                     let own_scale: f64 = if stroke.keeps_width { picture_scale } else { 1.0 };
                     let dash_offset: f32 = pose.dash_offset(id).unwrap_or(stroke.dash_offset);
-                    let mut style = Stroke::new(stroke.width as f64 * own_scale)
+                    let dashes: &[f32] = pose.stroke_dashes(id).unwrap_or(&stroke.dashes);
+                    let mut style = Stroke::new(pose.stroke_width(id).unwrap_or(stroke.width) as f64 * own_scale)
                         .with_caps(match stroke.cap {
                             outlines::Cap::Butt => Cap::Butt,
                             outlines::Cap::Round => Cap::Round,
@@ -529,8 +533,8 @@ impl OutlineDrawer {
                             outlines::Join::Bevel => Join::Bevel,
                         })
                         .with_miter_limit(stroke.miter_limit as f64);
-                    if stroke.dashes.iter().sum::<f32>() > 0.0 {
-                        style = style.with_dashes(dash_offset as f64 * own_scale, stroke.dashes.iter().map(|dash| *dash as f64 * own_scale));
+                    if dashes.iter().sum::<f32>() > 0.0 {
+                        style = style.with_dashes(dash_offset as f64 * own_scale, dashes.iter().map(|dash| *dash as f64 * own_scale));
                     }
                     // How much `to_pixels` grows a length: a curve cut
                     // for the line's own space must be as fine in pixels.
@@ -554,7 +558,7 @@ impl OutlineDrawer {
                     let has_clip: bool = match &group.clip {
                         Some(shape) => {
                             set_shape_rule(ctx, shape);
-                            cut_into_lines(shape, to_pixels, path, lines);
+                            cut_into_lines(shape, &[], to_pixels, path, lines);
                             true
                         }
                         None => false,
@@ -710,17 +714,21 @@ const CURVE_TOLERANCE_PX: f64 = 0.02;
 /// from the shape's own space), its curves cut into lines
 /// `CURVE_TOLERANCE_PX` close. `path` is the caller's too: both are kept
 /// between calls for their memory.
-fn cut_into_lines(shape: &Shape, to_pixels: Affine, path: &mut BezPath, lines: &mut BezPath) {
-    path_of(shape, path);
+fn cut_into_lines(shape: &Shape, moves: &[f32], to_pixels: Affine, path: &mut BezPath, lines: &mut BezPath) {
+    path_of(shape, moves, path);
     path.apply_affine(to_pixels);
     lines.truncate(0);
     vello_cpu::kurbo::flatten(&*path, CURVE_TOLERANCE_PX, |element| lines.push(element));
 }
 
 /// Fills `path` with the path of `shape`, in the shape's own space.
-fn path_of(shape: &Shape, path: &mut BezPath) {
+/// `moves`: how far each point is from where the shape has it, the x
+/// and the y of each in turn (`Pose::fill_move`); empty for the shape
+/// as it is.
+fn path_of(shape: &Shape, moves: &[f32], path: &mut BezPath) {
     path.truncate(0);
-    let mut points = shape.path.points.iter().map(|p| (p[0] as f64, p[1] as f64));
+    let moved = |at: usize| moves.get(at).copied().unwrap_or(0.0);
+    let mut points = shape.path.points.iter().enumerate().map(|(at, p)| ((p[0] + moved(at * 2)) as f64, (p[1] + moved(at * 2 + 1)) as f64));
     for verb in &shape.path.verbs {
         match verb {
             Verb::Move => path.move_to(points.next().unwrap_or_default()),

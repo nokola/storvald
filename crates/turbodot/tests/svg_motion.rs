@@ -438,3 +438,56 @@ fn a_color_that_an_animation_changes_is_drawn_mixed_in_oklab() {
     let set: String = picture("", r##"<rect width="8" height="8" fill="#f00"><set attributeName="fill" to="#00f" begin="0.5s"/></rect>"##);
     assert_eq!([pixel_drawn(&set, Some(0.25), 4, 4), pixel_drawn(&set, Some(0.75), 4, 4)], [red, blue]);
 }
+
+/// A shape's own numbers that an animation changes are drawn as the
+/// shape of the time: a circle's radius and middle, a rectangle's
+/// width, a path's `d`, a line's width and its dashes. Two animations
+/// of one shape add up.
+///
+/// Red when a number is read and not played (the shape stays as
+/// written), when a ring that starts at no size is left out of the
+/// picture, or when the second animation of a shape takes the first
+/// one's place.
+#[test]
+fn a_shapes_numbers_that_an_animation_changes_are_drawn_at_each_time() {
+    let picture = |style: &str, shapes: &str| format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><style>{style}</style>{shapes}</svg>"##);
+    let across = |svg: &str, seconds: f32, y: u32| -> (Option<usize>, usize) {
+        let row: Vec<u8> = row_drawn(svg, 1, seconds, y);
+        (row.iter().position(|alpha| *alpha > 127), covered(&row))
+    };
+    // A ring that grows from nothing, by SVG's own element.
+    let grows: String = picture("", r##"<circle cx="20" cy="20" r="0"><animate attributeName="r" from="0" to="16" dur="1s" fill="freeze"/></circle>"##);
+    assert_eq!([across(&grows, 0.0, 20).1, across(&grows, 0.5, 20).1, across(&grows, 2.0, 20).1], [0, 16, 32]);
+    // The radius and the middle by two CSS animations: both show.
+    let both: String = picture("@keyframes far{to{cx:30px}} @keyframes big{to{r:8px}}", r##"<circle cx="10" cy="20" r="4" style="animation:far 1s linear both, big 1s linear both"/>"##);
+    assert_eq!([across(&both, 0.0, 20), across(&both, 0.5, 20), across(&both, 1.0, 20)], [(Some(6), 8), (Some(14), 12), (Some(22), 16)]);
+    // A rectangle's width, and its corners made round.
+    let wide: String = picture("", r##"<rect y="16" width="8" height="8"><animate attributeName="width" values="8;32" dur="1s"/></rect>"##);
+    assert_eq!([across(&wide, 0.5, 20), across(&wide, 1.5, 20)], [(Some(0), 20), (Some(0), 8)]);
+    let round: String = picture("", r##"<rect y="16" width="16" height="8" rx="0"><animate attributeName="rx" from="0" to="4" dur="1s" fill="freeze"/></rect>"##);
+    assert_eq!([across(&round, 0.0, 16).1, across(&round, 2.0, 16).1], [16, 12], "the top row loses two pixels at each round corner");
+    // A path's `d`, by SVG's own element and by CSS.
+    let morph: String = picture("", r##"<path d="M0 16H8V24H0Z"><animate attributeName="d" values="M0 16H8V24H0Z;M0 16H32V24H0Z" dur="1s"/></path>"##);
+    let morph_css: String = picture(r##"@keyframes d{to{d:path("M0 16H32V24H0Z")}}"##, r##"<path d="M0 16H8V24H0Z" style="animation:d 1s linear both"/>"##);
+    assert_eq!([across(&morph, 0.5, 20), across(&morph_css, 0.5, 20)], [(Some(0), 20), (Some(0), 20)]);
+    // A line's width: row 24 is outside a line 2 wide along y = 20, and
+    // inside one 10 wide.
+    let thick: String = picture("@keyframes w{to{stroke-width:10px}}", r##"<path d="M0 20H40" fill="none" stroke="#000" stroke-width="2" style="animation:w 1s linear both"/>"##);
+    assert_eq!([across(&thick, 0.0, 24).1, across(&thick, 1.0, 24).1], [0, 40]);
+    // A line's dashes: from none of it to all of it.
+    let dashes: String = picture("", r##"<path d="M0 20H40" fill="none" stroke="#000" stroke-width="8" stroke-dasharray="0 40"><animate attributeName="stroke-dasharray" values="0 40;40 0" dur="1s" fill="freeze"/></path>"##);
+    assert_eq!([across(&dashes, 0.0, 20), across(&dashes, 0.5, 20), across(&dashes, 2.0, 20)], [(None, 0), (Some(0), 20), (Some(0), 40)]);
+    // The line of a shape that changes follows it: a ring's line.
+    let ring: String = picture("@keyframes big{to{r:12px}}", r##"<circle cx="20" cy="20" r="4" fill="none" stroke="#000" stroke-width="2" style="animation:big 1s linear both"/>"##);
+    assert_eq!([across(&ring, 0.0, 20).0, across(&ring, 1.0, 20).0], [Some(15), Some(7)]);
+}
+
+/// Two shapes of a `d` made of other commands are refused with a code
+/// and the element's line, as is a number on a group.
+#[test]
+fn a_shape_the_import_cannot_mix_is_refused() {
+    let refused = |shapes: &str| svg_outlines(format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">{shapes}</svg>"##).as_bytes()).err().map(|e| (e.code, e.line));
+    assert_eq!(refused("\n<path d=\"M0 0H8V8H0Z\"><animate attributeName=\"d\" to=\"M0 0C8 0 8 8 0 8Z\" dur=\"1s\"/></path>"), Some(("A0012".to_string(), 2)));
+    assert_eq!(refused("\n<g><animate attributeName=\"stroke-width\" to=\"4\" dur=\"1s\"/><path d=\"M0 0H8\" stroke=\"#000\"/></g>"), Some(("A0012".to_string(), 2)));
+    assert_eq!(refused("\n<circle r=\"4\"><animate attributeName=\"width\" to=\"4\" dur=\"1s\"/></circle>"), Some(("A0012".to_string(), 2)));
+}

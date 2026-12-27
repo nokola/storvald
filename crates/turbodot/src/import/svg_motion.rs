@@ -51,6 +51,83 @@ pub(crate) struct Plan {
     /// The opacities of a paint that animations change (`fill-opacity`,
     /// `stroke-opacity`).
     pub opacities: Vec<PlannedPaintOpacity>,
+    /// The shapes whose numbers animations change (`d`, `r`, `width`,
+    /// `stroke-width` and the like).
+    pub shapes: Vec<PlannedShape>,
+}
+
+/// The id of the `<g>` at the end of `Plan::text` that holds a copy of
+/// each shape for each value an animation gives one of its numbers
+/// (`key_copy_id`). Nothing in it is drawn.
+pub(crate) const KEY_COPIES_MARKER: &str = "gogo-import-key-copies";
+/// What the id starts with that the import gives a shape whose numbers
+/// change and that has no id.
+const SHAPE_MARKER: &str = "gogo-import-shape-";
+
+/// The numbers that say where a shape is and how big, by the shape's
+/// tag: what an animation may change a shape's outline with.
+const GEOMETRY: [(&str, &[&str]); 7] =
+    [("path", &["d"]), ("circle", &["cx", "cy", "r"]), ("ellipse", &["cx", "cy", "rx", "ry"]), ("rect", &["x", "y", "width", "height", "rx", "ry"]), ("line", &["x1", "y1", "x2", "y2"]), ("polygon", &["points"]), ("polyline", &["points"])];
+/// Every name of `GEOMETRY`, and the two of a line that are numbers too.
+pub(super) const SHAPE_NAMES: [&str; 17] = ["d", "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "points", "stroke-width", "stroke-dasharray"];
+/// The numbers of `GEOMETRY` that are a size. One at zero gets a ten
+/// thousandth in `Plan::text`: `usvg` leaves a shape of no size out,
+/// and a ring that grows from nothing must be there to grow.
+const SIZES: [&str; 5] = ["r", "rx", "ry", "width", "height"];
+
+/// A shape whose numbers animations change.
+pub(crate) struct PlannedShape {
+    /// The element's line in the SVG.
+    pub line: u32,
+    /// The element's id in `Plan::text`: its own, or one of the
+    /// import's.
+    pub id: String,
+    /// The element's `pathLength`, which its dashes are measured
+    /// against.
+    pub path_length: Option<f32>,
+    pub tracks: Vec<PlannedShapeTrack>,
+}
+
+/// One number of a shape with its keys. `None`: the shape's own value.
+///
+/// For a number of `GEOMETRY`, `Plan::text` holds a copy of the shape
+/// with each written value (`key_copy_id`): the outline `usvg` gives the
+/// copy is the shape's at that key.
+pub(crate) struct PlannedShapeTrack {
+    pub timing: Timing,
+    /// One of `SHAPE_NAMES`.
+    pub name: &'static str,
+    pub keys: Vec<Key<Option<String>>>,
+}
+
+/// The id, in `Plan::text`, of the copy of shape `shape` of
+/// `Plan::shapes` with the value of key `key` of its track `track`.
+pub(crate) fn key_copy_id(shape: usize, track: usize, key: usize) -> String {
+    format!("gogo-import-key-{shape}-{track}-{key}")
+}
+
+/// A value of a number of a shape, as an attribute of an SVG element
+/// holds it: CSS's `path("…")` without its wrapper, a length without
+/// `px`, a size of zero as a ten thousandth (`SIZES`).
+///
+/// Returns why the import does not read the value.
+fn geometry_value(name: &str, written: &str) -> Result<String, String> {
+    let written: &str = written.trim();
+    let inner: &str = match (name, written.strip_prefix("path(").and_then(|rest| rest.strip_suffix(')'))) {
+        ("d", Some(inside)) => inside.trim().trim_matches(['"', '\'']),
+        _ => written,
+    };
+    if inner.is_empty() || inner.contains(['"', '<', '&', '(']) {
+        return Err(format!("`{name}: {written}`: the import reads numbers, and a path as `path(\"…\")`"));
+    }
+    if matches!(name, "d" | "points") {
+        return Ok(inner.to_string());
+    }
+    let number: &str = inner.strip_suffix("px").unwrap_or(inner).trim();
+    if SIZES.contains(&name) && number.parse::<f32>() == Ok(0.0) {
+        return Ok("0.0001".to_string());
+    }
+    Ok(number.to_string())
 }
 
 /// Where the shapes of an element, and of those inside it, take a color
@@ -160,6 +237,9 @@ pub(crate) enum PlannedKeys {
     Color(Painted, Vec<Key<Color_Straight_Srgb_4xU8_RGBA>>),
     /// `fill-opacity` or `stroke-opacity`.
     PaintOpacity(Painted, Vec<Key<f32>>),
+    /// One of `SHAPE_NAMES`, with each value as written. `None`: the
+    /// shape's own.
+    Shape(&'static str, Vec<Key<Option<String>>>),
 }
 
 /// The point an element turns and grows about: CSS `transform-origin`,
@@ -861,6 +941,11 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
     let mut parts: Vec<PlannedPart> = Vec::new();
     let mut colors: Vec<PlannedColor> = Vec::new();
     let mut opacities: Vec<PlannedPaintOpacity> = Vec::new();
+    let mut shapes: Vec<PlannedShape> = Vec::new();
+    // The copies of the shapes whose numbers change, as SVG text.
+    let mut key_copies: String = String::new();
+    // The ids the import gives elements that have none.
+    let mut given_ids: HashMap<roxmltree::NodeId, String> = HashMap::new();
     let mut stand_in_colors = unused_colors(text);
     for node in document.descendants().filter(|n| n.is_element()) {
         let line: u32 = line_of(node);
@@ -901,8 +986,8 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
                 return Err(refused("A0014", line, format!("`animation: {}`: the SVG has no `@keyframes {}`", animation.name, animation.name)));
             };
             for block in blocks {
-                if let Some(other) = block.declarations.iter().find(|d| !matches!(d.name.as_str(), "transform" | "opacity" | "stroke-dashoffset" | "fill" | "stroke" | "color" | "fill-opacity" | "stroke-opacity" | "animation-timing-function")) {
-                    return Err(refused("A0013", line, format!("`@keyframes {}` changes `{}`: the import moves `transform`, `opacity` and `stroke-dashoffset`, and changes `fill`, `stroke`, `color` and their opacities", animation.name, other.name)));
+                if let Some(other) = block.declarations.iter().find(|d| !matches!(d.name.as_str(), "transform" | "opacity" | "stroke-dashoffset" | "fill" | "stroke" | "color" | "fill-opacity" | "stroke-opacity" | "animation-timing-function") && !SHAPE_NAMES.contains(&d.name.as_str())) {
+                    return Err(refused("A0013", line, format!("`@keyframes {}` changes `{}`: the import moves `transform`, `opacity` and `stroke-dashoffset`, and changes the colors, their opacities and a shape's numbers", animation.name, other.name)));
                 }
             }
             let transform_keys = keys_of(blocks, "transform", animation.easing, &own_steps, |value| transform_steps(value).map_err(|why| refused("A0012", line, why)))?;
@@ -916,6 +1001,11 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             let dash_keys = keys_of(blocks, "stroke-dashoffset", animation.easing, &own_dash_offset, |value| units(value).ok_or_else(|| refused("A0012", line, format!("`stroke-dashoffset: {value}`: the import reads a number, with `px` or no unit"))))?;
             if let Some(keys) = dash_keys {
                 tracks.push(PlannedTrack { timing: animation.timing, keys: PlannedKeys::DashOffset(keys) });
+            }
+            for name in SHAPE_NAMES {
+                if let Some(keys) = keys_of(blocks, name, animation.easing, &None, |value| Ok(Some(value.to_string())))? {
+                    tracks.push(PlannedTrack { timing: animation.timing, keys: PlannedKeys::Shape(name, keys) });
+                }
             }
             for (at, painted) in Painted::ALL.into_iter().enumerate() {
                 let name: &str = painted.color_name();
@@ -951,6 +1041,54 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         // element gets a stand-in for each, which its shapes are found
         // by in `usvg`'s tree.
         let (paint_tracks, tracks): (Vec<PlannedTrack>, Vec<PlannedTrack>) = tracks.into_iter().partition(|t| matches!(t.keys, PlannedKeys::Color(..) | PlannedKeys::PaintOpacity(..)));
+        // What changes a shape's numbers is no part's either: the shape
+        // is found by its id, and a copy of it for each value says what
+        // its outline is then.
+        let (shape_tracks, tracks): (Vec<PlannedTrack>, Vec<PlannedTrack>) = tracks.into_iter().partition(|t| matches!(t.keys, PlannedKeys::Shape(..)));
+        if !shape_tracks.is_empty() {
+            let Some((_, own_names)) = GEOMETRY.iter().find(|(of, _)| *of == tag) else {
+                return Err(refused("A0012", line, format!("an animation of a shape's numbers on `<{tag}>`: the import changes them on the shape itself (`<path>`, `<circle>`, `<rect>` and the like)")));
+            };
+            let id: String = match node.attribute("id") {
+                Some(id) => id.to_string(),
+                None => {
+                    let id: String = format!("{SHAPE_MARKER}{}", shapes.len());
+                    changes.push(TextChange { at: tag_name_end(text, node.range().start), length: 0, text: format!(" id=\"{id}\"") });
+                    given_ids.insert(node.id(), id.clone());
+                    id
+                }
+            };
+            let own_value = |name: &str| -> Result<Option<String>, Diagnostic> { node.attribute(name).map(|written| geometry_value(name, written).map_err(|why| refused("A0012", line, why))).transpose() };
+            let mut planned = PlannedShape { line, id, path_length: node.attribute("pathLength").and_then(|v| v.trim().parse::<f32>().ok()).filter(|length| *length > 0.0), tracks: Vec::new() };
+            for track in shape_tracks {
+                let PlannedKeys::Shape(name, keys) = track.keys else { continue };
+                let is_of_outline: bool = !matches!(name, "stroke-width" | "stroke-dasharray");
+                if is_of_outline && !own_names.contains(&name) {
+                    return Err(refused("A0012", line, format!("an animation of `{name}` on `<{tag}>`, which has no `{name}`")));
+                }
+                for (key_at, key) in keys.iter().enumerate() {
+                    let (true, Some(written)) = (is_of_outline, &key.value) else { continue };
+                    let value: String = geometry_value(name, written).map_err(|why| refused("A0012", line, why))?;
+                    key_copies.push_str(&format!("<{tag} id=\"{}\" fill=\"#000\" stroke=\"#000\"", key_copy_id(shapes.len(), planned.tracks.len(), key_at)));
+                    for other in own_names.iter().filter(|other| **other != name) {
+                        if let Some(own) = own_value(other)? {
+                            key_copies.push_str(&format!(" {other}=\"{own}\""));
+                        }
+                    }
+                    key_copies.push_str(&format!(" {name}=\"{value}\"/>"));
+                }
+                // The shape's own size of zero, which `usvg` would leave
+                // the shape out for.
+                if SIZES.contains(&name) && own_value(name)?.is_none_or(|own| own == "0.0001") {
+                    match node.attributes().find(|a| a.name() == name) {
+                        Some(own) => changes.push(TextChange { at: own.range_value().start, length: own.range_value().len(), text: "0.0001".to_string() }),
+                        None => changes.push(TextChange { at: tag_name_end(text, node.range().start), length: 0, text: format!(" {name}=\"0.0001\"") }),
+                    }
+                }
+                planned.tracks.push(PlannedShapeTrack { timing: track.timing, name, keys });
+            }
+            shapes.push(planned);
+        }
         let mut stand_ins: Vec<(&str, String)> = Vec::new();
         let (mut color_at, mut opacity_at): ([Option<usize>; 3], [Option<usize>; 3]) = ([None; 3], [None; 3]);
         for track in paint_tracks {
@@ -983,6 +1121,9 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             }
         }
         let is_part: bool = !tracks.is_empty();
+        if !is_part && stand_ins.is_empty() {
+            continue;
+        }
         let moves_transform: bool = tracks.iter().any(|t| matches!(t.keys, PlannedKeys::Transform(_)));
         let moves_opacity: bool = tracks.iter().any(|t| matches!(t.keys, PlannedKeys::Opacity(_)));
         let range: std::ops::Range<usize> = node.range();
@@ -1036,8 +1177,8 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         if value_of(node, &sheet, "vector-effect").as_deref() != Some("non-scaling-stroke") {
             continue;
         }
-        match node.attribute("id") {
-            Some(id) => keeps_width_ids.push(id.to_string()),
+        match node.attribute("id").map(str::to_string).or_else(|| given_ids.get(&node.id()).cloned()) {
+            Some(id) => keeps_width_ids.push(id),
             None => {
                 let id: String = format!("{KEEPS_WIDTH_MARKER}{}", keeps_width_ids.len());
                 changes.push(TextChange { at: tag_name_end(text, node.range().start), length: 0, text: format!(" id=\"{id}\"") });
@@ -1052,6 +1193,11 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
     if let Some([r, g, b]) = current_color {
         changes.push(TextChange { at: tag_name_end(text, root.range().start), length: 0, text: format!(" color=\"#{r:02x}{g:02x}{b:02x}\"") });
     }
+    if !key_copies.is_empty()
+        && let Some(end) = text[..root.range().end].rfind("</")
+    {
+        changes.push(TextChange { at: end, length: 0, text: format!("<g id=\"{KEY_COPIES_MARKER}\">{key_copies}</g>") });
+    }
     // In the text's order; of two changes at one place the first made
     // goes first (a `<g>` before the element it holds).
     changes.sort_by_key(|change| change.at);
@@ -1063,7 +1209,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         at = change.at + change.length;
     }
     out.push_str(&text[at..]);
-    Ok(Plan { text: out, parts, current_color, keeps_width_ids, colors, opacities })
+    Ok(Plan { text: out, parts, current_color, keeps_width_ids, colors, opacities, shapes })
 }
 
 /// Why an animation of the color `name` is refused on an element whose
@@ -1165,6 +1311,19 @@ mod tests {
     }
 
     #[test]
+    fn a_shape_whose_numbers_change_gets_a_copy_for_each_value() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes big { 50% { r: 6px } to { r: 0 } }</style><circle cx="8" cy="8" r="0" style="animation: big 2s"/></svg>"##;
+        let plan: Plan = planned(svg).expect("read");
+        assert!(plan.parts.is_empty(), "nothing moves as a whole, so no `<g>` goes around the circle");
+        let [shape] = plan.shapes.as_slice() else { panic!("one shape") };
+        let [track] = shape.tracks.as_slice() else { panic!("one track") };
+        assert_eq!((shape.id.as_str(), track.name), ("gogo-import-shape-0", "r"));
+        assert_eq!(track.keys.iter().map(|key| (key.at, key.value.as_deref())).collect::<Vec<_>>(), [(0.0, None), (0.5, Some("6px")), (1.0, Some("0"))], "the open start is the circle's own radius");
+        assert!(plan.text.contains(r##"<circle id="gogo-import-shape-0" cx="8" cy="8" r="0.0001""##), "a size of zero is a ten thousandth, so the circle is there to grow: {}", plan.text);
+        assert!(plan.text.ends_with(r##"<g id="gogo-import-key-copies"><circle id="gogo-import-key-0-0-1" fill="#000" stroke="#000" cx="8" cy="8" r="6"/><circle id="gogo-import-key-0-0-2" fill="#000" stroke="#000" cx="8" cy="8" r="0.0001"/></g></svg>"##), "{}", plan.text);
+    }
+
+    #[test]
     fn a_rule_of_a_style_element_animates_what_it_selects() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>
             /* a comment { with a brace */
@@ -1183,12 +1342,12 @@ mod tests {
     fn what_the_import_does_not_read_is_refused_with_its_line() {
         let code = |svg: &str| planned(svg).err().map(|d| (d.code, d.line));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<rect><animateMotion dur=\"1s\" path=\"M0 0H9\" calcMode=\"spline\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"x\" to=\"4\" dur=\"1s\"/></rect></svg>"), Some(("A0013".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"visibility\" to=\"hidden\" dur=\"1s\"/></rect></svg>"), Some(("A0013".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\" begin=\"click\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect><animateTransform type=\"scale\" to=\"2\" dur=\"1s\"/>\n<animateTransform type=\"rotate\" to=\"90\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes m{to{transform:scale(2)}}</style><rect style=\"animation:m 1s\"><animateTransform type=\"rotate\" to=\"90\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 1)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\">\n<animate attributeName=\"opacity\" to=\"0\" dur=\"1s\"/></svg>"), Some(("A0015".to_string(), 1)));
-        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{r:4px}}</style>\n<circle style=\"animation:c 1s\"/></svg>"), Some(("A0013".to_string(), 2)));
+        assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{filter:blur(2px)}}</style>\n<circle style=\"animation:c 1s\"/></svg>"), Some(("A0013".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{fill:url(#g)}}</style>\n<rect style=\"animation:c 1s\"/></svg>"), Some(("A0012".to_string(), 2)));
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@keyframes c{to{fill:red}}</style>\n<rect fill=\"currentColor\" style=\"animation:c 1s\"/></svg>"), Some(("A0012".to_string(), 2)), "the page's color is no written color to mix from");
         assert_eq!(code("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"currentColor\">\n<animate attributeName=\"fill\" to=\"red\" dur=\"1s\"/></rect></svg>"), Some(("A0011".to_string(), 2)));

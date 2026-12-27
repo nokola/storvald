@@ -21,7 +21,7 @@ mod svg_smil;
 use std::io::Read;
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::motion::{Affine, Key, Motion, MotionTrack, PaintId, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
+use gogo_ui::outlines::motion::{Affine, FillId, Key, Motion, MotionTrack, PaintId, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
 use gogo_ui::outlines::{Cap, Circle, Command, Fill, Group, Join, LinearGradient, MAX_DASHES, MAX_KEYS, MAX_NESTING, MAX_PAINTS, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Stroke, Verb};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use usvg::tiny_skia_path::{self, PathSegment};
@@ -97,6 +97,10 @@ struct ReadSvg {
 /// Needed to check the import against another renderer: `resvg` draws no
 /// animation, but it draws this text, and the pixels must be the ones
 /// gogo draws for the SVG's outlines at that time.
+///
+/// A shape whose numbers an animation changes (`r`, `d`, `stroke-width`
+/// and the like) is left as written: this text does not hold it at the
+/// time.
 ///
 /// Returns the text, or the import's error for the SVG.
 pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
@@ -207,6 +211,12 @@ pub fn svg_motion_story(svg: &[u8]) -> Result<String, Diagnostic> {
             let _ = writeln!(story, "  {}: {}", planned.painted.color_name(), timing_words(timing, keys.len()));
         }
     }
+    for planned in &plan.shapes {
+        let _ = writeln!(story, "line {}:", planned.line);
+        for track in &planned.tracks {
+            let _ = writeln!(story, "  {}: {}", track.name, timing_words(&track.timing, track.keys.len()));
+        }
+    }
     for planned in &plan.opacities {
         let _ = writeln!(story, "line {}:", planned.line);
         for (timing, keys) in &planned.tracks {
@@ -230,7 +240,8 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
         Some([_, _, w, h]) => [*w, *h],
         _ => [size.width(), size.height()],
     };
-    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0, tracked_paints: Vec::new() };
+    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0, tracked_paints: Vec::new(), fills: 0, key_paths: std::collections::HashMap::new() };
+    key_paths(tree.root(), false, &mut walk.key_paths);
     walk.group(tree.root(), Transform::identity(), Transform::identity())?;
     let Walk { commands, motion, part_ids, dash_strokes, .. } = walk;
     let (mut open, mut deepest): (usize, usize) = (0, 0);
@@ -247,8 +258,9 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
         .iter()
         .map(|t| match &t.keys {
             TrackKeys::PartTransform(_, keys) => keys.len(),
-            TrackKeys::PartOpacity(_, keys) | TrackKeys::StrokeDashOffset(_, keys) | TrackKeys::PaintOpacity(_, keys) => keys.len(),
+            TrackKeys::PartOpacity(_, keys) | TrackKeys::StrokeDashOffset(_, keys) | TrackKeys::PaintOpacity(_, keys) | TrackKeys::StrokeWidth(_, keys) => keys.len(),
             TrackKeys::PaintColor(_, keys) => keys.len(),
+            TrackKeys::FillPoints(_, keys) | TrackKeys::StrokePoints(_, keys) | TrackKeys::StrokeDashes(_, keys) => keys.len(),
         })
         .max()
         .unwrap_or(0);
@@ -538,6 +550,38 @@ struct Walk<'a, 'input> {
     /// which of `Plan::colors` and of `Plan::opacities` each takes, and
     /// its own color and opacity. Shapes with the same four share one.
     tracked_paints: Vec<(Option<usize>, Option<usize>, Color_Straight_Srgb_4xU8_RGBA, u32)>,
+    /// How many fills the picture has so far: the `FillId` of the next.
+    fills: usize,
+    /// The outline of each copy of a shape whose numbers change, by the
+    /// copy's id (`svg_motion::key_copy_id`).
+    key_paths: std::collections::HashMap<String, tiny_skia_path::Path>,
+}
+
+/// Collects the outline `usvg` gives each copy of a shape inside the
+/// group `svg_motion::KEY_COPIES_MARKER`, by the copy's id.
+fn key_paths(group: &usvg::Group, is_inside: bool, found: &mut std::collections::HashMap<String, tiny_skia_path::Path>) {
+    for node in group.children() {
+        match node {
+            Node::Group(inner) => key_paths(inner, is_inside || inner.id() == svg_motion::KEY_COPIES_MARKER, found),
+            Node::Path(path) if is_inside => {
+                found.insert(path.id().to_string(), path.data().clone());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A `stroke-dasharray` as written (`4 2`, `1, 150`), in the SVG's
+/// units: an odd count of numbers twice over, as SVG reads one.
+///
+/// Returns `None` for `none` and for what is no list of numbers.
+fn dashes_of(written: &str) -> Option<Vec<f32>> {
+    let numbers: Vec<f32> = written.split([' ', ',', '\t', '\n']).filter(|word| !word.is_empty()).map(|word| word.strip_suffix("px").unwrap_or(word).parse::<f32>().ok().filter(|dash| *dash >= 0.0)).collect::<Option<Vec<f32>>>()?;
+    match numbers.len() {
+        0 => None,
+        count if count % 2 == 1 => Some(numbers.iter().chain(&numbers).copied().collect()),
+        _ => Some(numbers),
+    }
 }
 
 impl Walk<'_, '_> {
@@ -653,6 +697,10 @@ impl Walk<'_, '_> {
     /// group's parent to the picture's pixels with every part at rest,
     /// for how fine a stroke's outline is made.
     fn group(&mut self, group: &usvg::Group, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        // The copies of shapes whose numbers change: read, not drawn.
+        if group.id() == svg_motion::KEY_COPIES_MARKER {
+            return Ok(());
+        }
         if let Some((at, planned)) = svg_motion::part_of_marker(group.id()).and_then(|at| Some((at, self.plan.parts.get(at)?))) {
             self.part_ids[at] = Some(PartId(self.motion.parts.len() as u16));
             return self.part(group, planned, transform, to_picture);
@@ -727,6 +775,8 @@ impl Walk<'_, '_> {
                 // No part's: `svg_motion::plan` keeps these in
                 // `Plan::colors` and `Plan::opacities`.
                 svg_motion::PlannedKeys::Color(..) | svg_motion::PlannedKeys::PaintOpacity(..) => continue,
+                // No part's: in `Plan::shapes`.
+                svg_motion::PlannedKeys::Shape(..) => continue,
             };
             self.motion.tracks.push(MotionTrack { timing: track.timing, keys });
         }
@@ -761,7 +811,11 @@ impl Walk<'_, '_> {
         // the picture plays: its dashes move, or it keeps its width in a
         // part that grows.
         let keeps_width: bool = self.part_depth > 0 && self.plan.keeps_width_ids.iter().any(|id| id == path.id());
-        let is_kept_a_stroke: bool = path.stroke().is_some() && (keeps_width || !self.dash_tracks.is_empty());
+        // A shape whose numbers change keeps its line a line too: the
+        // line follows the outline of each frame.
+        let plan: &svg_motion::Plan = self.plan;
+        let shape: Option<(usize, &svg_motion::PlannedShape)> = plan.shapes.iter().enumerate().find(|(_, shape)| shape.id == path.id());
+        let is_kept_a_stroke: bool = path.stroke().is_some() && (keeps_width || !self.dash_tracks.is_empty() || shape.is_some());
         // How much longer a length of the path's own space is in the
         // space its part keeps it in. A line that keeps its width is
         // measured in the picture's own pixels as written.
@@ -843,8 +897,10 @@ impl Walk<'_, '_> {
             stroke(&mut self.commands)?;
             fill(&mut self.commands)?;
         }
+        let mut stroke_id: Option<StrokeId> = None;
         if self.commands[first_command..].iter().any(|c| matches!(c, Command::Stroke(_))) {
             let id = StrokeId(self.strokes);
+            stroke_id = Some(id);
             self.strokes += 1;
             if !self.dash_tracks.is_empty() {
                 // The SVG's units: the picture's, or with a `pathLength`
@@ -858,6 +914,82 @@ impl Walk<'_, '_> {
                 self.dash_strokes.push(DashStroke { planned: self.dash_planned, stroke: id, units });
             }
         }
+        let fills_made: usize = self.commands[first_command..].iter().filter(|c| matches!(c, Command::Fill(_))).count();
+        if let Some((shape_at, shape)) = shape {
+            let refused = |why: String| Diagnostic::error("A0012", shape.line, why);
+            if self.fills + fills_made > u16::MAX as usize {
+                return Err(Diagnostic::error("A0016", shape.line, "a shape whose numbers change after 65 thousand filled shapes"));
+            }
+            // With its line kept a line, the one fill made is the
+            // shape's own.
+            let fill_id: Option<FillId> = (fills_made > 0).then_some(FillId(self.fills as u16));
+            let own: Path = outline_path(path.data(), transform);
+            for (track_at, track) in shape.tracks.iter().enumerate() {
+                match (track.name, stroke_id.zip(path.stroke())) {
+                    ("stroke-width", Some((id, stroke))) => {
+                        let mut keys: Vec<Key<f32>> = Vec::with_capacity(track.keys.len());
+                        for key in &track.keys {
+                            let width: f32 = match &key.value {
+                                None => stroke.width().get(),
+                                Some(written) => written.trim().strip_suffix("px").unwrap_or(written.trim()).trim().parse::<f32>().ok().filter(|width| *width >= 0.0).ok_or_else(|| refused(format!("`stroke-width: {written}`: the import reads a number, with `px` or no unit")))?,
+                            };
+                            keys.push(Key { at: key.at, easing: key.easing, value: width * grows });
+                        }
+                        self.motion.tracks.push(MotionTrack { timing: track.timing, keys: TrackKeys::StrokeWidth(id, keys) });
+                    }
+                    ("stroke-dasharray", Some((id, stroke))) => {
+                        // The SVG's units, as for `stroke-dashoffset`.
+                        let units: f32 = grows * shape.path_length.map_or(1.0, |written| length_of(path.data()) / written);
+                        let mut lists: Vec<Vec<f32>> = Vec::with_capacity(track.keys.len());
+                        for key in &track.keys {
+                            lists.push(match &key.value {
+                                None => stroke.dasharray().map(|own| own.iter().map(|dash| dash * grows).collect()).ok_or_else(|| refused("an animation of `stroke-dasharray` on a line with no dashes of its own: the import mixes two lists of numbers — write the line's own `stroke-dasharray`, or both ends in the animation".to_string()))?,
+                                Some(written) => dashes_of(written).map(|dashes| dashes.iter().map(|dash| dash * units).collect()).ok_or_else(|| refused(format!("`stroke-dasharray: {written}`: the import reads a list of numbers")))?,
+                            });
+                        }
+                        // As CSS mixes two lists of other lengths: each
+                        // said over until both are as long.
+                        let longest: usize = lists.iter().map(Vec::len).max().unwrap_or(0);
+                        let mut count: usize = longest;
+                        while lists.iter().any(|list| !count.is_multiple_of(list.len())) {
+                            count += longest;
+                            if count > MAX_DASHES {
+                                return Err(Diagnostic::error("A0016", shape.line, format!("the lists of an animated `stroke-dasharray` are as long only after more than {MAX_DASHES} numbers: a line holds {MAX_DASHES} at most")));
+                            }
+                        }
+                        let keys: Vec<Key<Vec<f32>>> = track.keys.iter().zip(&lists).map(|(key, list)| Key { at: key.at, easing: key.easing, value: list.iter().cycle().take(count).copied().collect() }).collect();
+                        self.motion.tracks.push(MotionTrack { timing: track.timing, keys: TrackKeys::StrokeDashes(id, keys) });
+                    }
+                    ("stroke-width" | "stroke-dasharray", None) => {}
+                    (name, _) => {
+                        let mut keys: Vec<Key<Vec<f32>>> = Vec::with_capacity(track.keys.len());
+                        for (key_at, key) in track.keys.iter().enumerate() {
+                            let moves: Vec<f32> = match &key.value {
+                                None => vec![0.0; own.points.len() * 2],
+                                Some(written) => {
+                                    let Some(copy) = self.key_paths.get(&svg_motion::key_copy_id(shape_at, track_at, key_at)) else {
+                                        return Err(refused(format!("`{name}: {written}`: no shape the import can read")));
+                                    };
+                                    let at_key: Path = outline_path(copy, transform);
+                                    if at_key.verbs != own.verbs {
+                                        return Err(refused(format!("`{name}: {written}`: a shape of other commands than the shape as written — the import mixes two outlines made of the same commands in the same order")));
+                                    }
+                                    at_key.points.iter().zip(&own.points).flat_map(|(at_key, own)| [at_key[0] - own[0], at_key[1] - own[1]]).collect()
+                                }
+                            };
+                            keys.push(Key { at: key.at, easing: key.easing, value: moves });
+                        }
+                        if let Some(id) = fill_id {
+                            self.motion.tracks.push(MotionTrack { timing: track.timing, keys: TrackKeys::FillPoints(id, keys.clone()) });
+                        }
+                        if let Some(id) = stroke_id {
+                            self.motion.tracks.push(MotionTrack { timing: track.timing, keys: TrackKeys::StrokePoints(id, keys) });
+                        }
+                    }
+                }
+            }
+        }
+        self.fills += fills_made;
         Ok(())
     }
 }

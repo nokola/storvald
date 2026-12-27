@@ -157,6 +157,11 @@ The message names the value. What the import reads:
   `hsl(…)` or a name, and `none` or `transparent`. Not `currentColor`
   and not a gradient, in the keyframes or on the element itself: the
   import mixes written colors. Not a color that a gradient's stop takes.
+- A shape's own numbers, on the shape itself: `d` (as `path("…")`, each
+  shape made of the same commands in the same order), `cx`, `cy`, `r`,
+  `rx`, `ry`, `x`, `y`, `width`, `height`, `x1`, `y1`, `x2`, `y2`,
+  `points`, and of its line `stroke-width` and `stroke-dasharray`
+  (a list of numbers, not `none`).
 - A rule's selector, when the rule holds an `animation`: a tag, `.class`,
   `#id`, and those inside each other (`g .dot`, `g > path`). Not
   `:hover`, not `[attribute]`.
@@ -165,10 +170,11 @@ The message names the value. What the import reads:
 
 The import moves an element's `transform`, `opacity` and
 `stroke-dashoffset`, and changes its `fill`, `stroke`, `color`,
-`fill-opacity` and `stroke-opacity`. The `@keyframes` or the animation
-element the message names changes another property, such as `d` or `r`.
-Remove that property from the animation, or show the motion with those
-it reads.
+`fill-opacity`, `stroke-opacity` and a shape's own numbers (`d`, `r`,
+`width`, `stroke-width` and the like). The `@keyframes` or the animation
+element the message names changes another property, such as `filter` or
+`visibility`. Remove that property from the animation, or show the
+motion with those it reads.
 
 ## A0014 — an animation that names keyframes the SVG does not have
 

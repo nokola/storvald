@@ -237,12 +237,17 @@ What the import reads:
 - `@keyframes` that change `fill`, `stroke`, `color`, `fill-opacity`
   and `stroke-opacity`. Two colors mix in Oklab, as every color of gogo
   does: halfway from red to blue is not a browser's purple.
+- `@keyframes` that change a shape's own numbers: `d` (two shapes made
+  of the same commands), `r`, `cx`, `cy`, `rx`, `ry`, `x`, `y`,
+  `width`, `height`, and of its line `stroke-width` and
+  `stroke-dasharray`.
 - Each animation's length, delay (below zero too), count or `infinite`,
   direction, fill mode, and curve: `linear`, the `ease` family,
   `cubic-bezier(…)`, `steps(…)`.
 - SVG's own animation elements: `<animateTransform>`, `<animate>` and
-  `<set>` for `opacity`, `stroke-dashoffset`, the colors and their
-  opacities, and `<animateMotion>` along a path, with `rotate="auto"`.
+  `<set>` for `opacity`, `stroke-dashoffset`, the colors, their
+  opacities and a shape's numbers, and `<animateMotion>` along a path,
+  with `rotate="auto"`.
 - `transform-origin`, and `transform-box: fill-box`.
 - `vector-effect="non-scaling-stroke"` on a line in an element that
   moves: the line is as wide however the element grows.
@@ -251,7 +256,7 @@ What the import reads:
 What it refuses, each with a code, the file and the line: a word of
 SVG's own animation elements it does not read, such as `begin="click"`
 (A0011), a CSS value it does not read (A0012), an animation that changes
-another property, such as `d` or `r` (A0013), a name with no
+another property, such as `filter` (A0013), a name with no
 `@keyframes` (A0014), and an animation on the `<svg>` itself or inside
 `<defs>` (A0015).
 

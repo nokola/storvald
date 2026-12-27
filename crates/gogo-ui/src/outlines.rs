@@ -37,7 +37,7 @@ use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 
 pub mod motion;
 
-use motion::{Affine, Direction, Key, KeyEasing, Motion, MotionTrack, Outside, PaintId, Part, PartId, Seconds, StepPlace, StrokeId, Timing, TrackKeys, TransformStep};
+use motion::{Affine, Direction, FillId, Key, KeyEasing, Motion, MotionTrack, Outside, PaintId, Part, PartId, Seconds, StepPlace, StrokeId, Timing, TrackKeys, TransformStep};
 
 /// The first four bytes of every outlines file.
 pub const MAGIC: [u8; 4] = *b"GGOL";
@@ -54,6 +54,9 @@ pub const MAX_PARTS: usize = 1024;
 /// How many paints of a picture tracks may change: a `PaintId` is below
 /// this, so a damaged file cannot ask for a pose of 65 thousand paints.
 pub const MAX_PAINTS: usize = 1024;
+/// The most numbers one key of a track that changes a shape or a line's
+/// dashes may have: two for each point of the shape.
+pub const MAX_KEY_NUMBERS: usize = 65536;
 /// The most tracks a picture may have.
 pub const MAX_TRACKS: usize = 4096;
 /// The most keys one track may have.
@@ -378,6 +381,10 @@ const KEYS_PART_OPACITY: u8 = 2;
 const KEYS_STROKE_DASH_OFFSET: u8 = 3;
 const KEYS_PAINT_COLOR: u8 = 4;
 const KEYS_PAINT_OPACITY: u8 = 5;
+const KEYS_FILL_POINTS: u8 = 6;
+const KEYS_STROKE_POINTS: u8 = 7;
+const KEYS_STROKE_WIDTH: u8 = 8;
+const KEYS_STROKE_DASHES: u8 = 9;
 const EASING_LINEAR: u8 = 0;
 const EASING_BEZIER: u8 = 1;
 const EASING_STEPS: u8 = 2;
@@ -595,13 +602,16 @@ impl Outlines {
         }
         let parts: usize = motion.parts.len();
         let strokes: usize = commands.iter().filter(|c| matches!(c, Command::Stroke(_))).count();
+        let fills: usize = commands.iter().filter(|c| matches!(c, Command::Fill(_))).count();
         let is_of_the_picture = |track: &MotionTrack| match &track.keys {
             TrackKeys::PartTransform(part, _) | TrackKeys::PartOpacity(part, _) => part.index() < parts,
-            TrackKeys::StrokeDashOffset(stroke, _) => stroke.index() < strokes,
+            TrackKeys::StrokeDashOffset(stroke, _) | TrackKeys::StrokeWidth(stroke, _) => stroke.index() < strokes,
+            TrackKeys::StrokePoints(stroke, keys) | TrackKeys::StrokeDashes(stroke, keys) => stroke.index() < strokes && keys.windows(2).all(|pair| pair[0].value.len() == pair[1].value.len()),
+            TrackKeys::FillPoints(fill, keys) => fill.index() < fills && keys.windows(2).all(|pair| pair[0].value.len() == pair[1].value.len()),
             TrackKeys::PaintColor(paint, _) | TrackKeys::PaintOpacity(paint, _) => paint.index() < MAX_PAINTS,
         };
         if !motion.tracks.iter().all(is_of_the_picture) {
-            return Err(OutlinesError::Damaged("a track of a part, a line or a paint the picture does not have"));
+            return Err(OutlinesError::Damaged("a track of a part, a shape or a paint the picture does not have"));
         }
         Ok(Outlines { size, commands, motion })
     }
@@ -794,10 +804,25 @@ fn put_track(out: &mut Vec<u8>, track: &MotionTrack) {
                 out.extend_from_slice(&key.value.0);
             }
         }
-        TrackKeys::PartOpacity(PartId(id), keys) | TrackKeys::StrokeDashOffset(StrokeId(id), keys) | TrackKeys::PaintOpacity(PaintId(id), keys) => {
+        TrackKeys::FillPoints(FillId(id), keys) | TrackKeys::StrokePoints(StrokeId(id), keys) | TrackKeys::StrokeDashes(StrokeId(id), keys) => {
+            out.push(match track.keys {
+                TrackKeys::FillPoints(..) => KEYS_FILL_POINTS,
+                TrackKeys::StrokePoints(..) => KEYS_STROKE_POINTS,
+                _ => KEYS_STROKE_DASHES,
+            });
+            out.extend_from_slice(&id.to_le_bytes());
+            out.extend_from_slice(&(keys.len() as u32).to_le_bytes());
+            for key in keys {
+                put_key_start(out, key.at, key.easing);
+                out.extend_from_slice(&(key.value.len() as u32).to_le_bytes());
+                put_f32s(out, &key.value);
+            }
+        }
+        TrackKeys::PartOpacity(PartId(id), keys) | TrackKeys::StrokeDashOffset(StrokeId(id), keys) | TrackKeys::PaintOpacity(PaintId(id), keys) | TrackKeys::StrokeWidth(StrokeId(id), keys) => {
             out.push(match track.keys {
                 TrackKeys::PartOpacity(..) => KEYS_PART_OPACITY,
                 TrackKeys::StrokeDashOffset(..) => KEYS_STROKE_DASH_OFFSET,
+                TrackKeys::StrokeWidth(..) => KEYS_STROKE_WIDTH,
                 _ => KEYS_PAINT_OPACITY,
             });
             out.extend_from_slice(&id.to_le_bytes());
@@ -998,7 +1023,7 @@ impl<'a> Reader<'a> {
         };
         let timing = Timing { length: Seconds(length), delay: Seconds(delay), repeats, direction, outside };
         let moved: u8 = self.u8()?;
-        if !matches!(moved, KEYS_PART_TRANSFORM | KEYS_PART_OPACITY | KEYS_STROKE_DASH_OFFSET | KEYS_PAINT_COLOR | KEYS_PAINT_OPACITY) {
+        if !(KEYS_PART_TRANSFORM..=KEYS_STROKE_DASHES).contains(&moved) {
             return Ok(None);
         }
         let id: u16 = self.u16()?;
@@ -1007,7 +1032,26 @@ impl<'a> Reader<'a> {
         if count > MAX_KEYS {
             return Err(OutlinesError::Damaged("more keys than a track may have"));
         }
-        let keys: TrackKeys = if moved == KEYS_PAINT_COLOR {
+        let keys: TrackKeys = if matches!(moved, KEYS_FILL_POINTS | KEYS_STROKE_POINTS | KEYS_STROKE_DASHES) {
+            let mut keys: Vec<Key<Vec<f32>>> = Vec::with_capacity(count);
+            for _ in 0..count {
+                let (at, easing) = self.key_start()?;
+                let numbers: usize = self.u32()? as usize;
+                if numbers > MAX_KEY_NUMBERS {
+                    return Err(OutlinesError::Damaged("more numbers than a key may have"));
+                }
+                let mut value: Vec<f32> = Vec::with_capacity(numbers);
+                for _ in 0..numbers {
+                    value.push(self.f32()?);
+                }
+                keys.push(Key { at, easing, value });
+            }
+            match moved {
+                KEYS_FILL_POINTS => TrackKeys::FillPoints(FillId(id), keys),
+                KEYS_STROKE_POINTS => TrackKeys::StrokePoints(StrokeId(id), keys),
+                _ => TrackKeys::StrokeDashes(StrokeId(id), keys),
+            }
+        } else if moved == KEYS_PAINT_COLOR {
             let mut keys: Vec<Key<Color_Straight_Srgb_4xU8_RGBA>> = Vec::with_capacity(count);
             for _ in 0..count {
                 let (at, easing) = self.key_start()?;
@@ -1023,6 +1067,7 @@ impl<'a> Reader<'a> {
             match moved {
                 KEYS_PART_OPACITY => TrackKeys::PartOpacity(part, keys),
                 KEYS_STROKE_DASH_OFFSET => TrackKeys::StrokeDashOffset(StrokeId(id), keys),
+                KEYS_STROKE_WIDTH => TrackKeys::StrokeWidth(StrokeId(id), keys),
                 _ => TrackKeys::PaintOpacity(PaintId(id), keys),
             }
         } else {
@@ -1158,6 +1203,10 @@ mod tests {
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokeDashOffset(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 3.0 }, Key { at: 1.0, easing: KeyEasing::EASE_IN, value: 0.0 }]) },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::PaintColor(PaintId(2), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]) }, Key { at: 1.0, easing: KeyEasing::EASE_IN, value: Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 128]) }]) },
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::PaintOpacity(PaintId(2), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 1.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 0.25 }]) },
+                    MotionTrack { timing: timing(1.0), keys: TrackKeys::FillPoints(FillId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![0.0; 8] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] }]) },
+                    MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokePoints(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::EASE, value: vec![0.5; 8] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![0.0; 8] }]) },
+                    MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokeWidth(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 1.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 3.0 }]) },
+                    MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokeDashes(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![1.0, 9.0] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![9.0, 1.0] }]) },
                 ],
             },
         }
@@ -1216,7 +1265,7 @@ mod tests {
         assert!(matches!(Outlines::from_bytes(&unended), Err(OutlinesError::Damaged(_))));
         let mut of_no_part = moving();
         of_no_part.motion.tracks[1].keys = TrackKeys::PartOpacity(PartId(7), vec![]);
-        assert_eq!(Outlines::from_bytes(&of_no_part.to_bytes()), Err(OutlinesError::Damaged("a track of a part, a line or a paint the picture does not have")));
+        assert_eq!(Outlines::from_bytes(&of_no_part.to_bytes()), Err(OutlinesError::Damaged("a track of a part, a shape or a paint the picture does not have")));
     }
 
     #[test]

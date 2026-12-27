@@ -126,6 +126,17 @@ impl StrokeId {
     }
 }
 
+/// Which fill of a picture: its place among the picture's
+/// `outlines::Command::Fill` commands, in the order they are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FillId(pub u16);
+
+impl FillId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// Which paint of a picture a track changes: the number its
 /// `outlines::Paint::Tracked` carries. Shapes that take a color from one
 /// place, as an element's `fill` that the shapes inside it share, carry
@@ -163,9 +174,50 @@ pub struct Pose {
     /// The color and the opacity of each paint that a track changes, by
     /// `PaintId`; no entry for a paint no track of the time changes.
     pub paints: Vec<PaintPose>,
+    /// How far each point of a fill is from where its shape has it, for
+    /// each fill whose shape a track changes, by `FillId`: the x and
+    /// the y of each point in turn. Empty, or no entry, for a fill that
+    /// has its own shape.
+    pub fill_moves: Vec<Vec<f32>>,
+    /// The same for the path of a stroke, by `StrokeId`.
+    pub stroke_moves: Vec<Vec<f32>>,
+    /// The width of each stroke that a track changes, by `StrokeId`.
+    pub stroke_widths: Vec<Option<f32>>,
+    /// The dashes and gaps of each stroke that a track changes, by
+    /// `StrokeId`. Empty, or no entry, for a stroke with its own.
+    pub stroke_dashes: Vec<Vec<f32>>,
+}
+
+/// The list at `index` of `lists`, which grows to hold it.
+fn list_at(lists: &mut Vec<Vec<f32>>, index: usize) -> &mut Vec<f32> {
+    if lists.len() <= index {
+        lists.resize_with(index + 1, Vec::new);
+    }
+    &mut lists[index]
 }
 
 impl Pose {
+    /// How far the points of the fill `id` are from where its shape has
+    /// them: empty when no track changes the shape.
+    pub fn fill_move(&self, id: FillId) -> &[f32] {
+        self.fill_moves.get(id.index()).map_or(&[], Vec::as_slice)
+    }
+
+    /// The same for the path of the stroke `id`.
+    pub fn stroke_move(&self, id: StrokeId) -> &[f32] {
+        self.stroke_moves.get(id.index()).map_or(&[], Vec::as_slice)
+    }
+
+    /// The width of the stroke `id`, when a track says.
+    pub fn stroke_width(&self, id: StrokeId) -> Option<f32> {
+        self.stroke_widths.get(id.index()).copied().flatten()
+    }
+
+    /// The dashes and gaps of the stroke `id`, when a track says.
+    pub fn stroke_dashes(&self, id: StrokeId) -> Option<&[f32]> {
+        self.stroke_dashes.get(id.index()).map(Vec::as_slice).filter(|dashes| !dashes.is_empty())
+    }
+
     /// What the tracks give the paint `id`: nothing where no track says.
     pub fn paint(&self, id: PaintId) -> PaintPose {
         self.paints.get(id.index()).copied().unwrap_or_default()
@@ -573,6 +625,18 @@ pub enum TrackKeys {
     /// A paint's opacity (`fill-opacity`, `stroke-opacity`), in place of
     /// its own.
     PaintOpacity(PaintId, Vec<Key<f32>>),
+    /// The shape of a fill: how far each of its points is from where
+    /// the fill's own path has it, the x and the y of each point in
+    /// turn. What several tracks say of one fill adds up, so one may
+    /// move a circle's middle while another changes its radius.
+    FillPoints(FillId, Vec<Key<Vec<f32>>>),
+    /// The same for the path of a stroke.
+    StrokePoints(StrokeId, Vec<Key<Vec<f32>>>),
+    /// A stroke's width, in place of its own.
+    StrokeWidth(StrokeId, Vec<Key<f32>>),
+    /// A stroke's dashes and gaps, in place of its own. Each key has as
+    /// many numbers.
+    StrokeDashes(StrokeId, Vec<Key<Vec<f32>>>),
 }
 
 /// One value of a picture that changes over time: a part's transform or
@@ -623,6 +687,12 @@ impl Motion {
         pose.parts.extend(self.parts.iter().map(|part| PartPose { transform: part.to_parent.times(part.rest_transform), opacity: part.rest_opacity }));
         pose.dash_offsets.clear();
         pose.paints.clear();
+        pose.stroke_widths.clear();
+        // Emptied, not dropped: each list keeps its room for the next
+        // frame.
+        for list in pose.fill_moves.iter_mut().chain(&mut pose.stroke_moves).chain(&mut pose.stroke_dashes) {
+            list.clear();
+        }
     }
 
     /// Fills `pose` with where every part is at `time`.
@@ -656,6 +726,29 @@ impl Motion {
                         pose.paints.resize(paint_id.index() + 1, PaintPose::default());
                     }
                     pose.paints[paint_id.index()].color = Some(mix_rgba(from.value, to.value, between));
+                }
+                TrackKeys::FillPoints(FillId(id), keys) | TrackKeys::StrokePoints(StrokeId(id), keys) => {
+                    let Some((from, to, between)) = keys_around(keys, share) else { continue };
+                    let moves: &mut Vec<f32> = list_at(if matches!(track.keys, TrackKeys::FillPoints(..)) { &mut pose.fill_moves } else { &mut pose.stroke_moves }, *id as usize);
+                    if moves.len() < from.value.len() {
+                        moves.resize(from.value.len(), 0.0);
+                    }
+                    for (moved, (from, to)) in moves.iter_mut().zip(from.value.iter().zip(&to.value)) {
+                        *moved += from + (to - from) * between;
+                    }
+                }
+                TrackKeys::StrokeWidth(stroke_id, keys) => {
+                    let Some((from, to, between)) = keys_around(keys, share) else { continue };
+                    if pose.stroke_widths.len() <= stroke_id.index() {
+                        pose.stroke_widths.resize(stroke_id.index() + 1, None);
+                    }
+                    pose.stroke_widths[stroke_id.index()] = Some((from.value + (to.value - from.value) * between).max(0.0));
+                }
+                TrackKeys::StrokeDashes(stroke_id, keys) => {
+                    let Some((from, to, between)) = keys_around(keys, share) else { continue };
+                    let dashes: &mut Vec<f32> = list_at(&mut pose.stroke_dashes, stroke_id.index());
+                    dashes.clear();
+                    dashes.extend(from.value.iter().zip(&to.value).map(|(from, to)| (from + (to - from) * between).max(0.0)));
                 }
                 TrackKeys::PaintOpacity(paint_id, keys) => {
                     let Some((from, to, between)) = keys_around(keys, share) else { continue };
@@ -879,6 +972,28 @@ mod tests {
         assert_eq!(pose.paint(PaintId(0)), PaintPose::default(), "a paint no track names keeps its own");
         motion.pose_at(Seconds(3.0), &mut pose);
         assert_eq!(pose.paint(PaintId(1)), PaintPose::default(), "after the tracks' end the paint is its own again");
+    }
+
+    #[test]
+    fn what_two_tracks_say_of_one_shape_adds_up() {
+        let whole = timing(1.0, 0.0, 1.0, Direction::Forward, Outside::Rest);
+        let key = |at: f32, value: Vec<f32>| Key { at, easing: KeyEasing::Linear, value };
+        let motion = Motion {
+            parts: Vec::new(),
+            tracks: vec![
+                MotionTrack { timing: whole, keys: TrackKeys::FillPoints(FillId(1), vec![key(0.0, vec![0.0, 0.0, 0.0, 0.0]), key(1.0, vec![10.0, 0.0, 10.0, 0.0])]) },
+                MotionTrack { timing: whole, keys: TrackKeys::FillPoints(FillId(1), vec![key(0.0, vec![0.0, 0.0, 0.0, 0.0]), key(1.0, vec![0.0, -4.0, 0.0, 4.0])]) },
+                MotionTrack { timing: whole, keys: TrackKeys::StrokeWidth(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 2.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 6.0 }]) },
+                MotionTrack { timing: whole, keys: TrackKeys::StrokeDashes(StrokeId(0), vec![key(0.0, vec![1.0, 9.0]), key(1.0, vec![9.0, 1.0])]) },
+            ],
+        };
+        let mut pose = Pose::default();
+        motion.pose_at(Seconds(0.5), &mut pose);
+        assert_eq!(pose.fill_move(FillId(1)), [5.0, -2.0, 5.0, 2.0]);
+        assert_eq!((pose.fill_move(FillId(0)), pose.stroke_move(StrokeId(0))), (&[][..], &[][..]), "a shape no track names has its own points");
+        assert_eq!((pose.stroke_width(StrokeId(0)), pose.stroke_dashes(StrokeId(0))), (Some(4.0), Some(&[5.0, 5.0][..])));
+        motion.pose_at(Seconds(2.0), &mut pose);
+        assert_eq!((pose.fill_move(FillId(1)), pose.stroke_width(StrokeId(0)), pose.stroke_dashes(StrokeId(0))), (&[][..], None, None), "after the tracks' end each is its own again");
     }
 
     #[test]

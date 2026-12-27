@@ -9,6 +9,7 @@ What changed in Storvald for the people who use it, newest first.
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.
   SVG's own `<animateTransform>`, `<animate>`, `<set>` and `<animateMotion>` play too.
   Colors change as well: `fill`, `stroke`, `color` and their opacities, mixed in Oklab.
+  So do a shape's numbers: `d`, `r`, `cx`, `width`, `stroke-width`, `stroke-dasharray` and the like.
 - **`color=` on an `Image`** is the color of the `currentColor` shapes of its SVG:
   one icon file shows in any color.
 - **`cargo turbodot assets motion <file>`** prints what moves in an SVG: how long it
