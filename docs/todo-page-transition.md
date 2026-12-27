@@ -2147,6 +2147,41 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       the widest.
     - `bold=` on a node, a `Run`, a style, `theme` and a `when`: a
       new error with the fix, the code in `docs/gogo-errors.md`.
+  - IN PROGRESS (2026-12-27, Claude; stage 1 is in the clone's working
+    tree, not committed, the full tests not run yet):
+    - Written and compiling in gogo-ui: `font_style::FontWeight` (the
+      nine names, `nearest_of` as CSS picks); `PropKey::Bold` is now
+      `PropKey::FontWeight`, a number (`prop::FONT_WEIGHT`);
+      `Page::font_family_rows` (`FontFamilyRow`), `Page::font_look`
+      (file, drawn bold, drawn italic), `is_font_family`; rows in
+      `note_file_fonts`, `font_files`, `map_fonts`; the parser's
+      `font_family { … }` (a call named `font_family` whose
+      arguments are `Named` rows) and `Compiler::font_family`
+      (G6012, in `diag.rs` and `docs/gogo-errors.md` with its copy);
+      `font_weight=` values (names to numbers, G0057); `bold=` as an
+      unknown word with the fix in its message (`unknown_property`);
+      `font_weight` in a `theme` block and a one-line `theme`;
+      `Runtime::styled_font` reads the weight (inherited) and calls
+      `font_look`; `bold=true` moved to `font_weight=bold` in the
+      tests, the docs and the example pages by script.
+    - Left for stage 1: `font_family_rows` in the page literals of
+      the tests (`crates/gogo-ui/tests/reload_kit/mod.rs`, the three
+      built pages under `crates/turbodot/tests`); `FontWeight` in
+      scope of a built page's code (`pub use` in `page.rs`); run the
+      gogo-ui tests and mend what reads the old bool; tests of its
+      own (a family's file by weight and by italic, the nearest
+      weight, drawn bold above 600, the errors, the files a host
+      loads); a `Run`'s and a style's `font_weight` through the
+      Label's family, and `**bold**` of a Markdown text; a card
+      `docs/cards/prop/font_weight.md` (`bold.md` stays as a pointer:
+      `git rm` is blocked for Claude); spec, REFERENCE, cookbook,
+      changelog; the tour's lab look on `$roboto`; FanRust's files.
+    - Not in stage 1, each its own step after it: a weight other
+      than bold on one variable file (the `#w<number>` key in
+      gogo-text); the room a `when` keeps across two files of a
+      family; a family a host adds from code
+      (`TextEngine::add_family_face`); `FontKey::styled` taking a
+      `FontWeight`.
 
 - <span style='color:lightgreen'>DONE</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
   `crates/gogo-wgpu/src/ui.rs`: `prepare_pages` makes the Surface's
