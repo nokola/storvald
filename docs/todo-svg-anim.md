@@ -581,6 +581,13 @@ four numbers where it held two, and each step of an anim copies it. A
 fix to try: the four numbers of a `bezier` kept beside the anim's
 tracks, and a place in that list in the `Easing`.
 
+Red at `9a56f5b` against `0e38201`: `dock_drop` 2222389 to 2230836
+(+0.38 %), `open_code_page` +0.21 %; seven scenarios fell, `color_code`
+by 0.92 %. In `dock_drop` the whole rise is `memcmp`, +8477, as at
+`81f8f60`, and it fell by as much at `012cb8a`: the count of that
+function changes with where the build puts the bytes it compares. No
+function of the picture code is in the difference.
+
 ## If it is built all at once (Claude's proposal, 2026-12-24)
 
 The user: "I'll likely build for ideal end case and all at once". The
