@@ -152,3 +152,27 @@ fn a_page_transition_darkens_its_items() {
     fx.frame();
     assert_eq!(fx.colors(), [[128, 64, 32, 255]]);
 }
+
+/// On a page whose file writes no `brightness`, code that writes one
+/// darkens the box, and a `when` that writes one darkens it while its
+/// state holds.
+///
+/// Red when the draw walk reads `brightness` only on a page whose nodes
+/// write it: these two would stay as light as written.
+#[test]
+fn brightness_from_code_and_from_a_when_on_a_page_that_declares_none() {
+    let mut fx = Fx::new("View v { Panel plain background=#FF8040, width=100, height=100 }");
+    fx.frame();
+    assert_eq!(fx.colors(), [ORANGE]);
+    let plain: NodeId = fx.node("plain");
+    fx.rt.set_prop(plain, prop::BRIGHTNESS, 0.5);
+    fx.frame();
+    assert_eq!(fx.colors(), [[128, 64, 32, 255]]);
+    fx.rt.set_prop(plain, prop::BRIGHTNESS, 1.0);
+    fx.frame();
+    assert_eq!(fx.colors(), [ORANGE]);
+
+    let mut fx = Fx::new("View v { Button b background=#FF8040, disabled=true, width=100, height=100 { when disabled brightness=0.5, opacity=1 } }");
+    fx.frame();
+    assert_eq!(fx.colors()[0], [128, 64, 32, 255], "{:?}", fx.colors());
+}

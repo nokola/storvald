@@ -865,6 +865,23 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     view; once is enough. On the phone a start and a slide cost what
     they did (FanRust D362). GitHub ran no macOS job at this commit:
     it had no macOS runner free.
+  - 2026-12-27, at `75b249a` against `50aa14c` (PT44, PT45): the
+    steps that draw many boxes rose. A dock drag step 539,619 to
+    670,822 instructions (+24 %), a scroll step +6.8 %, a dock drop
+    +6.8 %, the draw list of the list page +4.0 %, a slider drag step
+    +3.9 %, the list page's first frame again +3.8 %, a text change
+    +3.3 %, a splitter drag step +3.0 %, a dock bar step +2.9 %, a
+    mouse move +2.4 %. Cause, read in the code: the draw walk asked
+    for each box's `brightness`, and a word no file writes is looked
+    for in the node's words and in every default of the theme.
+    FIXED the same day: the walk reads `brightness` only where the
+    page's file writes it or code, an anim or a `transition` writes
+    it now (`Resolved::brightness`); check
+    `brightness_from_code_and_from_a_when_on_a_page_that_declares_none`.
+    The job's counts for the fix are to be read at the next push.
+    What stays: a `Motion` is two numbers larger, and the walk calls
+    `seen_in_depth` for each box, which returns at once for a flat
+    one.
 - <span style='color:lightgreen'>DONE</span> **PT27: `zipper` and `domino`.** The
   demo's `zipper` hinges every other item on the page's right edge, and
   `domino` hinges each item on its own bottom edge. A block has one

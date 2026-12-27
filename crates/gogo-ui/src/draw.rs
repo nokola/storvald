@@ -1350,7 +1350,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     let opacity = opacity * own_opacity(page, res, id);
     // `brightness=`: the node's own, 1 for most. The commands of the
     // node and of the boxes in it are darkened at the end of this walk.
-    let brightness: f32 = res.num(page, id, PropKey::Brightness).map_or(1.0, |written| written.clamp(0.0, 1.0));
+    let brightness: f32 = res.brightness(page, id);
     let corner: Epx = res.length(page, id, PropKey::CornerRadius).unwrap_or(Epx::ZERO);
     // Per-corner radii: the file-order walk decides — the uniform
     // `corner_radius=` writes all four, a per-corner key after it wins
