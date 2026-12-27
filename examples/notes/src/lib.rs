@@ -1327,6 +1327,35 @@ mod tests {
         assert_eq!(program.ui().drawn_pose(HOME.home_page), None, "and the home page is in place, solid");
     }
 
+    /// A cached page opened again within its slide out is the same page,
+    /// and it never left: it hears no `left`, and comes in from where its
+    /// way in starts.
+    ///
+    /// Red when the program takes the leaving page to its end first: the
+    /// page would hear `left` and be asked whether it stays cached, for a
+    /// page that never left the screen.
+    #[test]
+    fn a_cached_page_opened_again_while_it_leaves_never_left() {
+        let mut program: Program<AppState> = started(AppState::default());
+        program.tap(HOME.open_settings, 1.0);
+        let_the_slides_end(&mut program);
+        let live: usize = program.live_page_count();
+        assert!(program.back());
+        frame(&mut program, 0.05);
+        assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<SettingsPage>(), "the settings page slides out");
+        let logged: usize = program.app().page_log.len();
+
+        program.tap(HOME.open_settings, 2.0);
+        assert!(program.page::<SettingsPage>().is_some(), "on screen again");
+        assert_eq!(program.live_page_count(), live, "the same page, not a new one");
+        assert!(!program.app().page_log[logged..].contains(&"settings left"), "it never left: {:?}", &program.app().page_log[logged..]);
+        frame(&mut program, 0.016);
+        let coming: turbodot::pages::PagePose = program.ui().drawn_pose(SETTINGS.settings_page).expect("on its way in");
+        assert!(coming.offset_x > Epx(40.0) && coming.alpha < 0.2, "from the right again, not from where it was: {coming:?}");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.ui().drawn_pose(SETTINGS.settings_page), None, "in place, solid");
+    }
+
     /// What a page writes when it is told it arrived is laid out in that
     /// same frame.
     ///

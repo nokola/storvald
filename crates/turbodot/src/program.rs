@@ -5038,7 +5038,7 @@ impl<A: App> Program<A> {
 
     /// Page on screen leaves unasked, `fresh` opens in its place.
     fn replace(&mut self, fresh: Box<dyn PageObject<A>>) {
-        self.end_ways_now();
+        self.end_ways_now(None);
         let leaving: PageId = self.back_stack.pop().expect("a program has a first page");
         self.assets.note_mouse_capture_news();
         let exiting: Option<PageId> = self.start_replaced_leave(leaving).then_some(leaving);
@@ -5150,19 +5150,46 @@ impl<A: App> Program<A> {
         self.waiting_to_enter.iter().any(|waiting| waiting.page == id && way.is_none_or(|way| waiting.way == way))
     }
 
+    /// Page on its way out that `fresh` shows again, in place of a new
+    /// page (`live_page_for`): a cached page of its type.
+    fn leaving_page_for(&self, fresh: &dyn PageObject<A>) -> Option<PageId> {
+        if !fresh.is_cached_page() {
+            return None;
+        }
+        let page_type: TypeId = fresh.page_type();
+        self.on_their_way.iter().filter(|moving| moving.way == Way::Leaves).map(|moving| moving.page).find(|id| self.page_type(*id) == Some(page_type))
+    }
+
     /// Takes every page that is on its way to the end of that way, in
     /// this call: what leaves is off screen, what comes in is in place,
-    /// and a page that waited for an exit is in place too.
+    /// and a page that waited for an exit is in place too. `keep`: a
+    /// page that leaves and stays on its way, for the open that shows
+    /// it again (`leaving_page_for`).
     ///
     /// Needed when the person goes on while a transition plays: the
     /// next one starts from pages that have arrived. Else a page caught
     /// half way would jump to where its next slot starts.
-    fn end_ways_now(&mut self) {
+    ///
+    /// `keep` is needed for a cached page opened again while it leaves:
+    /// taken to its end it would hear `left` and be asked whether it
+    /// stays cached, for a page that never left the screen.
+    fn end_ways_now(&mut self, keep: Option<PageId>) {
+        // A page that waited for the exit of `keep` comes in now: that
+        // exit ends as its page opens again.
+        while let Some(at) = self.waiting_to_enter.iter().position(|waiting| Some(waiting.exiting) == keep) {
+            let WaitingEnter { page, way, slot, .. } = self.waiting_to_enter.remove(at);
+            if !self.start_way(page, way, slot) {
+                self.end_way(PageOnItsWay { page, way, slot, stays_under: None });
+            }
+        }
         // A page that waited starts as its exit ends, and is ended in
         // the next round.
-        while !self.on_their_way.is_empty() || !self.waiting_to_enter.is_empty() {
+        while self.on_their_way.iter().any(|moving| Some(moving.page) != keep) || !self.waiting_to_enter.is_empty() {
             for at in 0..self.on_their_way.len() {
                 let id: PageId = self.on_their_way[at].page;
+                if Some(id) == keep {
+                    continue;
+                }
                 let PageUi { page, runtime, .. } = self.stack.get_mut(id);
                 runtime.end_page_slots_now(page);
             }
@@ -5244,7 +5271,8 @@ impl<A: App> Program<A> {
     /// a page in place of the one on screen, and the page under that one
     /// is still covered.
     fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
-        self.end_ways_now();
+        let shown_again: Option<PageId> = self.leaving_page_for(&*fresh);
+        self.end_ways_now(shown_again);
         let under: Option<PageId> = self.back_stack.last().copied();
         if let Some(under) = under {
             self.close_menu();
@@ -5417,7 +5445,7 @@ impl<A: App> Program<A> {
         if self.back_stack.len() < 2 {
             return false;
         }
-        self.end_ways_now();
+        self.end_ways_now(None);
         let leaving: PageId = self.back_stack.pop().expect("two pages");
         self.assets.note_mouse_capture_news();
         let revealed: PageId = self.top();
@@ -5452,6 +5480,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns true when a way ended, or a page that waited started.
     fn end_ways(&mut self) -> bool {
+        // Every frame asks: most have no page on its way.
+        if self.on_their_way.is_empty() && self.waiting_to_enter.is_empty() {
+            return false;
+        }
         let mut has_ended: bool = false;
         while let Some(at) = (0..self.on_their_way.len()).find(|i| self.is_way_over(&self.on_their_way[*i])) {
             let ended: PageOnItsWay = self.on_their_way.remove(at);

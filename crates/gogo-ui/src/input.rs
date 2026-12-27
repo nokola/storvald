@@ -6066,11 +6066,11 @@ mod tests {
         assert!((angle - crate::runtime::TAP_PULSE_ANGLE_DEG).abs() < 0.01, "fully out at the end of the out phase: {angle}");
         let f = fx.lay();
         let m = f.look().motion[b];
-        assert!((m.swing - angle).abs() < 1e-4, "the angle is the swing channel: {m:?}");
+        assert!((m.rotate_y - angle).abs() < 1e-4, "the angle is the turn about the vertical line: {m:?}");
         assert_eq!((m.scale, m.translate), ([1.0, 1.0], PointEpx::new(0.0, 0.0)), "a turnstile is a swing, not a squash");
         // The draw walk hinges the door on the left edge.
         let draws = crate::draw::draw(&fx.page, f.frame());
-        let push = draws.iter().find_map(|d| if let crate::draw::Draw::SwingPush { angle: a, pivot_x, cx, cy, focal } = d { Some((*a, *pivot_x, *cx, *cy, *focal)) } else { None }).expect("a SwingPush");
+        let push = draws.iter().find_map(|d| if let crate::draw::Draw::TurnPush { rotate_y: a, hinge_x, eye_x, eye_y, focal, .. } = d { Some((*a, *hinge_x, *eye_x, *eye_y, *focal)) } else { None }).expect("a TurnPush");
         assert!((push.0 - angle).abs() < 1e-4 && push.1 == r.x && push.2 == r.x + r.w / 2.0 && push.3 == r.y + r.h / 2.0, "{push:?}");
         assert!((push.4 - crate::draw::swing_focal(r.h)).abs() < Epx(1e-4), "the WP7 camera: {} vs {}", push.4, crate::draw::swing_focal(r.h));
         fx.rt.tick(&mut fx.page, crate::runtime::TAP_PULSE_BACK_SEC + 0.01);
@@ -6122,7 +6122,7 @@ mod tests {
         fx.touch(Phase::Up, rc.x + Epx(5.0), rc.y + Epx(5.0), 1.1);
         fx.rt.tick(&mut fx.page, 0.04);
         let res = resolve(&fx.page, &fx.rt);
-        assert!(res.motion[c].swing > 0.0, "c swings");
+        assert!(res.motion[c].rotate_y > 0.0, "c swings");
         let drawn = crate::draw::moved_rects(&fx.page, &res, rects).expect("something moves");
         assert_eq!(drawn[d], rects[d], "d is not under c");
         assert_ne!(drawn[c], rects[c]);

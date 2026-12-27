@@ -1617,7 +1617,7 @@ fn a_swung_picture_shows_its_pixels_through_the_swing() {
         let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
         let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
         let draws: Vec<Draw> = draw(&page, kept.frame());
-        assert!(draws.iter().any(|d| matches!(d, Draw::SwingPush { .. })), "at {angle} degrees the tile is drawn swung");
+        assert!(draws.iter().any(|d| matches!(d, Draw::TurnPush { .. })), "at {angle} degrees the tile is drawn swung");
         let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, SWING_TILE);
         let pixels: Vec<u8> = read_back(&device, &queue, &tile);
         let white: usize = pixels.chunks(4).filter(|p| p[0] > 245 && p[1] > 245 && p[2] > 245).count();
@@ -1627,3 +1627,104 @@ fn a_swung_picture_shows_its_pixels_through_the_swing() {
     }
 }
 
+
+/// A white square in the middle of a black card, turned by an anim
+/// about the horizontal line through its center.
+const PAGE_TURNED_BACK: &str = r#"
+anim tip { ink.rotate.x from=0, to=120, duration=1, easing=linear }
+View card background=#000000 {
+    Rectangle ink width=200, height=200, halign=center, valign=center, color=#FFFFFF
+}
+"#;
+
+/// `rotate.x` turns a box about the horizontal line through its pivot:
+/// its top goes away from the viewer and draws smaller, its bottom comes
+/// nearer and draws larger.
+///
+/// Red when the shader turns about the vertical line alone, or the wrong
+/// side goes away.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_box_turned_about_the_horizontal_line_shrinks_at_its_far_side() {
+    let (device, queue) = device();
+    let compiled: Compiled = compile(PAGE_TURNED_BACK, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let mut runtime: Runtime = Runtime::new(&page);
+    let tip = page.intern_lookup("tip");
+    runtime.play_id(&page, tip, gogo_ui::Finish::Nothing);
+    // Half way: 60 degrees.
+    runtime.tick(&mut page, 0.5);
+    let text: RefCell<TextEngine> = engine();
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, CARD_TILE.w as f32, CARD_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, CARD_TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    assert_eq!(card_red(&pixels, 200, 200), 0xFF, "the middle stays where it was");
+    // The top edge, at y 100 flat, is drawn at about y 166.
+    assert_eq!(card_red(&pixels, 200, 150), 0x00, "the top went away: nothing where it was");
+    assert_eq!(card_red(&pixels, 200, 180), 0xFF, "and is drawn nearer the middle");
+    assert_eq!(card_red(&pixels, 120, 170), 0x00, "narrower there than the square was");
+    // The bottom edge, 200 wide flat, is about 377 wide at y 294.
+    assert_eq!(card_red(&pixels, 40, 285), 0xFF, "the bottom came nearer: wider than the square was");
+    assert_eq!(card_red(&pixels, 200, 310), 0x00, "and ends where the turn puts it");
+}
+
+/// White ink twice the size of the box that cuts it, on a black card.
+/// The ink is one item of the page, and the page's `forward_exit` turns
+/// it about the page's left edge.
+const PAGE_TURNED_ITEM: &str = r#"
+page_transition door pivot_page=0x0.5 {
+    forward_enter { }
+    forward_exit { each page_item { rotate.y to=120, duration=1, easing=linear } }
+    back_exit { }
+    back_enter { }
+}
+View card background=#000000, page_transition=door {
+    Panel hole width=200, height=200, halign=center, valign=center, clip_contents=true {
+        Rectangle ink page_item=true, width=400, height=400, color=#FFFFFF
+    }
+}
+"#;
+
+/// What cuts an item of a page at rest turns with the item: a row half
+/// under a list's edge stays cut along that edge as it turns away.
+///
+/// Red when the cut stays straight on the screen (the item's turned part
+/// is lost where it leaves the list's box), or is not made at all (the
+/// item shows what the list hid).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn what_cuts_a_pages_item_turns_with_it() {
+    let (device, queue) = device();
+    let compiled: Compiled = compile(PAGE_TURNED_ITEM, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let mut runtime: Runtime = Runtime::new(&page);
+    let text: RefCell<TextEngine> = engine();
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, CARD_TILE.w as f32, CARD_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let (mut rects, mut draws): (Vec<RectEpx>, Vec<Draw>) = (Vec::new(), Vec::new());
+    runtime.frame_retained(&mut page, screen, &measure, &mut rects, &mut draws, None);
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let flat: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, CARD_TILE);
+    let flat: Vec<u8> = read_back(&device, &queue, &flat);
+    assert_eq!((card_red(&flat, 85, 200), card_red(&flat, 250, 200)), (0x00, 0xFF), "flat: cut to the box, x 100 to 300");
+
+    assert!(runtime.play_page_slot(&page, gogo_ui::page::PageSlot::ForwardExit, None));
+    // Half way: 60 degrees.
+    runtime.tick(&mut page, 0.5);
+    runtime.frame_retained(&mut page, screen, &measure, &mut rects, &mut draws, None);
+    assert!(draws.iter().any(|d| matches!(d, Draw::TurnPush { is_clip_turned: true, .. })), "the item turns, and its clips with it");
+    let turned: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, CARD_TILE);
+    let turned: Vec<u8> = read_back(&device, &queue, &turned);
+    // The box's sides at x 100 and 300 are drawn at about x 78 and 171.
+    assert_eq!(card_red(&turned, 85, 200), 0xFF, "the cut's left side turned with the ink: ink left of where the box is");
+    assert_eq!(card_red(&turned, 150, 200), 0xFF, "ink in the turned box");
+    assert_eq!(card_red(&turned, 185, 200), 0x00, "the cut's right side turned too: no ink the box hid");
+    assert_eq!(card_red(&turned, 250, 200), 0x00, "nothing where the box was");
+    assert_eq!(card_red(&turned, 120, 110), 0x00, "above the turned box, which is lower at its near side than the square");
+}

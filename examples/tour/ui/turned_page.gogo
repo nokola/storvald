@@ -1,0 +1,23 @@
+// The page a pick on `transitions_page.gogo` opens: a title, and tiles
+// that each move by themselves. Its code names the transition it comes
+// and goes by.
+uses "look.gogo"
+uses "turnstile.gogo"
+
+View turnedRoot background=$back, padding=16, page_transition=feather {
+    Column spacing=10, width=fill {
+        Button back .Plain page_item=true, text="Back", on:activate=GoBack
+        Label title page_item=true, text="", font_size=28, font_color=$ink
+        Row spacing=10 {
+            Panel red page_item=true, width=100, height=100, background=#E51400
+            Panel blue page_item=true, width=100, height=100, background=#1BA1E2
+            Panel green page_item=true, width=100, height=100, background=#60A917
+        }
+        Row spacing=10 {
+            Panel amber page_item=true, width=100, height=100, background=#F0A30A
+            Panel violet page_item=true, width=100, height=100, background=#AA00FF
+            Panel teal page_item=true, width=100, height=100, background=#00ABA9
+        }
+        Label words page_item=true, text="Each box here is one item of the page.", font_color=$ink
+    }
+}

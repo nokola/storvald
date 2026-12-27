@@ -20,7 +20,7 @@ const TOP: [&str; 15] = ["uses", "theme", "style", "widget", "page", "anim", "pa
 const PAGE_SLOTS: [&str; 4] = ["forward_enter", "forward_exit", "back_exit", "back_enter"];
 
 /// What the line of a `page_transition` takes after its name.
-const OF_A_PAGE_TRANSITION: [&str; 5] = ["order", "stagger_by", "stagger_max_total", "duration_each", "easing"];
+const OF_A_PAGE_TRANSITION: [&str; 6] = ["order", "stagger_by", "stagger_max_total", "pivot_page", "duration_each", "easing"];
 
 /// What starts a line of a widget's block beside its box.
 const IN_WIDGET: [&str; 11] = ["code", "signal", "state", "state_builtin", "keys", "behavior", "arrangement", "anim", "style", "when", "transition"];

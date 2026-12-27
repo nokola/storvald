@@ -5160,7 +5160,7 @@ impl Compiler<'_> {
                 // can be moved for all of them.
                 let no_motion_word: Option<String> = self.page.anims[first_track..].iter().map(|t| self.page.str(t.channel)).find(|word| Channel::parse(word).is_none()).map(str::to_string);
                 if let Some(word) = no_motion_word {
-                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each page_item` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `scale`, `rotate`, `opacity`"));
+                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each page_item` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `scale`, `rotate`, `rotate.x`, `rotate.y`, `opacity`"));
                     self.page.anims.truncate(first_track);
                 }
                 st.slot = Some(slot);
@@ -5864,10 +5864,12 @@ impl Compiler<'_> {
                             _ => {
                                 if path.ends_with(".modulate.a") || path == "modulate.a" {
                                     self.error_in(step.origin, "G0075", step.line, "`modulate.a` is a Godot engine word — write `opacity`");
+                                } else if path.ends_with(".swing") || path == "swing" {
+                                    self.error_in(step.origin, "G0063", step.line, "`swing` is gone — write `rotate.y`, and `pivot=0x0.5` on the node for a hinge on its left edge: `rotate.y` turns the node about its pivot");
                                 } else if Channel::parse(path).is_some() || prop_lane(path).is_some() {
                                     self.error_in(step.origin, "G0063", step.line, format!("`{path}` needs a node: `<node>.{path}` (bare paths only inside `each`)"));
                                 } else {
-                                    self.error_in(step.origin, "G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
+                                    self.error_in(step.origin, "G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|rotate.x|rotate.y|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
                                 }
                                 continue;
                             }

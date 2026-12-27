@@ -3122,6 +3122,15 @@ impl Runtime {
         let Some((slot, pressed_at)) = self.pending_page_slot.take() else { return };
         if let Some(transition) = self.page_transition(page).copied() {
             self.play_page_items(page, &transition, slot, pressed_at, rects);
+            // This frame's look is made already: the items that turn are
+            // marked in it here, as the next resolve marks them. Else
+            // their first frame would be drawn by a camera each.
+            self.resolved.page_pivot = transition.pivot_page;
+            for (node, channel) in &self.page_slot_lanes {
+                if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < self.resolved.anim_owned.len() {
+                    self.resolved.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
+                }
+            }
         }
     }
 
@@ -10481,6 +10490,11 @@ pub struct Resolved {
     pub override_tail: u32,
     /// `Runtime::is_text_styled_by_code`, copied at each resolve.
     pub is_text_styled_by_code: bool,
+    /// The point of the page that the items of its `page_transition`
+    /// turn about (`pivot_page=`), as shares of the page's box. `None`:
+    /// each item turns about its own pivot. Read only for a node with
+    /// `PAGE_TURN_BIT`.
+    pub page_pivot: Option<(f32, f32)>,
     /// `Runtime::is_touch_margin_written_by_code`, copied at each
     /// resolve.
     pub is_touch_margin_written_by_code: bool,
@@ -10903,6 +10917,7 @@ impl Clone for Resolved {
     fn clone_from(&mut self, from: &Resolved) {
         self.anim_owned.clone_from(&from.anim_owned);
         self.anim_owned_props.clone_from(&from.anim_owned_props);
+        self.page_pivot = from.page_pivot;
         self.placement.clone_from(&from.placement);
         self.overrides.clone_from(&from.overrides);
         self.override_span.clone_from(&from.override_span);
@@ -11773,6 +11788,16 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
     for p in &rt.pulses {
         apply(p.node, Channel::Swing, p.angle());
     }
+    // A node that a `page_transition` turns is seen by the page's
+    // camera (`draw::turn_of`).
+    if !rt.page_slot_lanes.is_empty() {
+        r.page_pivot = rt.page_transition(page).and_then(|transition| transition.pivot_page);
+        for (node, channel) in &rt.page_slot_lanes {
+            if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < r.anim_owned.len() {
+                r.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
+            }
+        }
+    }
     for (node, key, v) in &rt.held_props {
         apply_prop_lane(page, r, *node, *key, *v);
         touched.push(*node);
@@ -11861,7 +11886,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_pivot: None, placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);

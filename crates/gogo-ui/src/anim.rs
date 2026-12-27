@@ -287,7 +287,9 @@ pub enum Channel {
     ScaleX,
     ScaleY,
     Rotate,
-    /// The turnstile swing about the node's left edge, degrees (3D).
+    /// The `tap_pulse` turnstile: degrees the node turns in 3D about its
+    /// left edge. No word of gogo's names it: an anim turns a node with
+    /// `rotate.y`.
     Swing,
     /// The node's own opacity — the SAME value `opacity=` declares and a
     /// `when … opacity=` holds; an anim writes that one channel, it does
@@ -301,7 +303,24 @@ pub enum Channel {
     /// layout reads, not as draw transforms.
     RevealX,
     RevealY,
+    /// Degrees the node turns in 3D about the horizontal line through
+    /// its pivot (`rotate.x`): its top goes away from the viewer for a
+    /// positive angle.
+    RotateX,
+    /// Degrees the node turns in 3D about the vertical line through its
+    /// pivot (`rotate.y`): its right side goes away from the viewer for
+    /// a positive angle.
+    RotateY,
 }
+
+/// The bit of `Resolved::anim_owned` that says a `page_transition` turns
+/// the node (`rotate.x`, `rotate.y`): the draw walk then sees it by the
+/// page's camera, the same for every item (`draw::turn_of`).
+///
+/// Needed because the items of one page must share one vanishing point:
+/// with a camera each, a column of rows that turn away would look like
+/// separate doors, not like one page that turns.
+pub const PAGE_TURN_BIT: u16 = 1 << 15;
 
 impl Channel {
     /// `translate.x`, `scale`, `rotate`, `opacity`, `color.a` → channels
@@ -318,7 +337,8 @@ impl Channel {
             "scale.x" => &[Channel::ScaleX],
             "scale.y" => &[Channel::ScaleY],
             "rotate" => &[Channel::Rotate],
-            "swing" => &[Channel::Swing],
+            "rotate.x" => &[Channel::RotateX],
+            "rotate.y" => &[Channel::RotateY],
             "opacity" => &[Channel::Opacity],
             "color.a" => &[Channel::ColorA],
             "reveal_x" => &[Channel::RevealX],
@@ -362,9 +382,15 @@ pub struct Motion {
     pub scale: [f32; 2],
     /// Degrees, clockwise, about the node's center.
     pub rotate: f32,
-    /// Degrees the node swings about its LEFT edge in 3D (the `tap_pulse`
-    /// turnstile, an anim's `swing` lane); 0 = flat on the screen.
-    pub swing: f32,
+    /// Degrees the node turns in 3D about the horizontal line through
+    /// its pivot (an anim's `rotate.x` lane); 0 = flat on the screen.
+    pub rotate_x: f32,
+    /// Degrees the node turns in 3D about a vertical line: the one
+    /// through its pivot for an anim's `rotate.y` lane, its left edge
+    /// for the `tap_pulse` turnstile (`Channel::Swing`, which the
+    /// node's `anim_owned` then names). One number for both: a node
+    /// turns about one vertical line at a time.
+    pub rotate_y: f32,
     pub opacity: f32,
     /// The fill's alpha (0..1).
     pub color_a: f32,
@@ -373,7 +399,7 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub const IDENTITY: Motion = Motion { translate: PointEpx::ZERO, scale: [1.0, 1.0], rotate: 0.0, swing: 0.0, opacity: 1.0, color_a: 1.0, reveal: [1.0, 1.0] };
+    pub const IDENTITY: Motion = Motion { translate: PointEpx::ZERO, scale: [1.0, 1.0], rotate: 0.0, rotate_x: 0.0, rotate_y: 0.0, opacity: 1.0, color_a: 1.0, reveal: [1.0, 1.0] };
 
     pub fn get(&self, c: Channel) -> f32 {
         match c {
@@ -383,7 +409,8 @@ impl Motion {
             Channel::ScaleX => self.scale[0],
             Channel::ScaleY => self.scale[1],
             Channel::Rotate => self.rotate,
-            Channel::Swing => self.swing,
+            Channel::Swing | Channel::RotateY => self.rotate_y,
+            Channel::RotateX => self.rotate_x,
             Channel::Opacity => self.opacity,
             Channel::ColorA => self.color_a,
             Channel::RevealX => self.reveal[0],
@@ -398,7 +425,8 @@ impl Motion {
             Channel::ScaleX => self.scale[0] = v,
             Channel::ScaleY => self.scale[1] = v,
             Channel::Rotate => self.rotate = v,
-            Channel::Swing => self.swing = v,
+            Channel::Swing | Channel::RotateY => self.rotate_y = v,
+            Channel::RotateX => self.rotate_x = v,
             Channel::Opacity => self.opacity = v,
             Channel::ColorA => self.color_a = v,
             Channel::RevealX => self.reveal[0] = v,

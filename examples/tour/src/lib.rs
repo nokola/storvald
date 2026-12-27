@@ -739,6 +739,63 @@ pub mod downloads {
     }
 }
 
+/// Recipe "How do I turn a page in and out, as on Windows Phone?": the
+/// six effects of `ui/turnstile.gogo` (`ui/transitions_page.gogo`), and
+/// the page a pick opens (`ui/turned_page.gogo`).
+pub mod transitions {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::{transitions_page, turned_page};
+
+    /// The list of effects.
+    pub struct TransitionsPage;
+
+    impl Page<AppState> for TransitionsPage {
+        const PAGE: &'static BuiltPage = &transitions_page::PAGE;
+        type Handler = transitions_page::Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+            use transitions_page::{Handler, PageTransition as Leaves};
+            use turned_page::PageTransition as Comes;
+            let (leaves, comes, name): (Leaves, Comes, &'static str) = match event.handler {
+                Handler::Turnstile => (Leaves::Turnstile, Comes::Turnstile, "turnstile"),
+                Handler::Feather => (Leaves::Feather, Comes::Feather, "feather"),
+                Handler::Ripple => (Leaves::Ripple, Comes::Ripple, "ripple"),
+                Handler::Swivel => (Leaves::Swivel, Comes::Swivel, "swivel"),
+                Handler::Tiles => (Leaves::Tiles, Comes::Tiles, "tiles"),
+                Handler::Flap => (Leaves::Flap, Comes::Flap, "flap"),
+            };
+            // This page leaves the way the next one comes, and comes
+            // back that way.
+            host.ui.set_page_transition(leaves);
+            host.nav.go(TurnedPage { transition: comes, name });
+        }
+    }
+
+    /// What a pick opens: it comes and goes by the transition picked.
+    pub struct TurnedPage {
+        transition: turned_page::PageTransition,
+        pub name: &'static str,
+    }
+
+    impl Page<AppState> for TurnedPage {
+        const PAGE: &'static BuiltPage = &turned_page::PAGE;
+        type Handler = turned_page::Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_page_transition(self.transition);
+            host.ui.set_text(turned_page::NAMES.title, self.name);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+            match event.handler {
+                turned_page::Handler::GoBack => host.nav.back(),
+            }
+        }
+    }
+}
+
 /// Recipe "How do I let people zoom a list or a text with Ctrl and the
 /// wheel?": a list of files (`ui/zoom_page.gogo`).
 pub mod zoom {
@@ -3072,6 +3129,54 @@ mod tests {
         assert!(program.page::<Question>().is_some(), "over the whole window");
         assert!(program.back());
         assert_eq!(shown_details(&program), Some("Ideas".to_string()));
+    }
+
+    /// A pick on the transitions page turns that page's items away, then
+    /// the next page's items in, by the block the pick names. Back turns
+    /// both back.
+    ///
+    /// Red when a page's code cannot name the block it comes and goes by,
+    /// or the page that opens shows before the other one is gone.
+    #[test]
+    fn a_picked_transition_turns_both_pages() {
+        use crate::transitions::{TransitionsPage, TurnedPage};
+        const PICKS: crate::ui::transitions_page::Names = crate::ui::transitions_page::NAMES;
+        /// How many boxes of the live page `P` are drawn turned in 3D.
+        fn turned_boxes<P: 'static>(program: &mut Program<AppState>) -> usize {
+            let mut count: usize = 0;
+            program.with_page::<P>(|_, host| count = host.ui.draws.iter().filter(|draw| matches!(draw, turbodot::gogo::Draw::TurnPush { .. })).count());
+            count
+        }
+        /// Frames until no page is on its way: a turn of many items takes
+        /// longer than a slide.
+        fn let_the_turn_end(program: &mut Program<AppState>) {
+            for _ in 0..200 {
+                frame(program, 0.016);
+                if !program.is_page_arriving_or_leaving() {
+                    return;
+                }
+            }
+            panic!("a page is still on its way after three seconds");
+        }
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), TransitionsPage).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        let_the_turn_end(&mut program);
+        assert_eq!(turned_boxes::<TransitionsPage>(&mut program), 0, "flat at rest");
+
+        program.tap(PICKS.tiles, 1.0);
+        frame(&mut program, 0.1);
+        assert!(program.is_drawn::<TransitionsPage>() && !program.is_drawn::<TurnedPage>(), "the list goes first: the page that opens waits for it");
+        assert!(turned_boxes::<TransitionsPage>(&mut program) > 0, "its items turn away");
+        let_the_turn_end(&mut program);
+        assert_eq!(program.page::<TurnedPage>().map(|page| page.name), Some("tiles"), "the page is the one the pick names");
+        assert_eq!(turned_boxes::<TurnedPage>(&mut program), 0, "in place, flat");
+
+        assert!(program.back());
+        frame(&mut program, 0.1);
+        assert!(turned_boxes::<TurnedPage>(&mut program) > 0 && !program.is_drawn::<TransitionsPage>(), "the opened page turns away first");
+        let_the_turn_end(&mut program);
+        assert!(program.page::<TransitionsPage>().is_some());
+        assert_eq!(turned_boxes::<TransitionsPage>(&mut program), 0, "the list is back, flat");
     }
 
     /// A page under one opened in its box hears `covered` as it opens, gets no

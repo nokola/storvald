@@ -381,6 +381,7 @@ words! {
     "order" => "Which item starts first.",
     "stagger_by" => "How many seconds each item starts after the one before it.",
     "stagger_max_total" => "The longest the last item waits, in seconds, however many items.",
+    "pivot_page" => "The point of the page its items turn about: `0x0.5` is the left edge.",
     "duration_each" => "How many seconds each step takes that says no `duration`.",
     "wait_for_completion" => "`true`: the other page comes in once this one is gone.",
     "anim" => "An anim that plays with the change.",

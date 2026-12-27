@@ -1,0 +1,17 @@
+// Six ways a page comes and goes, as on Windows Phone (`turnstile.gogo`).
+// A press picks one: this page leaves by it, and the next page comes in
+// by it.
+uses "look.gogo"
+uses "turnstile.gogo"
+
+View transitionsRoot background=$back, padding=16, page_transition=feather {
+    Column spacing=10, width=fill {
+        Label title page_item=true, text="How the next page comes", font_size=20, font_color=$ink
+        Button turnstile .Plain page_item=true, text="turnstile: the whole page, on its left edge"
+        Button feather .Plain page_item=true, text="feather: one item after another"
+        Button ripple .Plain page_item=true, text="ripple: from where you press"
+        Button swivel .Plain page_item=true, text="swivel: each item flips over"
+        Button tiles .Plain page_item=true, text="tiles: each item turns, from corner to corner"
+        Button flap .Plain page_item=true, text="flap: hinged on the top edge"
+    }
+}

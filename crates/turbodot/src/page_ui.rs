@@ -72,6 +72,18 @@ impl PageUi {
         self.page.find(name).unwrap_or_else(|| panic!("the page has no node named `{name}`"))
     }
 
+    /// Picks the `page_transition` block the page comes and goes by from
+    /// now on, in place of the one its file names:
+    /// `page_module::PageTransition::Feather`.
+    ///
+    /// Needed by code that knows more than the file: a page that opens
+    /// one way from a list and another way from a notification. Call it
+    /// in `loaded` for how the page comes in, and before `nav.go` on the
+    /// page that opens another for how that page goes.
+    pub fn set_page_transition<T: gogo_ui::PageTransitionName>(&mut self, transition: T) {
+        self.runtime.set_page_transition(transition);
+    }
+
     /// Writes text `node` shows. Same text written again changes nothing.
     pub fn set_text(&mut self, node: NodeId, text: &str) {
         self.runtime.set_text(&mut self.page, node, text);

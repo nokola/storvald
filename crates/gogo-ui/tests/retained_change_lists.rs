@@ -258,10 +258,10 @@ fn a_motion_that_lands_after_the_resolve_is_drawn() {
     let mut rects: Vec<RectEpx> = host.rt.layout_retained(&host.page, VIEWPORT, &FixedAdvance).to_vec();
     host.rt.glide_in_place(&mut rects);
     host.rt.compose_motion();
-    assert!(host.rt.resolved().motion[press.index()].swing > 0.0, "the pulse swings the button");
+    assert!(host.rt.resolved().motion[press.index()].rotate_y > 0.0, "the pulse swings the button");
     let mut draws: Vec<Draw> = std::mem::take(&mut host.draws);
     host.rt.draw_retained(&host.page, &rects, &mut draws);
-    let swings = |list: &[Draw]| list.iter().filter(|d| matches!(d, Draw::SwingPush { .. })).count();
+    let swings = |list: &[Draw]| list.iter().filter(|d| matches!(d, Draw::TurnPush { .. })).count();
     assert_eq!(swings(&draws), 1, "the kept draw list shows the swing");
 }
 

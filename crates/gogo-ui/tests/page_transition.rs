@@ -379,3 +379,98 @@ fn a_host_ends_the_playing_slots_at_once() {
     assert_eq!(fx.rt.motion[p].translate.y.0, y_before, "no time passed for the page's own anim");
     assert!(fx.rt.is_playing_id(other));
 }
+
+/// One turn of a page's draw list: angle about the vertical line, hinge,
+/// camera, its distance, and whether clips turn.
+type Turn = (f32, (Epx, Epx), (Epx, Epx), Epx, bool);
+
+/// The turns in a page's draw list, in the list's order.
+fn turns(draws: &[Draw]) -> Vec<Turn> {
+    draws.iter().filter_map(|d| if let Draw::TurnPush { rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned, .. } = d { Some((*rotate_y, (*hinge_x, *hinge_y), (*eye_x, *eye_y), *focal, *is_clip_turned)) } else { None }).collect()
+}
+
+/// The items of a page turn under one camera, in front of the page's
+/// center, about the block's `pivot_page` point of the page. What cuts
+/// an item at rest turns with it.
+///
+/// Red when each item gets a camera of its own (a column of rows would
+/// look like separate doors), or the hinge is the item's own pivot.
+#[test]
+fn items_turn_about_the_pages_point_under_the_pages_camera() {
+    let src = "page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.1 {
+            forward_enter { each page_item { rotate.y from=-48, to=0, duration=0.2, easing=linear } }
+            forward_exit { each page_item { rotate.y to=80, duration=0.2, easing=linear } }
+            back_exit { }\n back_enter { }
+        }
+        View v page_transition=feather { Column c halign=right, width=100 {
+            Panel a page_item=true, width=100, height=50
+            Panel b page_item=true, width=100, height=50
+        } }";
+    let mut fx = Fx::new(src);
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.1);
+    let found = turns(&fx.draws);
+    assert_eq!(found.len(), 1, "the second item waits its turn: {found:?}");
+    let (angle, hinge, eye, focal, is_clip_turned) = found[0];
+    assert!(near(angle, 40.0), "{angle}");
+    assert_eq!(hinge, (Epx(0.0), Epx(400.0)), "the middle of the page's left edge, not the item's");
+    assert_eq!(eye, (Epx(200.0), Epx(400.0)), "the page's center");
+    assert!((focal - gogo_ui::draw::swing_focal(Epx(800.0))).abs() < Epx(1e-3) && is_clip_turned, "{focal:?}");
+    fx.tick(0.1);
+    let found = turns(&fx.draws);
+    assert_eq!(found.len(), 2);
+    assert_eq!((found[0].2, found[1].2), ((Epx(200.0), Epx(400.0)), (Epx(200.0), Epx(400.0))), "one camera for both");
+}
+
+/// A block with no `pivot_page` turns each item about its own pivot,
+/// still under the page's camera. A slot played before the page's first
+/// layout does the same from its first frame.
+///
+/// Red when the first frame of an opened page is drawn by a camera for
+/// each item: the items would jump as the second frame comes.
+#[test]
+fn items_with_no_page_point_turn_about_their_own_pivot_from_the_first_frame() {
+    let src = "page_transition tiles {
+            forward_enter { each page_item { rotate.x from=90, to=0, duration=0.2, easing=linear } }
+            forward_exit { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=tiles { Panel a page_item=true, width=100, height=50, halign=left, valign=top }";
+    let mut fx = Fx::new(src);
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    fx.frame();
+    let first: Vec<Draw> = fx.draws.iter().filter(|d| matches!(d, Draw::TurnPush { .. })).copied().collect();
+    let [Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, is_clip_turned, .. }] = first[..] else { panic!("{first:?}") };
+    assert!(near(rotate_x, 90.0) && rotate_y == 0.0, "{rotate_x} {rotate_y}");
+    assert_eq!((hinge_x, hinge_y), (Epx(50.0), Epx(25.0)), "the item's own center");
+    assert_eq!((eye_x, eye_y), (Epx(200.0), Epx(400.0)), "the page's camera, in the first frame too");
+    assert!(is_clip_turned);
+    fx.tick(0.3);
+    assert!(turns(&fx.draws).is_empty(), "flat once it is in place");
+}
+
+/// A bare step turns the whole page about the block's point, and a
+/// turn outside a `page_transition` keeps a camera of its own.
+#[test]
+fn a_bare_step_turns_the_whole_page() {
+    let src = "page_transition turnstile pivot_page=0x0.5 {
+            forward_enter { rotate.y from=-48, to=0, duration=0.2, easing=linear }
+            forward_exit { }\n back_exit { }\n back_enter { }
+        }
+        anim nod { a.rotate.y from=0, to=30, duration=0.2, easing=linear }
+        View v page_transition=turnstile { Panel a width=100, height=50, halign=left, valign=top }";
+    let mut fx = Fx::new(src);
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.1);
+    let found = turns(&fx.draws);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(near(found[0].0, -24.0) && found[0].1 == (Epx(0.0), Epx(400.0)) && found[0].4, "{found:?}");
+    fx.tick(0.2);
+    let nod = fx.page.intern_lookup("nod");
+    fx.rt.play_id(&fx.page, nod, gogo_ui::Finish::Nothing);
+    fx.tick(0.1);
+    let found = turns(&fx.draws);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(near(found[0].0, 15.0) && found[0].2 == (Epx(50.0), Epx(25.0)) && !found[0].4, "the box's own camera, and its clips stay straight: {found:?}");
+}

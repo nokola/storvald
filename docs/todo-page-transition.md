@@ -49,8 +49,8 @@ sub-line.
 | PT4 | What moves: a bare step moves the whole page, `each page_item { }` the marked items | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT5 | The build refuses a `page_item` inside another | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT6 | `on:uncover` is retired; a root's `on:show` and `on:hide` no longer play when a page opens or closes | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` and `stagger_max=` is now `stagger_max_total=` (2026-12-25) |
+| PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24; six effects built 2026-12-26 (`examples/tour/ui/turnstile.gogo`) |
+| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:lightgreen'>DONE</span> 2026-12-26; agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` and `stagger_max=` is now `stagger_max_total=` (2026-12-25) |
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
@@ -67,11 +67,18 @@ sub-line.
 | PT22 | `Hook`, `Runtime::play_hook` and `is_hook_playing` stay in gogo though TurboDot no longer calls them | <span style='color:red'>TODO</span> keep or remove: the user's call |
 | PT23 | The card `docs/cards/event/uncover.md` is one line that points to `back_enter`: Claude may not run `git rm` | <span style='color:red'>TODO</span> the user deletes the file |
 | PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:red'>TODO</span> |
+| PT25 | A cached page opened again while it slides out is taken back as it is: no `left`, no new page | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
+| PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed |
+| PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:red'>TODO</span> the user's call |
+| PT28 | `rotate.x` and `rotate.y` are words of an anim only: no box stands turned at rest | <span style='color:orange'>LATER</span> |
+| PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
 
 ## Built so far (2026-12-26)
 
-Not pushed and not pinned in FanRust yet. Checked by
-`python scripts/test-all.py` on a PC; no phone run yet.
+Checked by `python scripts/test-all.py` on a PC. FanRust pins the block and
+its slots (`525c69a`, FanRust D357): on a phone a slide costs what it did.
+The turn words and the effects (PT8, PT7) are not pinned there yet, and no
+turn was seen on a phone.
 
 | id | Built | The check that goes red without it |
 |---|---|---|
@@ -79,11 +86,12 @@ Not pushed and not pinned in FanRust yet. Checked by
 | PT3 | `wait_for_completion=true`, in gogo and in TurboDot's page stack | `a_page_waits_for_the_exit_of_the_other` (`examples/notes`) |
 | PT4, PT5 | bare steps move the page, `each page_item` the marked boxes on screen; a mark inside a mark does not build | `each_page_item_moves_the_marked_boxes_in_view`, `the_rows_of_a_repeat_are_items` |
 | PT6 | `on:uncover=` is refused with a line that names `back_enter`; TurboDot plays the slots | `on_uncover_names_the_slot_that_took_its_place`, `a_page_comes_and_goes_as_its_file_says` |
-| PT8 | PENDING - `rotate.x`, `rotate.y`, `pivot_page=` and the end of `swing`. Built: `order=`, `stagger_max_total=` | `order_from_tap_starts_nearest_to_the_press`, `stagger_max_total_holds_the_last_items_start` |
+| PT8 | `rotate.x`, `rotate.y`, `pivot_page=`, one camera for a page's items, a cut that turns with its item, `order=`, `stagger_max_total=`; `swing` in an anim is refused with a line that names `rotate.y` | `items_turn_about_the_pages_point_under_the_pages_camera`, `what_cuts_a_pages_item_turns_with_it` (GPU), `a_box_turned_about_the_horizontal_line_shrinks_at_its_far_side` (GPU), `swing_names_rotate_y_as_what_to_write` |
 | PT9 | `enum PageTransition` in each page module that sees a block | the examples build with it |
 | PT13 | PENDING - the flight. Built: the words are read (`page_shared_as=`, `each page_shared_item { fly }`) and do nothing | - |
 | PT14 | the VS Code grammar and Storvald's editor color the words | `a_page_transitions_words_are_keywords_and_a_nodes_are_properties` |
-| PT7, PT10, PT11 | PENDING - not started | - |
+| PT7 | six effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `ripple`, `swivel`, `tiles`, `flap`), and the tour's "Transitions" page that shows them. PENDING - `zipper` and `domino` (PT27) | `a_picked_transition_turns_both_pages` (`examples/tour`) |
+| PT10, PT11 | PENDING - not started | - |
 
 ## What exists today
 
@@ -302,7 +310,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   | after PT12 | `blinds`, `louvers` |
   | not planned | `burst`, `revolve` |
 
-- <span style='color:red'>TODO</span> **PT8: the motion words.** PROPOSED
+- <span style='color:lightgreen'>DONE</span> **PT8: the motion words.** PROPOSED
   (Claude); the user saw them in the sketches and did not rule on them.
   - `rotate.x` and `rotate.y`: a turn about a horizontal and a vertical
     line. `swing` becomes `rotate.y` with `pivot=0x0.5`; `tap_pulse=true`
@@ -342,6 +350,13 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `stagger_max_total=`, `stagger_within=`, `stagger_total_max=`.
   - DECIDED 2026-12-25 (the user): "keep stagger_max_total". The word is
     `stagger_max_total=`.
+  - SHIPPED (2026-12-26): `rotate.x` and `rotate.y` in any anim and in a
+    slot, `pivot_page=`, one camera in front of the page's center for the
+    lanes of a slot, a cut that turns with its item (`Draw::TurnPush`,
+    `is_clip_turned`). `swing` in an anim is refused (G0063) with a line
+    that names `rotate.y` and `pivot=0x0.5`; `tap_pulse` keeps its look.
+    Seen on a PC as pictures of the tour's "Transitions" page; not seen
+    on a phone. Still owed: PT28, PT29.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT9: `enum
   PageTransition`.**
@@ -668,6 +683,46 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   editor.** `written.rs` knows an anim's name, a style's, an
   arrangement's. A `page_transition`'s name is not there yet, so a click
   on `page_transition=slide` does not go to the block.
+
+- <span style='color:lightgreen'>DONE</span> **PT25: a cached page opened
+  again while it leaves.** PT15 said a new navigation ends the transition
+  that plays. For a cached page that the new open shows again
+  (`live_page_for`), ending it meant `left`, a question whether it stays
+  cached, and a page taken out of the cache a moment later. Now that one
+  page stays on its way and the open takes it over (`leaving_page_for`,
+  `end_ways_now(keep)`). USER SEES: Settings closed and opened again
+  within 0.2 s comes in from the right again; its code hears no `left`.
+  Check: `a_cached_page_opened_again_while_it_leaves_never_left`.
+- <span style='color:orange'>LATER</span> **PT26: the speed job.** GitHub's
+  `counts` job compares instruction counts with the commit before
+  (`perf-data`, `functions/`). At `525c69a` against `f5a862f`: up
+  `still_frame` 2383 to 2412 (+1.2 %: `Program::end_ways` was called each
+  frame; it now returns at once with no page on its way),
+  `open_code_page` +0.96 % and `color_code` +0.22 % (`Syntax::words`: the
+  keyword list is 8 words longer and a word is looked up in it one by
+  one), `dock_drag_step` +0.94 % (`LookCopy::diff`, not looked into),
+  `mouse_move` +0.31 % (`Page::prop_by_id`, not looked into). Down:
+  `open_controls_page` -24 %, `dock_drop` -6.3 %, `slide_frame` -4.3 %,
+  `leave_and_come_back` -2.9 %, `compile_controls_page` -1.9 %. The job
+  was red before this change too (`e19992e`, `f5a862f`). USER SEES:
+  nothing measured on a phone moved (FanRust D357).
+- <span style='color:red'>TODO</span> **PT27: `zipper` and `domino`.** The
+  demo's `zipper` hinges every other item on the page's right edge, and
+  `domino` hinges each item on its own bottom edge. A block has one
+  `pivot_page=` and no word for "every other item" or for an item's own
+  hinge (a box's `pivot=` is the box's, not the effect's). PROPOSED:
+  `pivot_item=0.5x1` on the block for `domino`; for `zipper` the user's
+  call whether it is worth a word.
+- <span style='color:orange'>LATER</span> **PT28: a box turned at rest.**
+  `rotate.x` and `rotate.y` are lanes of an anim, as `swing` was. A
+  `Panel card rotate.y=20` does not build. They become properties when a
+  page needs a tilted card.
+- <span style='color:orange'>LATER</span> **PT29: the speed of a turn.**
+  Not measured on a phone yet. Two known costs: the `turned_clip` shader
+  is compiled in the first frame that turns a cut (`has_turned_clip`), and
+  a page whose root turns (`turnstile`) is not moved as a finished picture
+  (`PagePose` has no turn): its draw list is walked each frame. FanRust
+  uses neither today.
 
 ## From the demo
 

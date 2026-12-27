@@ -350,15 +350,15 @@ impl Input { pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>
   like a door about its left edge — out to 25° in 0.05 s (quad out), back
   flat in 0.12 s (back out 0.5; the shipped `Fx.TapPulse` timings on an
   angle instead of a uniform scale). Drawn in 3D (user call 2026-09-06:
-  WP7's turnstile has perspective): the angle is the node's `swing`
-  motion channel, the draw walk wraps the node in a `SwingPush` and the
+  WP7's turnstile has perspective): the angle is the node's turn
+  about a vertical line, the draw walk wraps the node in a `TurnPush` and the
   renderer projects it like Silverlight's PlaneProjection — a camera on
   the box's center, 57° field of view, as far in front as makes the box
   fill it flat (`swing_focal`), so the far side of the door shrinks
   toward the middle the same way on a tile and on a page. A swing is a
   transform only while it runs (the D10 disarm law), a tap mid-swing
   restarts it. Built into `Runtime::tap_pulse` — no host code, every
-  host gets it; an anim can drive the same lane (`x.swing from=0 to=90`).
+  host gets it. An anim turns a node with `rotate.y` (see below).
 - `Handler` is a per-page `enum` emitted by `build.rs` from the file's
   `on:` values and the auto-wiring convention (`Button save` → `Save`).
   The app turns an event's handler name into one (`Handler::from_name`)
@@ -1336,12 +1336,19 @@ emulator-verified):
   painting's scale (D22). `text_fit=none` (the default) draws text as
   text; `text_flip=` without the stretch changes nothing; the words are a
   Label's alone (a Button's text stays text) and closed sets (G0057).
-- **The `swing` motion channel** (`Motion::swing`, an anim's
-  `box.swing from=0, to=90` lane): degrees the node turns about its LEFT
-  edge in 3D. The draw walk wraps a swinging node in a `SwingPush`
-  (hinge x, the camera on the box's center, `swing_focal(height)`), the
-  renderer projects it like Silverlight's PlaneProjection. `tap_pulse`
-  rides this lane (D23); hits read the door's projected span.
+- **The 3D turn** (decided 2026-12-24; `swing`, the lane of
+  2026-09-06, is gone). An anim's `rotate.y` turns a node about the
+  vertical line through its `pivot=`, `rotate.x` about the horizontal
+  one (`Motion::rotate_y`, `rotate_x`). The draw walk wraps a turned
+  node in a `TurnPush` (the angles, the hinge, the camera's point and
+  its distance), and the renderer projects it like Silverlight's
+  PlaneProjection. The camera is in front of the node's center. In a
+  `page_transition` it is in front of the page's center, one for every
+  item, the hinge is the block's `pivot_page=` point of the page when it
+  has one, and what cuts an item at rest turns with it. `tap_pulse`
+  turns its node about the left edge (D23). A press lands on a node
+  turned about the vertical line where its door is drawn; `rotate.x`
+  and a page's transition are not read for a press.
 - **A font key may end in a style suffix** (`gogo_ui::font_style`:
   `"Angelina#bold"`, `#italic`, `#bold-italic`) — bold and italic
   through the one `font=` word; the text engine reads the suffix.

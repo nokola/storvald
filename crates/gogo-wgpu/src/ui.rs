@@ -11,8 +11,8 @@
 //! textures the host uploads by `ImageKey` (`write_image_texture_only`).
 //! A gradient is ONE quad whose stops sit in a row of the gradient tables
 //! (`GradientTable`); a `RotatePush` turns every quad until its pop about
-//! the given center, a `SwingPush` turns them in 3D about a vertical
-//! hinge under a perspective camera (the WP7 turnstile), and a
+//! the given center, a `TurnPush` turns them in 3D about a hinge
+//! under a perspective camera (the WP7 turnstile), and a
 //! `TextStretch` maps one glyph's ink box onto its rect.
 
 use crate::textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
@@ -97,10 +97,12 @@ struct Quad {
     /// Arc-wedge mask: center x, y (device px), from (radians),
     /// span (radians). span < 0 = none; span 0 hides the quad whole.
     wedge: [f32; 4],
-    /// The 3D swing: sin, cos of the angle, the hinge x (device px), the
-    /// camera distance (device px; 0 = none).
-    swing: [f32; 4],
-    /// The swing's camera: on x, y (device px) — the swung node's center.
+    /// The 3D turn about the vertical line: sin, cos of its angle, and
+    /// the hinge's x and y (device px).
+    turn: [f32; 4],
+    /// The turn's camera: on x, y (device px), its distance (device px;
+    /// 0 = no turn), and the angle of the turn about the horizontal
+    /// line (radians).
     eye: [f32; 4],
 }
 
@@ -111,12 +113,12 @@ struct Quad {
 /// third in the two numbers of `params` this kind has no other use for.
 fn mark_quad(rect: [f32; 4], mark: Mark, color: [f32; 4], thickness: f32) -> Quad {
     let [a, b, c]: [[f32; 2]; 3] = mark.points();
-    Quad { rect, color, border_color: [0.0; 4], params: [thickness, c[0], KIND_MARK, c[1]], uv: [a[0], a[1], b[0], b[1]], rot: NO_ROT, wedge: NO_WEDGE, swing: NO_SWING, eye: NO_EYE }
+    Quad { rect, color, border_color: [0.0; 4], params: [thickness, c[0], KIND_MARK, c[1]], uv: [a[0], a[1], b[0], b[1]], rot: NO_ROT, wedge: NO_WEDGE, turn: NO_TURN, eye: NO_EYE }
 }
 
 const NO_ROT: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
 const NO_WEDGE: [f32; 4] = [0.0, 0.0, 0.0, -1.0];
-const NO_SWING: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
+const NO_TURN: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
 const NO_EYE: [f32; 4] = [0.0; 4];
 
 /// The fourth number of a quad's mask (`Quad::wedge`) at and under which
@@ -461,7 +463,7 @@ pub struct UiRenderer {
     clips: Vec<[u32; 4]>,
     rots: Vec<[f32; 4]>,
     wedges: Vec<[f32; 4]>,
-    swings: Vec<([f32; 4], [f32; 4])>,
+    turns: Vec<([f32; 4], [f32; 4], bool)>,
     glyphs: Vec<gogo_text::GlyphQuad>,
     /// One rich label's underlines and backgrounds.
     run_rects: Vec<RunRect>,
@@ -639,7 +641,7 @@ impl UiRenderer {
             clips: Vec::new(),
             rots: Vec::new(),
             wedges: Vec::new(),
-            swings: Vec::new(),
+            turns: Vec::new(),
             glyphs: Vec::new(),
             run_rects: Vec::new(),
             cut_text: String::new(),
@@ -1430,7 +1432,7 @@ impl UiRenderer {
         let mut clips: Vec<[u32; 4]> = std::mem::take(&mut self.clips);
         let mut rots: Vec<[f32; 4]> = std::mem::take(&mut self.rots);
         let mut wedges: Vec<[f32; 4]> = std::mem::take(&mut self.wedges);
-        let mut swings: Vec<([f32; 4], [f32; 4])> = std::mem::take(&mut self.swings);
+        let mut turns: Vec<([f32; 4], [f32; 4], bool)> = std::mem::take(&mut self.turns);
         let mut turned: Vec<Option<TurnedClip>> = std::mem::take(&mut self.turned_clips);
         turned.clear();
         // The mask of the innermost clip inside a turned box, for a
@@ -1444,10 +1446,12 @@ impl UiRenderer {
         clips.clear();
         rots.clear();
         wedges.clear();
-        swings.clear();
+        turns.clear();
         let mut rot: [f32; 4] = NO_ROT;
         let mut wedge: [f32; 4] = NO_WEDGE;
-        let mut swing: [f32; 4] = NO_SWING;
+        let mut turn: [f32; 4] = NO_TURN;
+        // How many turns in force turn the clips with them.
+        let mut turned_clip_depth: u32 = 0;
         let mut eye: [f32; 4] = NO_EYE;
         let mut batch_first = 0u32;
         let mut current: Option<[u32; 4]> = None;
@@ -1486,25 +1490,25 @@ impl UiRenderer {
                     }
                 }
                 Draw::Quad { rect, color, corner, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), stroke(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), stroke(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, stroke(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, stroke(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, turn, eye });
                 }
                 Draw::Line { rect, color, side } => {
-                    self.push_quad(current, Quad { rect: line_px_box(rect, *side, px_per_epx.0), color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: line_px_box(rect, *side, px_per_epx.0), color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
                 Draw::Arc { rect, color, from, sweep, thickness, dash } => {
                     // uv: the dash mask (offset, dash, period) in radians —
                     // period 0 = solid. One quad per dash/gap pair.
                     let (offset, dash_len, period) = dash;
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), from.to_radians(), KIND_ARC, sweep.to_radians()], uv: [offset.to_radians(), dash_len.to_radians(), period.to_radians(), 0.0], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), from.to_radians(), KIND_ARC, sweep.to_radians()], uv: [offset.to_radians(), dash_len.to_radians(), period.to_radians(), 0.0], rot, wedge, turn, eye });
                 }
                 Draw::Circle { rect, color, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
                 Draw::Mark { rect, mark, color, thickness } => {
-                    self.push_quad(current, Quad { rot, wedge, swing, eye, ..mark_quad(px_box(rect), *mark, color.to_f32(), to_px(*thickness)) });
+                    self.push_quad(current, Quad { rot, wedge, turn, eye, ..mark_quad(px_box(rect), *mark, color.to_f32(), to_px(*thickness)) });
                 }
                 Draw::Gradient { rect, kind, angle, corner, period, stops } => {
                     let count: usize = *stops as usize;
@@ -1525,13 +1529,13 @@ impl UiRenderer {
                     // slot count, then the tiling period (start, length in
                     // run units; 0 length = no tiling).
                     let r = px_box(rect);
-                    if self.cull && Self::quad_is_outside(&r, &rot, &swing, current, screen) {
+                    if self.cull && Self::quad_is_outside(&r, &rot, &eye, current, screen) {
                         self.culled += 1;
                         continue;
                     }
                     let n_slots: u32 = GradientTable::slots_for(r[2].max(r[3]), *period);
                     let row: u32 = self.gradients.row_for(device, list, n_slots, *kind, *period);
-                    self.push_quad(current, Quad { rect: r, color: [0.0; 4], border_color: [0.0; 4], params: [to_px(*corner), 0.0, k, (angle - 90.0).to_radians()], uv: [row as f32, n_slots as f32, period.0, period.1], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: r, color: [0.0; 4], border_color: [0.0; 4], params: [to_px(*corner), 0.0, k, (angle - 90.0).to_radians()], uv: [row as f32, n_slots as f32, period.0, period.1], rot, wedge, turn, eye });
                 }
                 // A stop without its Gradient ahead of it (never emitted
                 // by the draw pass; skipped, not drawn).
@@ -1566,7 +1570,7 @@ impl UiRenderer {
                     // show alone: a long text's other lines get no quad
                     // here, and their letters are not drawn.
                     glyphs.clear();
-                    match Self::rows_in_view(self.cull, &rot, &swing, current, screen) {
+                    match Self::rows_in_view(self.cull, &rot, &eye, current, screen) {
                         Some((top, bottom)) => text.shape_visible_into(s, size, max_w, font_key, Px(x), Px(y), box_w, h, Px(top), Px(bottom), &mut glyphs),
                         None => text.shape_into(s, size, max_w, font_key, Px(x), Px(y), box_w, h, &mut glyphs),
                     }
@@ -1575,7 +1579,7 @@ impl UiRenderer {
                     }
                     for g in &glyphs {
                         let glyph_rect: [f32; 4] = [g.x.0, g.y.0, g.w.0, g.h.0];
-                        if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &swing, current, screen) {
+                        if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &eye, current, screen) {
                             self.culled += 1;
                             continue;
                         }
@@ -1585,7 +1589,7 @@ impl UiRenderer {
                             current_tex = tex;
                             current_pixel = false;
                         }
-                        self.quads.push(Quad { rect: glyph_rect, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: g.uv, rot, wedge, swing, eye });
+                        self.quads.push(Quad { rect: glyph_rect, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: g.uv, rot, wedge, turn, eye });
                     }
                 }
                 Draw::RichText { rect, rich, font_size, scale, color, halign, valign, wrap, font } => {
@@ -1616,7 +1620,7 @@ impl UiRenderer {
                             let format = rich.format(run_rect.format);
                             let fill = if kind == RunRectKind::Background { format.background_in(*color) } else { Some(format.color_in(*color)) };
                             let Some(fill) = fill else { continue };
-                            self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                            self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                         }
                     }
                     // A picture in a line (Markdown's `![words](address)`):
@@ -1631,7 +1635,7 @@ impl UiRenderer {
                                 continue;
                             };
                             let picture_rect: [f32; 4] = [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0];
-                            if self.cull && Self::quad_is_outside(&picture_rect, &rot, &swing, current, screen) {
+                            if self.cull && Self::quad_is_outside(&picture_rect, &rot, &eye, current, screen) {
                                 self.culled += 1;
                                 continue;
                             }
@@ -1642,7 +1646,7 @@ impl UiRenderer {
                             }
                             // As an emoji's: the text color's alpha, so
                             // the picture fades with its words.
-                            self.quads.push(Quad { rect: picture_rect, color: [1.0, 1.0, 1.0, color.to_f32()[3]], border_color: [0.0; 4], params: [to_px(line_box.corner) * *scale, 0.0, KIND_IMAGE, 0.0], uv: [0.0, 0.0, 1.0, 1.0], rot, wedge, swing, eye });
+                            self.quads.push(Quad { rect: picture_rect, color: [1.0, 1.0, 1.0, color.to_f32()[3]], border_color: [0.0; 4], params: [to_px(line_box.corner) * *scale, 0.0, KIND_IMAGE, 0.0], uv: [0.0, 0.0, 1.0, 1.0], rot, wedge, turn, eye });
                         }
                     }
                     // A task's box in a line (Markdown's `- [ ]`): a square's
@@ -1659,16 +1663,16 @@ impl UiRenderer {
                             let ink: [f32; 4] = rich.format(rich.format_at(line_box.at as usize)).color_in(*color).to_f32();
                             let box_rect: [f32; 4] = [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0];
                             let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
-                            self.push_quad(current, Quad { rect: box_rect, color: [0.0; 4], border_color: ink, params: [to_px(line_box.corner) * *scale, line, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                            self.push_quad(current, Quad { rect: box_rect, color: [0.0; 4], border_color: ink, params: [to_px(line_box.corner) * *scale, line, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                             if mark == TaskMark::Done {
-                                self.push_quad(current, Quad { rot, wedge, swing, eye, ..mark_quad(box_rect, Mark::Check, ink, (run_rect.w.0 * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0)) });
+                                self.push_quad(current, Quad { rot, wedge, turn, eye, ..mark_quad(box_rect, Mark::Check, ink, (run_rect.w.0 * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0)) });
                             }
                         }
                     }
                     // As a plain text's letters, each tinted by its format.
                     for g in &glyphs {
                         let glyph_rect: [f32; 4] = [g.x.0, g.y.0, g.w.0, g.h.0];
-                        if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &swing, current, screen) {
+                        if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &eye, current, screen) {
                             self.culled += 1;
                             continue;
                         }
@@ -1678,18 +1682,18 @@ impl UiRenderer {
                             current_tex = tex;
                             current_pixel = false;
                         }
-                        self.quads.push(Quad { rect: glyph_rect, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: g.uv, rot, wedge, swing, eye });
+                        self.quads.push(Quad { rect: glyph_rect, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: g.uv, rot, wedge, turn, eye });
                     }
                     // Over the letters: each line through them
                     // (`~~words~~`), in its format's color.
                     for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == RunRectKind::Strikethrough) {
                         let fill = rich.format(run_rect.format).color_in(*color);
-                        self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                        self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                     }
                 }
                 Draw::TextStretch { rect, text: text_id, key, color, font, flip } => {
                     let r = px(rect);
-                    if self.cull && Self::quad_is_outside(&r, &rot, &swing, current, screen) {
+                    if self.cull && Self::quad_is_outside(&r, &rot, &eye, current, screen) {
                         self.culled += 1;
                         continue;
                     }
@@ -1705,7 +1709,7 @@ impl UiRenderer {
                         // The ink box IS the quad; a flip swaps the uv ends.
                         let (u0, u1) = if flip.0 { (g.uv[2], g.uv[0]) } else { (g.uv[0], g.uv[2]) };
                         let (v0, v1) = if flip.1 { (g.uv[3], g.uv[1]) } else { (g.uv[1], g.uv[3]) };
-                        self.push_quad(current, Quad { rect: r, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: [u0, v0, u1, v1], rot, wedge, swing, eye });
+                        self.push_quad(current, Quad { rect: r, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: [u0, v0, u1, v1], rot, wedge, turn, eye });
                     }
                 }
                 Draw::Selection { rect, text: text_id, key, font_size, font, lo, hi, is_line, color } => {
@@ -1722,7 +1726,7 @@ impl UiRenderer {
                     let y = r[1] + (r[3] - h) / 2.0;
                     let thin: f32 = to_px(Epx(1.0)).round().max(1.0);
                     let (y, h): (f32, f32) = if *is_line { ((y + h - thin).round(), thin) } else { (y, h) };
-                    self.push_quad(current, Quad { rect: [r[0] + xlo, y, (xhi - xlo).max(0.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: [r[0] + xlo, y, (xhi - xlo).max(0.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
                 Draw::SelHandles { rect, text: text_id, key, font_size, font, lo, hi, color } => {
                     // The grab circles below the selection's ends —
@@ -1739,7 +1743,7 @@ impl UiRenderer {
                     let color = color.to_f32();
                     for x in [r[0] + xlo, r[0] + xhi] {
                         let handle: RectPx = gogo_ui::input::sel_handle_rect_px(Px(r[1] + r[3]), Px(x), gogo_ui::input::SEL_HANDLE_EPX * px_per_epx);
-                        self.push_quad(current, Quad { rect: [handle.x.0, handle.y.0, handle.w.0, handle.h.0], color, border_color: [0.0; 4], params: [0.0, 0.0, KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                        self.push_quad(current, Quad { rect: [handle.x.0, handle.y.0, handle.w.0, handle.h.0], color, border_color: [0.0; 4], params: [0.0, 0.0, KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                     }
                 }
                 Draw::Caret { rect, text: text_id, key, font_size, font, index, color } => {
@@ -1754,7 +1758,7 @@ impl UiRenderer {
                     let h: f32 = size.font_size.0 * 1.2;
                     let x = r[0] + pw;
                     let y = r[1] + (r[3] - h) / 2.0;
-                    self.push_quad(current, Quad { rect: [x, y, to_px(Epx(1.5)).max(1.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: [x, y, to_px(Epx(1.5)).max(1.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
                 Draw::GpuSurface { rect, surface, alpha } => {
                     // The file's line alone says `depth=true`, so the
@@ -1768,7 +1772,7 @@ impl UiRenderer {
                     // A viewport is an upright rectangle, so a turn or a
                     // swing in force would turn everything around the
                     // drawing and not the drawing.
-                    debug_assert!(rot == NO_ROT && swing[3] <= 0.0, "Surface `{}` is `draw=gpu` and is turned (`rotate`, or a swing) by itself or by a node above it: the program's own draw calls run in a viewport, which cannot be turned. Turn what you draw in your own code, or draw into a texture and show it with `draw=picture`", page.str(page.nodes[*surface].name));
+                    debug_assert!(rot == NO_ROT && eye[2] <= 0.0, "Surface `{}` is `draw=gpu` and is turned (`rotate`, `rotate.x`, `rotate.y`, or the turn of a `tap_pulse`) by itself or by a node above it: the program's own draw calls run in a viewport, which cannot be turned. Turn what you draw in your own code, or draw into a texture and show it with `draw=picture`", page.str(page.nodes[*surface].name));
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
                     let r = px_box(rect);
                     let (clip_left, clip_top, clip_right, clip_bottom): (f32, f32, f32, f32) = match current {
@@ -1792,7 +1796,7 @@ impl UiRenderer {
                     // plays has a texture of its own, drawn anew when
                     // its time moves.
                     let r = px_box(rect);
-                    if self.cull && Self::quad_is_outside(&r, &rot, &swing, current, screen) {
+                    if self.cull && Self::quad_is_outside(&r, &rot, &eye, current, screen) {
                         self.culled += 1;
                         continue;
                     }
@@ -1829,7 +1833,7 @@ impl UiRenderer {
                     // A picture with a color of its own drew that color
                     // into its pixels: only the fade is left to apply.
                     let fade: [f32; 4] = if look.current_color.is_some() { [1.0, 1.0, 1.0, tint.to_f32()[3]] } else { tint.to_f32() };
-                    self.push_quad(current, Quad { rect, color: fade, border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect, color: fade, border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, turn, eye });
                 }
                 Draw::Image { rect, image, tint, fit, window, sampling } => {
                     let Some(tex) = self.slot(*image) else {
@@ -1842,7 +1846,7 @@ impl UiRenderer {
                     // texture is a draw call of its own, and the ones
                     // scrolled out were a third of a frame's CPU on a
                     // phone of 2014.
-                    if self.cull && Self::quad_is_outside(&px_box(rect), &rot, &swing, current, screen) {
+                    if self.cull && Self::quad_is_outside(&px_box(rect), &rot, &eye, current, screen) {
                         self.culled += 1;
                         continue;
                     }
@@ -1865,7 +1869,24 @@ impl UiRenderer {
                     let (whole, uv) = fit.place(r, [ww, wh]);
                     let fitted: [f32; 4] = if *fit == Fit::Cover { r } else { whole };
                     let uv = [(wx + uv[0] * ww) / tw, (wy + uv[1] * wh) / th, (wx + uv[2] * ww) / tw, (wy + uv[3] * wh) / th];
-                    self.push_quad(current, Quad { rect: fitted, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: fitted, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, turn, eye });
+                }
+                Draw::ClipPush(rect) if turned_clip_depth > 0 && rot == NO_ROT => {
+                    // Inside a 3D turn that turns its clips: the clip's
+                    // box as laid out goes into the mask slot, which the
+                    // quad's own turn carries along. The scissor stays.
+                    self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                    let mut own = TurnedClip { rect: px_box(rect), rot: NO_ROT };
+                    if let Some(outer) = turned.iter().rev().flatten().next().filter(|outer: &&TurnedClip| outer.rot == NO_ROT) {
+                        own = own.within(outer);
+                    }
+                    turned.push(Some(own));
+                    self.has_turned_clip = true;
+                    clips.push(current.unwrap_or([0, 0, screen.w, screen.h]));
+                    clip_mask = Self::turned_clip_mask(&turned, rot);
+                    if wedges.is_empty() {
+                        wedge = clip_mask;
+                    }
                 }
                 Draw::ClipPush(rect) => {
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
@@ -1942,16 +1963,44 @@ impl UiRenderer {
                         wedge = clip_mask;
                     }
                 }
-                Draw::SwingPush { angle, pivot_x, cx, cy, focal } => {
-                    // A nested swing keeps only the innermost (the page
+                Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned } => {
+                    // A nested turn keeps only the innermost (the page
                     // never nests them today).
-                    let (sin, cos) = angle.to_radians().sin_cos();
-                    swings.push(([sin, cos, to_px(*pivot_x), to_px(*focal)], [to_px(*cx), to_px(*cy), 0.0, 0.0]));
-                    (swing, eye) = *swings.last().unwrap();
+                    let (sin, cos) = rotate_y.to_radians().sin_cos();
+                    turns.push(([sin, cos, to_px(*hinge_x), to_px(*hinge_y)], [to_px(*eye_x), to_px(*eye_y), to_px(*focal), rotate_x.to_radians()], *is_clip_turned));
+                    (turn, eye) = (turns.last().unwrap().0, turns.last().unwrap().1);
+                    if *is_clip_turned {
+                        // What cut the node at rest turns with it: the
+                        // scissor's box goes into each quad's mask slot
+                        // (`TurnedClip`), and the scissor lets the whole
+                        // screen through.
+                        self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                        let outer: Option<TurnedClip> = current.map(|c: [u32; 4]| TurnedClip { rect: [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32], rot: NO_ROT });
+                        self.has_turned_clip |= outer.is_some();
+                        turned.push(outer);
+                        let whole: [u32; 4] = [0, 0, screen.w, screen.h];
+                        clips.push(whole);
+                        current = Some(whole);
+                        turned_clip_depth += 1;
+                        clip_mask = Self::turned_clip_mask(&turned, rot);
+                        if wedges.is_empty() {
+                            wedge = clip_mask;
+                        }
+                    }
                 }
-                Draw::SwingPop => {
-                    swings.pop();
-                    (swing, eye) = swings.last().copied().unwrap_or((NO_SWING, NO_EYE));
+                Draw::TurnPop => {
+                    if turns.pop().is_some_and(|(_, _, is_clip_turned)| is_clip_turned) {
+                        self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                        clips.pop();
+                        turned.pop();
+                        current = clips.last().copied();
+                        turned_clip_depth -= 1;
+                        clip_mask = Self::turned_clip_mask(&turned, rot);
+                        if wedges.is_empty() {
+                            wedge = clip_mask;
+                        }
+                    }
+                    (turn, eye) = turns.last().map_or((NO_TURN, NO_EYE), |kept| (kept.0, kept.1));
                 }
             }
         }
@@ -1976,7 +2025,7 @@ impl UiRenderer {
         self.clips = clips;
         self.rots = rots;
         self.wedges = wedges;
-        self.swings = swings;
+        self.turns = turns;
         self.turned_clips = turned;
         self.glyphs = glyphs;
         self.run_rects = run_rects;
@@ -1995,7 +2044,7 @@ impl UiRenderer {
     /// pushed its quad straight onto the list would be drawn off screen
     /// again.
     fn push_quad(&mut self, clip: Option<[u32; 4]>, q: Quad) {
-        if self.cull && Self::quad_is_outside(&q.rect, &q.rot, &q.swing, clip, self.screen) {
+        if self.cull && Self::quad_is_outside(&q.rect, &q.rot, &q.eye, clip, self.screen) {
             self.culled += 1;
             return;
         }
@@ -2016,8 +2065,8 @@ impl UiRenderer {
     /// A TURNED or SWUNG quad is never outside: its rect is where it was
     /// laid out, not where the vertex stage puts it. A rect with a NaN in
     /// it is never outside either (every comparison with it is false).
-    fn quad_is_outside(rect: &[f32; 4], rot: &[f32; 4], swing: &[f32; 4], clip: Option<[u32; 4]>, screen: WholeSizePx) -> bool {
-        if *rot != NO_ROT || swing[3] > 0.0 {
+    fn quad_is_outside(rect: &[f32; 4], rot: &[f32; 4], eye: &[f32; 4], clip: Option<[u32; 4]>, screen: WholeSizePx) -> bool {
+        if *rot != NO_ROT || eye[2] > 0.0 {
             return false;
         }
         let [x, y, w, h] = match clip {
@@ -2039,8 +2088,8 @@ impl UiRenderer {
     /// Returns `None` when no rows can be told: `cull` is off, or the
     /// quad is turned or swung, so it is not drawn where it was laid
     /// out.
-    fn rows_in_view(cull: bool, rot: &[f32; 4], swing: &[f32; 4], clip: Option<[u32; 4]>, screen: WholeSizePx) -> Option<(f32, f32)> {
-        if !cull || *rot != NO_ROT || swing[3] > 0.0 {
+    fn rows_in_view(cull: bool, rot: &[f32; 4], eye: &[f32; 4], clip: Option<[u32; 4]>, screen: WholeSizePx) -> Option<(f32, f32)> {
+        if !cull || *rot != NO_ROT || eye[2] > 0.0 {
             return None;
         }
         Some(match clip {
@@ -2064,7 +2113,7 @@ impl UiRenderer {
     fn drawn_without_ui(&self, d: &Draw) -> bool {
         match d {
             Draw::Image { image, .. } => self.externals.iter().any(|e| e.key == *image),
-            Draw::ClipPush(_) | Draw::ClipPop | Draw::RotatePush { .. } | Draw::RotatePop | Draw::WedgePush { .. } | Draw::WedgePop | Draw::SwingPush { .. } | Draw::SwingPop => true,
+            Draw::ClipPush(_) | Draw::ClipPop | Draw::RotatePush { .. } | Draw::RotatePop | Draw::WedgePush { .. } | Draw::WedgePop | Draw::TurnPush { .. } | Draw::TurnPop => true,
             // The program's code draws a Surface, not gogo.
             Draw::Surface { .. } | Draw::GpuSurface { .. } => true,
             _ => false,

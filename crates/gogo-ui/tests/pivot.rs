@@ -326,20 +326,21 @@ fn a_button_turned_about_its_corner_fires_on_a_lift_where_it_is_drawn() {
     assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(-25.0), Epx(50.0)), (Phase::Up, Epx(60.0), Epx(25.0))]).is_empty(), "the old footprint is a slide-off");
 }
 
-/// A button swung like a door (`swing`, here by an anim held at 60
-/// degrees) and grown 1.5x draws narrower: its far half is empty air, and
-/// a lift there is a slide-off; a lift on its near half fires it. The
-/// growth is about the middle of the SWUNG picture, as the hit test
-/// reads it: a lift just past the swung half fires it too.
+/// A button turned like a door on its left edge (`rotate.y` with
+/// `pivot=0x0.5`, here by an anim held at 60 degrees) and grown 1.5x
+/// draws narrower: its far part is empty air, and a lift there is a
+/// slide-off; a lift on its near half fires it. The growth is about the
+/// pivot of the TURNED picture, as the hit test reads it: a lift just
+/// past the turned half fires it too.
 #[test]
 fn a_swung_button_fires_only_on_a_lift_where_it_is_drawn() {
     use gogo_ui::anim::Finish;
     use gogo_ui::input::{EventKind, Input, Phase, Touch};
     use gogo_ui::runtime::resolve_animated;
     let c = compile("anim open {
- b.swing from=60, to=60, duration=10, easing=linear
+ b.rotate.y from=60, to=60, duration=10, easing=linear
 }
-View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top }", &|_| None);
+View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top, pivot=0x0.5 }", &|_| None);
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let mut page: Page = c.page;
     let mut rt = Runtime::new(&page);
@@ -349,7 +350,7 @@ View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top }", 
     let b = page.find("b").unwrap();
     rt.set_prop(b, prop::SCALE, 1.5);
     let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    // Swung to x 0..50, then grown about (25, 25): x -12.5..62.5.
+    // Turned to x 0..50, then grown about its left edge: x 0..75.
     assert_eq!(hit(&page, f.frame(), PointEpx::new(55.0, 25.0), false), Some(b), "the fixture: the hit test finds it at 55");
     assert_eq!(hit(&page, f.frame(), PointEpx::new(80.0, 25.0), false), None, "and not at 80");
     let mut input = Input::new();

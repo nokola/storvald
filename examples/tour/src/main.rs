@@ -14,6 +14,7 @@ use turbodot_example_tour::card::CardPage;
 use turbodot_example_tour::collage::CollagePage;
 use turbodot_example_tour::counter::CounterPage;
 use turbodot_example_tour::downloads::DownloadsPage;
+use turbodot_example_tour::transitions::TransitionsPage;
 use turbodot_example_tour::zoom::ZoomPage;
 use turbodot_example_tour::drawer::DrawerPage;
 use turbodot_example_tour::edit::EditPage;
@@ -67,6 +68,7 @@ impl Page<AppState> for TourListPage {
             Handler::TreeCounts => host.nav.go(TreeCountsPage::default()),
             Handler::Downloads => host.nav.go(DownloadsPage::default()),
             Handler::Zoom => host.nav.go(ZoomPage::default()),
+            Handler::Transitions => host.nav.go(TransitionsPage),
         }
     }
 
@@ -150,6 +152,7 @@ mod tests {
         assert_opens::<CounterPage>(&mut program, LIST.counter, 13.0);
         assert_opens::<TextPage>(&mut program, LIST.text, 14.0);
         assert_opens::<FindPage>(&mut program, LIST.find, 15.0);
+        assert_opens::<TransitionsPage>(&mut program, LIST.transitions, 16.0);
     }
 
     #[test]

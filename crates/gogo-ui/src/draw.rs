@@ -250,15 +250,20 @@ pub enum Draw {
     /// clockwise about (`cx`, `cy`) epx — a node's `rotate` and its subtree.
     RotatePush { angle: f32, cx: Epx, cy: Epx },
     RotatePop,
-    /// Everything until the matching `SwingPop` turns `angle` degrees
-    /// about the vertical axis through `pivot_x` (the node's LEFT edge —
-    /// a door on its hinge), seen in perspective: a camera `focal` epx in
-    /// front of (`cx`, `cy`), the node's center, so the swung-away side
-    /// shrinks toward the middle. Silverlight's PlaneProjection, the WP7
-    /// turnstile: `focal` = half the node's height over tan(57°/2)
-    /// (`swing_focal`).
-    SwingPush { angle: f32, pivot_x: Epx, cx: Epx, cy: Epx, focal: Epx },
-    SwingPop,
+    /// Everything until the matching `TurnPop` turns in 3D about the
+    /// point (`hinge_x`, `hinge_y`): `rotate_y` degrees about the
+    /// vertical line through it (the right side goes away from the
+    /// viewer for a positive angle), then `rotate_x` degrees about the
+    /// horizontal line (the top goes away). A camera `focal` epx in
+    /// front of (`eye_x`, `eye_y`) sees it in perspective, so the side
+    /// that goes away shrinks toward that point. Silverlight's
+    /// PlaneProjection, the WP7 turnstile (`swing_focal`).
+    ///
+    /// `is_clip_turned`: what cuts the node at rest (the edge of the
+    /// list it is in, its own clip) turns with it, and so does each clip
+    /// inside. False: clips stay straight on the screen (`tap_pulse`).
+    TurnPush { rotate_x: f32, rotate_y: f32, hinge_x: Epx, hinge_y: Epx, eye_x: Epx, eye_y: Epx, focal: Epx, is_clip_turned: bool },
+    TurnPop,
     /// The place of a `Surface draw=commands` in the list: the draw
     /// commands code wrote for `surface` (`Page::surface_commands`) show
     /// here, each moved by `rect`'s corner and faded by `alpha`.
@@ -307,8 +312,8 @@ impl Draw {
             Draw::WedgePop => Draw::WedgePop,
             Draw::RotatePush { angle, cx, cy } => Draw::RotatePush { angle: *angle, cx: *cx + dx, cy: *cy + dy },
             Draw::RotatePop => Draw::RotatePop,
-            Draw::SwingPush { angle, pivot_x, cx, cy, focal } => Draw::SwingPush { angle: *angle, pivot_x: *pivot_x + dx, cx: *cx + dx, cy: *cy + dy, focal: *focal },
-            Draw::SwingPop => Draw::SwingPop,
+            Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned } => Draw::TurnPush { rotate_x: *rotate_x, rotate_y: *rotate_y, hinge_x: *hinge_x + dx, hinge_y: *hinge_y + dy, eye_x: *eye_x + dx, eye_y: *eye_y + dy, focal: *focal, is_clip_turned: *is_clip_turned },
+            Draw::TurnPop => Draw::TurnPop,
             Draw::Surface { rect, surface, alpha: own } => Draw::Surface { rect: mv(rect), surface: *surface, alpha: own * alpha },
             Draw::GpuSurface { rect, surface, alpha: own } => Draw::GpuSurface { rect: mv(rect), surface: *surface, alpha: own * alpha },
         }
@@ -351,8 +356,8 @@ impl Draw {
             Draw::WedgePop => Draw::WedgePop,
             Draw::RotatePush { angle, cx, cy } => Draw::RotatePush { angle: *angle, cx: x(*cx), cy: y(*cy) },
             Draw::RotatePop => Draw::RotatePop,
-            Draw::SwingPush { angle, pivot_x, cx, cy, focal } => Draw::SwingPush { angle: *angle, pivot_x: x(*pivot_x), cx: x(*cx), cy: y(*cy), focal: *focal * scale },
-            Draw::SwingPop => Draw::SwingPop,
+            Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned } => Draw::TurnPush { rotate_x: *rotate_x, rotate_y: *rotate_y, hinge_x: x(*hinge_x), hinge_y: y(*hinge_y), eye_x: x(*eye_x), eye_y: y(*eye_y), focal: *focal * scale, is_clip_turned: *is_clip_turned },
+            Draw::TurnPop => Draw::TurnPop,
             Draw::Surface { rect, surface, alpha } => Draw::Surface { rect: r(rect), surface: *surface, alpha: *alpha },
             Draw::GpuSurface { rect, surface, alpha } => Draw::GpuSurface { rect: r(rect), surface: *surface, alpha: *alpha },
         }
@@ -386,10 +391,75 @@ impl Draw {
 /// on a tile and on a page.
 pub const SWING_FOV_DEG: f32 = 57.0;
 
-/// The camera distance (epx) for a box `height` epx tall (`SwingPush`'s
+/// The camera distance (epx) for a box `height` epx tall (`TurnPush`'s
 /// `focal`).
 pub fn swing_focal(height: Epx) -> Epx {
     height.max(Epx(1.0)) / 2.0 / (SWING_FOV_DEG / 2.0).to_radians().tan()
+}
+
+/// The camera distance for a node that an anim turns by itself
+/// (`rotate.x`, `rotate.y`, outside a `page_transition`): its longer
+/// side fills the view at rest.
+///
+/// Needed because such a node turns about either line: by its height
+/// alone, a wide and low box turned with `rotate.x` would sit under a
+/// camera so near that a few degrees fold it away.
+fn own_turn_focal(rect: RectEpx) -> Epx {
+    swing_focal(rect.h.max(rect.w))
+}
+
+/// The 3D turn of node `id`, as the `Draw::TurnPush` its draw list takes.
+/// `rect`: its box. `pivot`: its `pivot=`, as shares of that box.
+///
+/// - A lane of a `page_transition` (`PAGE_TURN_BIT`): the camera is in
+///   front of the page's center, one for every item. The hinge is the
+///   block's `pivot_page` point of the page, or the node's own pivot.
+/// - Any other `rotate.x` or `rotate.y`: the camera is in front of the
+///   node's center, the hinge is the node's pivot.
+/// - The `tap_pulse` turnstile: a door on the node's left edge.
+///
+/// Returns `None` for a node flat on the screen.
+fn turn_of(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: &crate::anim::Motion, rect: RectEpx, pivot: (f32, f32)) -> Option<Draw> {
+    if motion.rotate_x == 0.0 && motion.rotate_y == 0.0 {
+        return None;
+    }
+    let center: PointEpx = rect.center();
+    let owned: u16 = res.anim_owned.get(id.index()).copied().unwrap_or(0);
+    if owned & crate::anim::Channel::Swing.bit() != 0 {
+        return Some(Draw::TurnPush { rotate_x: 0.0, rotate_y: motion.rotate_y, hinge_x: rect.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: swing_focal(rect.h), is_clip_turned: false });
+    }
+    let own_hinge: PointEpx = PointEpx { x: rect.x + rect.w * pivot.0, y: rect.y + rect.h * pivot.1 };
+    let is_in_page_transition: bool = owned & crate::anim::PAGE_TURN_BIT != 0;
+    let (hinge, eye, focal): (PointEpx, PointEpx, Epx) = match rects.first().filter(|_| is_in_page_transition) {
+        Some(page_rect) => {
+            let hinge: PointEpx = res.page_pivot.map_or(own_hinge, |(x, y)| PointEpx { x: page_rect.x + page_rect.w * x, y: page_rect.y + page_rect.h * y });
+            (hinge, page_rect.center(), swing_focal(page_rect.h))
+        }
+        None => (own_hinge, center, own_turn_focal(rect)),
+    };
+    Some(Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned: is_in_page_transition })
+}
+
+/// The door a node's turn about a vertical line makes of it, for where
+/// a press lands on it: the angle in degrees, the hinge's x, the
+/// camera's x and its distance. `door`: the node's box.
+///
+/// Returns `None` for a flat node, and for one a `page_transition`
+/// turns: a press while a page comes or goes lands where the page is
+/// laid out. `rotate.x` is not read: a press lands as if the node did
+/// not turn about the horizontal line.
+fn door_of(page: &Page, res: &Resolved, mover: NodeId, m: &crate::anim::Motion, door: RectEpx) -> Option<(f32, Epx, Epx, Epx)> {
+    if m.rotate_y == 0.0 {
+        return None;
+    }
+    let owned: u16 = res.anim_owned.get(mover.index()).copied().unwrap_or(0);
+    if owned & crate::anim::Channel::Swing.bit() != 0 {
+        return Some((m.rotate_y, door.x, door.x + door.w / 2.0, swing_focal(door.h)));
+    }
+    if owned & crate::anim::PAGE_TURN_BIT != 0 {
+        return None;
+    }
+    Some((m.rotate_y, door.x + door.w * pivot_frac(page, res, mover).0, door.x + door.w / 2.0, own_turn_focal(door)))
 }
 
 pub const DEFAULT_TEXT_COLOR: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xFF]);
@@ -991,7 +1061,7 @@ fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[RectEpx], own: Rect
         }
         let r: RectEpx = rects[c];
         let m = &res.motion[c.index()];
-        let moves: bool = m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.swing != 0.0;
+        let moves: bool = m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.rotate_x != 0.0 || m.rotate_y != 0.0;
         let past: bool = r.x < own.x - Epx(0.01) || r.y < own.y - Epx(0.01) || r.x + r.w > own.x + own.w + Epx(0.01) || r.y + r.h > own.y + own.h + Epx(0.01);
         moves || past || res.prop_as_written(page, c, PropKey::Text).is_some() || matches!(page.nodes[c].kind, Kind::Input | Kind::Surface) || slot_content_leaves(page, res, rects, own, c)
     })
@@ -1188,11 +1258,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     if clip {
         out.push(Draw::ClipPush(rect));
     }
-    // The `tap_pulse` turnstile (and an anim's `swing` lane): a door on
-    // its left edge, the camera on the box's center.
-    let swung = motion.swing != 0.0;
-    if swung {
-        out.push(Draw::SwingPush { angle: motion.swing, pivot_x: rect.x, cx: rect.x + rect.w / 2.0, cy: rect.y + rect.h / 2.0, focal: swing_focal(rect.h) });
+    // A 3D turn: an anim's `rotate.x` or `rotate.y`, or the `tap_pulse`
+    // turnstile.
+    let turn: Option<Draw> = turn_of(res, rects, id, &motion, rect, pivot);
+    let swung: bool = turn.is_some();
+    if let Some(push) = turn {
+        out.push(push);
     }
 
     // Any box has a plate (docs/gogo-design.md §8, E8 2026-08-31):
@@ -1783,7 +1854,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
     }
     if swung {
-        out.push(Draw::SwingPop);
+        out.push(Draw::TurnPop);
     }
     if clip {
         out.push(Draw::ClipPop);
@@ -1956,7 +2027,7 @@ pub fn drawn_shift(page: &Page, f: Frame<'_>, node: NodeId) -> DrawnShift {
 /// still lands on it. `None` = nothing moves — the caller keeps the
 /// borrowed slice and pays nothing.
 pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Option<Vec<RectEpx>> {
-    if res.motion.iter().all(|m| m.translate == PointEpx::ZERO && m.scale == [1.0, 1.0] && m.swing == 0.0) {
+    if res.motion.iter().all(|m| m.translate == PointEpx::ZERO && m.scale == [1.0, 1.0] && m.rotate_y == 0.0) {
         return None;
     }
     let n: usize = page.nodes.len().min(rects.len());
@@ -1975,10 +2046,8 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Opt
             continue;
         }
         let m: crate::anim::Motion = res.motion_of(mover);
-        if m.swing != 0.0 {
-            let (sin, cos) = m.swing.to_radians().sin_cos();
-            let door = out[i];
-            let (hinge, cx, focal): (Epx, Epx, Epx) = (door.x, door.x + door.w / 2.0, swing_focal(door.h));
+        if let Some((angle, hinge, cx, focal)) = door_of(page, res, mover, &m, out[i]) {
+            let (sin, cos) = angle.to_radians().sin_cos();
             let project = |x: Epx| -> Epx {
                 let dx: Epx = x - hinge;
                 let ratio: f32 = ((focal + dx * sin) / focal).max(0.05);
@@ -2345,9 +2414,9 @@ fn drawn_rect(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId) -> R
         let m: crate::anim::Motion = res.motion_of(mover);
         let mut own: SubtreeMotion = SubtreeMotion::NONE;
         let mut r: RectEpx = (0..k).filter(|j| chain[*j].1 > height).fold(rects[mover.index()], |r, j| motions[j].apply(r));
-        if m.swing != 0.0 {
-            let (sin, cos) = m.swing.to_radians().sin_cos();
-            own.swing = Some((r.x, r.x + r.w / 2.0, swing_focal(r.h), sin, cos));
+        if let Some((angle, hinge, cx, focal)) = door_of(page, res, mover, &m, r) {
+            let (sin, cos) = angle.to_radians().sin_cos();
+            own.swing = Some((hinge, cx, focal, sin, cos));
             r = own.apply(r);
         }
         if m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] {

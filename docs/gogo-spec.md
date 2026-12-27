@@ -1770,7 +1770,8 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - A slot holds steps that name no node, which move the whole page,
     and one `each page_item { … }`, which moves each box marked
     `page_item=true` (G4010). The steps of `each page_item` are
-    `translate.x`, `translate.y`, `scale`, `rotate` and `opacity`.
+    `translate.x`, `translate.y`, `scale`, `rotate`, `rotate.x`,
+    `rotate.y` and `opacity`.
     A slot names no node and no style, and plays no anim: the block
     belongs to no page.
   - The items are found when the slot plays: the marked boxes that are
@@ -1780,7 +1781,15 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - Header words: `order=` (`file`, `top_down`, `bottom_up`,
     `left_right`, `diagonal`, `from_tap`, `random`), `stagger_by=`,
     `stagger_max_total=` (the longest the last item waits),
-    `duration_each=`, `easing=`.
+    `pivot_page=` (the point of the page that `rotate.x` and `rotate.y`
+    turn about; without it, each item's own pivot), `duration_each=`,
+    `easing=`.
+  - `rotate.y` and `rotate.x` in an anim turn a node in 3D, about the
+    vertical and the horizontal line through its pivot; the right side
+    and the top go away for a positive angle. The camera is in front
+    of the node's center, and in a slot in front of the page's center,
+    one for every item. What cuts an item at rest (a list's edge)
+    turns with it.
   - `wait_for_completion=true` on an exit slot: the other page is not
     drawn until that slot ends, then its enter starts.
   - An enter slot starts from the page at rest. A `back_exit` puts

@@ -5257,7 +5257,11 @@ What `on:` takes:
   A step in a slot names no node and moves the whole page;
   `each page_item { … }` moves each box marked `page_item=true`, those
   on screen, in the block's `order=`, `stagger_by=` apart and never
-  later than `stagger_max_total=` (G4010, G4011).
+  later than `stagger_max_total=` (G4010, G4011). `rotate.y` and
+  `rotate.x` turn a node in 3D about its pivot, in an anim and in a
+  slot; in a slot the hinge is the block's `pivot_page=` point of the
+  page when it has one, and one camera in front of the page's center
+  sees every item.
   `wait_for_completion=true` on an exit slot holds the other page back
   until the slot ends. A host plays a slot with
   `Runtime::play_page_slot`; TurboDot does at each open and Back.

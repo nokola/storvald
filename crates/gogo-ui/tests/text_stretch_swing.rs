@@ -1,9 +1,9 @@
 //! Two language additions of 2026-09-06 (user): `text_fit=stretch` /
 //! `text_flip=` on a Label (one glyph pulled over the box — the text
-//! page's speech bubbles), and the 3D turnstile: a `tap_pulse` rides the
-//! `swing` motion channel and the draw walk wraps the node in a
-//! `SwingPush` with the WP7 camera (`swing_focal`); an anim can drive the
-//! same lane by name.
+//! page's speech bubbles), and the 3D turnstile: a `tap_pulse` turns the
+//! node about its left edge and the draw walk wraps it in a `TurnPush`
+//! with the WP7 camera (`swing_focal`); an anim turns a node about its
+//! pivot with `rotate.y` and `rotate.x`.
 use gogo_ui::draw::{Draw, draw, swing_focal};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
@@ -91,14 +91,15 @@ fn a_tap_pulse_swings_the_box_in_3d() {
     let mut rt = Runtime::new(&page);
     let b = page.find("b").unwrap();
     let (d, rects) = draws(&page, &rt);
-    assert!(!d.iter().any(|x| matches!(x, Draw::SwingPush { .. })), "flat at rest");
+    assert!(!d.iter().any(|x| matches!(x, Draw::TurnPush { .. })), "flat at rest");
     rt.tap_pulse(b);
     rt.tick(&mut page, TAP_PULSE_OUT_SEC);
     let (d, _) = draws(&page, &rt);
     let r = rects[b];
-    let push = d.iter().position(|x| matches!(x, Draw::SwingPush { .. })).expect("a SwingPush");
-    let pop = d.iter().position(|x| matches!(x, Draw::SwingPop)).expect("a SwingPop");
-    let Draw::SwingPush { angle, pivot_x, cx, cy, focal } = d[push] else { unreachable!() };
+    let push = d.iter().position(|x| matches!(x, Draw::TurnPush { .. })).expect("a TurnPush");
+    let pop = d.iter().position(|x| matches!(x, Draw::TurnPop)).expect("a TurnPop");
+    let Draw::TurnPush { rotate_x, rotate_y: angle, hinge_x: pivot_x, eye_x: cx, eye_y: cy, focal, is_clip_turned, .. } = d[push] else { unreachable!() };
+    assert!(rotate_x == 0.0 && !is_clip_turned, "about the vertical line alone, and no clip turns with it");
     assert!((angle - TAP_PULSE_ANGLE_DEG).abs() < 1e-3, "{angle}");
     assert_eq!((pivot_x, cx, cy), (r.x, r.x + r.w / 2.0, r.y + r.h / 2.0), "hinge on the left edge, camera on the center");
     assert!((focal - swing_focal(r.h)).abs() < Epx(1e-4));
@@ -108,19 +109,35 @@ fn a_tap_pulse_swings_the_box_in_3d() {
     assert!(d[push + 1..pop].iter().any(|x| matches!(x, Draw::Quad { color, .. } if color.0 == [255, 0, 0, 255])), "the plate is inside the swing: {d:?}");
     rt.tick(&mut page, TAP_PULSE_BACK_SEC + 0.01);
     let (d, _) = draws(&page, &rt);
-    assert!(!d.iter().any(|x| matches!(x, Draw::SwingPush { .. })), "settled flat: no push");
+    assert!(!d.iter().any(|x| matches!(x, Draw::TurnPush { .. })), "settled flat: no push");
 }
 
-/// An anim drives the same lane by name: `box.swing from=0, to=90`.
+/// An anim turns a box in 3D about its pivot: `rotate.y` about the
+/// vertical line through it, `rotate.x` about the horizontal one. The
+/// camera is in front of the box's center, as far as its longer side
+/// asks.
+///
+/// Red when the hinge is not the box's `pivot=`, or `rotate.x` is lost.
 #[test]
-fn an_anim_can_drive_the_swing_lane() {
-    let src = "anim turn {\n box.swing from=0, to=90, duration=1, easing=linear\n}\nView v { Rectangle box width=100, height=100, color=#FFFFFFFF }\n";
+fn an_anim_turns_a_box_about_its_pivot() {
+    let src = "anim turn {\n box.rotate.y from=0, to=90, duration=1, easing=linear\n and box.rotate.x from=0, to=40, duration=1, easing=linear\n}\nView v { Rectangle box width=200, height=100, pivot=0x0.5, halign=left, valign=top, color=#FFFFFFFF }\n";
     let mut page = ok(src);
     let mut rt = Runtime::new(&page);
     let turn = page.intern_lookup("turn");
     rt.play_id(&page, turn, Finish::Nothing);
     rt.tick(&mut page, 0.5);
-    let (d, _) = draws(&page, &rt);
-    let Some(Draw::SwingPush { angle, .. }) = d.iter().find(|x| matches!(x, Draw::SwingPush { .. })) else { panic!("no swing: {d:?}") };
-    assert!((angle - 45.0).abs() < 1e-3, "{angle}");
+    let (d, rects) = draws(&page, &rt);
+    let r = rects[page.find("box").unwrap()];
+    let Some(Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned }) = d.iter().find(|x| matches!(x, Draw::TurnPush { .. })).copied() else { panic!("no turn: {d:?}") };
+    assert!((rotate_y - 45.0).abs() < 1e-3 && (rotate_x - 20.0).abs() < 1e-3, "{rotate_y} {rotate_x}");
+    assert_eq!((hinge_x, hinge_y), (r.x, r.y + r.h / 2.0), "the hinge is the box's pivot, the middle of its left edge");
+    assert_eq!((eye_x, eye_y), (r.x + r.w / 2.0, r.y + r.h / 2.0), "the camera is in front of the box's center");
+    assert!((focal - swing_focal(r.w)).abs() < Epx(1e-3) && !is_clip_turned, "by its longer side: {focal:?}");
+}
+
+/// `swing` is no word of an anim any more: the line says what to write.
+#[test]
+fn swing_names_rotate_y_as_what_to_write() {
+    let c = gogo_ui::compile("anim turn {\n box.swing from=0, to=90, duration=1\n}\nView v { Rectangle box width=100, height=100 }\n", &|_| None);
+    assert!(c.diags.iter().any(|d| d.code == "G0063" && d.message.contains("`rotate.y`") && d.message.contains("pivot=0x0.5")), "{:#?}", c.diags);
 }

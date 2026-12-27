@@ -1390,7 +1390,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
 
-What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `duration_each=`, `wait_for_completion=`.
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -4386,6 +4386,36 @@ Panel door 60x90, background=accent, pivot=0x0.5 {
 
 This door turns on its left edge.
 
+<!-- property pivot_page, step pivot_page -->
+On a `page_transition`: the point of the page that its items turn about with `rotate.x` and `rotate.y`. `0x0.5` is the page's left edge, `0.5x0` its top edge. Without it each item turns about its own `pivot=`.
+
+```gogo
+page_transition feather pivot_page=0x0.5, stagger_by=0.04 {
+    forward_enter {
+        each page_item {
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.1
+        }
+    }
+    forward_exit {
+        each page_item {
+            rotate.y to=80, duration=0.28, easing=expo_in
+        }
+    }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=feather {
+    Column spacing=8 {
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+The items of a page are seen by one camera, in front of the page's middle, so they turn as one page does.
+
 <!-- property placeholder_text, step placeholder_text -->
 The words in an `Input` while it is empty. What is typed is `text=`.
 
@@ -4453,6 +4483,17 @@ Circle dial width=40, height=40, color=accent, on:show=play(spin)
 ```
 
 `pivot=` names another point to turn around.
+
+In an anim, `rotate.y` and `rotate.x` turn the box in 3D: `rotate.y` about the line that goes up and down through its pivot, as a door turns, and `rotate.x` about the line that goes across, as a flap does. The side that goes away draws smaller.
+
+```gogo
+anim open {
+    door.rotate.y from=0, to=70, duration=0.4, easing=cubic_out
+}
+Panel door 60x90, background=accent, pivot=0x0.5, on:show=play(open)
+```
+
+A positive `rotate.y` takes the right side away, a positive `rotate.x` the top.
 
 <!-- property row_height, step row_height -->
 How high each `row` of a `Grid` is: a number, `hug` for as high as its cells, `fill` for an equal part of the room.
@@ -6786,6 +6827,76 @@ View listPage page_transition=rows, background=#17181C {
   at 0.3.
 - A slot takes bare steps for the whole page and one `each page_item`,
   in any order. A `page_item` inside another does not build.
+
+<!-- question How do I turn a page in and out, as on Windows Phone? -->
+Six such transitions are written out in
+[`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
+`turnstile`, `feather`, `ripple`, `swivel`, `tiles` and `flap`.
+
+1. Copy the file into your project's `ui` folder.
+2. In a page's file write `uses "turnstile.gogo"`, and
+   `page_transition=feather` on its `View`.
+3. Mark each box that moves by itself with `page_item=true`.
+
+`feather`, as that file has it:
+
+```gogo
+page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
+    forward_enter {
+        each page_item {
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.1
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=80, duration=0.28, easing=expo_in
+            and opacity to=0, duration=0.11, offset=0.17
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=-48, duration=0.28, easing=expo_in
+            and opacity to=0, duration=0.11, offset=0.17
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.1
+        }
+    }
+}
+
+View peoplePage page_transition=feather, background=#17181C {
+    Column spacing=8 {
+        Label title page_item=true, text="People"
+        Label first page_item=true, text="Ada"
+        Label second page_item=true, text="Grace"
+    }
+}
+```
+
+- `rotate.y` turns a box about the line that goes up and down, as a
+  door turns; `rotate.x` about the line that goes across, as a flap
+  does. The right side and the top go away for a positive angle.
+- `pivot_page=0x0.5` hinges every item on the page's left edge,
+  `0.5x0` on its top edge. Without it each item turns about its own
+  `pivot=`, its middle when not written.
+- One camera, in front of the page's middle, sees every item, so the
+  items turn as one page does.
+- A row half under a list's edge stays cut along that edge while it
+  turns.
+- Code picks another block of the page:
+  `host.ui.set_page_transition(people_page::PageTransition::Tiles)` in
+  the page's `loaded` for how it comes in, and on the page that opens
+  another before `host.nav.go(…)` for how that page goes. The tour's
+  "Transitions" page does both.
+- A `Surface` with `draw=gpu` in a box that turns stops a debug build:
+  the program's own draw calls cannot be turned. Leave that box
+  unmarked, or move the whole page with `translate` and `opacity`.
+- The first transition of a program that turns a row under a list's
+  edge compiles a shader: that frame takes longer.
 
 <!-- question How do I stop an animation and put things back? -->
 `Runtime::stop` ends the anim without playing it out and, called with

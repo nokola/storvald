@@ -238,11 +238,11 @@ impl CpuRenderer {
             let d: &Draw = &draws[i];
             i += 1;
             match d {
-                Draw::RotatePush { .. } | Draw::SwingPush { .. } | Draw::WedgePush { .. } => {
+                Draw::RotatePush { .. } | Draw::TurnPush { .. } | Draw::WedgePush { .. } => {
                     turned_depth += 1;
                     continue;
                 }
-                Draw::RotatePop | Draw::SwingPop | Draw::WedgePop => {
+                Draw::RotatePop | Draw::TurnPop | Draw::WedgePop => {
                     turned_depth = turned_depth.saturating_sub(1);
                     continue;
                 }
@@ -454,7 +454,7 @@ impl CpuRenderer {
                 Draw::Caret { .. } | Draw::Selection { .. } | Draw::SelHandles { .. } => self.facts.not_drawn.carets_and_selections += 1,
                 Draw::Surface { .. } | Draw::GpuSurface { .. } => self.facts.not_drawn.surfaces += 1,
                 // Handled before this match.
-                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::PicturePart { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::SwingPush { .. } | Draw::SwingPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
+                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::PicturePart { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::TurnPush { .. } | Draw::TurnPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
             }
         }
         // A list that ends inside a clip must not clip the next page.

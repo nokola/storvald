@@ -1842,6 +1842,79 @@ View listPage page_transition=rows, background=#17181C {
 
 ---
 
+## How do I turn a page in and out, as on Windows Phone?
+
+Six such transitions are written out in
+[`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
+`turnstile`, `feather`, `ripple`, `swivel`, `tiles` and `flap`.
+
+1. Copy the file into your project's `ui` folder.
+2. In a page's file write `uses "turnstile.gogo"`, and
+   `page_transition=feather` on its `View`.
+3. Mark each box that moves by itself with `page_item=true`.
+
+`feather`, as that file has it:
+
+```gogo
+page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
+    forward_enter {
+        each page_item {
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.1
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=80, duration=0.28, easing=expo_in
+            and opacity to=0, duration=0.11, offset=0.17
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=-48, duration=0.28, easing=expo_in
+            and opacity to=0, duration=0.11, offset=0.17
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.1
+        }
+    }
+}
+
+View peoplePage page_transition=feather, background=#17181C {
+    Column spacing=8 {
+        Label title page_item=true, text="People"
+        Label first page_item=true, text="Ada"
+        Label second page_item=true, text="Grace"
+    }
+}
+```
+
+- `rotate.y` turns a box about the line that goes up and down, as a
+  door turns; `rotate.x` about the line that goes across, as a flap
+  does. The right side and the top go away for a positive angle.
+- `pivot_page=0x0.5` hinges every item on the page's left edge,
+  `0.5x0` on its top edge. Without it each item turns about its own
+  `pivot=`, its middle when not written.
+- One camera, in front of the page's middle, sees every item, so the
+  items turn as one page does.
+- A row half under a list's edge stays cut along that edge while it
+  turns.
+- Code picks another block of the page:
+  `host.ui.set_page_transition(people_page::PageTransition::Tiles)` in
+  the page's `loaded` for how it comes in, and on the page that opens
+  another before `host.nav.go(…)` for how that page goes. The tour's
+  "Transitions" page does both.
+- A `Surface` with `draw=gpu` in a box that turns stops a debug build:
+  the program's own draw calls cannot be turned. Leave that box
+  unmarked, or move the whole page with `translate` and `opacity`.
+- The first transition of a program that turns a row under a list's
+  edge compiles a shader: that frame takes longer.
+
+---
+
 ## How do I stop an animation and put things back?
 
 `Runtime::stop` ends the anim without playing it out and, called with
