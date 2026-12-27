@@ -579,6 +579,18 @@ impl DeviceFacts for DesktopDevice {
         let ms: u32 = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
         std::time::Duration::from_millis(u64::from(ms))
     }
+
+    /// Windows' "Animation effects" switch, as it is now. On another OS
+    /// nothing is read.
+    #[cfg(windows)]
+    fn os_motion(&self) -> gogo_ui::OsMotion {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+        let mut is_animated: i32 = 1;
+        // SAFETY: for this action the call writes one BOOL through the
+        // pointer, which is to a local of that size.
+        let is_read: bool = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut is_animated).cast(), 0) } != 0;
+        if is_read && is_animated == 0 { gogo_ui::OsMotion::Less } else { gogo_ui::OsMotion::Full }
+    }
 }
 
 impl Device for DesktopDevice {
@@ -744,6 +756,12 @@ impl DeviceFacts for crate::android::Android {
 
     fn is_touch_device(&self) -> bool {
         true
+    }
+
+    /// Android's "Remove animations" (an animator scale of 0), as it is
+    /// now. `OsMotion::Full` when the plugin does not answer.
+    fn os_motion(&self) -> gogo_ui::OsMotion {
+        if crate::android::Android::is_less_motion_asked(self) { gogo_ui::OsMotion::Less } else { gogo_ui::OsMotion::Full }
     }
 }
 

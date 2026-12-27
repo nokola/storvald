@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use crate::Waker;
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
-use gogo_ui::{Epx, MOUSE_ID, Mods, Phase, PointEpx, PxPerEpx};
+use gogo_ui::{Epx, MOUSE_ID, Mods, OsMotion, Phase, PointEpx, PxPerEpx};
 
 /// A day of the calendar (`DeviceFacts::local_date`): `month` 1 to 12,
 /// `day` 1 to 31.
@@ -105,6 +105,19 @@ pub trait DeviceFacts: Send + Sync {
     fn double_click_time(&self) -> Duration {
         FixedDeviceFacts::DEFAULT.double_click_time
     }
+
+    /// What the OS asks of motion: the person's own setting there
+    /// (Windows' "Animation effects", Android's "Remove animations").
+    ///
+    /// Needed for a program whose motion follows the OS
+    /// (`MotionSetting::OsPreferred`). The program reads it when it gets
+    /// its device, when its window gets the keyboard and when it comes
+    /// to the front again: the person may have changed it meanwhile.
+    ///
+    /// `OsMotion::Full` on an OS that is not read yet: macOS, Linux, iOS.
+    fn os_motion(&self) -> OsMotion {
+        OsMotion::Full
+    }
 }
 
 /// Facts that are plain values: device of a program with no loop, until
@@ -120,13 +133,15 @@ pub struct FixedDeviceFacts {
     pub os: Os,
     pub is_touch_device: bool,
     pub double_click_time: Duration,
+    pub os_motion: OsMotion,
 }
 
 impl FixedDeviceFacts {
     /// 1970-01-01, no memory size, no language (English), the build's
     /// OS, no fingers, half a second for a double click (what Windows and
-    /// macOS start with): the same every run.
-    pub const DEFAULT: FixedDeviceFacts = FixedDeviceFacts { local_date: LocalDate { year: 1970, month: 1, day: 1 }, system_memory_mb: None, system_language: None, os: Os::current(), is_touch_device: false, double_click_time: Duration::from_millis(500) };
+    /// macOS start with), an OS that asks nothing of motion: the same
+    /// every run.
+    pub const DEFAULT: FixedDeviceFacts = FixedDeviceFacts { local_date: LocalDate { year: 1970, month: 1, day: 1 }, system_memory_mb: None, system_language: None, os: Os::current(), is_touch_device: false, double_click_time: Duration::from_millis(500), os_motion: OsMotion::Full };
 }
 
 /// Facts of a program no device was handed to. Static, so making a
@@ -295,6 +310,9 @@ pub(crate) struct ProgramFacts {
     pub(crate) is_window_maximized: bool,
     /// The window has the keyboard (`DeviceRef::is_window_focused`).
     pub(crate) is_window_focused: bool,
+    /// What the device's OS asked of motion when the program last read
+    /// it (`DeviceFacts::os_motion`).
+    pub(crate) os_motion: OsMotion,
     /// Wakes the loop that runs the program (`Host::waker`).
     pub(crate) waker: Waker,
 }
@@ -304,7 +322,7 @@ impl ProgramFacts {
     /// an empty screen at one device pixel per epx, clock at 0.
     pub(crate) fn new() -> ProgramFacts {
         let no_edges: EdgesEpx = EdgesEpx::default();
-        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None, is_window_maximized: false, is_window_focused: true, waker: Waker::default() }
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None, is_window_maximized: false, is_window_focused: true, os_motion: OsMotion::Full, waker: Waker::default() }
     }
 
     /// `DeviceRef::rest_secs`.
@@ -368,5 +386,9 @@ impl DeviceFacts for FixedDeviceFacts {
 
     fn double_click_time(&self) -> Duration {
         self.double_click_time
+    }
+
+    fn os_motion(&self) -> OsMotion {
+        self.os_motion
     }
 }

@@ -586,6 +586,64 @@ impl PropTrack {
     }
 }
 
+/// Whether one kind of motion plays (`MotionSettings`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MotionSetting {
+    /// Plays.
+    #[default]
+    On,
+    /// Does not play.
+    Off,
+    /// Plays unless the device's OS asks for less motion (`OsMotion`).
+    OsPreferred,
+}
+
+impl MotionSetting {
+    /// True when this kind of motion plays on a device whose OS asks
+    /// `os` of motion.
+    pub fn is_played(self, os: OsMotion) -> bool {
+        match self {
+            MotionSetting::On => true,
+            MotionSetting::Off => false,
+            MotionSetting::OsPreferred => os == OsMotion::Full,
+        }
+    }
+}
+
+/// Which motion a program plays. Both kinds start as `On`.
+///
+/// Needed because some people get sick from motion on a screen, and some
+/// want the page transitions and nothing else: an app's own Settings
+/// page writes one field without the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MotionSettings {
+    /// A page's `page_transition`. Off: a page that names one fades in
+    /// as it opens and fades out at Back, with no other move.
+    pub page_transitions: MotionSetting,
+    /// Every other anim: an `anim` block, the `transition` timing of a
+    /// state, `tap_pulse`. Off: an anim is at its end at once, and what
+    /// follows its end runs. One that never ends (`repeat=forever`, a
+    /// picture that loops) stands where it is, or does not start.
+    ///
+    /// Not covered: scrolling, the caret's blink, what code moves frame
+    /// by frame.
+    pub other_anims: MotionSetting,
+}
+
+/// What the device's OS asks of motion: the person's own setting there
+/// ("Reduce motion", "Remove animations", "Animation effects").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OsMotion {
+    /// The OS asks nothing.
+    #[default]
+    Full,
+    /// The person asked the OS for less motion.
+    Less,
+}
+
+/// Seconds a page takes to fade in or out while page transitions are off.
+pub const PAGE_FADE_SECONDS: f32 = 0.15;
+
 /// What a finished player does (`on:hide=play(x)` hides on finish).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Finish {
@@ -636,6 +694,10 @@ pub struct Player {
     /// Needed because most pictures that move never end: one on a page
     /// part that is hidden would keep a whole program drawing.
     pub is_picture_off_screen: bool,
+    /// This player never ends and the program plays no anims
+    /// (`MotionSettings::other_anims`): the clock stands, and the player
+    /// asks for no frame.
+    pub is_stopped_for_less_motion: bool,
 }
 
 /// Adds the tracks of `t`, a compiled motion step, on `node`, one for
@@ -769,7 +831,7 @@ impl Player {
         }
         let total = tracks.iter().map(Track::end).chain(ptracks.iter().map(PropTrack::end)).fold(0.0, f32::max);
         let picture: Option<PictureClock> = ptracks.iter().find(|t| t.key == PropKey::PictureTime).map(|t| PictureClock { node: t.node, source: NO_IMAGE, loops: None });
-        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: head.map(|h| h.repeat).unwrap_or(false), speed: head.map(|h| h.speed).unwrap_or(1.0).max(0.001), stopped: false, picture, is_picture_off_screen: false }
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: head.map(|h| h.repeat).unwrap_or(false), speed: head.map(|h| h.speed).unwrap_or(1.0).max(0.001), stopped: false, picture, is_picture_off_screen: false, is_stopped_for_less_motion: false }
     }
 
     /// A player of `anim`, the body of an `each page_item` of a
@@ -800,7 +862,60 @@ impl Player {
             }
         }
         let total: f32 = tracks.iter().map(Track::end).fold(0.0, f32::max);
-        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false }
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
+    }
+
+    /// A player named `anim` that takes the opacity of `node` to `to`
+    /// in `seconds`, from `from` (`None`: from what shows).
+    ///
+    /// Needed for the fade a page comes and goes by while page
+    /// transitions are off: no file writes that anim, so no page holds
+    /// its tracks.
+    ///
+    /// `layer`, `live`, `held`, `finish`, `lists_of`: as `new`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fade(anim: StrId, node: NodeId, from: Option<f32>, to: f32, seconds: f32, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, lists_of: Option<Player>) -> Player {
+        let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
+            Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
+        tracks.clear();
+        ptracks.clear();
+        owns.clear();
+        owns_props.clear();
+        let channel: Channel = Channel::Opacity;
+        let shown: f32 = live.get(node.index()).map_or(Motion::IDENTITY.get(channel), |motion| motion.get(channel));
+        let start: f32 = from.unwrap_or(shown);
+        layer[node].set(channel, start);
+        let is_base_held: bool = held.iter().any(|h| h.0 == node && h.1 == channel);
+        tracks.push(Track { node, channel, from: Some(start), to, start: 0.0, duration: seconds, easing: Easing::LINEAR, autoreverse: false, base: shown, base_held: is_base_held, lead_in_from: Some(start), pending_percent: None });
+        owns.push((node, channel));
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total: seconds, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
+    }
+
+    /// True for a player with no end of its own: `repeat=forever`, or a
+    /// picture that loops or never stops.
+    pub fn is_endless(&self) -> bool {
+        self.repeat || self.total >= PICTURE_NEVER_ENDS_SECONDS
+    }
+
+    /// True while this player's clock stands and it asks for no frame:
+    /// its picture is off screen, or it never ends and the program plays
+    /// no anims.
+    #[inline]
+    pub fn is_clock_standing(&self) -> bool {
+        self.is_picture_off_screen || self.is_stopped_for_less_motion
+    }
+
+    /// Puts every channel and lane where the last step has it, in this
+    /// call. The next `tick` ends the player: what follows its end runs
+    /// then.
+    ///
+    /// Needed while the program plays no anims: a play shows its end in
+    /// the frame it was asked in, and no frame shows where it starts.
+    pub fn go_to_end(&mut self, motion: &mut [Motion], pvals: &mut Vec<(NodeId, PropKey, Value)>) {
+        self.elapsed = self.total;
+        self.apply_at(self.total, motion, pvals);
     }
 
     /// Starts the clock of the picture this player plays at its

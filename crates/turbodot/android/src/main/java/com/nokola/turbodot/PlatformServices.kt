@@ -136,6 +136,14 @@ open class PlatformServices(private val activity: Activity) {
      */
     fun getRequestedOrientation(): Int = requireActivity().requestedOrientation
 
+    /**
+     * Whether the person asked Android for no animations: "Remove
+     * animations" in the accessibility settings, which sets the animator
+     * scale to 0.
+     */
+    fun isLessMotionAsked(): Boolean =
+        android.provider.Settings.Global.getFloat(requireActivity().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
     // ---- Orientation lock -------------------------------------------------------
 
     // The requestedOrientation the activity had before a lock, so unlock restores

@@ -17,6 +17,11 @@ What changed in Storvald for the people who use it, newest first.
   TurboDot opens and closes its page; `swing` in an anim is `rotate.y` now, with `pivot=0x0.5`
   on the box. Move them into the slots: the cookbook's "How do I slide
   a page in and out?" has the new `sliding_page.gogo`.
+- **A person can turn motion off.** `host.nav.set_motion_settings(…)` takes two settings, one for
+  page transitions and one for every other anim, each `On`, `Off` or `OsPreferred` (plays unless
+  the person asked Windows or Android for less motion). With page transitions off a page fades in
+  and out; with the other anims off an anim shows its end at once. Both start as `On`. The
+  cookbook's "How do I let a person turn motion off?" has the lines.
 - **An SVG that moves plays in your app.** `anim think for=spark` plays the CSS
   animation in the SVG of the `Image` named `spark`: `@keyframes` that move
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.

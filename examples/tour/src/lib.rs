@@ -759,6 +759,16 @@ pub mod transitions {
             use transitions_page::{Handler, PageTransition as Leaves};
             use turned_page::PageTransition as Comes;
             let (leaves, comes, name): (Leaves, Comes, &'static str) = match event.handler {
+                Handler::Motion => {
+                    // For the whole program: every page fades in and out
+                    // from now on, or plays its file's transition again.
+                    // Other anims are left as they are.
+                    let was: MotionSettings = host.nav.motion_settings();
+                    let is_turned_off: bool = was.page_transitions != MotionSetting::Off;
+                    host.nav.set_motion_settings(MotionSettings { page_transitions: if is_turned_off { MotionSetting::Off } else { MotionSetting::On }, ..was });
+                    host.ui.set_text(transitions_page::NAMES.motion, if is_turned_off { "Page transitions: off (pages fade)" } else { "Page transitions: on" });
+                    return;
+                }
                 Handler::Turnstile => (Leaves::Turnstile, Comes::Turnstile, "turnstile"),
                 Handler::Feather => (Leaves::Feather, Comes::Feather, "feather"),
                 Handler::Ripple => (Leaves::Ripple, Comes::Ripple, "ripple"),
@@ -3177,6 +3187,19 @@ mod tests {
         let_the_turn_end(&mut program);
         assert!(program.page::<TransitionsPage>().is_some());
         assert_eq!(turned_boxes::<TransitionsPage>(&mut program), 0, "the list is back, flat");
+
+        // With page transitions off no box turns: the page that opens
+        // fades in over the list, and does not wait for it.
+        program.tap(PICKS.motion, 2.0);
+        frame(&mut program, 0.016);
+        program.tap(PICKS.tiles, 3.0);
+        frame(&mut program, 0.05);
+        assert!(program.is_drawn::<TurnedPage>() && program.is_page_arriving_or_leaving(), "the page that opens is drawn at once, on its way in");
+        assert_eq!((turned_boxes::<TransitionsPage>(&mut program), turned_boxes::<TurnedPage>(&mut program)), (0, 0), "no box turns");
+        let_the_turn_end(&mut program);
+        assert!(program.back());
+        frame(&mut program, 0.05);
+        assert_eq!(turned_boxes::<TurnedPage>(&mut program), 0, "it fades out, flat");
     }
 
     /// A page under one opened in its box hears `covered` as it opens, gets no

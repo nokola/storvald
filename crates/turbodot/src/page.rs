@@ -25,7 +25,7 @@ use crate::Waker;
 use crate::load_groups::{Assets, LoadGroup};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
-use gogo_ui::{ItemKey, SizeEpx, WholeSizePx};
+use gogo_ui::{ItemKey, MotionSettings, SizeEpx, WholeSizePx};
 
 /// Page as build compiled it from its `.gogo` file: `PAGE` of page's
 /// module in `ui`.
@@ -2666,6 +2666,8 @@ pub(crate) enum Request<A> {
     AdsEnabled(bool),
     /// Theme variant for every page (`Nav::set_theme_variant`).
     ThemeVariant(String),
+    /// Which motion the program plays (`Nav::set_motion_settings`).
+    MotionSettings(MotionSettings),
 }
 
 /// Opens another page, asks for back.
@@ -2693,6 +2695,8 @@ pub struct Nav<A = ()> {
     /// Theme variant every page shows (`Program::set_theme_variant`),
     /// `""` for the files' defaults.
     pub(crate) theme_variant: String,
+    /// Which motion the program plays (`Program::set_motion_settings`).
+    pub(crate) motion_settings: MotionSettings,
 }
 
 impl<A: 'static> Nav<A> {
@@ -2704,7 +2708,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new() }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), motion_settings: MotionSettings::default() }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -2980,6 +2984,29 @@ impl<A: 'static> Nav<A> {
         self.requests.push(Request::ThemeVariant(variant.to_string()));
     }
 
+    /// Says which motion the program plays, as
+    /// `Program::set_motion_settings` does, once the running function
+    /// returns: page transitions, every other anim, each on, off or as
+    /// the device's OS asks.
+    ///
+    /// Needed for an app's own Settings page: a person who gets sick
+    /// from motion turns it off there, and one who likes how pages turn
+    /// keeps that and turns the rest off.
+    ///
+    /// ```ignore
+    /// host.nav.set_motion_settings(MotionSettings { other_anims: MotionSetting::Off, ..host.nav.motion_settings() });
+    /// ```
+    pub fn set_motion_settings(&mut self, settings: MotionSettings) {
+        self.requests.push(Request::MotionSettings(settings));
+    }
+
+    /// Which motion the program plays: the last settings carried out,
+    /// not ones asked for in the running function. Both kinds are
+    /// `MotionSetting::On` until the program says otherwise.
+    pub fn motion_settings(&self) -> MotionSettings {
+        self.motion_settings
+    }
+
     /// Theme variant every page shows, `""` for the files' defaults: the
     /// last one carried out, not one asked for in the running function.
     ///
@@ -3041,7 +3068,7 @@ mod tests {
         use crate::same_layout::assert_same_layout;
         assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
         assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
-        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, motion_settings });
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1258,6 +1258,69 @@ mod tests {
         assert_eq!(program.ui().drawn_pose(SETTINGS.settings_page), None);
     }
 
+    /// With page transitions off, a page that slides by its file fades
+    /// in where it stands, and fades out at Back over a page that stands
+    /// still. A program that follows the device does the same on a
+    /// device whose OS asks for less motion.
+    ///
+    /// Red when the page still slides, or a page that opens later (or
+    /// one that was covered) never hears of the setting.
+    #[test]
+    fn a_page_fades_while_page_transitions_are_off() {
+        use std::sync::Arc;
+        use turbodot::{FixedDeviceFacts, MotionSetting, MotionSettings, OsMotion};
+        /// `waiting_page.gogo`: both its exits say `wait_for_completion=true`.
+        struct WaitingPage;
+        impl Page<AppState> for WaitingPage {
+            const PAGE: &'static BuiltPage = &waiting_page::PAGE;
+            type Handler = waiting_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<waiting_page::Handler>) {}
+        }
+        /// `home_page.gogo` as a fullscreen page over the waiting page.
+        struct OverPage;
+        impl Page<AppState> for OverPage {
+            const PAGE: &'static BuiltPage = &home_page::PAGE;
+            type Handler = home_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<home_page::Handler>) {}
+        }
+        for follows_device in [false, true] {
+            let mut program: Program<AppState> = started(AppState::default());
+            if follows_device {
+                program.set_motion_settings(MotionSettings { page_transitions: MotionSetting::OsPreferred, other_anims: MotionSetting::On });
+                program.set_device(Arc::new(FixedDeviceFacts { os_motion: OsMotion::Less, ..FixedDeviceFacts::default() }));
+            } else {
+                program.set_motion_settings(MotionSettings { page_transitions: MotionSetting::Off, other_anims: MotionSetting::On });
+            }
+            program.tap(HOME.open_settings, 1.0);
+            frame(&mut program, 0.016);
+            let coming: turbodot::pages::PagePose = program.ui().drawn_pose(SETTINGS.settings_page).expect("the settings page fades in");
+            assert!(coming.offset_x == Epx(0.0) && coming.alpha > 0.0 && coming.alpha < 0.3, "in place, still clear: {coming:?}");
+            assert_eq!(program.drawn_page_count(), 2, "the home page shows through it");
+            let_the_slides_end(&mut program);
+            assert_eq!(program.ui().drawn_pose(SETTINGS.settings_page), None, "in place, solid");
+
+            // The home page was covered while the setting came: it stands
+            // still as the settings page fades out over it.
+            assert!(program.back());
+            frame(&mut program, 0.075);
+            assert_eq!(program.ui().drawn_pose(HOME.home_page), None, "the home page does not slide back in");
+            assert!(program.is_drawn::<SettingsPage>() && program.is_page_arriving_or_leaving(), "the settings page fades out");
+            let_the_slides_end(&mut program);
+            assert_eq!(program.drawn_page_count(), 1);
+
+            // A page made after the setting came fades too, by the
+            // fade's own time, and no page waits for another's exit.
+            program.go(WaitingPage);
+            frame(&mut program, 0.075);
+            let made_later: turbodot::pages::PagePose = program.ui().drawn_pose(waiting_page::NAMES.waiting_page).expect("the waiting page fades in");
+            assert!((made_later.alpha - 0.5).abs() < 0.01, "half way through the fade, not through its file's 0.2 s: {made_later:?}");
+            let_the_slides_end(&mut program);
+            program.go(OverPage);
+            frame(&mut program, 0.016);
+            assert!(program.is_drawn::<OverPage>(), "the page that opens does not wait for the exit of the one under it");
+        }
+    }
+
     /// A page whose exit says `wait_for_completion=true` holds the other
     /// page back: that one is not drawn until the exit is over, then
     /// comes in. A page that opens meanwhile takes both to their ends.

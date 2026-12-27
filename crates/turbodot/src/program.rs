@@ -37,7 +37,7 @@ use crate::script_fonts::ScriptFont;
 use crate::files::{Files, FilesAsk, FilesAsks};
 use crate::new_version::{NewVersion, Updates, UpdatesAsk, UpdatesState};
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
-use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
+use gogo_ui::{Epx, EpxPerDp, ItemKey, MotionSettings, OsMotion, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
 
 #[cfg(feature = "live")]
 mod live_change;
@@ -650,6 +650,53 @@ impl<A: App> Program<A> {
     pub fn set_device(&mut self, device: Arc<dyn DeviceFacts>) {
         self.facts.device = Some(device);
         self.languages.is_stale = true;
+        self.follow_os_motion();
+    }
+
+    /// Says which motion the program plays, now: page transitions and
+    /// every other anim, each on, off or as the device's OS asks
+    /// (`MotionSettings`). Every page made later plays the same. As
+    /// `Nav::set_motion_settings`, from outside a page.
+    ///
+    /// Needed at start for an app that saved the person's choice with
+    /// its settings: the engine keeps none between runs.
+    pub fn set_motion_settings(&mut self, settings: MotionSettings) {
+        door!(self.set_motion_settings_body(settings: MotionSettings))
+    }
+
+    fn set_motion_settings_body(&mut self, settings: MotionSettings) {
+        if self.nav.motion_settings == settings {
+            return;
+        }
+        self.nav.motion_settings = settings;
+        self.show_motion();
+    }
+
+    /// Which motion the program plays (`set_motion_settings`).
+    pub fn motion_settings(&self) -> MotionSettings {
+        self.nav.motion_settings
+    }
+
+    /// Reads what the device's OS asks of motion, and tells every page
+    /// when it is not what the program read last.
+    fn follow_os_motion(&mut self) {
+        let os_motion: OsMotion = self.device().os_motion();
+        if self.facts.os_motion != os_motion {
+            self.facts.os_motion = os_motion;
+            self.show_motion();
+        }
+    }
+
+    /// Tells every live page which motion the program plays.
+    ///
+    /// Needed at once, not at a page's next frame: a page another one
+    /// covers has no frame, and plays a slot of its `page_transition`
+    /// the moment that one leaves.
+    fn show_motion(&mut self) {
+        let (settings, os_motion): (MotionSettings, OsMotion) = (self.nav.motion_settings, self.facts.os_motion);
+        for (_, page_ui) in self.stack.iter_mut() {
+            page_ui.runtime.set_motion(&page_ui.page, settings, os_motion);
+        }
     }
 
     /// Hands program the app's languages. `translations`: gives the
@@ -1869,6 +1916,9 @@ impl<A: App> Program<A> {
             self.close_menu();
             // The release goes to another window.
             self.facts.mods = Mods::NONE;
+        } else {
+            // The person may come back from the OS's settings.
+            self.follow_os_motion();
         }
     }
 
@@ -4403,6 +4453,9 @@ impl<A: App> Program<A> {
     }
 
     fn resumed_body(&mut self) {
+        // Before the pages hear of it: the person may come back from the
+        // OS's settings.
+        self.follow_os_motion();
         self.tell_app_and_pages(A::resumed, |page, host| page.resumed(host));
     }
 
@@ -4817,6 +4870,7 @@ impl<A: App> Program<A> {
             #[cfg(feature = "ads")]
             Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
             Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
+            Request::MotionSettings(settings) => self.set_motion_settings(settings),
             Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
             Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
             Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
@@ -4968,6 +5022,9 @@ impl<A: App> Program<A> {
         // Screen's facts and language, before page's `loaded`: what
         // page's code writes there is in that language.
         self.platform.apply(&page_ui.page, &mut page_ui.runtime);
+        // Which motion the program plays, before page plays the slot
+        // it comes in by.
+        page_ui.runtime.set_motion(&page_ui.page, self.nav.motion_settings, self.facts.os_motion);
         // The program's theme variant, before page's `loaded` too: a
         // style's format code reads there is in its colors.
         if !self.nav.theme_variant.is_empty() {

@@ -52,7 +52,7 @@ sub-line.
 | PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24; six effects built 2026-12-26 (`examples/tour/ui/turnstile.gogo`) |
 | PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:lightgreen'>DONE</span> 2026-12-26; agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` and `stagger_max=` is now `stagger_max_total=` (2026-12-25) |
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:lightgreen'>DONE</span> 2026-12-26; decided 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
 | PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> design agreed 2026-12-25: `page_shared_as=<label>`, `each page_shared_item { fly }` |
@@ -72,6 +72,8 @@ sub-line.
 | PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:red'>TODO</span> the user's call |
 | PT28 | `rotate.x` and `rotate.y` are words of an anim only: no box stands turned at rest | <span style='color:orange'>LATER</span> |
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
+| PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:red'>TODO</span> the user's call |
+| PT31 | The OS's "less motion" switch is read on Windows and Android only | <span style='color:red'>TODO</span> macOS, Linux, iOS |
 
 ## Built so far (2026-12-26)
 
@@ -91,7 +93,8 @@ turn was seen on a phone.
 | PT13 | PENDING - the flight. Built: the words are read (`page_shared_as=`, `each page_shared_item { fly }`) and do nothing | - |
 | PT14 | the VS Code grammar and Storvald's editor color the words | `a_page_transitions_words_are_keywords_and_a_nodes_are_properties` |
 | PT7 | six effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `ripple`, `swivel`, `tiles`, `flap`), and the tour's "Transitions" page that shows them. PENDING - `zipper` and `domino` (PT27) | `a_picked_transition_turns_both_pages` (`examples/tour`) |
-| PT10, PT11 | PENDING - not started | - |
+| PT10 | `MotionSetting`, `MotionSettings`, `OsMotion`; `host.nav.set_motion_settings`, `Program::set_motion_settings`; the fade; an anim at its end at once; `DeviceFacts::os_motion` on Windows and Android. PENDING - the OS on macOS, Linux and iOS (PT31) | `less_motion::` in `crates/gogo-ui/tests/less_motion.rs`, `a_page_fades_while_page_transitions_are_off` (`examples/notes`) |
+| PT11 | PENDING - not started | - |
 
 ## What exists today
 
@@ -364,7 +367,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   code can name a transition for one open.
   - DECIDED 2026-12-24 (the user): "pt9 - ok".
 
-- <span style='color:deepskyblue'>DECIDED</span> **PT10: less motion.**
+- <span style='color:lightgreen'>DONE</span> **PT10: less motion.**
   A setting in TurboDot that the app's own Settings page can write.
   ```rust
   pub enum MotionSetting { On, Off, OsPreferred }
@@ -424,6 +427,23 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `OsPreferred` and the OS asks for less motion. It is seen on a page at
     rest too: the setting stops every anim at all times, not only while a
     page transition plays.
+  - SHIPPED (2026-12-26): `gogo_ui::{MotionSetting, MotionSettings,
+    OsMotion}`, `Runtime::set_motion`; in TurboDot
+    `host.nav.set_motion_settings`, `host.nav.motion_settings`,
+    `Program::set_motion_settings`, `DeviceFacts::os_motion`,
+    `FixedDeviceFacts::os_motion`. The program reads the OS when it gets
+    its device, when its window gets the keyboard and when it comes to
+    the front. Checks: `less_motion::` (gogo-ui),
+    `a_page_fades_while_page_transitions_are_off` (`examples/notes`), the
+    tour's "Page transitions" button
+    (`a_picked_transition_turns_both_pages`). Not as written above: the
+    fade (PT30). Still owed: the OS on macOS, Linux and iOS (PT31). The
+    Android reading is `PlatformServices.isLessMotionAsked`, built with
+    an app's APK and not run on a phone yet. Pages the loop keeps for
+    itself (`Cx::own_pages`) are not told the setting.
+  - A `repeat=forever` anim asked to play while anims are off starts when
+    they play again, unless code stopped it meanwhile: a page under the
+    Settings page gets its spinner back with no code.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT11: a `draw=gpu` Surface or a
   child page inside an item that turns.** PROPOSED (Claude).
@@ -723,6 +743,27 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   a page whose root turns (`turnstile`) is not moved as a finished picture
   (`PagePose` has no turn): its draw list is walked each frame. FanRust
   uses neither today.
+
+- <span style='color:red'>TODO</span> **PT30: what a page plays with page
+  transitions off.** PT10 says "plays its `opacity` lanes alone", and the
+  user's word was "cross-fade". Built (Claude's call): a fixed fade.
+  A page that names a `page_transition` fades in at `forward_enter` and
+  out at `back_exit`, in 0.15 s, straight; at `forward_exit` and
+  `back_enter` nothing plays, so the page under stands still and shows
+  through. No page waits for another. Why not the block's own lines: a
+  slide with no `opacity` line would be there at once, with no fade at
+  all, and `each page_item` fades would still come one after another over
+  half a second. USER SEES: every transition looks the same with the
+  setting off. The other way, if wanted: play the block's `opacity` lines
+  and add the fade only where it has none.
+- <span style='color:red'>TODO</span> **PT31: the OS's switch on macOS,
+  Linux and iOS.** `DeviceFacts::os_motion` answers `OsMotion::Full`
+  there, so `OsPreferred` plays. macOS:
+  `NSWorkspace.accessibilityDisplayShouldReduceMotion`; iOS:
+  `UIAccessibility.isReduceMotionEnabled`; Linux: GNOME's
+  `org.gnome.desktop.interface enable-animations`. USER SEES: a person
+  who asked macOS for less motion still gets every anim in a program that
+  follows the device. Check: a run on each OS.
 
 ## From the demo
 

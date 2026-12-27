@@ -6898,6 +6898,42 @@ View peoplePage page_transition=feather, background=#17181C {
 - The first transition of a program that turns a row under a list's
   edge compiles a shader: that frame takes longer.
 
+<!-- question How do I let a person turn motion off? -->
+Some people get sick from motion on a screen. The program has two
+settings, one for page transitions and one for every other anim. Your
+Settings page writes them. The tour's "Transitions" page has a button
+that turns page transitions off and on:
+
+```rust
+Handler::Motion => {
+    // For the whole program: every page fades in and out
+    // from now on, or plays its file's transition again.
+    // Other anims are left as they are.
+    let was: MotionSettings = host.nav.motion_settings();
+    let is_turned_off: bool = was.page_transitions != MotionSetting::Off;
+    host.nav.set_motion_settings(MotionSettings { page_transitions: if is_turned_off { MotionSetting::Off } else { MotionSetting::On }, ..was });
+```
+
+- Each setting is `On`, `Off` or `OsPreferred`. `OsPreferred` plays
+  unless the person asked their device for less motion (Windows'
+  "Animation effects", Android's "Remove animations"). Both start as
+  `On`: a program that wants to follow the device says so at start,
+  `program.set_motion_settings(…)`. macOS, Linux and iOS are not read
+  yet: there `OsPreferred` plays.
+- **Page transitions off**: a page that names a `page_transition` fades
+  in as it opens and fades out at Back, in 0.15 s. Nothing slides or
+  turns, and no page waits for another (`wait_for_completion=true`).
+- **Other anims off**: an `anim` shows its end at once, and what follows
+  its end runs. A state's `transition` timing and `tap_pulse` play
+  nothing. An anim with `repeat=forever`, or a picture that loops,
+  stands where it is and goes on when anims play again.
+- A spinner made with `repeat=forever` is then a still wheel. Show how
+  far the work is with a `ProgressBar`, or turn the wheel from code.
+- Not covered: scrolling, the caret's blink, what your code moves frame
+  by frame.
+- The engine saves neither setting: keep them with your app's settings
+  and hand them over at start.
+
 <!-- question How do I stop an animation and put things back? -->
 `Runtime::stop` ends the anim without playing it out and, called with
 `restore` true, returns every property it animated to what the file says

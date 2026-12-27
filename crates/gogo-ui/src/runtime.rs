@@ -9,7 +9,7 @@ use crate::prop::{Bars, PropValue};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::anim::{Channel, Easing, Finish, Motion, PictureClock, Player, Tween, get_pval, lerp_value};
+use crate::anim::{Channel, Easing, Finish, Motion, MotionSettings, OsMotion, PAGE_FADE_SECONDS, PictureClock, Player, Tween, get_pval, lerp_value};
 use crate::outlines::MotionEnd;
 use crate::blocks::SourceByte;
 use crate::document::edit::{DocumentRows, Editing};
@@ -1397,6 +1397,17 @@ pub struct Runtime {
     page_slot_props: Vec<(NodeId, PropKey)>,
     /// How many slots the page played: the seed of `order=random`.
     page_slot_plays: u32,
+    /// Slot the page's fade stands in for (`play_page_fade`), while
+    /// that fade plays.
+    page_fade_slot: Option<PageSlot>,
+    /// Which motion the program plays (`set_motion`).
+    motion_settings: MotionSettings,
+    /// What the device's OS asks of motion (`set_motion`).
+    os_motion: OsMotion,
+    /// Anims that never end, asked to play while the program plays no
+    /// anims, each with what its end does. They start once it plays
+    /// anims again.
+    anims_waiting_for_motion: Vec<(StrId, Finish)>,
     /// The items of the last slot played, each with the seconds it
     /// started after the first. Kept so a play makes no list anew.
     page_items: Vec<(NodeId, f32)>,
@@ -1814,6 +1825,10 @@ impl Runtime {
             page_slot_anims: Vec::new(),
             page_slot_lanes: Vec::new(),
             page_slot_props: Vec::new(),
+            page_fade_slot: None,
+            motion_settings: MotionSettings::default(),
+            os_motion: OsMotion::Full,
+            anims_waiting_for_motion: Vec::new(),
             page_slot_plays: 0,
             page_items: Vec::new(),
         };
@@ -2021,7 +2036,12 @@ impl Runtime {
             page_slot_lanes: _,
             page_slot_props: _,
             page_slot_plays: _,
+            page_fade_slot: _,
+            anims_waiting_for_motion: _,
             page_items: _,
+            // Carried: the program's, not the page's.
+            motion_settings,
+            os_motion,
             motion: _,
             held: _,
             prop_anim: _,
@@ -2094,6 +2114,8 @@ impl Runtime {
         rt.is_root_posed_by_host = *is_root_posed_by_host;
         rt.picture_motion_ends = picture_motion_ends.clone();
         rt.picture_accessibility_names = picture_accessibility_names.clone();
+        rt.motion_settings = *motion_settings;
+        rt.os_motion = *os_motion;
         // A node the file gained starts as the file says.
         if numbers.are_same() {
             rt.scroll[..scroll.len()].copy_from_slice(scroll);
@@ -2504,6 +2526,9 @@ impl Runtime {
 
     /// What `tap_pulse` does, by the id of the node.
     fn tap_pulse_by_id(&mut self, node: NodeId) {
+        if !self.plays_other_anims() {
+            return;
+        }
         self.pulses.retain(|p| p.node != node);
         self.pulses.push(Pulse { node, elapsed: 0.0 });
         self.dirty = true;
@@ -2629,9 +2654,61 @@ impl Runtime {
         if from == RectEpx::ZERO || to == RectEpx::ZERO {
             return;
         }
-        if duration > 0.0 {
+        if duration > 0.0 && self.plays_other_anims() {
             self.rect_tweens.push((node, from, to, self.glide_late.min(duration), duration, easing));
         }
+    }
+
+    /// Says which motion this page plays: the program's `settings`, and
+    /// what the device's OS asks (`os`).
+    ///
+    /// Needed by host, which holds the settings for every page and reads
+    /// the OS: a runtime knows neither.
+    ///
+    /// When anims stop playing: each that plays goes to its end with the
+    /// next `tick`, and one that never ends stands where it is. When
+    /// they play again: one that stood goes on, and one asked to play
+    /// meanwhile starts.
+    pub fn set_motion(&mut self, page: &Page, settings: MotionSettings, os: OsMotion) {
+        let did_play_other_anims: bool = self.plays_other_anims();
+        self.motion_settings = settings;
+        self.os_motion = os;
+        let plays_other_anims: bool = self.plays_other_anims();
+        if did_play_other_anims == plays_other_anims {
+            return;
+        }
+        self.dirty = true;
+        if plays_other_anims {
+            let mut waiting: Vec<(StrId, Finish)> = std::mem::take(&mut self.anims_waiting_for_motion);
+            for (anim, finish) in waiting.drain(..) {
+                self.play_id(page, anim, finish);
+            }
+            self.anims_waiting_for_motion = waiting;
+            return;
+        }
+        // Each lands where it was going: a tween and a glide of a box
+        // that is dropped shows its end, a glide of a size lands with
+        // the next `tick`.
+        self.tweens.clear();
+        self.rect_tweens.clear();
+        self.pulses.clear();
+        for glide in &mut self.auto_glides {
+            glide.elapsed = glide.duration;
+        }
+    }
+
+    /// True when a page's `page_transition` plays as written. False: the
+    /// page fades (`play_page_fade`).
+    #[inline]
+    pub fn plays_page_transitions(&self) -> bool {
+        self.motion_settings.page_transitions.is_played(self.os_motion)
+    }
+
+    /// True when anims other than a `page_transition` play
+    /// (`MotionSettings::other_anims`).
+    #[inline]
+    pub fn plays_other_anims(&self) -> bool {
+        self.motion_settings.other_anims.is_played(self.os_motion)
     }
 
     /// Plays `anim` on this page (`play(name)`); a newer player owns the
@@ -2641,7 +2718,32 @@ impl Runtime {
     }
 
     /// `play` by the anim's string id, for a runtime-compiled page.
+    ///
+    /// While the program plays no anims (`set_motion`), the anim shows
+    /// its end at once, and one with `repeat=forever` waits: it starts
+    /// when the program plays anims again.
     pub fn play_id(&mut self, page: &Page, anim: StrId, finish: Finish) {
+        if self.plays_other_anims() {
+            self.start_player(page, anim, finish);
+            return;
+        }
+        let repeats_forever: bool = page.anim_heads.iter().any(|head| head.anim == anim && head.repeat);
+        if repeats_forever {
+            if !self.anims_waiting_for_motion.iter().any(|(waiting, _)| *waiting == anim) {
+                self.anims_waiting_for_motion.push((anim, finish));
+            }
+            return;
+        }
+        self.start_player(page, anim, finish);
+        // A picture's length is not known yet: `tick` takes it to its
+        // end, or leaves it standing.
+        if let Some(player) = self.players.last_mut().filter(|player| player.anim == anim && player.picture.is_none()) {
+            player.go_to_end(&mut self.motion, &mut self.prop_anim);
+        }
+    }
+
+    /// Starts a player of `anim`, whatever motion the program plays.
+    fn start_player(&mut self, page: &Page, anim: StrId, finish: Finish) {
         // What each channel shows right now: a held end pose, else the
         // layer of the player that owns it, else what the last resolve
         // showed (the ladder). Computed here so a play needs no frame in
@@ -2979,8 +3081,11 @@ impl Runtime {
 
     /// True when `slot` of page's `page_transition` says the other page
     /// waits for it (`wait_for_completion=true`).
+    ///
+    /// False while page transitions are off: a page that fades leaves
+    /// nothing to wait for.
     pub fn must_page_slot_complete_first(&self, page: &Page, slot: PageSlot) -> bool {
-        self.page_transition(page).is_some_and(|transition| transition.slot(slot).must_complete_first)
+        self.plays_page_transitions() && self.page_transition(page).is_some_and(|transition| transition.slot(slot).must_complete_first)
     }
 
     /// Plays `slot` of page's `page_transition`. `pressed_at`: where the
@@ -3003,6 +3108,9 @@ impl Runtime {
     /// first frame, before that frame is drawn: where its items are is
     /// not known before.
     ///
+    /// While page transitions are off (`set_motion`), page fades in
+    /// place of what its slots say (`play_page_fade`).
+    ///
     /// Returns false when nothing plays: page has no `page_transition`,
     /// or `slot` is empty.
     pub fn play_page_slot(&mut self, page: &Page, slot: PageSlot, pressed_at: Option<PointEpx>) -> bool {
@@ -3011,13 +3119,16 @@ impl Runtime {
             self.rest_page_slots();
         }
         let Some(transition) = self.page_transition(page).copied() else { return false };
+        if !self.plays_page_transitions() {
+            return self.play_page_fade(page, slot);
+        }
         let plan: PageSlotPlan = *transition.slot(slot);
         if plan.is_empty() {
             return false;
         }
         self.page_slot_plays = self.page_slot_plays.wrapping_add(1);
         if plan.page_anim != NO_STR {
-            self.play_id(page, plan.page_anim, page_slot_finish(slot));
+            self.start_player(page, plan.page_anim, page_slot_finish(slot));
             self.note_page_slot_lanes(plan.page_anim);
         }
         if plan.item_anim != NO_STR || plan.fly.is_some() {
@@ -3032,10 +3143,38 @@ impl Runtime {
         true
     }
 
+    /// The fade page comes and goes by while page transitions are off:
+    /// page fades in at `PageSlot::ForwardEnter` and fades out at
+    /// `PageSlot::BackExit`, in `PAGE_FADE_SECONDS`. At the two other
+    /// slots nothing plays: page under another stands still, and shows
+    /// through the one that fades over it.
+    ///
+    /// Returns true when the fade plays.
+    fn play_page_fade(&mut self, page: &Page, slot: PageSlot) -> bool {
+        let (from, to): (Option<f32>, f32) = match slot {
+            PageSlot::ForwardEnter => (Some(0.0), 1.0),
+            PageSlot::BackExit => (None, 0.0),
+            PageSlot::ForwardExit | PageSlot::BackEnter => return false,
+        };
+        let live: Vec<Motion> = self.live_motion(page);
+        let lists_of: Option<Player> = self.spare_players.pop();
+        let mut player = Player::fade(PAGE_FADE_ANIM, NodeId::new(0), from, to, PAGE_FADE_SECONDS, &mut self.motion, &live, &self.held, page_slot_finish(slot), lists_of);
+        self.play_live = live;
+        self.take_channels_for(&mut player);
+        self.players.push(player);
+        self.page_fade_slot = Some(slot);
+        self.note_page_slot_lanes(PAGE_FADE_ANIM);
+        self.dirty = true;
+        true
+    }
+
     /// True while `slot` of page's `page_transition` plays, or waits for
     /// page's first frame to start.
     pub fn is_page_slot_playing(&self, page: &Page, slot: PageSlot) -> bool {
         if self.pending_page_slot.is_some_and(|(pending, _)| pending == slot) {
+            return true;
+        }
+        if self.page_fade_slot == Some(slot) && self.is_playing_id(PAGE_FADE_ANIM) {
             return true;
         }
         self.page_transition(page).is_some_and(|transition| {
@@ -3094,6 +3233,7 @@ impl Runtime {
         }
         self.page_slot_props = props;
         self.page_slot_anims.clear();
+        self.page_fade_slot = None;
         self.dirty = true;
     }
 
@@ -5682,6 +5822,7 @@ impl Runtime {
 
     /// `stop` by the anim's string id, for a runtime-compiled page.
     pub fn stop_id(&mut self, anim: StrId, restore: bool) {
+        self.anims_waiting_for_motion.retain(|(waiting, _)| *waiting != anim);
         let mut any = false;
         for p in self.players.iter_mut().filter(|p| p.anim == anim) {
             p.stop(restore, &mut self.motion, &mut self.prop_anim);
@@ -5843,7 +5984,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_picture_off_screen) || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving()
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_clock_standing()) || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving()
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -5922,12 +6063,22 @@ impl Runtime {
         let mut ended: Vec<Player> = std::mem::take(&mut self.ended_players);
         let mut players = std::mem::take(&mut self.players);
         let mut at: usize = 0;
+        let plays_other_anims: bool = self.plays_other_anims();
         while at < players.len() {
             if let Some(picture) = players[at].picture {
                 self.follow_picture(page, &mut players[at], picture);
             }
+            // The program plays no anims: one that never ends stands,
+            // each other is at its end. A page's slots are not such
+            // anims.
+            let player: &mut Player = &mut players[at];
+            let is_held_back: bool = !plays_other_anims && !self.page_slot_anims.contains(&player.anim);
+            player.is_stopped_for_less_motion = is_held_back && player.is_endless();
+            if is_held_back && !player.is_endless() {
+                player.elapsed = player.length();
+            }
             // A picture off screen: its clock stands.
-            if players[at].is_picture_off_screen || players[at].tick(dt, &mut self.motion, &mut self.prop_anim) {
+            if player.is_clock_standing() || player.tick(dt, &mut self.motion, &mut self.prop_anim) {
                 at += 1;
             } else {
                 ended.push(players.remove(at));
@@ -5938,12 +6089,13 @@ impl Runtime {
         // node's look: page is not resolved and drawn again for it. One
         // that ends and puts its lanes back does: what was written on
         // the root shows again.
-        let is_look_moving: bool = moving || players.iter().any(|p| !p.is_picture_off_screen && !self.is_root_pose_only(&p.owns, &p.owns_props)) || ended.iter().any(|p| p.finish != Finish::Nothing || !self.is_root_pose_only(&p.owns, &p.owns_props));
-        moving |= players.iter().any(|p| !p.is_picture_off_screen) || !ended.is_empty();
+        let is_look_moving: bool = moving || players.iter().any(|p| !p.is_clock_standing() && !self.is_root_pose_only(&p.owns, &p.owns_props)) || ended.iter().any(|p| p.finish != Finish::Nothing || !self.is_root_pose_only(&p.owns, &p.owns_props));
+        moving |= players.iter().any(|p| !p.is_clock_standing()) || !ended.is_empty();
         self.players = players;
         for p in &ended {
             let f: Finish = p.finish;
-            if !self.finished.contains(&p.anim) {
+            // The page's fade is no anim of the file: no code hears of it.
+            if p.anim != PAGE_FADE_ANIM && !self.finished.contains(&p.anim) {
                 self.finished.push(p.anim);
             }
             if f != Finish::Nothing {
@@ -12367,7 +12519,7 @@ fn steer_glide(rt: &mut Runtime, node: NodeId, target: f32, held: bool, first: f
     if (target - rest).abs() <= 1e-6 {
         return None;
     }
-    match feel().filter(|(duration, _)| *duration > 0.0) {
+    match feel().filter(|(duration, _)| *duration > 0.0 && rt.plays_other_anims()) {
         Some((duration, easing)) => {
             rt.auto_glides.push(AutoGlide { node, from: rest, to: target, elapsed: 0.0, duration, easing, shown: rest });
             Some(rest)
@@ -12982,7 +13134,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
                 }
             }
             let Some(rule) = rule else { continue };
-            if rule.duration <= 0.0 {
+            if rule.duration <= 0.0 || !rt.plays_other_anims() {
                 continue;
             }
             let easing = if rule.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(rule.easing)).unwrap_or(Easing::LINEAR) };
@@ -13017,7 +13169,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         rt.tweens.retain(|t| !(t.node == id && t.key == pt.key));
         let shows: bool = rt.vis_seen.get(id.index()).copied().unwrap_or(false);
         let by_instant_flip: bool = changes.iter().any(|(who, from, to)| instant_view(*who, to) && when_sets_key(page, id, pt.key, *who, *from, *to));
-        if !shows || by_instant_flip || rt.anim_owns_prop_now(id, pt.key) {
+        if !shows || by_instant_flip || rt.anim_owns_prop_now(id, pt.key) || !rt.plays_other_anims() {
             continue;
         }
         let easing = if pt.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(pt.easing)).unwrap_or(Easing::LINEAR) };

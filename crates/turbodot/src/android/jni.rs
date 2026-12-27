@@ -475,6 +475,13 @@ impl Android {
         Some(PxPerDp(dpi as f32 / 160.0))
     }
 
+    /// True when the person asked Android for no animations
+    /// (`PlatformServices.isLessMotionAsked`). False before the plugin
+    /// exists.
+    pub fn is_less_motion_asked(&self) -> bool {
+        self.call_bool(jni_str!("isLessMotionAsked"), &jni_sig!("()Z"), &[]).unwrap_or(false)
+    }
+
     /// The screen orientation the app asked Android for: an
     /// `ActivityInfo.SCREEN_ORIENTATION_*` code. `None` before the plugin
     /// exists.

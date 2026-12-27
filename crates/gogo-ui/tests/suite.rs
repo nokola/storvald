@@ -87,6 +87,7 @@ mod list_layout;
 mod lists_and_items;
 mod locale;
 mod longer_texts;
+mod less_motion;
 mod link_focus;
 mod markdown;
 mod markdown_labels;

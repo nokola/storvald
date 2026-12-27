@@ -301,6 +301,10 @@ pub const BUTTON_FOCUS_RING: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb
 pub const BUTTON_FOCUS_RING_EPX: Epx = Epx(2.0);
 /// The empty string; `name == NO_STR` = unnamed.
 pub const NO_STR: StrId = StrId(0);
+/// Name of the fade a page comes and goes by while page transitions are
+/// off (`anim::MotionSettings`). No string of a page has this id: do not
+/// look it up.
+pub(crate) const PAGE_FADE_ANIM: StrId = StrId(u32::MAX);
 /// No translation key: the text is a literal, shown as written.
 pub const NO_KEY: KeyId = KeyId(u32::MAX);
 /// No image: an Image whose `source=""` — drawn as nothing.
