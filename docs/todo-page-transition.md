@@ -88,9 +88,11 @@ sub-line.
 ## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`d463371`, FanRust D359) and writes none of the new words: on a phone a
-slide costs what it did. No turn, no fade and no flight was seen on a
-phone, or on a screen: the checks read numbers and draw lists.
+(`9ddcf52`, FanRust D360) and writes none of the new words: on a phone a
+start and a slide cost what they did. No turn, no fade and no flight was
+seen on a phone. On a PC the tour's lab was looked at as pictures
+(`target/pictures/lab_*.png`), not in a window: the other checks read
+numbers and draw lists, and one reads pixels.
 
 | id | Built | The check that goes red without it |
 |---|---|---|
@@ -828,6 +830,13 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     The three color a code page's words; on that road this change adds
     one arm to `WordInLine::find`. On the phone a start and a slide
     cost what they did (FanRust D359).
+  - 2026-12-27, at `9ddcf52` against `29c9f2d` (PT32 to PT36): up
+    `open_code_page` +0.35 %, `open_controls_page` +0.30 %; down
+    `dock_drag_step` -1.42 %, `color_code` -0.81 %, `scroll_step`
+    -0.20 %; every other count within 0.1 %. Not looked into. A page's
+    open orders the drawn pages, which now asks one more question
+    (`topmost_hiding_backdrop`). On the phone a start and a slide cost
+    what they did (FanRust D360).
 - <span style='color:lightgreen'>DONE</span> **PT27: `zipper` and `domino`.** The
   demo's `zipper` hinges every other item on the page's right edge, and
   `domino` hinges each item on its own bottom edge. A block has one
