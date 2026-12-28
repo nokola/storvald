@@ -1,7 +1,7 @@
 // The lab's first page: tiles, as on a phone's start screen. Each tile
 // is one item of the page. A tile is 150 a side, a wide one two tiles
 // and the room between them, and they stand in blocks of two by two,
-// which wrap as the stage gets narrower. The last four open a page that
+// which wrap as the stage gets narrower. Seven of them open a page that
 // stands for an app: the tile flies to that page's block
 // (`page_shared_as=tile`) when the effect is `continuum`.
 uses "look.gogo"
@@ -32,7 +32,7 @@ View labStart background=$stage, page_transition=feather {
                                 Label .TileName text="messages"
                             }
                         }
-                        Button me .Tile page_item=true, background=#A20025 {
+                        Button me .Tile page_item=true, page_shared_as=tile, background=#A20025 {
                             Layers width=fill, height=fill {
                                 Image source="res://assets/icons/lab_person.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=49, margin_top=40
                                 Label .TileName text="me"
@@ -40,7 +40,7 @@ View labStart background=$stage, page_transition=feather {
                         }
                     }
                 }
-                Button weather .Tile width=310, height=310, page_item=true, background=#00ABA9 {
+                Button weather .Tile width=310, height=310, page_item=true, page_shared_as=tile, background=#00ABA9 {
                     Layers width=fill, height=fill {
                         Image source="res://assets/icons/lab_sun.svg", color=$fg, 39x39, halign=right, valign=top, margin_right=10, margin_top=10
                         Label font_weight=light, text="72°", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
@@ -62,7 +62,7 @@ View labStart background=$stage, page_transition=feather {
                         }
                     }
                     Row spacing=10 {
-                        Button calendar .Tile page_item=true {
+                        Button calendar .Tile page_item=true, page_shared_as=tile {
                             Layers width=fill, height=fill {
                                 Label font_weight=light, text="27", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
                                 Label .TileLine text="sunday", halign=left, valign=top, margin_left=12, margin_top=92

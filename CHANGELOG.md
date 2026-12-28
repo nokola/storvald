@@ -4,6 +4,13 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **A page plays its transition again where it stands.** `host.nav.replay_page_transition()`
+  has the page that asks leave by its `forward_exit` and come in by its `forward_enter`, with no
+  page opened or closed; `replay_page_transition_inside(box)` does it for the page on top in a
+  box. The tour's lab uses it: a press on an effect plays it at once, "replay" works on every
+  page, and Shift held while you click plays the move at a fifth of the speed.
+- **Fixed: a `press_tilt=true` box stood flat on a page that came in by a `page_transition`.**
+  A tile of such a page now leans under the finger.
 - **Breaking: `font_weight=` replaces `bold=`, and a font has a family.** Write
   `font_weight=bold` where a file said `bold=true`; an old `bold=` is an error that says so. The
   weights are `thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `bold`,

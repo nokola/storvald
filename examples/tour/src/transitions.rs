@@ -4,7 +4,7 @@
 //! in the box on the right, each by the effect picked.
 
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, PageTransitionName};
-use turbodot::{Nav, PageTransitionTuning};
+use turbodot::PageTransitionTuning;
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -88,17 +88,23 @@ pub struct Lab {
     /// How far the camera is from the pages, in widths of the stage, as
     /// the "depth" slider has it.
     depth: f32,
-    /// Opens the page on top of the stage once more, for "Replay". None
-    /// on the start page, which no page is under.
-    open_again: Option<OpenAgain>,
+    /// Has the page on top of the stage take the effect picked
+    /// (`play_picked`), for "Replay" and a press on an effect. Each stage
+    /// page puts it here as it shows: the lab's own page does not know
+    /// which type is on top.
+    play_picked_on_top: Option<PlayOnTop>,
 }
 
-/// Opens a page in the stage; the lab's page calls it.
-type OpenAgain = Box<dyn Fn(&mut Nav<AppState>)>;
+/// Called by the lab's own page, with its own host.
+type PlayOnTop = Box<dyn Fn(&mut Host<AppState>)>;
+
+/// How much slower an effect plays while Shift is held: a fifth of the
+/// "Speed" slider's speed.
+const SHIFT_SPEED: f32 = 0.2;
 
 impl Default for Lab {
     fn default() -> Lab {
-        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, accent: ACCENTS[0].1, speed: 1.0, depth: 1.6, open_again: None }
+        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, accent: ACCENTS[0].1, speed: 1.0, depth: 1.6, play_picked_on_top: None }
     }
 }
 
@@ -136,16 +142,24 @@ fn block_of(effect: Effect) -> Block {
 /// The page that runs comes and goes by the effect picked, from now on.
 /// A stage page calls it before each of its moves: in `loaded` for how
 /// it comes in, in `back` for how it leaves.
+///
+/// With Shift held now, the move plays at a fifth of the slider's speed:
+/// each press is asked again, so the next move is fast once Shift is up.
 fn play_picked(host: &mut Host<AppState>) {
     host.ui.set_page_transition(block_of(host.app.lab.effect));
+    let was: MotionSettings = host.nav.motion_settings();
+    if was.page_transitions != MotionSetting::Off {
+        let slower: f32 = if host.device.mods().shift { SHIFT_SPEED } else { 1.0 };
+        host.nav.set_motion_settings(MotionSettings { page_transitions: MotionSetting::AtSpeed(host.app.lab.speed * slower), ..was });
+    }
 }
 
-/// A stage page shows, on its open and when the page over it left: it
-/// comes back by the effect picked, and the lab's bar on top says where
-/// the person is. `open_again` opens one more of the page, for "Replay".
-fn stage_page_shows(host: &mut Host<AppState>, path: &str, open_again: impl Fn(&mut Nav<AppState>) + 'static) {
+/// A stage page `P` shows, on its open and when the page over it left:
+/// it comes back by the effect picked, and the lab's bar on top says
+/// where the person is.
+fn stage_page_shows<P: 'static>(host: &mut Host<AppState>, path: &str) {
     play_picked(host);
-    replay_opens(host, Some(Box::new(open_again)));
+    top_of_stage_is::<P>(host, true);
     host.with_parent_page::<TransitionsPage>(|_, host| {
         host.ui.set_text(NAMES.path, path);
         place_camera(host);
@@ -169,18 +183,36 @@ fn place_camera(host: &mut Host<AppState>) {
     host.nav.set_page_transition_tuning(PageTransitionTuning { field_of_view_deg: Some(degrees), ..was });
 }
 
-/// What "Replay" opens from now on: one more of the page on top of the
-/// stage. None on the start page, which no page is under: the button is
-/// then disabled.
-fn replay_opens(host: &mut Host<AppState>, open_again: Option<OpenAgain>) {
-    let is_disabled: bool = open_again.is_none();
-    host.app.lab.open_again = open_again;
-    // No page is under the start page: nothing to go back to either.
+/// A page of type `P` is on top of the stage from now on: "Replay" has
+/// that page take the effect picked. `has_page_under`: false on the
+/// start page, where "back" and "home" have nowhere to go and are
+/// disabled.
+fn top_of_stage_is<P: 'static>(host: &mut Host<AppState>, has_page_under: bool) {
+    host.app.lab.play_picked_on_top = Some(Box::new(|host| {
+        host.with_child_page::<P>(NAMES.stage, |_, host| play_picked(host));
+    }));
     host.with_parent_page::<TransitionsPage>(|_, host| {
-        for button in [NAMES.replay, NAMES.replay_round, NAMES.back, NAMES.back_round, NAMES.home] {
-            host.ui.runtime.set_prop(button, prop::DISABLED, is_disabled);
+        for button in [NAMES.back, NAMES.back_round, NAMES.home] {
+            host.ui.runtime.set_prop(button, prop::DISABLED, !has_page_under);
         }
     });
+}
+
+/// The page on top of the stage plays the effect picked again where it
+/// stands: it leaves, then comes in, and no other page shows. With
+/// "Shuffle effects" on, another effect is picked first. Run by the
+/// lab's own page.
+fn replay(host: &mut Host<AppState>) {
+    if host.app.lab.is_shuffled {
+        host.app.lab.shuffle();
+        show_effect(host);
+    }
+    // Taken out for the call: the call needs the whole host.
+    if let Some(play_picked_on_top) = host.app.lab.play_picked_on_top.take() {
+        play_picked_on_top(host);
+        host.app.lab.play_picked_on_top = Some(play_picked_on_top);
+    }
+    host.nav.replay_page_transition_inside(NAMES.stage);
 }
 
 /// A stage page is about to open another: with "Shuffle effects" on,
@@ -218,9 +250,12 @@ impl Page<AppState> for TransitionsPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
+            // The page on top plays it at once, as a person who picks
+            // an effect wants to see it.
             Handler::EffectPicked(effect) => {
                 host.app.lab.effect = effect;
                 show_effect(host);
+                replay(host);
             }
             Handler::Shuffle(is_shuffled) => host.app.lab.is_shuffled = is_shuffled,
             // For the whole program: while off no page moves as it
@@ -255,15 +290,7 @@ impl Page<AppState> for TransitionsPage {
                 place_camera(host);
                 host.ui.set_text(NAMES.depth_word, &format!("{depth:.1} \u{d7} width"));
             }
-            // The page on top leaves and one more of it opens: a new
-            // open ends the leave at once, so the person sees the open
-            // alone.
-            Handler::Replay | Handler::ReplayRound => {
-                if let Some(open_again) = &host.app.lab.open_again {
-                    host.nav.back();
-                    open_again(host.nav);
-                }
-            }
+            Handler::Replay => replay(host),
             // As the back key: the page opened last in the stage leaves.
             Handler::Back | Handler::BackRound => host.nav.back(),
             // The pages opened over the start page leave, the topmost as
@@ -291,7 +318,7 @@ impl Page<AppState> for StartPage {
             host.ui.runtime.set_prop(tile, prop::BACKGROUND, host.app.lab.accent);
         }
         play_picked(host);
-        replay_opens(host, None);
+        top_of_stage_is::<StartPage>(host, false);
         host.with_parent_page::<TransitionsPage>(|_, host| {
             host.ui.set_text(NAMES.path, "start");
             place_camera(host);
@@ -338,8 +365,7 @@ impl Page<AppState> for TurnedPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        let (name, color): (&'static str, Color) = (self.name, self.color);
-        stage_page_shows(host, &format!("start > {name}"), move |nav| nav.open_inside(NAMES.stage, TurnedPage { name, color }));
+        stage_page_shows::<Self>(host, &format!("start > {}", self.name));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -377,7 +403,7 @@ impl Page<AppState> for PeoplePage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > people", |nav| nav.open_inside(NAMES.stage, PeoplePage));
+        stage_page_shows::<Self>(host, "start > people");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -418,7 +444,7 @@ impl Page<AppState> for PersonPage {
 
     fn show(&mut self, host: &mut Host<AppState>) {
         let at: usize = self.at;
-        stage_page_shows(host, &format!("start > people > {}", PEOPLE[at].0), move |nav| nav.open_inside(NAMES.stage, PersonPage { at }));
+        stage_page_shows::<Self>(host, &format!("start > people > {}", PEOPLE[at].0));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -445,7 +471,7 @@ impl Page<AppState> for MessagesPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > messages", |nav| nav.open_inside(NAMES.stage, MessagesPage));
+        stage_page_shows::<Self>(host, "start > messages");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -479,7 +505,7 @@ impl Page<AppState> for ConversationPage {
 
     fn show(&mut self, host: &mut Host<AppState>) {
         let name: &'static str = self.name;
-        stage_page_shows(host, &format!("start > messages > {name}"), move |nav| nav.open_inside(NAMES.stage, ConversationPage { name }));
+        stage_page_shows::<Self>(host, &format!("start > messages > {name}"));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -509,7 +535,7 @@ impl Page<AppState> for PhotosPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > photos", |nav| nav.open_inside(NAMES.stage, PhotosPage));
+        stage_page_shows::<Self>(host, "start > photos");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -538,7 +564,7 @@ impl PhotoPage {
         host.ui.runtime.set_prop(lab_photo_page::NAMES.picture, prop::BACKGROUND, photo_color(self.at));
         host.ui.set_text(lab_photo_page::NAMES.title, &format!("dusk {}", self.at + 1));
         let at: i64 = self.at;
-        replay_opens(host, Some(Box::new(move |nav| nav.open_inside(NAMES.stage, PhotoPage { at }))));
+        top_of_stage_is::<PhotoPage>(host, true);
         host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, &format!("start > photos > dusk {}", at + 1)));
     }
 }
@@ -583,7 +609,7 @@ impl Page<AppState> for SettingsPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > settings", |nav| nav.open_inside(NAMES.stage, SettingsPage));
+        stage_page_shows::<Self>(host, "start > settings");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -614,7 +640,7 @@ impl Page<AppState> for AccentPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > settings > accent color", |nav| nav.open_inside(NAMES.stage, AccentPage));
+        stage_page_shows::<Self>(host, "start > settings > accent color");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -647,7 +673,7 @@ impl Page<AppState> for LongListPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > long list", |nav| nav.open_inside(NAMES.stage, LongListPage));
+        stage_page_shows::<Self>(host, "start > long list");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -672,7 +698,7 @@ impl Page<AppState> for ReadMePage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > read me", |nav| nav.open_inside(NAMES.stage, ReadMePage));
+        stage_page_shows::<Self>(host, "start > read me");
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -772,6 +798,33 @@ mod tests {
         tap_in_stage(&mut program, lab_start_page::NAMES.people, 2.0);
         let_the_turn_end(&mut program);
         program
+    }
+
+    /// A tile of the stage that is held leans away under the finger, as a
+    /// tile of Windows Phone does, and lies flat again once let go.
+    ///
+    /// Red when a held tile is drawn flat: the lean is the tile's answer
+    /// to a press, before the page turns.
+    #[test]
+    fn a_held_tile_of_the_stage_leans() {
+        let mut program: Program<AppState> = lab();
+        let tile: NodeId = lab_start_page::NAMES.weather;
+        let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page");
+        let rect = ui.layout().expect("laid out").rect(tile);
+        // Near the tile's right edge, a third of the way down.
+        let at: PointEpx = ui.to_window(PointEpx { x: rect.x + rect.w * 0.9, y: rect.y + rect.h * 0.33 });
+        program.touch(Phase::Down, at, 1.0);
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        let mut lean: (f32, f32, f32) = (0.0, 0.0, 1.0);
+        program.with_page::<StartPage>(|_, host| lean = host.ui.runtime.press_tilt_of(tile));
+        assert!(lean.1 > 1.0 && lean.2 < 1.0, "the tile leans about its upright axis and is smaller: {lean:?}");
+        assert_eq!(turned_boxes::<StartPage>(&mut program), 1, "the held tile is drawn turned");
+        program.touch(Phase::Cancel, at, 1.5);
+        for _ in 0..30 {
+            frame(&mut program, 0.016);
+        }
+        assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "let go, the tile is flat again");
     }
 
     /// A page opened in the stage plays the whole transition, as one that
@@ -1196,9 +1249,11 @@ mod tests {
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         let mut program: Program<AppState> = lab();
         // The page that opens comes by `blinds` too: it waits its turn,
-        // and does not cover the strips of the page that leaves.
+        // and does not cover the strips of the page that leaves. The
+        // pick plays on the start page at once: the picture is taken
+        // when that is over.
         program.tap(NAMES.blinds, 1.0);
-        frame(&mut program, 0.016);
+        let_the_turn_end(&mut program);
         let whole = gpu.draw_program(&mut program).expect("the page is drawn");
         let tile: RectEpx = { let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page"); let rect: RectEpx = ui.layout().expect("laid out").rect(lab_start_page::NAMES.messages); let corner: PointEpx = ui.to_window(PointEpx { x: rect.x, y: rect.y }); RectEpx { x: corner.x, y: corner.y, ..rect } };
         assert!(program.with_page::<TransitionsPage>(|_, host| host.ui.set_page_transition(Block::Blinds)));
@@ -1364,42 +1419,91 @@ mod tests {
         assert!((far / as_written - 2.5).abs() < 0.01, "{far} at 4 widths, {as_written} at 1.6");
     }
 
-    /// "Replay" plays the open of the page on top once more: the page
-    /// under it turns away, then one more of the same page turns in. On
-    /// the start page, which no page is under, it does nothing.
+    /// "Replay" plays the effect again on the page on top, where it
+    /// stands: the page turns away, then turns in, and no other page
+    /// shows or opens. On the start page too, which no page is under. A
+    /// press on an effect of the list plays that effect the same way.
+    ///
+    /// Red when "Replay" opens a page or shows the page under, when the
+    /// page does not come in again, and when a picked effect waits for
+    /// the next open.
     #[test]
-    fn replay_opens_the_page_on_top_again() {
+    fn replay_plays_the_page_on_top_again_where_it_stands() {
         let mut program: Program<AppState> = lab();
         program.tap(NAMES.replay, 1.0);
-        frame(&mut program, 0.016);
-        assert!(!program.is_page_arriving_or_leaving() && program.live_page_count() == 2, "nothing to play again on the start page");
+        frame(&mut program, 0.1);
+        assert!(turned_boxes::<StartPage>(&mut program) > 0, "the start page turns away");
+        // Its exit and its enter, one after the other: longer than the
+        // page's open alone.
+        let of_a_replay: usize = frames_of_the_turn(&mut program);
+        assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "and stands as before");
+        assert_eq!(program.live_page_count(), 2, "no page opens");
 
         tap_in_stage(&mut program, lab_start_page::NAMES.people, 2.0);
-        let_the_turn_end(&mut program);
+        let of_an_open: usize = frames_of_the_turn(&mut program);
         let anna: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 0);
         tap_in_stage(&mut program, anna, 3.0);
         let_the_turn_end(&mut program);
-        assert_eq!(program.child_page::<PersonPage>(NAMES.stage).map(|page| page.at), Some(0));
 
         program.tap(NAMES.replay, 4.0);
         frame(&mut program, 0.1);
-        assert!(program.is_drawn::<PeoplePage>() && turned_boxes::<PeoplePage>(&mut program) > 0, "the people page turns away again");
-        assert!(!program.is_drawn::<PersonPage>(), "the person's page waits for it");
-        until_drawn::<PersonPage>(&mut program);
-        frame(&mut program, 0.05);
-        assert!(turned_boxes::<PersonPage>(&mut program) > 0, "then the person's page turns in");
-        let_the_turn_end(&mut program);
+        assert!(turned_boxes::<PersonPage>(&mut program) > 0, "the person's page turns away");
+        assert!(!program.is_drawn::<PeoplePage>(), "the page under it stays out of sight");
+        let of_this_replay: usize = frames_of_the_turn(&mut program);
+        assert!(of_a_replay > of_an_open / 2 && of_this_replay > 20, "an exit and an enter: {of_a_replay} and {of_this_replay} frames, an open {of_an_open}");
         assert_eq!(program.child_page::<PersonPage>(NAMES.stage).map(|page| page.at), Some(0));
-        assert_eq!(program.live_page_count(), 4, "the lab, the start page, the people page and one page of the person");
+        assert_eq!(program.live_page_count(), 4, "the lab, the start page, the people page and the person's page");
         assert_eq!(program.ui().text_of(NAMES.path), Some("start > people > Anna"));
-
-        // Once more, and back: the people page is under it as before.
-        program.tap(NAMES.replay, 5.0);
-        let_the_turn_end(&mut program);
         assert!(program.back());
         let_the_turn_end(&mut program);
         assert!(program.child_page::<PeoplePage>(NAMES.stage).is_some());
-        assert_eq!(program.ui().text_of(NAMES.path), Some("start > people"));
+
+        // An effect of the list plays as it is picked.
+        program.tap(NAMES.swivel, 6.0);
+        frame(&mut program, 0.1);
+        assert_eq!(program.app().lab.effect, Effect::Swivel);
+        assert!(turned_boxes::<PeoplePage>(&mut program) > 0, "the people page plays the effect picked");
+        let_the_turn_end(&mut program);
+        assert_eq!(program.live_page_count(), 3);
+    }
+
+    /// With `continuum`, a tile that opens an app's page is held and
+    /// flies to that page's block: the "weather" tile, which stood with
+    /// no `page_shared_as=` and turned away with the others.
+    ///
+    /// Red when the pressed tile carries no label the next page has.
+    #[test]
+    fn a_tile_that_opens_an_apps_page_flies_to_its_block() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.continuum, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_start_page::NAMES.weather, 2.0);
+        frame(&mut program, 0.1);
+        let mut lifted: Vec<NodeId> = Vec::new();
+        program.with_page::<StartPage>(|_, host| lifted = host.ui.runtime.page_shared_lifted().to_vec());
+        assert_eq!(lifted, [lab_start_page::NAMES.weather], "the pressed tile is held for its flight");
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<TurnedPage>(NAMES.stage).is_some());
+    }
+
+    /// With Shift held, a move plays at a fifth of the slider's speed;
+    /// the next move with Shift up is fast again.
+    ///
+    /// Red when Shift does not reach the clock the slots play by, or
+    /// stays on it.
+    #[test]
+    fn shift_held_plays_a_move_slowly() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.replay, 1.0);
+        let fast: usize = frames_of_the_turn(&mut program);
+        program.set_mods(turbodot::gogo::Mods::SHIFT);
+        program.tap(NAMES.replay, 2.0);
+        let slow: usize = frames_of_the_turn(&mut program);
+        assert!((fast * 5).abs_diff(slow) <= 12, "{slow} frames with Shift held, {fast} without");
+        program.set_mods(turbodot::gogo::Mods::NONE);
+        program.tap(NAMES.replay, 3.0);
+        let fast_again: usize = frames_of_the_turn(&mut program);
+        assert!(fast.abs_diff(fast_again) <= 2, "{fast_again} frames with Shift up again, {fast} before");
     }
 
     /// A press on a color of the accent page makes it the color the lab

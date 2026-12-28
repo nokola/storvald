@@ -2651,6 +2651,9 @@ pub(crate) enum Request<A> {
     OpenInside { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Box `node` of page `parent` to go back to its own page.
     BackToFirst { parent: PageId, node: NodeId },
+    /// Page `asker` to play its `page_transition` again where it
+    /// stands, or the page on top in its box `node`.
+    ReplayPageTransition { asker: PageId, node: Option<NodeId> },
     Preload(Box<dyn PageObject<A>>),
     /// Page to add as a layer above every page.
     Layer(Box<dyn PageObject<A>>),
@@ -2938,6 +2941,35 @@ impl<A: 'static> Nav<A> {
     pub fn back_to_first(&mut self, node: impl gogo_ui::NodeName) {
         let parent: PageId = self.caller.expect("`Nav::back_to_first` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
         self.requests.push(Request::BackToFirst { parent, node: node.node() });
+    }
+
+    /// The page that asks plays its `page_transition` again where it
+    /// stands: it leaves by its `forward_exit`, then comes in by its
+    /// `forward_enter`. No page is opened or closed, and no page under
+    /// it shows meanwhile.
+    ///
+    /// Needed by a page that changes what it shows as a whole, a photo
+    /// to the next one, and by a "play it again" button.
+    ///
+    /// A transition that still plays ends first, as for a new open.
+    /// With an empty `forward_exit` only the enter plays; a page with
+    /// no `page_transition` stands still. No shared item flies.
+    ///
+    /// WARNING: panics when no page's function is running.
+    pub fn replay_page_transition(&mut self) {
+        let asker: PageId = self.caller.expect("`Nav::replay_page_transition` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::ReplayPageTransition { asker, node: None });
+    }
+
+    /// As `replay_page_transition`, for the page on top in box `node` of
+    /// the page that asks: a button of a title bar plays again the page
+    /// under the bar. Does nothing for a box that shows no page.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn replay_page_transition_inside(&mut self, node: impl gogo_ui::NodeName) {
+        let asker: PageId = self.caller.expect("`Nav::replay_page_transition_inside` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::ReplayPageTransition { asker, node: Some(node.node()) });
     }
 
     /// Keeps `page` off screen for the page that asks. `page` is a page

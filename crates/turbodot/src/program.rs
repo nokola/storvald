@@ -109,6 +109,10 @@ enum Way {
     /// Page a fullscreen page opened over: its `forward_exit` plays, and
     /// page stays under that one.
     IsCovered,
+    /// Page plays its transition again where it stands
+    /// (`Nav::replay_page_transition`): its `forward_exit`, then its
+    /// `forward_enter`. Which of the two plays now: the way's slot.
+    PlaysAgain,
 }
 
 /// Pixels per epx a page kept off screen is laid out at
@@ -4968,6 +4972,7 @@ impl<A: App> Program<A> {
             },
             Request::OpenInside { parent, node, page } => self.open_inside(parent, node, page),
             Request::BackToFirst { parent, node } => self.back_to_first(parent, node),
+            Request::ReplayPageTransition { asker, node } => self.replay_page_transition(asker, node),
             Request::Back => {
                 self.back_once();
             }
@@ -5756,7 +5761,39 @@ impl<A: App> Program<A> {
             Way::Leaves => self.end_leave(ended.page),
             Way::ComesIn => self.rest_under(ended.page),
             Way::ComesBack | Way::IsCovered => {}
+            // Its exit is over: it comes in. Over after that.
+            Way::PlaysAgain => {
+                if ended.slot == PageSlot::ForwardExit {
+                    self.start_way(ended.page, Way::PlaysAgain, PageSlot::ForwardEnter);
+                }
+            }
         }
+    }
+
+    /// Page `asker`, or the page on top in its box `node`, plays its
+    /// `page_transition` again where it stands
+    /// (`Nav::replay_page_transition`): its `forward_exit` now, its
+    /// `forward_enter` when that is over (`end_way`). A transition that
+    /// still plays, in the window or in the page's box, ends first.
+    fn replay_page_transition(&mut self, asker: PageId, node: Option<NodeId>) {
+        if !self.stack.contains(asker) {
+            return; // asking page was freed before its request's turn
+        }
+        let id: PageId = match node {
+            Some(node) => match self.child_at(asker, node) {
+                Some(top) => top,
+                None => return,
+            },
+            None => asker,
+        };
+        match self.parent_of[id.index()] {
+            Some((parent, node)) => self.end_ways_in(parent, node),
+            None => self.end_ways_now(None),
+        }
+        if !self.start_way(id, Way::PlaysAgain, PageSlot::ForwardExit) {
+            self.start_way(id, Way::PlaysAgain, PageSlot::ForwardEnter);
+        }
+        self.order_drawn_pages();
     }
 
     /// Ends the way of each page whose slot is over (`end_way`), and
@@ -5802,10 +5839,14 @@ impl<A: App> Program<A> {
     /// would show through for as long as they move, a page nobody went
     /// to.
     ///
+    /// So does a page that plays its transition again
+    /// (`Way::PlaysAgain`): it stays where it is, and no other page is
+    /// part of that.
+    ///
     /// A page drawn on the backdrop counts too: it hides the pages under
     /// it, and `topmost_on_backdrop` says the backdrop page still shows.
     fn page_covers_screen(&self, id: PageId) -> bool {
-        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id && !matches!(moving.way, Way::IsCovered | Way::ComesBack)) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
+        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id && !matches!(moving.way, Way::IsCovered | Way::ComesBack | Way::PlaysAgain)) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
     }
 
     /// True when page's file says `backdrop`.

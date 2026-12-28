@@ -103,14 +103,16 @@ View transitionsRoot background=$panel {
                     }
                     LabSlider depth min=0.8, max=4, step=0.1, value=1.6, on:value_changed=DepthChanged
                 }
-                // "replay" plays the open of the page on top again. On
-                // the start page, which no page is under, the three are
-                // disabled.
+                // "replay" plays the effect again on the page on top,
+                // where it stands. On the start page, which no page is
+                // under, "back" and "home" are disabled.
                 Row spacing=8 {
                     Button back .Outline text="back"
                     Button replay .Outline text="replay"
                     Button home .Outline text="home"
                 }
+                gap 10
+                Label text="Hold Shift while you click to play slowly.", font_size=12, font_color=$sub, wrap=true, width=fill
             }
         }
         Rectangle width=1, height=fill, color=$line
@@ -123,9 +125,6 @@ View transitionsRoot background=$panel {
                 Label path font_weight=medium, text="start", font_size=13, font_color=$fg, width=fill, valign=center
                 // The effect picked, in capitals.
                 Label now .Caps text="FEATHER", font_size=12, font_color=$accent, valign=center
-                Button replayRound .Round valign=center {
-                    Image source="res://assets/icons/lab_replay.svg", color=$fg, 16x16, halign=center, valign=center
-                }
             }
             // The stage. `src/transitions.rs` shows the start page in it; a
             // page opened from one opens over it, in the box.

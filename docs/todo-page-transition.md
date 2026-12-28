@@ -94,6 +94,10 @@ sub-line.
 | PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:lightgreen'>DONE</span> 2026-12-27: 7 when `exponent=` is not written |
 | PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>PENDING - a weight other than bold on one variable file; a bold word of a Document or of a rich text code writes through the family; the room a `when` keeps across a family's files; a family from code; the editor's words for the block</span> 2026-12-27: `$name = font_family { … }`, `font_weight=`, italic rows and `bold=` gone are built |
 | PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:lightgreen'>DONE</span> 2026-12-27: the code asks for the pass (`SurfaceTarget::pass`) |
+| PT53 | A held tile stands flat on a page that came in by a `page_transition` | <span style='color:lightgreen'>DONE</span> 2026-12-27: a lane a slot holds at rest no longer takes the lean |
+| PT54 | The lab: an effect click plays nothing, "replay" is off on the start page and shows the page under, no slow motion with Shift, a second replay button | <span style='color:lightgreen'>DONE</span> 2026-12-27: `Nav::replay_page_transition`, the lab's bar |
+| PT55 | With `continuum` the people, messages and photos tiles fly nowhere: the page that opens has several boxes of the label | <span style='color:red'>TODO</span> PROPOSED: of several, the first on screen flies; me, weather and calendar fly since 2026-12-27 |
+| PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:red'>TODO</span> a list to pick from |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -2306,6 +2310,143 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     before the code is asked, and with a picture of the frame before
     still shown.
     Not done: (D), textures kept between two fades of one page.
+
+- <span style='color:lightgreen'>DONE</span> **PT53: a held tile stands flat on a page that came in by a `page_transition`.**
+  The demo: `Turnstile.tilt` leans every `[data-tilt]` box under the
+  pointer. gogo: `press_tilt=true` (PT48). The resolve gave the lean
+  up to any anim that held one of its lanes
+  (`crates/gogo-ui/src/runtime.rs`, the `press_tilted` loop), and a
+  page's enter slot leaves each item's turn held at 0 when it ends
+  (`rest_page_slots` puts the lanes back only before the next enter).
+  USER SEES: in the lab a pressed tile showed a lighter plate and
+  did not lean (the user, 2026-12-27: "Tap-hold on tile in the lab
+  is not tilting it").
+  - SHIPPED (2026-12-27): a lane held at rest is no longer an
+    anim's for the lean; one a playing anim owns, or one held away
+    from rest (a page under another, its items turned away), still
+    is. A box that leans is not seen by the page's camera. Check:
+    `a_held_tile_of_the_stage_leans`
+    (`examples/tour/src/transitions.rs`), red before the fix and red
+    again with the rule taken out. Not seen in a window by a person.
+
+- <span style='color:lightgreen'>DONE</span> **PT54: the lab's bar against the demo's: effect click, replay, Shift, the second replay button.**
+  The demo (`turnstile-demo.html`): a click on an effect is
+  `select(name); replay()`; `replay` is `nav.refresh(null)`, the
+  page on top plays the effect out and in again where it stands, on
+  the start page too, never disabled; Shift held multiplies the
+  speed by 0.2 for that move. The lab: a picked effect waited for
+  the next open; "replay" went back and opened the page again, so
+  the page under was seen leaving, and was disabled on the start
+  page; no Shift.
+  USER SEES (the user, 2026-12-27): "clicking an effect in html
+  plays it immediately, but not in the gogo lab", "replay button is
+  enabled and replays the current page, which feels nice",
+  "missing: hold Shift while clicking for slow motion", "remove
+  reload from top-right corner even though it's in HTML. repeats
+  the replay button".
+  - SHIPPED (2026-12-27): TurboDot's `Nav::replay_page_transition()`
+    (the page that asks) and `Nav::replay_page_transition_inside(box)`
+    (the page on top in a box): `forward_exit`, then `forward_enter`,
+    of the same page (`Way::PlaysAgain`,
+    `crates/turbodot/src/program.rs`); no page under shows
+    meanwhile, no shared item flies. The lab: an effect click and
+    "replay" call it (`replay`, `examples/tour/src/transitions.rs`),
+    with "Shuffle effects" another effect first; "replay" is never
+    disabled; Shift held at a press plays that move at 0.2 of the
+    slider's speed (`play_picked`); the round replay button of the
+    title bar is removed; a line under the buttons says "Hold Shift
+    while you click to play slowly." Checks:
+    `replay_plays_the_page_on_top_again_where_it_stands` (red with
+    no request, and with no enter after the exit),
+    `shift_held_plays_a_move_slowly` (red with Shift not read). Not
+    covered by a test: the replay of a page of the window itself
+    (the lab's pages are in a box). Not seen in a window by a
+    person.
+
+- <span style='color:red'>TODO</span> **PT55: with `continuum`, a start tile whose page has several boxes of the label flies nowhere.**
+  The demo: the hero is the clicked element; its twin is the FIRST
+  `[data-ts-hero]` of the page that opens (`turnstile-demo.html`,
+  `go`). So the people tile flies to the first person's picture, the
+  messages tile to the first thread's name, the photos tile to the
+  first photo, an app's tile to that page's block. gogo pairs by
+  label, and of several boxes of one label the rule is: the one code
+  named, else the one in the item pressed, else the one that flew
+  last, else the only one (`page_shared_node`,
+  `crates/gogo-ui/src/runtime.rs`); with several and none of these,
+  nothing flies.
+  USER SEES (the user, 2026-12-27): "continuum is not working. the
+  item stays but does not animate towards its new position on
+  forward": the pressed tile is held lit, then turns away.
+  - SHIPPED (2026-12-27), a part: the me, weather and calendar
+    tiles carry `page_shared_as=tile` as games, music, store and
+    maps did, and fly to the app page's block. Check:
+    `a_tile_that_opens_an_apps_page_flies_to_its_block`, red with
+    the label taken off.
+  - PROPOSED, not built, the user's call: one more rule at the end,
+    "else the first on screen", as the demo has it. Then the people
+    tile says `page_shared_as=avatar`, the messages tile
+    `page_shared_as=name`, the photos tile `page_shared_as=photo`,
+    and no code names a row.
+  Check: a test per tile that the tile is held and a flight plays.
+  DESIGN, confidence high on the cause.
+
+- <span style='color:red'>TODO</span> **PT56: what else the demo does that the lab does not.**
+  From a line-by-line read of `turnstile-demo.html` against
+  `examples/tour` on 2026-12-27 (a read, nothing run). Each is a
+  thing a person can see; none is built.
+  - PT56.1 Keys: 1 to 9 pick an effect, `[` and `]` the one before
+    and after, R replay, Backspace or Esc back, H home, left and
+    right flip the photo. The lab hears no key.
+  - PT56.2 The flying item is see-through the whole way (PT40); the
+    demo's old box is solid to 22 % of the flight and gone by 50 %,
+    its new one clear to 18 % and solid by 45 %.
+  - PT56.3 The item flies at one scale for both sides; the demo
+    scales each side by itself when the two shapes are within 1.6
+    times of each other. The lab's small photo and big photo differ
+    in shape; the demo's are both 4:3.
+  - PT56.4 The pressed row's name and status turn away with the
+    row, and the new page's come in as items; in the demo they fade
+    and slide 24 and 28 px.
+  - PT56.5 The photo page's "previous" and "next" swap the photo at
+    once; the demo plays the effect in place, forward or back, and
+    Back then flies to that photo's place in the grid.
+  - PT56.6 `zipper` on Back: the demo keeps the angles and swaps
+    which items take which edge; the lab swaps the angles.
+  - PT56.7 `tiles` starts each item 26 ms after the one before; the
+    demo starts each by how far right and down it is. `ripple` and
+    `burst` on Back start from the last press, which is the lab's
+    Back button; the demo starts from the page's hero, or the tile
+    that opened the page.
+  - PT56.8 On Back the item that holds the page's hero leaves last
+    in the demo (`heroLast`); in the lab none is held back.
+  - PT56.9 `swivel` and `domino` land with one overshoot
+    (`bezier(0.45,1.8,0.1,0.9)`); the demo's spring goes 12.6 %
+    over, then 1.6 % back under.
+  - PT56.10 The strips of `blinds` and `louvers` are 8 and 6; the
+    demo has one for each 120 px of width (6 to 14) and each 90 px
+    of height (5 to 12). `revolve` pulls back 240 epx; the demo
+    0.28 of the page's width.
+  - PT56.11 The "stagger" slider also scales each effect's
+    `stagger_max_total=`; the demo's cap of 480 ms stays. The caps
+    of `continuum` and `domino` are 0.4 and 0.5 s.
+  - PT56.12 With "page transitions" off the lab cuts; the demo
+    fades 140 ms out, 220 ms in.
+  - PT56.13 "Shuffle effects": the demo picks another effect for
+    back and home too and leaves the list's pick alone; the lab
+    picks on an open and on replay, and moves the list's pick.
+  - PT56.14 The bar: no line "effect, direction, N items, M ms"
+    after a move; the last part of the path is not bold.
+  - PT56.15 Looks: a hovered tile has no white ring, a hovered
+    photo is not brighter, a pressed round button does not invert.
+    The settings rows 3 to 7 and the person page's rows do not
+    lean.
+  - PT56.16 The accent page has 8 colors and recolors four tiles;
+    the demo has 20, recolors everything, rings the pick and waits
+    140 ms before it goes back.
+  - PT56.17 No light theme switch, no banner for the system's
+    "reduce motion".
+  - PT56.18 An app's page shows a plain 190 block; the demo's block
+    copies the tile's size, color and picture.
 
 ## The lab against the demo (2026-12-27)
 

@@ -12867,6 +12867,10 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
     }
     // A `press_tilt` box leans. One that an anim turns or scales now is
     // the anim's: the page that leaves takes the pressed tile with it.
+    // So is one an ended anim holds away from rest, as a page under
+    // another holds its items turned away. A lane held at rest is not:
+    // a page's enter slot leaves each item's turn held at 0 when it
+    // ends, and such an item stands as its file says.
     //
     // Written into the motion with no mark in `anim_owned`: a mark
     // there would have the page's camera take the lean for a turn of
@@ -12874,7 +12878,10 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
     r.press_tilted.clear();
     for tilt in &rt.tilts {
         let lanes: [(Channel, f32); 4] = tilt.lanes();
-        if tilt.node.index() < r.anim_owned.len() && r.anim_owned[tilt.node] & lanes.iter().fold(0, |bits, (channel, _)| bits | channel.bit()) == 0 {
+        let is_an_anims = |channel: Channel| {
+            rt.players.iter().any(|player| !player.stopped && player.owns.contains(&(tilt.node, channel))) || rt.held.iter().any(|held| held.0 == tilt.node && held.1 == channel && held.2 != Motion::IDENTITY.get(channel))
+        };
+        if tilt.node.index() < r.anim_owned.len() && !lanes.iter().any(|(channel, _)| is_an_anims(*channel)) {
             for (channel, v) in lanes {
                 r.motion[tilt.node].set(channel, v);
             }
@@ -12898,7 +12905,9 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
         // its page may stay on screen (a shared item still flies).
         let turns: u16 = Channel::RotateX.bit() | Channel::RotateY.bit() | Channel::TranslateZ.bit();
         for (node, channel) in &rt.page_slot_lanes {
-            if matches!(channel, Channel::RotateX | Channel::RotateY | Channel::TranslateZ) && node.index() < r.anim_owned.len() && r.anim_owned[*node] & turns != 0 {
+            // A box that leans under a press is no turn of the block,
+            // though the slot's ended anim still holds its turn at 0.
+            if matches!(channel, Channel::RotateX | Channel::RotateY | Channel::TranslateZ) && node.index() < r.anim_owned.len() && r.anim_owned[*node] & turns != 0 && !r.press_tilted.contains(node) {
                 r.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
                 if rt.page_items_mirrored.contains(node) {
                     r.anim_owned[*node] |= crate::anim::PAGE_MIRROR_BIT;
