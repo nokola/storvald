@@ -1,4 +1,4 @@
-# `start_program` at commit 6102846c581cfb040ead608d15fceb119cc0038a: instructions by function, 820136 in all.
+# `start_program` at commit c82b73fa06b8e00263af727f949d1e6acbd1f844: instructions by function, 820148 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 111130 __memcpy_avx_unaligned_erms
@@ -87,7 +87,7 @@
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 987 <gogo_ui::layout::Lay>::size_at_flag'2
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
-980 <gogo_ui::layout::Lay>::inner_inset
+966 <gogo_ui::layout::Lay>::inner_inset
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 918 gogo_ui::runtime::declared_value
 914 <gogo_ui::layout::Lay>::size_at_flag
@@ -96,8 +96,8 @@
 838 <gogo_text::parley_parts::ParleyParts>::build
 832 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 832 parley::layout::line_break::hanging_whitespace::<()>
+830 <gogo_ui::layout::Lay>::stack_min
 828 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
-806 <gogo_ui::layout::Lay>::stack_min
 802 <gogo_ui::runtime::Resolved>::kind_default_of
 800 <read_fonts::model::charmap::Charmap>::map_unicode::<u32>
 779 parley::layout::style_metrics::resolve_style_metrics::<()>
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-707 __memcmp_avx2_movbe
+711 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -139,7 +139,7 @@
 525 <harfrust::ot::lookup::coverage::Coverage>::new
 520 <parlance::generic_family::GenericFamily>::parse
 520 <parley::resolve::ResolvedStyle<()> as core::cmp::PartialEq>::eq
-515 <gogo_ui::layout::LayoutCache>::full
+514 <gogo_ui::layout::LayoutCache>::full
 506 <gogo_ui::layout::Lay>::seat
 504 <fontique::collection::Inner>::sync_shared
 501 parley::analysis::analyze_text::<()>
@@ -181,7 +181,7 @@
 380 <fontique::family_name::FamilyNameMap>::get
 380 <turbodot::program::Program<storvald_perf::AppState>>::with_page_folder::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 379 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-371 <gogo_ui::runtime::Runtime>::frame_retained
+369 <gogo_ui::runtime::Runtime>::frame_retained
 360 <fontique::collection::query::QueryState>::clear
 360 <harfrust::ot::map::LookupCollector>::add
 360 <turbodot::program::Program<storvald_perf::AppState>>::make
@@ -252,7 +252,7 @@
 204 gogo_ui::draw::walk::{closure#3}
 200 <fontique::collection::Collection>::query
 200 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::get_or_init<<harfrust::ot::lookup::LookupCache>::get::{closure#0}>::{closure#0}, !>
-198 <gogo_ui::draw::DrawCache>::remember
+199 <gogo_ui::draw::DrawCache>::remember
 198 <gogo_ui::layout::Lay>::put_fitted
 198 <harfrust::ot::lookup::context::ChainContext3 as harfrust::ot::lookup::SubtableDigests>::digest_second
 198 fontique::matching::match_font

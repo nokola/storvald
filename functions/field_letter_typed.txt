@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 6102846c581cfb040ead608d15fceb119cc0038a: instructions by function, 7257122 in all.
+# `field_letter_typed` at commit c82b73fa06b8e00263af727f949d1e6acbd1f844: instructions by function, 7256277 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 150544 harfrust::shape::shape_with_font
-128184 __memcpy_avx_unaligned_erms
+127680 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -94,9 +94,9 @@
 3990 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-3930 __memcmp_avx2_movbe
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
+3595 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -208,7 +208,7 @@
 404 __rustc::__rust_dealloc
 400 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 379 _int_realloc
-368 <gogo_ui::runtime::Runtime>::frame_retained
+366 <gogo_ui::runtime::Runtime>::frame_retained
 366 <gogo_ui::runtime::Runtime>::tick
 365 realloc
 336 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
@@ -221,13 +221,13 @@
 322 __libc_malloc2
 313 <gogo_ui::runtime::Resolved>::follow
 309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-283 <gogo_ui::input::Input>::key
+282 <gogo_ui::input::Input>::key
 252 harfrust::plan::features_equivalent
 248 <gogo_ui::layout::Lay>::field_height
 242 <gogo_edit::edit::TextEdit>::change
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 roundf
-236 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
+237 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 234 <gogo_edit::changes::Changes>::push
 234 <parley_engine::shape::shaped_text::ShapedText as core::clone::Clone>::clone
 232 gogo_ui::runtime::shown_for_key
@@ -235,8 +235,8 @@
 222 gogo_text::parley_parts::laid_key
 219 <gogo_ui::input::Input>::tell_kept
 216 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
-206 <gogo_ui::input::Input>::tick
 206 gogo_ui::field::push_draws
+204 <gogo_ui::input::Input>::tick
 199 <turbodot::pages::PageUi>::relayout
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
@@ -259,7 +259,7 @@
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 146 <gogo_edit::edit::TextEdit>::replace_each
 144 _int_free_maybe_trim
-140 <gogo_ui::layout::Lay>::inner_inset
+138 <gogo_ui::layout::Lay>::inner_inset
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 132 gogo_ui::runtime::resolve_into::{closure#47}

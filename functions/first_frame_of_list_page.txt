@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 6102846c581cfb040ead608d15fceb119cc0038a: instructions by function, 17275667 in all.
+# `first_frame_of_list_page` at commit c82b73fa06b8e00263af727f949d1e6acbd1f844: instructions by function, 17275735 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 721366 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
 579190 parley_engine::analysis::analyze_text
-574261 __memcpy_avx_unaligned_erms
+574237 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 338180 harfrust::ot::layout::apply_forward
 311437 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -38,9 +38,9 @@
 93436 <fontique::charmap::Charmap>::map::<char>
 91684 gogo_text::parley_parts::place_line::<()>
 82627 _int_malloc
-81625 <gogo_ui::layout::Lay>::stack_min'2
-81387 <gogo_ui::layout::Lay>::stack_min
-78120 <gogo_ui::layout::Lay>::inner_inset
+82228 <gogo_ui::layout::Lay>::stack_min'2
+81999 <gogo_ui::layout::Lay>::stack_min
+77004 <gogo_ui::layout::Lay>::inner_inset
 73814 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 70740 harfrust::normalize::normalize
 69513 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -193,7 +193,7 @@
 7676 parley_engine::shape::shaper::script_to_harfrust
 7528 realloc
 7272 <std::sys::pal::unix::time::Timespec>::sub_timespec
-7161 <gogo_ui::runtime::Runtime>::frame_retained
+7155 <gogo_ui::runtime::Runtime>::frame_retained
 7070 harfrust::shape::shape
 6902 <gogo_ui::layout::Lay>::aspect_drive
 6868 <fontique::collection::query::Query>::set_attributes
@@ -249,7 +249,7 @@
 3636 core::ptr::drop_glue::<harfrust::buffer::Buffer>
 3636 parley_engine::shape::shaper::features_to_harfrust
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
-3538 <gogo_ui::layout::LayoutCache>::full
+3537 <gogo_ui::layout::LayoutCache>::full
 3434 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 3434 harfrust::ot::gpos::position_finish_offsets
 3030 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
@@ -309,9 +309,9 @@
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 228 <gogo_ui::runtime::Resolved>::follow
 205 <gogo_ui::layout::LayoutCache>::patch
+199 <gogo_ui::draw::DrawCache>::remember
 199 <gogo_ui::layout::LayoutCache>::run
 199 <gogo_ui::zoom::ZoomGlides>::find
-198 <gogo_ui::draw::DrawCache>::remember
 198 gogo_ui::runtime::kind_visual_default
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
@@ -336,7 +336,7 @@
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
 104 gogo_ui::layout::rows_box
-103 <gogo_ui::input::Input>::tick
+102 <gogo_ui::input::Input>::tick
 98 <gogo_ui::runtime::Runtime>::root_pose
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 gogo_ui::runtime::copy_repeat_rows

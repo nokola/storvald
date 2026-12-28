@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 6102846c581cfb040ead608d15fceb119cc0038a: instructions by function, 3373414147 in all.
+# `many_carets_down` at commit c82b73fa06b8e00263af727f949d1e6acbd1f844: instructions by function, 3373441370 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -24,7 +24,7 @@
 47345310 <gogo_ui::document::edit::DocumentRows>::read_line
 44907351 __memset_avx2_unaligned_erms
 40616642 <parley::layout::run::Run<u16>>::line_slice
-39974519 __memcpy_avx_unaligned_erms
+39973991 __memcpy_avx_unaligned_erms
 35272347 <harfrust::buffer::Buffer>::push
 28921404 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 28859193 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -37,7 +37,7 @@
 23520772 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 19274706 <parley::layout::data::LayoutData<()>>::process_shaped_run
 19021072 <harfrust::buffer::Buffer>::set_glyph_flags
-17676750 <gogo_ui::document::edit::DocumentRows>::nearest
+17704595 <gogo_ui::document::edit::DocumentRows>::nearest
 15099929 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 11303915 <gogo_ui::document::DocumentView>::show_carets
 10759879 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
@@ -165,7 +165,7 @@
 10947 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
 10947 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#0}>
 10680 core::ptr::drop_glue::<icu_segmenter::complex::ComplexPayloads>
-10634 <gogo_ui::document::DocumentView>::lay_out
+10542 <gogo_ui::document::DocumentView>::lay_out
 10146 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 10146 parley_engine::shape::shaper::script_to_harfrust
 9879 gogo_text::parley_parts::laid_key
@@ -255,7 +255,7 @@
 244 <gogo_ui::document::tops::BlockTops>::block_at
 238 <gogo_ui::document::tops::BlockTops>::count_above
 234 <gogo_ui::runtime::Resolved>::follow
-229 <gogo_ui::input::Input>::tick
+227 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 212 gogo_ui::input::event_action
 205 <gogo_ui::layout::LayoutCache>::patch
