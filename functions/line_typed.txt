@@ -1,4 +1,4 @@
-# `line_typed` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 520881 in all.
+# `line_typed` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 520903 in all.
 # A function's own code only: what it calls is counted at the called function.
 67764 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -50,8 +50,8 @@
 2350 <gogo_ui::rich::RichText>::push_run
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2250 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+2178 __memcmp_avx2_movbe
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2164 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -301,6 +301,7 @@
 87 <icu_segmenter::line::LineSegmenterBorrowed>::segment_str
 85 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<u16>>, parley::shape::shape_text<u16>::{closure#0}>>>::spec_extend
 85 <gogo_ui::input::Input>::key_in_document
+85 gogo_ui::runtime::compose_anim
 84 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 84 <parley::resolve::ResolveContext>::stack
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
@@ -317,7 +318,6 @@
 77 <gogo_ui::document::Measure>::of
 77 core::ptr::drop_glue::<parlance::font_family::FontFamily>
 76 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<usize, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_edit::edit::TextEdit>::note_new_lines::{closure#0}>, <gogo_edit::edit::TextEdit>::note_new_lines::{closure#1}>>>::from_iter
-76 gogo_ui::runtime::compose_anim
 75 <alloc::vec::Vec<gogo_edit::caret::Caret> as alloc::vec::spec_from_iter::SpecFromIter<gogo_edit::caret::Caret, core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<gogo_edit::caret::Caret>>, <gogo_edit::caret::Carets>::each<<gogo_edit::edit::TextEdit>::replace_each::{closure#1}>::{closure#0}>>>::from_iter
 75 <gogo_text::parley_parts::ParleyParts>::lay_out_places_rich
 75 <parley::layout::line_break::BreakerState as core::default::Default>::default
@@ -427,19 +427,19 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x0000000005257680
+24 0x0000000005258680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
 24 <parley::layout::data::LineData>::style_baseline
 24 <parley::resolve::ResolveContext>::variations
-24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 gogo_ui::draw::selection_color
 24 gogo_ui::layout::sym_diff_nodes
 23 <[u8]>::repeat
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 23 <gogo_ui::document::DocumentView>::set_colors
 23 <gogo_ui::input::Input>::key_for_menus
+23 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 22 <gogo_edit::edit::TextEdit>::run
 22 <gogo_ui::input::Input>::tabs_key
 22 <gogo_ui::input::Input>::takes_every_key

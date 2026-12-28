@@ -1,4 +1,4 @@
-# `dock_drop` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 2104903 in all.
+# `dock_drop` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 2104911 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228046 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -156,11 +156,11 @@
 90 <gogo_ui::runtime::Resolved>::letter_spacing
 89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 88 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
+85 gogo_ui::runtime::compose_anim
 80 <gogo_ui::draw::DrawCache>::run
 78 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::bar_count::{closure#0}>
 78 <gogo_ui::runtime::Runtime>::is_moving
 76 <gogo_ui::runtime::Runtime>::drop_in_dock
-76 gogo_ui::runtime::compose_anim
 75 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 74 <gogo_ui::input::Input>::touch
 72 <alloc::raw_vec::RawVec<char>>::grow_one
@@ -220,7 +220,7 @@
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_at::{closure#1}>
 24 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 24 <gogo_ui::dock::Part>::find::<<gogo_ui::runtime::Runtime>::dock_tabs::{closure#0}::{closure#0}>::{closure#0}
-24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
+23 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <gogo_ui::runtime::Runtime>::set_prop_by_id
 22 <turbodot::pages::PageStack>::get_mut

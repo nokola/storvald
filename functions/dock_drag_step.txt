@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 544984 in all.
+# `dock_drag_step` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 544992 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 78968 <gogo_ui::layout::LookCopy>::diff
@@ -55,8 +55,8 @@
 90 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::place_of::{closure#0}>::{closure#0}
 89 <turbodot::pages::PageStack>::pointer_to
 85 <gogo_ui::dock::Part>::is_folded
+85 gogo_ui::runtime::compose_anim
 78 <gogo_ui::runtime::Runtime>::is_moving
-76 gogo_ui::runtime::compose_anim
 75 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::group_count::{closure#0}>'2
 74 <gogo_ui::draw::DrawCache>::run
 74 <gogo_ui::input::Input>::touch
@@ -86,9 +86,9 @@
 29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::group::{closure#0}>::{closure#0}
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_at::{closure#1}>
-24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
+23 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
 22 gogo_ui::runtime::shown_for_key

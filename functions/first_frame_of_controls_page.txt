@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 4171892 in all.
+# `first_frame_of_controls_page` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 4171909 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -283,11 +283,11 @@
 320 __rustc::__rust_realloc
 312 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 296 <turbodot::pages::PageUi>::relayout
+295 gogo_ui::runtime::compose_anim
 288 <alloc::raw_vec::RawVec<char>>::grow_one
 288 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 288 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
 282 <harfrust::ot::lookup::gsub::LigatureSubst1>::apply
-277 gogo_ui::runtime::compose_anim
 260 <gogo_ui::runtime::Runtime>::resolve_retained
 248 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
 248 <harfrust::buffer::Buffer>::set_post_context
@@ -335,7 +335,7 @@
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
-78 0x0000000005257680
+78 0x0000000005258680
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
@@ -349,7 +349,7 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-60 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
+59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures

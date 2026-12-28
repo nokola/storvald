@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 17277891 in all.
+# `first_frame_of_list_page` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 17277908 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -301,7 +301,7 @@
 371 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 340 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
-277 gogo_ui::runtime::compose_anim
+295 gogo_ui::runtime::compose_anim
 260 <gogo_ui::runtime::Runtime>::resolve_retained
 258 harfrust::ot::lookup::glyph_class_uncached
 252 <read_fonts::model::charmap::SfntUnicodeCharmap>::map
@@ -323,7 +323,7 @@
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-144 0x0000000005257680
+144 0x0000000005258680
 130 <gogo_ui::runtime::Runtime>::compose_motion
 129 <gogo_ui::anim::Player>::apply_at
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -353,7 +353,7 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-60 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
+59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures

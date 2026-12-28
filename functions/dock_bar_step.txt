@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 8690220 in all.
+# `dock_bar_step` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 8690221 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -95,7 +95,7 @@
 824 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 702 gogo_ui::layout::written_rows_kind
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-462 __memcmp_avx2_movbe
+455 __memcmp_avx2_movbe
 429 <gogo_ui::page::Placement>::write
 414 gogo_ui::layout::list_is_row
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -149,12 +149,12 @@
 89 <turbodot::pages::PageStack>::pointer_to
 87 <gogo_ui::input::Input>::touch
 86 __memset_avx2_unaligned_erms
+85 gogo_ui::runtime::compose_anim
 84 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 80 parley::layout::line_break::hangs::<()>
 78 <gogo_ui::runtime::Runtime>::is_moving
 78 gogo_ui::runtime::ladder_node::<false>
 76 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
-76 gogo_ui::runtime::compose_anim
 74 <gogo_ui::draw::DrawCache>::run
 74 <gogo_ui::runtime::Runtime>::write_pane_size
 74 gogo_text::parley_parts::face_and_lines
@@ -206,9 +206,9 @@
 25 <parley::layout::line_break::BreakerState as core::default::Default>::default
 25 <std::time::Instant>::elapsed
 24 <alloc::raw_vec::RawVec<u16>>::grow_one
-24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 gogo_ui::layout::sym_diff_nodes
 23 <gogo_ui::runtime::Runtime>::set_prop_by_id
+23 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
 22 clock_gettime@@GLIBC_2.17

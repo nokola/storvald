@@ -1,4 +1,4 @@
-# `still_frame` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 2501 in all.
+# `still_frame` at commit d64f09c8e58eabb96beb936a3efcc621d5b97909: instructions by function, 2500 in all.
 # A function's own code only: what it calls is counted at the called function.
 366 <gogo_ui::runtime::Runtime>::tick
 304 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
@@ -22,7 +22,7 @@
 43 <turbodot::pages::PageStack>::next_selects
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 roundf
-24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
+23 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 22 <turbodot::pages::PageStack>::one_and_other_slots
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 10 <gogo_ui::scroll_bar::ScrollBars>::is_moving
