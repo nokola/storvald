@@ -14,6 +14,23 @@ pub const HEADER: &str = "date,commit,rustc,machine,scenario,metric,value";
 /// at most, and nine scenarios of sixteen not at all.
 pub const INSTRUCTIONS_SPREAD_PERCENT: f64 = 0.2;
 
+/// The room of the scenarios in `WIDE_SPREAD_SCENARIOS`, in percent.
+pub const WIDE_SPREAD_PERCENT: f64 = 1.0;
+
+/// Scenarios whose instruction count moves with commits that change no
+/// code on their path: the compiler builds the same code another way.
+///
+/// Three pushes in a row (2026-12-28) read `color_code` 91,518,698,
+/// 92,026,419 and 91,919,071 (+0.55 %, -0.12 %), and `open_code_page`
+/// 127,181,704, 126,917,382 and 127,216,923 (-0.21 %, +0.24 %).
+pub const WIDE_SPREAD_SCENARIOS: [&str; 2] = ["color_code", "open_code_page"];
+
+/// How far the instruction count of `scenario` may differ from the run
+/// before and not be listed as moved, in percent.
+pub fn instructions_spread_percent(scenario: &str) -> f64 {
+    if WIDE_SPREAD_SCENARIOS.contains(&scenario) { WIDE_SPREAD_PERCENT } else { INSTRUCTIONS_SPREAD_PERCENT }
+}
+
 /// At most this many moved numbers on the page, newest first.
 const MOVES_ON_PAGE: usize = 60;
 
@@ -95,7 +112,8 @@ fn runs(rows: &[Row]) -> Vec<&[Row]> {
 }
 
 /// Numbers of `run` that differ from `before`: an instruction count by
-/// more than `INSTRUCTIONS_SPREAD_PERCENT`, an exact count at all.
+/// more than its scenario's room (`instructions_spread_percent`), an
+/// exact count at all.
 fn moves_between(before: &[Row], run: &[Row]) -> Vec<Move> {
     let (old, new): (&Row, &Row) = (&before[0], &run[0]);
     let mut also_changed: Vec<String> = Vec::new();
@@ -109,7 +127,7 @@ fn moves_between(before: &[Row], run: &[Row]) -> Vec<Move> {
     let mut moves: Vec<Move> = Vec::new();
     for row in run {
         let Some(was) = before.iter().find(|old| old.scenario == row.scenario && old.metric == row.metric) else { continue };
-        let is_moved: bool = if row.metric == INSTRUCTIONS { change_percent(was.value, row.value).is_none_or(|percent| percent.abs() > INSTRUCTIONS_SPREAD_PERCENT) } else { row.value != was.value };
+        let is_moved: bool = if row.metric == INSTRUCTIONS { change_percent(was.value, row.value).is_none_or(|percent| percent.abs() > instructions_spread_percent(&row.scenario)) } else { row.value != was.value };
         if is_moved && row.value != was.value {
             moves.push(Move { date: row.date.clone(), commit: row.commit.clone(), scenario: row.scenario.clone(), metric: row.metric.clone(), before: was.value, after: row.value, also_changed: also_changed.clone() });
         }
@@ -196,7 +214,7 @@ pub fn page(rows: &[Row], scenarios: &[Scenario], repository: &str) -> String {
         page.push_str(&format!("| `{}` | {} | {} | {} | {} | {} | {} |\n", scenario.name, scenario.what, cell(scenario.name, INSTRUCTIONS), against_before, cell(scenario.name, "allocations"), cell(scenario.name, "nodes_placed"), cell(scenario.name, "nodes_measured")));
     }
 
-    page.push_str(&format!("\n## Numbers that moved\n\nA number that differs from the run before: an instruction count by more than {INSTRUCTIONS_SPREAD_PERCENT} %, an exact count at all. Newest first, at most {MOVES_ON_PAGE}. \"Also changed\" names what else differs between the two runs; empty means the code alone can have moved the number.\n\n"));
+    page.push_str(&format!("\n## Numbers that moved\n\nA number that differs from the run before: an instruction count by more than {INSTRUCTIONS_SPREAD_PERCENT} % ({WIDE_SPREAD_PERCENT} % for {}), an exact count at all. Newest first, at most {MOVES_ON_PAGE}. \"Also changed\" names what else differs between the two runs; empty means the code alone can have moved the number.\n\n", WIDE_SPREAD_SCENARIOS.map(|scenario| format!("`{scenario}`")).join(" and ")));
     let moves: Vec<Move> = moves(rows);
     if moves.is_empty() {
         page.push_str("None so far.\n");

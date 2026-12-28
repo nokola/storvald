@@ -2903,6 +2903,10 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     those paths: the two scenarios move by a few tenths of a percent
     from one build to the next. Open: the job's 0.2 % limit is under
     that for these two.
+  - SHIPPED (2026-12-28; the user: "widen the counts limit for
+    open_code_page and color_code"): those two have 1 % of room
+    (`perf/src/history.rs`, `WIDE_SPREAD_SCENARIOS`); every other
+    scenario keeps 0.2 %. Checked by `cargo check` alone, as asked.
   - Open: Storvald reads Ctrl alone, also on a Mac, where a person
     expects Cmd+click (`turbodot/src/start.rs` hands on no Cmd key).
     The cookbook says Ctrl+click and F12.
