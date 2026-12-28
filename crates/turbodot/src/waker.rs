@@ -27,7 +27,11 @@ pub struct Waker(Arc<OnceLock<Box<Wake>>>);
 type Wake = dyn Fn(bool) + Send + Sync;
 
 impl Waker {
-    /// One that calls `wake`, for a test that counts how often it is woken.
+    /// Waker that calls `wake`.
+    ///
+    /// Needed by test that counts wakes, and by state made before its
+    /// program: its `wake` passes each wake on to `Program::waker` once
+    /// program exists.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
         let waker: Waker = Waker::default();
         waker.wake_with(move |_| wake());

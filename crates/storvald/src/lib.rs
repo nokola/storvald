@@ -80,7 +80,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use turbodot::inside::GuestEnd;
@@ -1318,12 +1318,40 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
     let crash_note: Option<String> = start.data_folder.as_deref().and_then(turbodot::take_crash_note);
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note };
+    let (waker, of_program): (Waker, Arc<OnceLock<Waker>>) = waker_ahead_of_program();
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     program.add_symbol_font();
-    program.app_mut().waker = program.waker();
+    // Error: slot already filled. Cannot happen: filled only here.
+    _ = of_program.set(program.waker());
     Ok(program)
+}
+
+/// Makes waker for Storvald's state before its program exists, and slot for
+/// program's own waker, which state's waker wakes once slot is filled.
+///
+/// Needed because first page opens while program is made (`Program::new`),
+/// and with it last run's project, its chats and its live run: each hands
+/// state's waker to its thread. A waker left unconnected until `Program::new`
+/// returns leaves those threads waking nothing: app that runs live stops half
+/// way through a move, until mouse moves over Storvald's window.
+///
+/// Wake before slot is filled does nothing: window's first frame comes by
+/// itself.
+///
+/// Returns state's waker, and slot to fill with `Program::waker`.
+fn waker_ahead_of_program() -> (Waker, Arc<OnceLock<Waker>>) {
+    let of_program: Arc<OnceLock<Waker>> = Arc::default();
+    let waker: Waker = Waker::new({
+        let of_program: Arc<OnceLock<Waker>> = of_program.clone();
+        move || {
+            if let Some(waker) = of_program.get() {
+                waker.wake();
+            }
+        }
+    });
+    (waker, of_program)
 }
 
 /// Makes the pages with no window and lays them out, as the window's first
@@ -1339,4 +1367,29 @@ pub fn self_check() -> Result<String, String> {
         program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
     }
     Ok(updates::starts_line(concat!("storvald ", env!("CARGO_PKG_VERSION"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+
+    /// Waker taken from state while program is made wakes program's loop once
+    /// program exists.
+    ///
+    /// Red when state's waker and program's waker are not connected: app that
+    /// runs live then stops half way through a move, until mouse moves over
+    /// Storvald's window.
+    #[test]
+    fn a_waker_taken_before_the_program_exists_wakes_it() {
+        let (of_state, of_program): (Waker, Arc<OnceLock<Waker>>) = waker_ahead_of_program();
+        let taken_by_first_page: Waker = of_state.clone();
+        taken_by_first_page.wake();
+        let wake_count: Arc<AtomicU32> = Arc::default();
+        let counted: Arc<AtomicU32> = wake_count.clone();
+        assert!(of_program.set(Waker::new(move || _ = counted.fetch_add(1, Ordering::Relaxed))).is_ok());
+        taken_by_first_page.wake();
+        assert_eq!(wake_count.load(Ordering::Relaxed), 1, "a wake before program exists does nothing, one after wakes program once");
+    }
 }

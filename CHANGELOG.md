@@ -199,6 +199,8 @@ What changed in Storvald for the people who use it, newest first.
 - **A chat begun anew with `/clear` shows once in "Working on"**, and goes on with its new
   conversation when its program starts again. It showed twice, and went on with the conversation
   from before `/clear`.
+- **An app that runs live in Storvald keeps moving while the mouse is still.** In a project that
+  Storvald opened at its start, an animation of the app stopped half way until the mouse moved.
 
 ## 0.7.3
 
