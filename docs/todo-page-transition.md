@@ -2778,6 +2778,13 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       program's), `completion::what_a_uses_line_names` (red with no
       list after `uses`), the tour's lab tests on the new line.
       Not seen in a window by a person.
+    - SHIPPED (2026-12-27, `0069fa2`): `OWN_PAGE_TRANSITIONS` is a
+      `static`. As a `const` it was written again where it is named,
+      and a program held the blocks' text twice (20 KB; found in a
+      phone build's library, which grew by 26 KB). GitHub: every
+      test job and `counts` green at `00be4de` and `0069fa2`; the
+      Mac release build job of `0069fa2` was cancelled, cause not
+      known.
 
 - <span style='color:red'>PENDING - 0.7.4 on crates.io first</span> **PT66: an effect for a new app that names none.**
   - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.
