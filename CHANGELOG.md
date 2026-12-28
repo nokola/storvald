@@ -218,6 +218,10 @@ What changed in Storvald for the people who use it, newest first.
   `.claude/settings.local.json` when you answer "Yes" to "Keep Claude's memory for this project
   inside the project?", and at once in a project it makes. Before, `git status` showed the change
   before you had answered.
+- **Fixed: Pick did nothing in an app that never calls `program.follow_page_files()`.** In Live
+  run it now outlines the box under the mouse and opens its line in every app, and what you type
+  in a page's file shows at once. Before, such an app's Pick button turned on and outlined no
+  box.
 
 ## 0.7.3
 

@@ -21,6 +21,9 @@
 //!   in it (`Program::show_built_page`).
 //! - A page also shows what is typed in its file before anybody saves it: Rinko
 //!   hands the text on, and no build runs for it (`Program::take_texts`).
+//! - Its pages follow their `.gogo` files, also where the project's code asks
+//!   for none (`Program::follow_page_files_unless_followed`): `rinko ask at`
+//!   names the line that wrote a box.
 //! - A panic in the project's code, with the window there, stops that code and
 //!   not the program (`code_state`): the picture stays, a box over it says what
 //!   happened, and the next change goes on.
@@ -210,6 +213,9 @@ pub(crate) fn between_frames(program: &mut Program<LiveApp>, hooks: &mut LiveHoo
     let has_news: bool = has_news() && HAS_NEWS.swap(false, Ordering::AcqRel);
     let mut news: News = News::default();
     if has_news && let Some(player) = rinko_player::connect() {
+        // Needed so pages follow files from program's start: `hear_rinko`
+        // asks for this first look.
+        program.follow_page_files_unless_followed();
         let texts = player.take_texts();
         let has_texts: bool = !texts.is_empty();
         program.take_texts(texts);

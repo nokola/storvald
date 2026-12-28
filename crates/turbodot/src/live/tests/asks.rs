@@ -342,3 +342,19 @@ fn a_place_is_told_with_the_lines_that_wrote_it() {
     assert_eq!(asker.told(&["at", "20,20"]), "Button first/go 8,8 80x40", "nobody read that text while it was in the file");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Red when a program whose code asks for no page files (`Program::new` alone)
+/// names no line for a box after the loop's first look at Rinko's news: Storvald's
+/// Pick outlines no box of such a program and opens no line.
+#[test]
+fn a_program_that_asked_for_no_page_files_names_lines() {
+    let mut asker: Asker = Asker::of(started::<Panics<1>>().0);
+    asker.folder = ui::BUILT.folder.to_string();
+    assert_eq!(asker.told(&["at", "20,150"]).lines().next(), Some("Input field 8,136 320x40"), "its code follows no file");
+    asker.program.follow_page_files_unless_followed();
+    (0..3).for_each(|_| _ = frame(&mut asker.program));
+
+    let own: &str = include_str!("../../../tests/loop_page/loop_test_page.gogo");
+    let line: usize = own.lines().position(|line| line.contains("Input field")).expect("the page has the field") + 1;
+    assert_eq!(asker.told(&["at", "20,150"]).lines().next(), Some(format!("loop_test_page.gogo:{line} Input field 8,136 320x40").as_str()));
+}

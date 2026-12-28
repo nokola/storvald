@@ -112,6 +112,20 @@ fn every_page_of_the_tour_looks_live_as_it_does_built() {
     assert_same(&built, &live, &steps);
 }
 
+/// Red when a program whose code asks for no page files, as the tour's does
+/// (`Program::new` alone), tells no box of a line of its page: Pick outlines no
+/// box in it and opens no line.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn the_tour_tells_the_boxes_of_a_line() {
+    let folder: PathBuf = example_folder("tour");
+    let list: String = std::fs::read_to_string(folder.join("ui/tour_list_page.gogo")).expect("the file is there");
+    let line: usize = list.lines().position(|line| line.starts_with("View tourListPage")).expect("the list's outermost box") + 1;
+    let mut live: LiveTemplate = LiveTemplate::run_in(folder, "live_tour_lines");
+    let boxes: Result<String, String> = live.ask(&format!("at ui/tour_list_page.gogo:{line}"));
+    assert!(boxes.as_ref().is_ok_and(|boxes| boxes.contains("View tourListPage")), "{boxes:?}");
+}
+
 /// Notes are written, and gone back from, on each page that a key opens.
 #[test]
 #[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]

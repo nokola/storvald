@@ -360,6 +360,24 @@ impl Program<LiveApp> {
         }
     }
 
+    /// Makes pages follow their `.gogo` files, in folder build read them
+    /// from. Does nothing when pages follow a folder already.
+    ///
+    /// Needed for a program Rinko runs whose code never asks for it
+    /// (`Program::new` alone): ONLY a page following its file knows which
+    /// line wrote each of its boxes. Without it Storvald's Pick outlined no
+    /// box of such a program and opened no line, and text typed in a page's
+    /// file showed only after a save.
+    ///
+    /// WARNING: next frame reads file of each open page, and each page
+    /// opened later compiles its file once more.
+    pub(crate) fn follow_page_files_unless_followed(&mut self) {
+        if !self.reload.is_on() {
+            let folder: PathBuf = self.built().folder.into();
+            self.follow_page_files_in(&folder);
+        }
+    }
+
     /// Pages say what is typed in their files from the next frame on, before
     /// anybody saves it. A text that is no page yet leaves the page as it was.
     ///
@@ -370,10 +388,6 @@ impl Program<LiveApp> {
             return;
         }
         let folder: PathBuf = self.page_folder.clone().unwrap_or_else(|| self.built().folder.into());
-        if !self.reload.is_on() {
-            // A program that reads no page file otherwise (`Program::new`).
-            self.follow_page_files_in(&folder);
-        }
         for FileText { path, text } in texts {
             if let Some(name) = crate::live::place_in(&folder, &path) {
                 self.reload.set_text(&name, text);
