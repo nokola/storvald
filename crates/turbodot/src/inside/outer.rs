@@ -446,7 +446,7 @@ mod tests {
         }
         let mut program: Command = Command::new(std::env::current_exe().unwrap());
         program.args(["--exact", "inside::outer::tests::the_connection_ends_with_this_program"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let guest: Guest = Guest::start(program, Waker::default()).unwrap();
+        let guest: Guest = Guest::start(program, Waker::with_no_loop()).unwrap();
         let start: Instant = Instant::now();
         while guest.is_running() && start.elapsed() < Duration::from_secs(15) {
             std::thread::sleep(Duration::from_millis(5));

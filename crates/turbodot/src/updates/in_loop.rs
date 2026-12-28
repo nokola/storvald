@@ -136,11 +136,11 @@ pub(crate) mod tests {
     #[test]
     fn a_press_puts_another_version_in_place() {
         let own: Arc<StandIn> = Arc::new(StandIn::default());
-        let mut updates: LoopUpdates = LoopUpdates::new(own.clone(), None, Path::new("."), Waker::default());
+        let mut updates: LoopUpdates = LoopUpdates::new(own.clone(), None, Path::new("."), Waker::with_no_loop());
         assert_eq!((updates.carry_out(UpdatesAsk::Install), updates.carry_out(UpdatesAsk::GoBack)), (Ok(true), Ok(true)));
         assert_eq!(*own.asked.lock().unwrap(), ["swap in", "go back"]);
         assert!(super::super::is_restart_asked());
-        let mut refused: LoopUpdates = LoopUpdates::new(Arc::new(StandIn { refuses: "it is in use".to_string(), ..StandIn::default() }), None, Path::new("."), Waker::default());
+        let mut refused: LoopUpdates = LoopUpdates::new(Arc::new(StandIn { refuses: "it is in use".to_string(), ..StandIn::default() }), None, Path::new("."), Waker::with_no_loop());
         assert_eq!(refused.carry_out(UpdatesAsk::Install), Err("it is in use".to_string()));
     }
 
@@ -157,7 +157,7 @@ pub(crate) mod tests {
     #[test]
     fn a_page_picks_where_versions_come_from() {
         let data: PathBuf = nowhere();
-        let updates = |from: Option<Release>| LoopUpdates::new(Arc::new(StandIn::default()), from, &data, Waker::default());
+        let updates = |from: Option<Release>| LoopUpdates::new(Arc::new(StandIn::default()), from, &data, Waker::with_no_loop());
         let looks_in = |updates: &LoopUpdates| updates.check.as_ref().map(|check| (check.release().address.clone(), check.release().public_key[0], check.release().build));
         let mut none: LoopUpdates = updates(None);
         assert_eq!((none.carry_out(UpdatesAsk::LookNow), none.carry_out(UpdatesAsk::LookIn(Some("http://127.0.0.1:1/beta".to_string()))), looks_in(&none)), (Ok(false), Ok(false), None));
@@ -178,7 +178,7 @@ pub(crate) mod tests {
         let data: PathBuf = nowhere();
         let looks_in_after = |ask: Option<UpdatesAsk>| {
             let mut program: Program<()> = Program::new(&ui::BUILT, (), crate::FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown");
-            let mut updates: LoopUpdates = LoopUpdates::new(Arc::new(StandIn::default()), Some(Release { address: "http://127.0.0.1:1/stable".to_string(), public_key: [7; 32], build: 3 }), &data, Waker::default());
+            let mut updates: LoopUpdates = LoopUpdates::new(Arc::new(StandIn::default()), Some(Release { address: "http://127.0.0.1:1/stable".to_string(), public_key: [7; 32], build: 3 }), &data, Waker::with_no_loop());
             if let Some(ask) = ask {
                 assert_eq!(updates.carry_out(ask), Ok(false));
             }

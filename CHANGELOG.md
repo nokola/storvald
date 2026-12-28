@@ -204,7 +204,8 @@ What changed in Storvald for the people who use it, newest first.
 - **A program's state can keep the window's waker from its first line**:
   `Program::new_with_waker(&ui::BUILT, |waker| AppState { waker }, FirstPage)`. A thread that the
   first page starts wakes the window with it. Also `following_page_files_with_waker` and
-  `following_page_files_in_with_waker`.
+  `following_page_files_in_with_waker`. Breaking: `Waker::default()` is removed, as a waker made
+  apart from its program wakes no window. A test writes `Waker::new(|| {})`.
 
 ## 0.7.3
 

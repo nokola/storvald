@@ -263,7 +263,7 @@ fn a_program_inside_ends_when_it_is_asked_to_and_with_its_handle() {
     // Starts nothing with a window, and ends at once.
     let mut other: Command = Command::new("rustc");
     other.arg("--version").stdout(Stdio::null());
-    let mut guest: Guest = Guest::start(other, Waker::default()).expect("rustc is here");
+    let mut guest: Guest = Guest::start(other, Waker::new(|| {})).expect("rustc is here");
     let start: Instant = Instant::now();
     while guest.is_running() {
         assert!(start.elapsed() < LIMIT);
@@ -552,7 +552,7 @@ fn the_outer_program() {
     if std::env::var_os(PART).is_none() {
         return;
     }
-    let guest: Guest = Guest::start(notes(), Waker::default()).expect("the notes program starts");
+    let guest: Guest = Guest::start(notes(), Waker::new(|| {})).expect("the notes program starts");
     let start: Instant = Instant::now();
     while guest.place() != GuestPlace::Inside {
         assert!(start.elapsed() < LIMIT);

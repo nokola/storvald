@@ -5396,7 +5396,7 @@ pub(crate) mod tests {
         let press = |refuses: &str| -> Loop<(), NoHooks> {
             let program = Program::new(&ui::BUILT, (), KeepsTheWindow(heard.clone())).expect("the test page can be shown");
             let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), StartOptions { hears_earlier_runs: false, ..StartOptions::default() }, program, NoHooks);
-            app.updates = LoopUpdates::new(Arc::new(StandIn { refuses: refuses.to_string(), ..StandIn::default() }), None, std::path::Path::new("."), Waker::default());
+            app.updates = LoopUpdates::new(Arc::new(StandIn { refuses: refuses.to_string(), ..StandIn::default() }), None, std::path::Path::new("."), Waker::with_no_loop());
             app.ui.program.with_page::<KeepsTheWindow>(|_, host| host.updates.install());
             app.carry_out_asks();
             app

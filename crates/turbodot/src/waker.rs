@@ -23,18 +23,36 @@ use std::sync::{Arc, OnceLock};
 ///
 /// A wake before the loop runs (`Loop::run`) does nothing: its first frame
 /// comes by itself. Nor does one in a program with no window.
-#[derive(Clone, Default)]
+///
+/// No `Waker::default()`: a waker comes from its program. Needed because one
+/// made apart from its program wakes no window, and nothing says so: news of
+/// a thread that took it shows at next move of mouse.
+///
+/// ```compile_fail,E0599
+/// let waker = turbodot::Waker::default();
+/// ```
+#[derive(Clone)]
 pub struct Waker(Arc<OnceLock<Box<Wake>>>);
 
 /// Gets whether a frame is due, or the loop is to look for itself.
 type Wake = dyn Fn(bool) + Send + Sync;
 
 impl Waker {
-    /// One that calls `wake`, for a test that counts how often it is woken.
+    /// One that calls `wake`, for a test: it counts how often it is woken, or
+    /// with `|| {}` has no window to wake.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
-        let waker: Waker = Waker::default();
+        let waker: Waker = Waker::with_no_loop();
         waker.wake_with(move |_| wake());
         waker
+    }
+
+    /// Waker of a program no loop runs yet. Wakes nothing until a loop
+    /// takes it (`wake_with`).
+    ///
+    /// Needed inside TurboDot alone: a program makes its own waker before
+    /// its state, and `Loop::run` connects it.
+    pub(crate) fn with_no_loop() -> Waker {
+        Waker(Arc::default())
     }
 
     pub fn wake(&self) {

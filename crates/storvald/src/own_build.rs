@@ -769,7 +769,7 @@ mod tests {
     /// A build of the folder of `own`, once it knows whether the running
     /// program is older than the sources.
     fn begun(own: &Arc<StandIn>) -> Arc<OwnBuild> {
-        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, Waker::default());
+        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, Waker::new(|| {}));
         let began: Instant = Instant::now();
         while !build.take_news() {
             assert!(began.elapsed() < Duration::from_secs(10), "it looks");

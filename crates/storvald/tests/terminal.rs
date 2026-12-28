@@ -784,7 +784,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     wait("its end wakes the window, though nobody took the news before", &|| wakes.load(Ordering::Relaxed) == 2);
 
     let closed: Arc<Terminal> = open();
-    closed.fit(&programs, &Waker::default(), SizeEpx::new(800.0, 400.0), PxPerEpx(1.0), 1.0);
+    closed.fit(&programs, &Waker::new(|| {}), SizeEpx::new(800.0, 400.0), PxPerEpx(1.0), 1.0);
     wait("it runs", &|| closed.pid().is_some());
     let pid: u32 = closed.pid().expect("it runs");
     closed.close();
@@ -820,7 +820,7 @@ fn no_line_is_lost_as_a_pane_is_dragged() {
         }
     };
     let fit = |terminal: &Arc<Terminal>, columns: usize, lines: usize| {
-        terminal.fit(&programs, &Waker::default(), SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0), 1.0);
+        terminal.fit(&programs, &Waker::new(|| {}), SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0), 1.0);
     };
     let comes_to_rest = |terminal: &Terminal| {
         // As its page does in the frames after a drag.

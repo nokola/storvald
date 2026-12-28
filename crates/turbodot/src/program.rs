@@ -604,7 +604,7 @@ impl<A: App> Program<A> {
         if built.fonts.is_empty() {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
-        let waker: Waker = Waker::default();
+        let waker: Waker = Waker::with_no_loop();
         let (app, first): (Box<A>, Box<dyn PageObject<A>>) = (Box::new(make_app(waker.clone())), first.into_page_object().0);
         #[cfg(feature = "live")]
         return Ok(crate::live::program_on(built, app, first, page_folder, waker));
