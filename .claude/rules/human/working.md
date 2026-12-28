@@ -38,7 +38,7 @@ says what went in.
 ## Build and test
 
 - One crate while you work: `cargo test -p <crate>`.
-- Everything before you report: `cargo test --workspace --no-fail-fast`.
+- Before you report: the smallest check that can catch what the change can break (.claude/rules/ai/test-runs-short.md).
 - With the GPU tests, on a machine that has a GPU:
   `cargo test --workspace --no-fail-fast -- --include-ignored`.
 - The crates as crates.io gets them: `sh scripts/test-packages.sh`.
