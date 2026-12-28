@@ -1,4 +1,4 @@
-# `start_program` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 820360 in all.
+# `start_program` at commit 9c28729f172eb1ad4e18b79b9840410f5969ec9e: instructions by function, 820134 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 111130 __memcpy_avx_unaligned_erms
@@ -54,10 +54,10 @@
 2268 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 2248 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2238 <&swash::font::FontRef as swash::internal::RawFont>::table_range
-2235 <gogo_ui::runtime::Runtime>::new
 2091 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gpos::PairKern1>
 2047 <parley::layout::data::LayoutData<()>>::process_shaped_run
 2046 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
+2009 <gogo_ui::runtime::Runtime>::new
 1994 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 1972 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1902 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -538,7 +538,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x0000000005261680
+34 0x0000000005262680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout

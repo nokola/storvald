@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 198081450 in all.
+# `long_line_letter_typed` at commit 9c28729f172eb1ad4e18b79b9840410f5969ec9e: instructions by function, 198081450 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -340,7 +340,7 @@
 69 <parley::layout::line_break::BreakLines<u16>>::new
 69 <read_fonts::model::charmap::UnicodeSubtables>::map
 69 <turbodot::pages::PageStack>::next_autorepeats
-68 0x0000000005261680
+68 0x0000000005262680
 68 <alloc::vec::splice::Splice<core::iter::adapters::map::Map<core::slice::iter::Iter<u32>, <gogo_ui::blocks::SourceMap>::splice_cut_parts::{closure#0}>> as core::ops::drop::Drop>::drop
 68 <parley::resolve::ResolvedDecoration<()> as core::cmp::PartialEq>::eq
 68 gogo_ui::draw::own_opacity
