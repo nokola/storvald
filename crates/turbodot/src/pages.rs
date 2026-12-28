@@ -1086,6 +1086,17 @@ pub struct PageUi {
     /// `UiAssets::picture_motion_ends_version` of the list this page's
     /// runtime has; 0 before it has any.
     picture_motion_ends_seen: u32,
+    /// Where the person pressed, in the window, to open the page.
+    /// `None`: a key or the program's own code opened it.
+    ///
+    /// Needed for Back: a wave that starts where the person pressed
+    /// (`$item.distance_from_tap`, `order=from_tap`) goes back to the
+    /// place it came from, not to the back button.
+    pub(crate) opened_at: Option<PointEpx>,
+    /// The press the page's `back_exit` or `back_enter` plays from, set
+    /// as a page leaves, for that page and the one that comes back:
+    /// `opened_at` of the page that leaves.
+    pub(crate) back_press: Option<PointEpx>,
     /// Textures page's code handed over (`set_picture_texture`), one per
     /// Surface.
     #[cfg(feature = "gpu")]
@@ -1198,6 +1209,8 @@ impl PageUi {
             written_releasable: Vec::new(),
             written_releasable_next: Vec::new(),
             picture_motion_ends_seen: 0,
+            opened_at: None,
+            back_press: None,
             #[cfg(feature = "gpu")]
             picture_textures: Vec::new(),
             #[cfg(feature = "gpu")]

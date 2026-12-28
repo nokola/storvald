@@ -24,6 +24,10 @@ pub enum Curve {
     Back,
     Bounce,
     Elastic,
+    /// A weight on a spring that comes to rest inside the step: it
+    /// goes past its end, a little back under it, and stops. `bounce=`
+    /// says how far past (`spring_out`).
+    Spring,
     /// `bezier(x1, y1, x2, y2)`: the curve CSS writes
     /// `cubic-bezier(…)`. It has no `_in`, `_out` or `_in_out`: its
     /// four numbers are the whole curve.
@@ -45,7 +49,12 @@ pub const PARAMS_FOR_CURVE: &[(Curve, &[&str])] = &[
     (Curve::Back, &["amplitude"]),
     (Curve::Bounce, &["bounces", "bounciness"]),
     (Curve::Elastic, &["oscillations", "springiness"]),
+    (Curve::Spring, &["bounce"]),
 ];
+
+/// How far `spring` swings when `bounce=` is not written: 12.6 % past
+/// its end, then 1.6 % back under it.
+pub const SPRING_BOUNCE: f32 = 0.45;
 
 /// How sharp `expo` is when `exponent=` is not written.
 ///
@@ -56,7 +65,7 @@ pub const PARAMS_FOR_CURVE: &[(Curve, &[&str])] = &[
 pub const EXPO_EXPONENT: f32 = 7.0;
 
 /// Every parameter word any curve takes.
-pub const EASING_PARAM_KEYS: &[&str] = &["exponent", "power", "amplitude", "bounces", "bounciness", "oscillations", "springiness"];
+pub const EASING_PARAM_KEYS: &[&str] = &["exponent", "power", "amplitude", "bounces", "bounciness", "oscillations", "springiness", "bounce"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Easing {
@@ -64,8 +73,8 @@ pub struct Easing {
     pub mode: Mode,
     /// The curve's parameters in `PARAMS_FOR_CURVE` order; `None` = the
     /// WPF default (Power 2, Back amplitude 1, Bounce 3 bounces at
-    /// bounciness 2, Elastic 3 oscillations at springiness 3), and
-    /// `EXPO_EXPONENT` for Expo.
+    /// bounciness 2, Elastic 3 oscillations at springiness 3),
+    /// `EXPO_EXPONENT` for Expo and `SPRING_BOUNCE` for Spring.
     /// For `Curve::Bezier`: x1, y1, x2, y2, all four written.
     pub params: [Option<f32>; 4],
 }
@@ -110,6 +119,7 @@ impl Easing {
             "back" => Curve::Back,
             "bounce" => Curve::Bounce,
             "elastic" => Curve::Elastic,
+            "spring" => Curve::Spring,
             "bezier" => Curve::Bezier,
             _ => return None,
         };
@@ -149,6 +159,7 @@ impl Easing {
             Curve::Back => "back",
             Curve::Bounce => "bounce",
             Curve::Elastic => "elastic",
+            Curve::Spring => "spring",
         };
         let mode = match self.mode {
             Mode::In => "_in",
@@ -217,7 +228,30 @@ fn ease_in(curve: Curve, params: [Option<f32>; 4], t: f32) -> f32 {
             let expo = if springiness.abs() < 1e-10 { t } else { ((springiness * t).exp() - 1.0) / (springiness.exp() - 1.0) };
             expo * ((std::f32::consts::TAU * oscillations + std::f32::consts::FRAC_PI_2) * t).sin()
         }
+        // Written as the way out and turned round: `spring` with no
+        // ending is `spring_out`, the landing.
+        Curve::Spring => 1.0 - spring_out(p0(SPRING_BOUNCE), 1.0 - t),
     }
+}
+
+/// How far along a weight on a spring is at `t` of its step, from 0 to
+/// 1: it runs to its end, past it, a little back under it, and rests.
+///
+/// Needed for a landing that feels like a thing with weight: `back`
+/// goes past its end once and comes back without the small dip under
+/// it, and `elastic` swings from its first moment.
+///
+/// `bounce`: from 0.05 (almost no swing) to 0.95 (many swings), held
+/// to that range. The spring is as stiff as it must be to rest inside
+/// the step: what is left of its swing at the end is a 300th.
+fn spring_out(bounce: f32, t: f32) -> f32 {
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let damping: f32 = 1.0 - bounce.clamp(0.05, 0.95);
+    let speed: f32 = 300.0_f32.ln() / damping;
+    let swing: f32 = speed * (1.0 - damping * damping).sqrt();
+    1.0 - (-damping * speed * t).exp() * ((swing * t).cos() + damping * speed / swing * (swing * t).sin())
 }
 
 /// WPF BounceEase.EaseInCore, the reference source's geometric-series
@@ -923,13 +957,16 @@ fn calc_number(page: &Page, calc: Calc, facts: &ItemFacts) -> Option<f32> {
 /// `offset_spread`: the least the step's `offset=` comes to among the
 /// items of the play, and what an item's seconds above that are
 /// multiplied by (`offset_spreads`). `None`: the offset as it comes.
+///
+/// The start may be under 0: `Player::for_items` counts every step of
+/// the play from the earliest one.
 fn worked_out(page: &Page, t: &AnimTrack, facts: &ItemFacts, offset_spread: Option<(f32, f32)>) -> AnimTrack {
     let offset: f32 = match (calc_number(page, t.start_calc, facts), offset_spread) {
         (Some(offset), Some((least, times))) => least + (offset - least) * times,
         (Some(offset), None) => offset,
         (None, _) => 0.0,
     };
-    AnimTrack { from: calc_number(page, t.from_calc, facts).map(Value::VNum).or(t.from), to: calc_number(page, t.to_calc, facts).map_or(t.to, Value::VNum), start: (t.start + offset).max(0.0), ..*t }
+    AnimTrack { from: calc_number(page, t.from_calc, facts).map(Value::VNum).or(t.from), to: calc_number(page, t.to_calc, facts).map_or(t.to, Value::VNum), start: t.start + offset, ..*t }
 }
 
 /// For each step of `anim` whose `offset=` is a calculation, in the
@@ -1073,6 +1110,24 @@ impl Player {
         // empty unless one of this anim's `offset=` is one: a page that
         // slides all day makes no list here.
         let spreads: Vec<(f32, f32)> = if page.calc_steps.is_empty() || lines != SlotLines::All { Vec::new() } else { offset_spreads(page, anim, &facts_of, items, spread) };
+        // The earliest start a step has among the items, as the file
+        // writes it. The play counts from there, so only how much
+        // later one item is than another shows: a wave worked out
+        // from where each item is on the page starts with its first
+        // item, though no item is in the page's corner. A step with
+        // no calculation takes part with the start it has.
+        let earliest: f32 = if spreads.is_empty() {
+            0.0
+        } else {
+            let mut next_spread: usize = 0;
+            let mut earliest: f32 = f32::INFINITY;
+            for t in page.anims.iter().filter(|t| t.anim == anim) {
+                let least: f32 = if t.start_calc.count == 0 { 0.0 } else { spreads.get(next_spread).map_or(0.0, |(least, _)| *least) };
+                next_spread += usize::from(t.start_calc.count != 0);
+                earliest = earliest.min(t.start + least);
+            }
+            if earliest.is_finite() { earliest } else { 0.0 }
+        };
         // How much later than its place in the order the last item
         // starts (`ItemSpread::last`). An item's start is its seconds
         // in `items`, and what the first calculated `offset=` adds.
@@ -1086,7 +1141,7 @@ impl Player {
             others.is_finite().then_some((last, others + after_sec - own))
         });
         for (place, &(node, starts_after)) in items.iter().enumerate() {
-            let starts_after: f32 = starts_after + last_waits.filter(|(last, _)| *last == node).map_or(0.0, |(_, waits)| waits);
+            let starts_after: f32 = starts_after - earliest + last_waits.filter(|(last, _)| *last == node).map_or(0.0, |(_, waits)| waits);
             let is_mirrored: bool = is_every_other_item_mirrored && place % 2 == 1;
             // Where the item's next `opacity` line starts
             // (`SlotLines::OpacityAtOnce`).

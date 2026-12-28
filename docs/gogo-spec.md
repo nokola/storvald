@@ -1746,7 +1746,10 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   call expo; WPF's is `exponent=2`):
   `linear`, `sine`, `quad`, `cubic`, `quart`, `quint`, `circle`, `expo`
   (`exponent=`), `power` (`power=`), `back` (`amplitude=`), `bounce`
-  (`bounces=`, `bounciness=`), `elastic` (`oscillations=`, `springiness=`)
+  (`bounces=`, `bounciness=`), `elastic` (`oscillations=`, `springiness=`),
+  `spring` (`bounce=`, from 0.05 to 0.95, 0.45 when not written: a
+  weight on a spring that rests inside the step; at 0.45 it goes 12.6 %
+  past its end, then 1.6 % back under it)
   × `_in` / `_out` / `_in_out`. A bare base name means ease-out.
 - From code: `Runtime::play` (a newer play of the same lane takes it
   over), `Runtime::stop` (with `restore = true` every property goes back to
@@ -1813,7 +1816,9 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     its numbers (G4012): `$item.index` (its place in the block's
     `order=`, 0 first), `$item.count`, `$item.direction_from_tap.x` and
     `.y` (from where the person pressed to the item's middle, the two
-    making a length of 1; from the page's middle with no press),
+    making a length of 1; from the page's middle with no press; in
+    the two back slots the press is the one that opened the page that
+    leaves, not one on a back button),
     `$item.distance_from_tap` (epx), `$item.x` and `$item.y` (its
     middle on the page, 0 to 1), `$item.random` (0 to 1, another for
     each item and each play). They are worked out once for each item
@@ -1848,8 +1853,10 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     `order=`, for its slot), `stagger_by=`,
     `stagger_max_total=` (the longest the last item waits),
     `pressed_item=last` (the item the person pressed leaves after
-    every other one, in the two exit slots; `in_order` without it: at
-    its place in the order),
+    every other one in `forward_exit`; in `back_exit`, where no item
+    of the page was pressed, the item that holds the box about to fly
+    to the page that comes back does; `in_order` without it: at its
+    place in the order),
     `pivot_page=` (the point of the page that `rotate.x` and `rotate.y`
     turn about; without it, each item's own pivot), `pivot_item=` (that
     point of each item's own box, whatever its `pivot=` says; a block
@@ -1863,7 +1870,11 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     without it), `duration_each=`, `easing=`.
   - A step whose `offset=` is a calculation
     (`offset=0.0006 * $item.distance_from_tap`) starts each item when
-    its number says, with no `stagger_by=`. `stagger_max_total=` holds
+    its number says, with no `stagger_by=`. The starts count from the
+    earliest item's, so only how much later one item is than another
+    shows: `offset=0.3 * $item.x` is a wave from the left that starts
+    at once, `offset=0 - 0.3 * $item.x` one from the right.
+    `stagger_max_total=` holds
     for it too: it caps how much later than the earliest item the last
     one starts, and the items between keep their shares.
   - `every_other_item=mirrored`: of the items in the block's `order=`,

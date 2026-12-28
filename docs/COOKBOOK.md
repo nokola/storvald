@@ -1571,7 +1571,7 @@ anim appear duration_each=0.2 {
   chain.
 - More wiggle than `back_out`'s single overshoot? `easing=elastic_out,
   oscillations=2`. Springy words map to the WPF easings: overshoot/settle →
-  `back`, wiggle/springy → `elastic`, bouncing → `bounce` (see REFERENCE
+  `back`, a landing with weight → `spring`, wiggle → `elastic`, bouncing → `bounce` (see REFERENCE
   "Easing" for the parameters).
 
 ---

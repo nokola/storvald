@@ -4980,6 +4980,7 @@ ease-out. Parameters are written as sibling props next to `easing=`:
 | `back` | `amplitude` (1) |
 | `bounce` | `bounces` (3), `bounciness` (2) |
 | `elastic` | `oscillations` (3), `springiness` (3) |
+| `spring` | `bounce` (0.45; from 0.05 to 0.95) |
 
 ```gogo partial
 line.scale.y to=1.5, duration=0.5, easing=bounce_out, bounces=1, bounciness=3

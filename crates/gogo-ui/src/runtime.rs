@@ -3912,11 +3912,28 @@ impl Runtime {
         }
         let finish: Finish = self.page_slot_finish(slot);
         // The item the person pressed, for a block that has it leave
-        // last: the smallest item their finger was on.
-        let pressed: Option<NodeId> = pressed_at.filter(|_| transition.is_pressed_item_last && matches!(slot, PageSlot::ForwardExit | PageSlot::BackExit)).and_then(|at| {
-            let area = |item: &NodeId| -> f32 { rects[item.index()].w.0 * rects[item.index()].h.0 };
-            items.iter().map(|(item, _)| *item).filter(|item| rects[item.index()].contains(at)).min_by(|a, b| area(a).total_cmp(&area(b)))
-        });
+        // last: the smallest item their finger was on. On Back nothing
+        // of the page was pressed: the item that holds the box about to
+        // fly to the page that comes back takes that place.
+        let pressed: Option<NodeId> = match slot {
+            PageSlot::ForwardExit if transition.is_pressed_item_last => pressed_at.and_then(|at| {
+                let area = |item: &NodeId| -> f32 { rects[item.index()].w.0 * rects[item.index()].h.0 };
+                items.iter().map(|(item, _)| *item).filter(|item| rects[item.index()].contains(at)).min_by(|a, b| area(a).total_cmp(&area(b)))
+            }),
+            PageSlot::BackExit if transition.is_pressed_item_last => {
+                let holds = |item: NodeId| -> bool {
+                    self.page_shared_lifted.iter().any(|lifted| {
+                        let mut node: NodeId = *lifted;
+                        while node != NO_NODE && node != item {
+                            node = self.placed_parent(page, node);
+                        }
+                        node == item
+                    })
+                };
+                items.iter().map(|(item, _)| *item).find(|item| holds(*item))
+            }
+            _ => None,
+        };
         let spread: crate::anim::ItemSpread = self.item_spread(plan, transition, pressed);
         self.play_item_steps(page, plan.item_anim, &items, crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays }, spread, lines, is_every_other_item_mirrored, finish, rects);
         self.page_items = items;

@@ -133,12 +133,12 @@ page_transition ripple pivot_page=0x0.5, stagger_max_total=0.48, pressed_item=la
 }
 
 // Each item flips about its own middle line and lands with a little
-// spring, like a departures board. `bezier(0.45, 1.8, 0.1, 0.9)` goes
-// an eighth past its end and comes back: the spring.
+// spring, like a departures board: `easing=spring` goes an eighth past
+// its end, a little back under it, and rests.
 page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.x from=90, to=0, duration=0.62, easing=bezier(0.45, 1.8, 0.1, 0.9)
+            rotate.x from=90, to=0, duration=0.62, easing=spring
             and opacity from=0, to=1, duration=0.02
         }
     }
@@ -156,42 +156,47 @@ page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48 
     }
     back_enter {
         each page_item {
-            rotate.x from=-90, to=0, duration=0.62, easing=bezier(0.45, 1.8, 0.1, 0.9)
+            rotate.x from=-90, to=0, duration=0.62, easing=spring
             and opacity from=0, to=1, duration=0.02
         }
     }
 }
 
 // Each item turns over about its own middle, in a wave from the top left
-// corner, like live tiles. On Back the wave runs the other way: the two
-// back slots say `order=reversed(diagonal)` on their `each` line.
-page_transition tiles order=diagonal, stagger_by=0.026, stagger_max_total=0.48 {
+// corner, like live tiles. An item starts later the further right and
+// the further down its middle is on the page: `$item.x` and `$item.y`
+// are 0 at the page's left and top and 1 at its right and bottom, so
+// the wave is a straight line that crosses the page, however the items
+// are listed in the file. The starts count from the earliest item's:
+// the first tile turns at once. On Back the same sum with a minus runs
+// the wave the other way.
+page_transition tiles stagger_max_total=0.48 {
     forward_enter {
-        each page_item {
-            rotate.y from=-90, to=0, duration=0.52, easing=expo_out
-            and scale from=0.94, to=1, duration=0.52, easing=expo_out
-            and opacity from=0, to=1, duration=0.01
+        each page_item as $item {
+            rotate.y from=-90, to=0, duration=0.52, easing=expo_out, offset=0.28 * $item.x + 0.28 * $item.y
+            and scale from=0.94, to=1, duration=0.52, easing=expo_out, offset=0.28 * $item.x + 0.28 * $item.y
+            and opacity from=0, to=1, duration=0.01, offset=0.28 * $item.x + 0.28 * $item.y
         }
     }
     forward_exit wait_for_completion=true {
-        each page_item {
-            rotate.y to=90, duration=0.25, easing=bezier(0.11, 0, 0.5, 0)
-            and scale to=0.94, duration=0.25, easing=bezier(0.11, 0, 0.5, 0)
-            and opacity to=0, duration=0.01, offset=0.24
+        each page_item as $item {
+            rotate.y to=90, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0.28 * $item.x + 0.28 * $item.y
+            and scale to=0.94, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0.28 * $item.x + 0.28 * $item.y
+            and opacity to=0, duration=0.01, offset=0.24 + 0.28 * $item.x + 0.28 * $item.y
         }
     }
     back_exit wait_for_completion=true {
-        each page_item order=reversed(diagonal) {
-            rotate.y to=-90, duration=0.25, easing=bezier(0.11, 0, 0.5, 0)
-            and scale to=0.94, duration=0.25, easing=bezier(0.11, 0, 0.5, 0)
-            and opacity to=0, duration=0.01, offset=0.24
+        each page_item as $item {
+            rotate.y to=-90, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and scale to=0.94, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and opacity to=0, duration=0.01, offset=0.24 - 0.28 * $item.x - 0.28 * $item.y
         }
     }
     back_enter {
-        each page_item order=reversed(diagonal) {
-            rotate.y from=90, to=0, duration=0.52, easing=expo_out
-            and scale from=0.94, to=1, duration=0.52, easing=expo_out
-            and opacity from=0, to=1, duration=0.01
+        each page_item as $item {
+            rotate.y from=90, to=0, duration=0.52, easing=expo_out, offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and scale from=0.94, to=1, duration=0.52, easing=expo_out, offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and opacity from=0, to=1, duration=0.01, offset=0 - 0.28 * $item.x - 0.28 * $item.y
         }
     }
 }
@@ -234,7 +239,7 @@ page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_do
 page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagger_max_total=0.5 {
     forward_enter {
         each page_item {
-            rotate.x from=90, to=0, duration=0.88, easing=bezier(0.45, 1.8, 0.1, 0.9)
+            rotate.x from=90, to=0, duration=0.88, easing=spring
             and opacity from=0, to=1, duration=0.03
         }
     }
@@ -252,7 +257,7 @@ page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagg
     }
     back_enter {
         each page_item {
-            rotate.x from=-90, to=0, duration=0.88, easing=bezier(0.45, 1.8, 0.1, 0.9)
+            rotate.x from=-90, to=0, duration=0.88, easing=spring
             and opacity from=0, to=1, duration=0.03
         }
     }

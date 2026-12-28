@@ -1150,6 +1150,36 @@ fn an_offset_from_the_distance_starts_the_items_as_a_wave() {
     assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
 }
 
+/// The starts a calculated `offset=` gives count from the earliest
+/// item's: only how much later one item is than another shows. A wave
+/// worked out from where each item is on the page starts with its first
+/// item, though no item is in the page's corner, and the same sum with
+/// a minus runs the wave the other way. A step that is written later
+/// than another of its item keeps that lead.
+///
+/// Red when the numbers are taken as written: nothing moves until the
+/// first item's own number has passed.
+#[test]
+fn calculated_offsets_count_from_the_earliest_item() {
+    // The middles: near 0.15 + 0.325, beside 0.4 + 0.325, far 0.9 + 0.825.
+    let mut fx = page_of_three("order=file", "translate.x to=100, duration=0.2, easing=linear, offset=$item.x + $item.y\n and opacity to=0, duration=0.1, easing=linear, offset=0.1 + $item.x + $item.y");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.1);
+    let (near_x, beside_x, far_x): (f32, f32, f32) = (fx.x(fx.node("near")), fx.x(fx.node("beside")), fx.x(fx.node("far")));
+    assert!(near(near_x, 50.0) && near(beside_x, 0.0) && near(far_x, 0.0), "the nearest to the corner started at once: {near_x} {beside_x} {far_x}");
+    assert!(near(fx.rt.motion[fx.node("near")].opacity, 1.0), "its fade starts 0.1 s after its move, as written");
+    fx.tick(0.05);
+    assert!(near(fx.rt.motion[fx.node("near")].opacity, 0.5));
+    fx.tick(0.2);
+    assert!(near(fx.x(fx.node("beside")), 50.0), "0.25 further along the sum, 0.25 s later: {}", fx.x(fx.node("beside")));
+
+    let mut fx = page_of_three("order=file", "translate.x to=100, duration=0.2, easing=linear, offset=0 - $item.x - $item.y");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.1);
+    let (near_x, far_x): (f32, f32) = (fx.x(fx.node("near")), fx.x(fx.node("far")));
+    assert!(near(far_x, 50.0) && near(near_x, 0.0), "the other way: the furthest from the corner first: {far_x} {near_x}");
+}
+
 /// `$item.x` and `$item.y` say where the item's middle is on the page,
 /// from 0 to 1, and `$item.random` is another number from 0 to 1 for
 /// each item.

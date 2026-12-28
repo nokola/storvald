@@ -403,6 +403,7 @@ words! {
     "bounciness" => "How fast the bounces get smaller.",
     "oscillations" => "How many times it swings.",
     "springiness" => "How fast the swings get smaller.",
+    "bounce" => "How far `spring` goes past its end, from 0.05 to 0.95.",
 }
 
 words! {

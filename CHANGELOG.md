@@ -4,6 +4,13 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **`easing=spring`**: a landing with weight. It goes past its end, a little back under it, and
+  rests inside the step. `bounce=` says how far past, from 0.05 to 0.95 (0.45 when not written).
+- **Changed, in a `page_transition`:** where a step's `offset=` is a calculation, the starts now
+  count from the earliest item's, so `offset=0.3 * $item.x` is a wave that starts at once. In the
+  two back slots, "where the person pressed" is the press that opened the page that leaves, not
+  a press on a back button. With `pressed_item=last`, `back_exit` holds back the item whose box
+  is about to fly.
 - **Of several boxes with one `page_shared_as=` label, the first on screen flies** when no
   press, no earlier flight and no code says which. Before, nothing flew. A tile that opens a
   list now flies to the list's first row.

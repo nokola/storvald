@@ -1392,7 +1392,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `back_exit`
 - `back_enter`
 
-What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
+What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`, `bounce=`.
 
 What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pressed_item=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
 
@@ -3726,7 +3726,7 @@ Panel card background=panel, padding=10, on:show=play(appear) {
 
 It is not the time of the whole: with 0.2, three steps one after the other take 0.6 seconds.
 
-<!-- property easing, step easing, step exponent, step power, step amplitude, step bounces, step bounciness, step oscillations, step springiness -->
+<!-- property easing, step easing, step exponent, step power, step amplitude, step bounces, step bounciness, step oscillations, step springiness, step bounce -->
 How a movement speeds up and slows down. Write it on a step, on a `key`, on a `group` or an `anim` for all steps in it, or on a `transition`.
 
 ```gogo
@@ -3747,6 +3747,7 @@ Circle badge width=24, height=24, color=danger, on:show=play(drop)
 | `back` | goes past its end and comes back; `amplitude=` says how far |
 | `bounce` | bounces at its end; `bounces=` says how often, `bounciness=` how they get smaller |
 | `elastic` | swings around its end, as a spring; `oscillations=` says how often, `springiness=` how that fades |
+| `spring` | lands as a thing with weight: past its end, a little back under it, at rest; `bounce=` says how far past, from 0.05 to 0.95 (0.45 when not written) |
 
 `_out` after the name slows down at the end: good for what comes in. `_in` starts slowly: good for what leaves. `_in_out` does both. Without one it is `_out`.
 
@@ -6861,7 +6862,7 @@ anim appear duration_each=0.2 {
   chain.
 - More wiggle than `back_out`'s single overshoot? `easing=elastic_out,
   oscillations=2`. Springy words map to the WPF easings: overshoot/settle →
-  `back`, wiggle/springy → `elastic`, bouncing → `bounce` (see REFERENCE
+  `back`, a landing with weight → `spring`, wiggle → `elastic`, bouncing → `bounce` (see REFERENCE
   "Easing" for the parameters).
 
 <!-- question How do I play an animation on a state change? -->

@@ -29,7 +29,7 @@ const IN_WIDGET: [&str; 11] = ["code", "signal", "state", "state_builtin", "keys
 const STATES: [&str; 9] = ["hovered", "held", "focused", "selected", "disabled", "focus_within", "opened", "leaf", "menu_opened"];
 
 /// The easings by their plain word, which is the `_out` one.
-const EASINGS: [&str; 12] = ["linear", "sine", "quad", "cubic", "quart", "quint", "circle", "expo", "power", "back", "bounce", "elastic"];
+const EASINGS: [&str; 13] = ["linear", "sine", "quad", "cubic", "quart", "quint", "circle", "expo", "power", "back", "bounce", "elastic", "spring"];
 
 /// The words of a line of an `anim`.
 const OF_A_STEP: [&str; 8] = ["from", "to", "duration", "easing", "delay", "offset", "after", "autoreverse"];

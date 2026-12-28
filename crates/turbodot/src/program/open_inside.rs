@@ -127,6 +127,7 @@ impl<A: App> Program<A> {
     fn comes_into_box(&mut self, id: PageId, parent: PageId, covered: Option<PageId>) {
         self.put_last(id);
         self.assets.note_mouse_capture_news();
+        self.stack.get_mut(id).opened_at = self.pressed_at;
         if let Some(covered) = covered {
             // Before either page plays a slot: a shared item that is
             // held takes no part in its page's exit.
@@ -161,6 +162,7 @@ impl<A: App> Program<A> {
         if does_under_come_back {
             self.pair_shared_items(under, PageSlot::BackEnter, id);
         }
+        self.note_back_press(id, under);
         let exiting: Option<PageId> = self.start_leave(id, PageSlot::BackExit).then_some(id);
         if does_under_come_back {
             self.start_enter(under, Way::ComesBack, PageSlot::BackEnter, exiting);

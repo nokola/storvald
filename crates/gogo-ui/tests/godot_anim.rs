@@ -102,6 +102,33 @@ fn easing_reference_numbers_bare_name_is_out_unknown_is_none() {
     }
 }
 
+/// `spring` lands as a weight on a spring that rests inside the step:
+/// at `bounce` 0.45, the one taken when none is written, it is 12.6 %
+/// past its end at 36 % of the time and 1.6 % under it at 73 %, and
+/// ends on its end. A smaller `bounce` swings less. With no ending it
+/// is `spring_out`.
+///
+/// Red when the landing has no dip under its end (`back`), or does not
+/// end where it should.
+#[test]
+fn spring_goes_past_its_end_dips_under_it_and_rests() {
+    let spring: Easing = Easing::parse("spring").expect("a curve gogo knows");
+    assert_eq!(spring, Easing::parse("spring_out").unwrap());
+    assert_eq!(spring, Easing::parse("spring_out(0.45)").map(|written| Easing { params: [None; 4], ..written }).unwrap());
+    let along: Vec<f32> = (0..=1000).map(|step| spring.apply(step as f32 / 1000.0)).collect();
+    assert_eq!((along[0], along[1000]), (0.0, 1.0));
+    let top: usize = (0..=1000).max_by(|a, b| along[*a].total_cmp(&along[*b])).unwrap();
+    let dip: usize = (top..=1000).min_by(|a, b| along[*a].total_cmp(&along[*b])).unwrap();
+    assert!(near(along[top], 1.126, 0.001) && (355..=370).contains(&top), "past its end: {} at {top}", along[top]);
+    assert!(near(along[dip], 0.984, 0.001) && (715..=735).contains(&dip), "back under it: {} at {dip}", along[dip]);
+    assert!(near(Easing::parse("spring_out(0.45)").unwrap().apply(0.36), along[360], 1e-6), "0.45 is the one taken when none is written");
+    let soft: f32 = (0..=1000).map(|step| Easing::parse("spring_out(0.2)").unwrap().apply(step as f32 / 1000.0)).fold(0.0, f32::max);
+    assert!(soft > 1.0 && soft < 1.03, "a smaller bounce swings less: {soft}");
+    // In a file: `bounce=` beside `easing=spring`.
+    let built: Compiled = compile("anim land { p.translate.y from=40, to=0, duration=0.6, easing=spring, bounce=0.3 }\nView v { Panel p width=10, height=10 }", &|_| None);
+    assert!(built.diags.is_empty(), "{:?}", built.diags);
+}
+
 // -------------------------------------------------------------- _anim_tests
 
 /// `_anim_tests` 5064-5073 (anim.parse, anim.parse-path-type,

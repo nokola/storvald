@@ -5246,7 +5246,10 @@ impl<A: App> Program<A> {
     /// empty slot: nothing plays, and page is on no way.
     fn start_way(&mut self, id: PageId, way: Way, slot: PageSlot) -> bool {
         let page_ui: &mut PageUi = self.stack.get_mut(id);
-        let pressed_at: Option<PointEpx> = self.pressed_at.map(|at| page_ui.to_page(at));
+        // On Back: the press that opened the page that leaves
+        // (`PageUi::back_press`), not the press on a back button.
+        let in_window: Option<PointEpx> = if matches!(slot, PageSlot::BackExit | PageSlot::BackEnter) { page_ui.back_press } else { self.pressed_at };
+        let pressed_at: Option<PointEpx> = in_window.map(|at| page_ui.to_page(at));
         let is_playing: bool = page_ui.runtime.play_page_slot(&page_ui.page, slot, pressed_at);
         self.on_their_way.retain(|moving| moving.page != id);
         if is_playing {
@@ -5575,6 +5578,7 @@ impl<A: App> Program<A> {
         if arrival == Arrival::Plays {
             // Before either page plays a slot: a shared item that is
             // held takes no part in its page's exit.
+            self.stack.get_mut(id).opened_at = self.pressed_at;
             if let Some(other) = covered.or(exiting) {
                 self.pair_shared_items(id, PageSlot::ForwardEnter, other);
             }
@@ -5740,6 +5744,7 @@ impl<A: App> Program<A> {
         if does_revealed_come_back {
             self.pair_shared_items(revealed, PageSlot::BackEnter, leaving);
         }
+        self.note_back_press(leaving, revealed);
         let exiting: Option<PageId> = self.start_leave(leaving, PageSlot::BackExit).then_some(leaving);
         // Page under a fullscreen page comes back onto screen: with
         // that page's exit, or after it when its slot says so. Under an
@@ -5768,6 +5773,15 @@ impl<A: App> Program<A> {
                 }
             }
         }
+    }
+
+    /// Page `leaving` goes back and page `revealed` shows again: the
+    /// back slots of both play from the press that opened `leaving`
+    /// (`PageUi::back_press`).
+    pub(super) fn note_back_press(&mut self, leaving: PageId, revealed: PageId) {
+        let opened_at: Option<PointEpx> = self.stack.get(leaving).opened_at;
+        self.stack.get_mut(leaving).back_press = opened_at;
+        self.stack.get_mut(revealed).back_press = opened_at;
     }
 
     /// Page `asker`, or the page on top in its box `node`, plays its

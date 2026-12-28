@@ -98,10 +98,10 @@ sub-line.
 | PT54 | The lab: an effect click plays nothing, "replay" is off on the start page and shows the page under, no slow motion with Shift, a second replay button | <span style='color:lightgreen'>DONE</span> 2026-12-27: `Nav::replay_page_transition`, the lab's bar |
 | PT55 | With `continuum` the people, messages and photos tiles fly nowhere: the page that opens has several boxes of the label | <span style='color:lightgreen'>DONE</span> 2026-12-27: of several, the first on screen flies; six more tiles carry a label |
 | PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:red'>PENDING - PT56.2 to .9, .11 and the tile's ring of .15, each waits for a design answer</span> the user picked on 2026-12-27; the others are CUT |
-| PT57 | An item's calculated `offset=` counts from 0, so a wave by place starts late | <span style='color:red'>TODO</span> DECIDED 2026-12-27: each start counts from the earliest item's |
-| PT58 | On Back, `ripple` and `burst` start from the Back button | <span style='color:red'>TODO</span> DECIDED 2026-12-27: on Back the press is the one that opened the page that leaves |
-| PT59 | On Back no item leaves last: nothing on the page was pressed | <span style='color:red'>TODO</span> DECIDED 2026-12-27: the item that holds the box about to fly counts as the pressed one |
-| PT60 | No spring: `swivel` and `domino` land with one overshoot | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `easing=spring, bounce=` |
+| PT57 | An item's calculated `offset=` counts from 0, so a wave by place starts late | <span style='color:lightgreen'>DONE</span> 2026-12-27: each start counts from the earliest item's |
+| PT58 | On Back, `ripple` and `burst` start from the Back button | <span style='color:lightgreen'>DONE</span> 2026-12-27: on Back the press is the one that opened the page that leaves |
+| PT59 | On Back no item leaves last: nothing on the page was pressed | <span style='color:lightgreen'>DONE</span> 2026-12-27: the item that holds the box about to fly counts as the pressed one |
+| PT60 | No spring: `swivel` and `domino` land with one overshoot | <span style='color:lightgreen'>DONE</span> 2026-12-27: `easing=spring, bounce=` |
 | PT61 | A ring under the mouse would move a tile's picture: a border takes room | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `outline_color=`, `outline_thickness=`, a line that takes no room |
 | PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
 | PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:red'>TODO</span> DECIDED 2026-12-27: the demo's early swap, no new word |
@@ -2507,7 +2507,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `elastic` with one swing is further off (0.09). The 1.6 % dip
     needs a spring of its own. PROPOSED: `easing=spring, bounce=`.
 
-- <span style='color:red'>TODO</span> **PT57: an item's calculated `offset=` counts from 0, so a wave by place starts late.**
+- <span style='color:lightgreen'>DONE</span> **PT57: an item's calculated `offset=` counts from 0, so a wave by place starts late.**
   The demo (`schedule`, `delayMode: 'value'`): each unit's delay is
   its share of the spread, counted from the earliest unit. gogo:
   `offset=0.28 * $item.x + 0.28 * $item.y` is taken as written, and
@@ -2521,8 +2521,18 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     same item (`0.24 + …`) is kept. Then `tiles` by place.
   Check: a wave by place whose first item starts in the first frame,
   forward and on Back.
+  - SHIPPED (2026-12-27): `Player::for_items`
+    (`crates/gogo-ui/src/anim.rs`) counts every step of the play
+    from the earliest start any item's step has; a step with no
+    calculation takes part with the start it has, so each step keeps
+    its lead over the others. A calculated start may be under 0.
+    `tiles` is a wave by place: `offset=0.28 * $item.x + 0.28 *
+    $item.y`, on Back `0 - 0.28 * $item.x - 0.28 * $item.y`. Check:
+    `calculated_offsets_count_from_the_earliest_item`
+    (`crates/gogo-ui/tests/page_transition.rs`), red with the count
+    taken out. Not seen in a window by a person.
 
-- <span style='color:red'>TODO</span> **PT58: on Back, a wave from the press starts from the Back button.**
+- <span style='color:lightgreen'>DONE</span> **PT58: on Back, a wave from the press starts from the Back button.**
   The demo: on Back the wave of the page that leaves starts at its
   hero, that of the page that comes at the tile that opened it.
   gogo: `distance_from_tap` reads the last press (`Program`'s
@@ -2533,8 +2543,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     for both pages. TurboDot keeps that point with the page.
   Check: `ripple` on Back in the lab starts at the tile that opened
   the page, not at the bar's button.
+  - SHIPPED (2026-12-27): `Program::opened_at` keeps the press of
+    each page's open, `note_back_press` hands it to both pages as
+    one leaves, and `start_way` reads it for `back_exit` and
+    `back_enter` (`crates/turbodot/src/program.rs`). A page a key or
+    code opened plays from its middle. Which box flies is still
+    asked with the last press. Check:
+    `a_wave_on_back_starts_where_the_page_was_opened_from`
+    (`examples/tour/src/transitions.rs`), red with the last press
+    read. Not seen in a window by a person.
 
-- <span style='color:red'>TODO</span> **PT59: on Back no item leaves last.**
+- <span style='color:lightgreen'>DONE</span> **PT59: on Back no item leaves last.**
   The demo's `heroLast`: the unit that holds the page's hero leaves
   after the others, forward and on Back. gogo's `pressed_item=last`
   holds for the item pressed; on Back none of the page's items was.
@@ -2543,8 +2562,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     as the pressed one. No new word.
   Check: on Back from a person's page with `continuum`, the item
   with the picture starts after every other item.
+  - SHIPPED (2026-12-27): `play_page_items`
+    (`crates/gogo-ui/src/runtime.rs`): in `back_exit` the item a
+    held box is inside is the one that leaves last; in
+    `forward_exit` the pressed one, as before. A box that is itself
+    an item is held and moves by no slot, so the rule shows where
+    the box is inside an item: a row's picture. Check:
+    `on_back_the_row_that_holds_the_flying_picture_leaves_last`
+    (the lab's people page), red with the rule taken out. Not seen
+    in a window by a person.
 
-- <span style='color:red'>TODO</span> **PT60: no spring easing.**
+- <span style='color:lightgreen'>DONE</span> **PT60: no spring easing.**
   The demo: `spring(0.45)`, a damped spring sampled into the time of
   the step: 12.6 % over at 36 % of the time, 1.6 % under at 73 %.
   The lab's `bezier(0.45, 1.8, 0.1, 0.9)` is within 0.03 of it
@@ -2555,6 +2583,13 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `swivel` and `domino` land on it.
   Check: the curve's highest and lowest points, against the demo's
   numbers.
+  - SHIPPED (2026-12-27): `Curve::Spring`, `spring_out`,
+    `SPRING_BOUNCE` (`crates/gogo-ui/src/anim.rs`); `spring` with no
+    ending is `spring_out`. `swivel` and `domino` land on it. Check:
+    `spring_goes_past_its_end_dips_under_it_and_rests`
+    (`crates/gogo-ui/tests/godot_anim.rs`): 12.6 % over at 36 %,
+    1.6 % under at 73 %; red with another stiffness. Not seen in a
+    window by a person.
 
 - <span style='color:red'>TODO</span> **PT61: a line over a box's edge that takes no room.**
   The demo: `.tile:hover{box-shadow:inset 0 0 0 .2em …}`. gogo: a

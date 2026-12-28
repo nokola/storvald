@@ -1531,6 +1531,53 @@ mod tests {
         assert!(drawn_above::<PeoplePage>(&mut program).is_empty(), "at rest nothing is above the page");
     }
 
+    /// How far anims have turned `node` of the live page `P` about its
+    /// upright axis, in degrees.
+    fn turn_of<P: 'static>(program: &mut Program<AppState>, node: NodeId) -> f32 {
+        let mut turn: f32 = 0.0;
+        program.with_page::<P>(|_, host| turn = host.ui.runtime.motion[node].rotate_y);
+        turn
+    }
+
+    /// On Back a wave that starts where the person pressed starts where
+    /// the page that leaves was opened from: with `ripple`, the settings
+    /// tile is the first of the start page to turn back in, though Back
+    /// was pressed on the bar's button, at the far side of the window.
+    ///
+    /// Red when the wave starts at the back button: the tiles nearest
+    /// to the bar come first.
+    #[test]
+    fn a_wave_on_back_starts_where_the_page_was_opened_from() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.ripple, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_start_page::NAMES.maps, 2.0);
+        let_the_turn_end(&mut program);
+        program.tap(NAMES.back, 3.0);
+        until_drawn::<StartPage>(&mut program);
+        frame(&mut program, 0.12);
+        let (opened_from, far): (f32, f32) = (turn_of::<StartPage>(&mut program, lab_start_page::NAMES.maps), turn_of::<StartPage>(&mut program, lab_start_page::NAMES.people));
+        assert!(opened_from.abs() < far.abs() && far.abs() > 60.0, "the tile the page was opened from is ahead of the far one: {opened_from} against {far}");
+        let_the_turn_end(&mut program);
+    }
+
+    /// On Back, with `continuum`, the row that holds the picture about
+    /// to fly leaves after every other row, as the pressed row does on
+    /// the way in: no item of the page was pressed.
+    ///
+    /// Red when that row leaves at its place in the order, the first.
+    #[test]
+    fn on_back_the_row_that_holds_the_flying_picture_leaves_last() {
+        let mut program: Program<AppState> = lab_on_people();
+        let (anna, boris): (NodeId, NodeId) = (row_in_stage(&program, lab_people_page::NAMES.people, 0), row_in_stage(&program, lab_people_page::NAMES.people, 1));
+        assert!(program.back());
+        frame(&mut program, 0.15);
+        let (holds, next): (f32, f32) = (turn_of::<PeoplePage>(&mut program, anna), turn_of::<PeoplePage>(&mut program, boris));
+        assert!(holds == 0.0 && next != 0.0, "the first row, whose picture flies to the tile, has not started: {holds}; the second has: {next}");
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<StartPage>(NAMES.stage).is_some());
+    }
+
     /// With Shift held, a move plays at a fifth of the slider's speed;
     /// the next move with Shift up is fast again.
     ///
