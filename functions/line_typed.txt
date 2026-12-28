@@ -1,4 +1,4 @@
-# `line_typed` at commit 1946ee2ce67930e9fee6b9c4b3cdcfb674a31076: instructions by function, 521375 in all.
+# `line_typed` at commit c461a44132bad457ae6e40661d6c5ea8516aba7e: instructions by function, 521375 in all.
 # A function's own code only: what it calls is counted at the called function.
 67764 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
