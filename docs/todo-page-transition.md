@@ -103,7 +103,7 @@ sub-line.
 ## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`bbf6317`, FanRust D364) and writes none of the new words but
+(`796a048`, FanRust D369) and writes none of the new words but
 `alpha()`: on a phone a start and a slide cost what they did. One of
 its pages has a `Surface draw=gpu` as large as the window: that
 Surface now goes through a texture while the page fades (PT11), also
@@ -1055,6 +1055,11 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (112,998 to 113,254 instructions), every other count within
     0.15 %. Likely the one more look a text box's font takes on a
     page (`Resolved::font`); not looked into.
+    At `c78ebb9`, `d64f09c` and `796a048` the job is green: each
+    holds a commit to the one before it, and no count moved by
+    0.1 % or more. FanRust pins `796a048` (D369): on the OnePlus a
+    start and a slide's frame read as at each pin before it (app up
+    753 against 766 ms, 4.1 to 4.2 ms a frame).
     What stays: a `Motion` is two numbers larger, and the walk calls
     `seen_in_depth` for each box, which returns at once for a flat
     one.
