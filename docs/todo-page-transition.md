@@ -1056,8 +1056,9 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     0.15 %. Likely the one more look a text box's font takes on a
     page (`Resolved::font`); not looked into.
     At `c78ebb9`, `d64f09c` and `796a048` the job is green: each
-    holds a commit to the one before it, and no count moved by
-    0.1 % or more. FanRust pins `796a048` (D369): on the OnePlus a
+    holds a commit to the one before it, and the count that moved
+    most is the open of the controls page, +0.14 % at `d64f09c`.
+    FanRust pins `796a048` (D369): on the OnePlus a
     start and a slide's frame read as at each pin before it (app up
     753 against 766 ms, 4.1 to 4.2 ms a frame).
     What stays: a `Motion` is two numbers larger, and the walk calls
