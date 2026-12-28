@@ -2624,7 +2624,12 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `outline_thickness` and whose code writes none reads nothing
     (`Resolved::outline_thickness`, as `brightness` does). Check:
     `an_outline_written_in_a_style_a_when_or_by_code_is_drawn` (red
-    with the code write's flag out).
+    with the code write's flag out). GitHub at `feb874f`: draw of
+    the list page +0.16 % against the commit before the outline,
+    a scroll step +0.14 %; `counts` red once more, for opening the
+    controls page (+0.9 %): `Runtime::new` made a third pass over
+    the page's words. SHIPPED: one pass finds all three properties
+    (`brightness`, `letter_spacing`, `outline_thickness`).
 
 - <span style='color:lightgreen'>DONE</span> **PT62: a replay with a direction, and a moment for the page to change.**
   The demo: `nav.refresh(update, {direction})` plays the page out,

@@ -1810,6 +1810,19 @@ impl Runtime {
     }
 
     pub fn new(page: &Page) -> Runtime {
+        // The three properties a frame asks every node for and almost no
+        // page writes: found in one pass over the page's words, where
+        // one pass for each made a page slower to open with each such
+        // property.
+        let (mut writes_brightness, mut writes_letter_spacing, mut writes_outline_thickness): (bool, bool, bool) = (false, false, false);
+        for prop in &page.props {
+            match prop.key {
+                PropKey::Brightness => writes_brightness = true,
+                PropKey::LetterSpacing => writes_letter_spacing = true,
+                PropKey::OutlineThickness => writes_outline_thickness = true,
+                _ => {}
+            }
+        }
         let mut rt = Runtime {
             arrangement: BASE,
             variant: NO_STR,
@@ -1999,9 +2012,9 @@ impl Runtime {
             anims_waiting_for_motion: Vec::new(),
             page_slot_plays: 0,
             page_strip_play: None,
-            page_writes_brightness: page.props.iter().any(|prop| prop.key == PropKey::Brightness),
-            page_writes_letter_spacing: page.props.iter().any(|prop| prop.key == PropKey::LetterSpacing),
-            page_writes_outline_thickness: page.props.iter().any(|prop| prop.key == PropKey::OutlineThickness),
+            page_writes_brightness: writes_brightness,
+            page_writes_letter_spacing: writes_letter_spacing,
+            page_writes_outline_thickness: writes_outline_thickness,
             page_items: Vec::new(),
         };
         // A List with a template a layout shows the template of the
