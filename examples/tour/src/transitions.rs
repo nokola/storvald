@@ -4,7 +4,7 @@
 //! in the box on the right, each by the effect picked.
 
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, PageTransitionName};
-use turbodot::PageTransitionTuning;
+use turbodot::{PageDirection, PageTransitionTuning};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -212,7 +212,7 @@ fn replay(host: &mut Host<AppState>) {
         play_picked_on_top(host);
         host.app.lab.play_picked_on_top = Some(play_picked_on_top);
     }
-    host.nav.replay_page_transition_inside(NAMES.stage);
+    host.nav.replay_page_transition_inside(NAMES.stage, PageDirection::Forward);
 }
 
 /// A stage page is about to open another: with "Shuffle effects" on,
@@ -550,6 +550,11 @@ impl Page<AppState> for PhotosPage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
         match event.handler {
             lab_photos_page::Handler::PhotoOpened(at) => {
+                // The pressed photo flies, not the one a flip of the
+                // photo page named for the way back (`show_photo`).
+                if let Some(pressed) = host.ui.rows(lab_photos_page::NAMES.photos).get(at) {
+                    host.ui.set_page_shared_item(*pressed);
+                }
                 stage_page_opens(host);
                 host.nav.go(PhotoPage { at: at as i64 });
             }
@@ -569,6 +574,13 @@ impl PhotoPage {
         host.ui.set_text(lab_photo_page::NAMES.title, &format!("dusk {}", self.at + 1));
         let at: i64 = self.at;
         top_of_stage_is::<PhotoPage>(host, true);
+        // Back flies to this photo's place in the grid, whichever
+        // photo the page was opened with.
+        host.with_page::<PhotosPage>(|_, host| {
+            if let Some(shown) = host.ui.rows(lab_photos_page::NAMES.photos).get(at as usize) {
+                host.ui.set_page_shared_item(*shown);
+            }
+        });
         host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, &format!("start > photos > dusk {}", at + 1)));
     }
 }
@@ -592,11 +604,20 @@ impl Page<AppState> for PhotoPage {
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
-        // Another photo on the same page: no page opens.
-        self.at = match event.handler {
-            lab_photo_page::Handler::Previous => (self.at + PHOTOS - 1) % PHOTOS,
-            lab_photo_page::Handler::Next => (self.at + 1) % PHOTOS,
+        // Another photo on the same page: no page opens. The page
+        // plays the effect where it stands, forward for the next photo
+        // and back for the one before, and swaps the photo while it is
+        // out of sight (`out_for_replay`).
+        let (at, direction): (i64, PageDirection) = match event.handler {
+            lab_photo_page::Handler::Previous => ((self.at + PHOTOS - 1) % PHOTOS, PageDirection::Back),
+            lab_photo_page::Handler::Next => ((self.at + 1) % PHOTOS, PageDirection::Forward),
         };
+        self.at = at;
+        stage_page_opens(host);
+        host.nav.replay_page_transition(direction);
+    }
+
+    fn out_for_replay(&mut self, host: &mut Host<AppState>) {
         self.show_photo(host);
     }
 }
@@ -840,6 +861,37 @@ mod tests {
         assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "let go, the tile is flat again");
     }
 
+    /// A tile under the mouse has a pale line inside its edge, and no
+    /// tile has one while the mouse is elsewhere. The line takes no room:
+    /// all else on the page is drawn as before.
+    ///
+    /// Red when the mouse shows no line, or the line pushes the tile's
+    /// content in, as a border would.
+    #[test]
+    fn a_tile_under_the_mouse_has_a_line_inside_its_edge() {
+        let mut program: Program<AppState> = lab();
+        let tile: NodeId = lab_start_page::NAMES.weather;
+        let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page");
+        let rect = ui.layout().expect("laid out").rect(tile);
+        let at: PointEpx = ui.to_window(PointEpx { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5 });
+        let pale: Color = Color([0xFF, 0xFF, 0xFF, 77]);
+        let lines = |program: &mut Program<AppState>| -> Vec<(Epx, Epx, Epx)> {
+            let mut lines: Vec<(Epx, Epx, Epx)> = Vec::new();
+            program.with_page::<StartPage>(|_, host| lines = host.ui.draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, border, border_color, .. } if *border_color == pale => Some((rect.w, rect.h, *border)), _ => None }).collect());
+            lines
+        };
+        assert!(lines(&mut program).is_empty(), "no line while the mouse is elsewhere");
+        let mut at_rest: Vec<Draw> = Vec::new();
+        program.with_page::<StartPage>(|_, host| at_rest = host.ui.draws.clone());
+        program.mouse_moved(at, 1.0, Mods::default());
+        frame(&mut program, 0.016);
+        assert_eq!(lines(&mut program), [(rect.w, rect.h, Epx(3.0))], "one line, the tile's size, 3 thick");
+        let mut under_mouse: Vec<Draw> = Vec::new();
+        program.with_page::<StartPage>(|_, host| under_mouse = host.ui.draws.clone());
+        under_mouse.retain(|draw| !matches!(draw, Draw::Quad { border_color, .. } if *border_color == pale));
+        assert!(under_mouse == at_rest, "all else on the page is drawn as before");
+    }
+
     /// A page opened in the stage plays the whole transition, as one that
     /// covers the window does: the page under it turns away first, the new
     /// one shows once that is over, and Back does the same the other way.
@@ -982,7 +1034,7 @@ mod tests {
         assert!(comes.1 < 1.0 && leaves.1 > 1.0, "one grows out of the other: {comes:?} {leaves:?}");
         // The big picture is 150 wide, the small one 60.
         assert!((comes.1 * 150.0 - leaves.1 * 60.0).abs() < 0.01, "as large as each other: {comes:?} {leaves:?}");
-        assert!((comes.2 + leaves.2 - 1.0).abs() < 0.001, "one fades in as the other fades out: {comes:?} {leaves:?}");
+        assert!(leaves.2 == 1.0 && comes.2 < 0.5, "early in the flight the one that leaves is solid still: {comes:?} {leaves:?}");
         let lists: Vec<Vec<Draw>> = program.lists_for_renderer();
         let is_listed = |above: Vec<Draw>| -> bool { lists.iter().any(|list| list.len() == above.len() + 2 && list[1..=above.len()] == above[..]) };
         assert!(is_listed(drawn_above::<PersonPage>(&mut program)) && is_listed(drawn_above::<PeoplePage>(&mut program)), "both reach the renderer");
@@ -1001,7 +1053,7 @@ mod tests {
         }
         assert!(program.is_drawn::<PersonPage>(), "the page that leaves lives until its picture has flown");
         let (comes, leaves): ((f32, f32, f32), (f32, f32, f32)) = (pose::<PeoplePage>(&mut program, small), pose::<PersonPage>(&mut program, big));
-        assert!((comes.1 * 60.0 - leaves.1 * 150.0).abs() < 0.01 && (comes.2 + leaves.2 - 1.0).abs() < 0.001, "side by side again: {comes:?} {leaves:?}");
+        assert!((comes.1 * 60.0 - leaves.1 * 150.0).abs() < 0.01 && leaves.2 == 1.0 && comes.2 < 0.5, "side by side again, the one that leaves solid still: {comes:?} {leaves:?}");
         let_the_turn_end(&mut program);
         assert!(program.child_page::<PeoplePage>(NAMES.stage).is_some() && !program.is_drawn::<PersonPage>(), "then it is gone");
         assert_eq!(pose::<PeoplePage>(&mut program, small), (0.0, 1.0, 1.0));
@@ -1576,6 +1628,92 @@ mod tests {
         assert!(holds == 0.0 && next != 0.0, "the first row, whose picture flies to the tile, has not started: {holds}; the second has: {next}");
         let_the_turn_end(&mut program);
         assert!(program.child_page::<StartPage>(NAMES.stage).is_some());
+    }
+
+    /// A photo of the grid and the big photo are of close shapes, not
+    /// the same one: the small one is stretched on its way, each side by
+    /// itself, and the two cover each other all the way. Neither is
+    /// scaled the same across as down.
+    ///
+    /// Red when a box that flies keeps one scale: one of the two then
+    /// sticks out past the other on two sides.
+    #[test]
+    fn a_flying_photo_is_stretched_onto_the_shape_it_lands_on() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.continuum, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_start_page::NAMES.photos, 2.0);
+        let_the_turn_end(&mut program);
+        let small: NodeId = row_in_stage(&program, lab_photos_page::NAMES.photos, 2);
+        let small_box: RectEpx = program.child_page_ui(NAMES.stage).expect("the stage shows a page").layout().expect("laid out").rect(small);
+        tap_in_stage(&mut program, small, 3.0);
+        until_drawn::<PhotoPage>(&mut program);
+        for _ in 0..4 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let big: NodeId = lab_photo_page::NAMES.picture;
+        let big_box: RectEpx = program.child_page_ui(NAMES.stage).expect("the stage shows a page").layout().expect("laid out").rect(big);
+        let (mut comes, mut leaves): ([f32; 2], [f32; 2]) = ([1.0; 2], [1.0; 2]);
+        program.with_page::<PhotoPage>(|_, host| comes = host.ui.runtime.motion[big].scale);
+        program.with_page::<PhotosPage>(|_, host| leaves = host.ui.runtime.motion[small].scale);
+        assert!((comes[0] - comes[1]).abs() > 0.01, "the two shapes differ, so the sides are scaled each by itself: {comes:?}");
+        let (wide, tall): (f32, f32) = (comes[0] * big_box.w.0 - leaves[0] * small_box.w.0, comes[1] * big_box.h.0 - leaves[1] * small_box.h.0);
+        assert!(wide.abs() < 0.5 && tall.abs() < 0.5, "as wide and as tall as each other on the way: {wide} {tall}");
+        let_the_turn_end(&mut program);
+    }
+
+    /// "next" on the photo page plays the effect where the page stands
+    /// and swaps the photo while the page is out of sight; "previous"
+    /// plays it the way Back does. Back then flies to the place of the
+    /// photo that shows, not of the one the page was opened with.
+    ///
+    /// Red when the photo swaps at the press, when the page does not
+    /// turn, and when Back flies to the first photo.
+    #[test]
+    fn a_flip_of_the_photo_plays_the_effect_and_back_flies_to_that_photo() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.continuum, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_start_page::NAMES.photos, 2.0);
+        let_the_turn_end(&mut program);
+        let first: NodeId = row_in_stage(&program, lab_photos_page::NAMES.photos, 0);
+        let third: NodeId = row_in_stage(&program, lab_photos_page::NAMES.photos, 2);
+        tap_in_stage(&mut program, first, 3.0);
+        let_the_turn_end(&mut program);
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > photos > dusk 1"));
+
+        tap_in_stage(&mut program, lab_photo_page::NAMES.next, 4.0);
+        frame(&mut program, 0.1);
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > photos > dusk 1"), "the photo stays while its page leaves");
+        assert!(turned_boxes::<PhotoPage>(&mut program) > 0 && !program.is_drawn::<PhotosPage>(), "the page turns away where it stands");
+        let_the_turn_end(&mut program);
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > photos > dusk 2"), "swapped while out of sight");
+        assert_eq!(program.live_page_count(), 4, "no page opened");
+
+        tap_in_stage(&mut program, lab_photo_page::NAMES.next, 5.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_photo_page::NAMES.next, 6.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_photo_page::NAMES.previous, 7.0);
+        frame(&mut program, 0.1);
+        // `continuum` leaves forward by a turn to 80 degrees, back by
+        // one to -48.
+        assert!(turn_of::<PhotoPage>(&mut program, lab_photo_page::NAMES.title) < 0.0, "previous plays the back slots");
+        let_the_turn_end(&mut program);
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > photos > dusk 3"));
+
+        assert!(program.back());
+        frame(&mut program, 0.1);
+        let mut lifted: Vec<NodeId> = Vec::new();
+        program.with_page::<PhotosPage>(|_, host| lifted = host.ui.runtime.page_shared_lifted().to_vec());
+        assert!(!lifted.contains(&first), "not the photo the page was opened with: {lifted:?}");
+        until_drawn::<PhotosPage>(&mut program);
+        for _ in 0..4 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        program.with_page::<PhotosPage>(|_, host| lifted = host.ui.runtime.page_shared_lifted().to_vec());
+        assert_eq!(lifted, [third], "the third photo's place takes the flight");
+        let_the_turn_end(&mut program);
     }
 
     /// With Shift held, a move plays at a fifth of the slider's speed;

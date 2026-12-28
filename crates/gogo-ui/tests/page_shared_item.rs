@@ -152,11 +152,16 @@ fn a_shared_item_flies_from_one_pages_box_to_the_others() {
 
     // The held one flies to where that picture rests.
     people.rt.fly_page_shared_items_out(&people.page, &[(people.label("photo"), portrait)], 0.0, 0.4, Easing::LINEAR);
-    people.tick(0.2);
-    person.tick(0.2);
+    // A tenth of the way: the one that leaves is solid still, the one
+    // that comes clear still. One thing is seen, not two.
+    people.tick(0.04);
+    person.tick(0.04);
+    assert_eq!((people.rt.motion[boris_thumb].opacity, person.rt.motion[portrait_node].opacity), (1.0, 0.0), "solid for the first part of the way");
+    people.tick(0.16);
+    person.tick(0.16);
     let half_way: PointEpx = PointEpx { x: (thumb.center().x + portrait.center().x) / 2.0, y: (thumb.center().y + portrait.center().y) / 2.0 };
     let (out, into): (&gogo_ui::Motion, &gogo_ui::Motion) = (&people.rt.motion[boris_thumb], &person.rt.motion[portrait_node]);
-    assert!((out.opacity - 0.5).abs() < 1e-4 && (into.opacity - 0.5).abs() < 1e-4, "one fades out as the other fades in");
+    assert!(out.opacity.abs() < 1e-3 && (into.opacity - 1.0).abs() < 1e-3, "half way the one that leaves is gone and the one that comes is solid: {} {}", out.opacity, into.opacity);
     let out_center: PointEpx = PointEpx { x: thumb.center().x + out.translate.x, y: thumb.center().y + out.translate.y };
     let into_center: PointEpx = PointEpx { x: portrait.center().x + into.translate.x, y: portrait.center().y + into.translate.y };
     assert!((out_center.x - half_way.x).abs() < Epx(0.01) && (out_center.y - half_way.y).abs() < Epx(0.01), "the one that leaves is half way: {out_center:?}");

@@ -594,6 +594,7 @@ keys! {
     CORNER_RADIUS_BOTTOM_LEFT: Epx = CornerRadiusBottomLeft;
     THICKNESS: Epx = Thickness;
     BORDER_THICKNESS: Epx = BorderThickness;
+    OUTLINE_THICKNESS: Epx = OutlineThickness;
     ROW_HEIGHT: Epx = RowHeight;
     TRANSLATE_X: Epx = TranslateX;
     TRANSLATE_Y: Epx = TranslateY;
@@ -675,6 +676,7 @@ keys! {
     BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Background;
     COLOR: Color_Straight_Srgb_4xU8_RGBA = Color;
     BORDER_COLOR: Color_Straight_Srgb_4xU8_RGBA = BorderColor;
+    OUTLINE_COLOR: Color_Straight_Srgb_4xU8_RGBA = OutlineColor;
     FONT_COLOR: Color_Straight_Srgb_4xU8_RGBA = FontColor;
     SELECTION_COLOR: Color_Straight_Srgb_4xU8_RGBA = SelectionColor;
     HIGHLIGHT_COLOR: Color_Straight_Srgb_4xU8_RGBA = HighlightColor;

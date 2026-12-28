@@ -110,8 +110,8 @@ enum Way {
     /// page stays under that one.
     IsCovered,
     /// Page plays its transition again where it stands
-    /// (`Nav::replay_page_transition`): its `forward_exit`, then its
-    /// `forward_enter`. Which of the two plays now: the way's slot.
+    /// (`Nav::replay_page_transition`): its exit slot, then its enter
+    /// slot, forward or back. Which plays now: the way's slot.
     PlaysAgain,
 }
 
@@ -4972,7 +4972,7 @@ impl<A: App> Program<A> {
             },
             Request::OpenInside { parent, node, page } => self.open_inside(parent, node, page),
             Request::BackToFirst { parent, node } => self.back_to_first(parent, node),
-            Request::ReplayPageTransition { asker, node } => self.replay_page_transition(asker, node),
+            Request::ReplayPageTransition { asker, node, direction } => self.replay_page_transition(asker, node, direction),
             Request::Back => {
                 self.back_once();
             }
@@ -5766,10 +5766,17 @@ impl<A: App> Program<A> {
             Way::Leaves => self.end_leave(ended.page),
             Way::ComesIn => self.rest_under(ended.page),
             Way::ComesBack | Way::IsCovered => {}
-            // Its exit is over: it comes in. Over after that.
+            // Its exit is over: it hears that it is out of sight, and
+            // comes in by the enter of the same way. Over after that.
             Way::PlaysAgain => {
-                if ended.slot == PageSlot::ForwardExit {
-                    self.start_way(ended.page, Way::PlaysAgain, PageSlot::ForwardEnter);
+                let enter: Option<PageSlot> = match ended.slot {
+                    PageSlot::ForwardExit => Some(PageSlot::ForwardEnter),
+                    PageSlot::BackExit => Some(PageSlot::BackEnter),
+                    PageSlot::ForwardEnter | PageSlot::BackEnter => None,
+                };
+                if let Some(enter) = enter {
+                    self.call(ended.page, |page, host| page.out_for_replay(host));
+                    self.start_way(ended.page, Way::PlaysAgain, enter);
                 }
             }
         }
@@ -5786,10 +5793,10 @@ impl<A: App> Program<A> {
 
     /// Page `asker`, or the page on top in its box `node`, plays its
     /// `page_transition` again where it stands
-    /// (`Nav::replay_page_transition`): its `forward_exit` now, its
-    /// `forward_enter` when that is over (`end_way`). A transition that
+    /// (`Nav::replay_page_transition`): its exit of `direction` now,
+    /// its enter when that is over (`end_way`). A transition that
     /// still plays, in the window or in the page's box, ends first.
-    fn replay_page_transition(&mut self, asker: PageId, node: Option<NodeId>) {
+    fn replay_page_transition(&mut self, asker: PageId, node: Option<NodeId>, direction: crate::PageDirection) {
         if !self.stack.contains(asker) {
             return; // asking page was freed before its request's turn
         }
@@ -5804,8 +5811,13 @@ impl<A: App> Program<A> {
             Some((parent, node)) => self.end_ways_in(parent, node),
             None => self.end_ways_now(None),
         }
-        if !self.start_way(id, Way::PlaysAgain, PageSlot::ForwardExit) {
-            self.start_way(id, Way::PlaysAgain, PageSlot::ForwardEnter);
+        // A wave from the press of a back slot starts where the page
+        // was opened from (`note_back_press`).
+        self.note_back_press(id, id);
+        let (exit, enter): (PageSlot, PageSlot) = direction.slots();
+        if !self.start_way(id, Way::PlaysAgain, exit) {
+            self.call(id, |page, host| page.out_for_replay(host));
+            self.start_way(id, Way::PlaysAgain, enter);
         }
         self.order_drawn_pages();
     }

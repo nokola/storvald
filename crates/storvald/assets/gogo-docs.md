@@ -1414,7 +1414,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 
 - **Size**: `width=`, `height=`, `size=`, `min_width=`, `min_height=`, `min_size=`, `max_width=`, `max_height=`, `aspect=`
 - **Place**: `halign=`, `valign=`, `margin=`, `padding=`, `spacing=`, `orientation=`, `overlay=`, `side=`, `align=`, `allow=`, `seat=`
-- **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `brightness=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `clip_contents=`
+- **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `brightness=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `outline_thickness=`, `outline_color=`, `clip_contents=`
 - **Text**: `text=`, `font=`, `font_size=`, `letter_spacing=`, `font_color=`, `bold=`, `italic=`, `underline=`, `wrap=`, `clip_text=`, `text_fit=`, `text_flip=`, `horizontal_alignment=`, `vertical_alignment=`, `text_theme=`, `url=`
 - **Pictures**: `source=`, `fit=`, `window=`, `sampling=`, `loading=`, `release=`
 - **Shapes**: `sweep=`, `thickness=`, `dash=`, `stops=`, `fill=`, `angle=`, `repeat=`
@@ -4459,6 +4459,31 @@ Flow chips orientation=horizontal, spacing=6, width=200 {
     Button dButton text="wraps"
 }
 ```
+
+<!-- property outline_color, step outline_color -->
+The color of the line inside a box's edge. It needs `outline_thickness=` too: one alone draws nothing.
+
+```gogo
+Panel picked width=120, height=80, background=panel,
+    outline_color=accent, outline_thickness=2 {
+    Label pickedText text="picked", font_size=14
+}
+```
+
+The line is drawn over what is in the box and takes no room. Write the color in a `when` and the line shows only then: `when hovered outline_color=accent`.
+
+<!-- property outline_thickness, step outline_thickness -->
+How thick the line inside a box's edge is. It needs `outline_color=` too: one alone draws nothing.
+
+```gogo
+Button tile width=120, height=80, padding=0, background=accent,
+    outline_thickness=3 {
+    when hovered outline_color=alpha(#FFFFFF, 0.3)
+    Label tileName text="mail", halign=left, valign=bottom
+}
+```
+
+The line is drawn over what is in the box and takes no room: nothing in the box moves when the line shows. A border (`border_thickness=`) takes room. The line has the box's `corner_radius=`.
 
 <!-- property overflow, step overflow -->
 Where the tools of a `Toolbar` go when they don't fit. `more`: into a list behind a "…" button at its end. `wrap`: into a second line.

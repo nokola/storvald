@@ -24,8 +24,12 @@ style PageTitle font_weight=light, font_size=64, font_color=$fg, letter_spacing=
 style Sub font_size=14, font_color=$sub
 
 // A tile of the start page: a flat square, 150 a side. Pressed, it
-// leans away under the finger, and shows no other pressed look.
-style Tile background=$accent, font_color=$fg, padding=0, corner_radius=0, width=150, height=150, press_tilt=true
+// leans away under the finger, and shows no other pressed look. Under
+// the mouse it has a pale line inside its edge: an outline takes no
+// room, so nothing on the tile moves when the line shows.
+style Tile background=$accent, font_color=$fg, padding=0, corner_radius=0, width=150, height=150, press_tilt=true, outline_thickness=3 {
+    when hovered outline_color=alpha(#FFFFFF, 0.3)
+}
 // What a tile is called, at its bottom left.
 style TileName font_color=$fg, halign=left, valign=bottom, margin_left=11, margin_bottom=8
 // A tile's number, in thin letters.

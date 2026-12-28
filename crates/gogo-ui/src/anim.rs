@@ -789,6 +789,15 @@ pub struct ChannelMove {
     /// `None`: from what the channel shows when the play starts.
     pub from: Option<f32>,
     pub to: f32,
+    /// The part of the play's time this move takes, as shares of it
+    /// from 0 to 1: where it starts and where it ends. It goes evenly
+    /// through that part, and stands before and after. `None`: the
+    /// whole time, along the play's easing.
+    ///
+    /// Needed by a flight's fade: a box that flies is solid for the
+    /// first part of the way and gone before the middle, not fading
+    /// all the way.
+    pub span: Option<(f32, f32)>,
 }
 
 /// What a finished player does (`on:hide=play(x)` hides on finish).
@@ -1197,12 +1206,16 @@ impl Player {
         ptracks.clear();
         owns.clear();
         owns_props.clear();
-        for &ChannelMove { node, channel, from, to } in moves {
+        for &ChannelMove { node, channel, from, to, span } in moves {
             let shown: f32 = live.get(node.index()).map_or(Motion::IDENTITY.get(channel), |motion| motion.get(channel));
             let start: f32 = from.unwrap_or(shown);
             layer[node].set(channel, start);
             let is_base_held: bool = held.iter().any(|h| h.0 == node && h.1 == channel);
-            tracks.push(Track { node, channel, from: Some(start), to, start: starts_after, duration: seconds, easing, autoreverse: false, base: shown, base_held: is_base_held, lead_in_from: Some(start), pending_percent: None });
+            let (begins, lasts, easing): (f32, f32, Easing) = match span {
+                Some((from_share, to_share)) => (starts_after + from_share * seconds, ((to_share - from_share) * seconds).max(0.001), Easing::LINEAR),
+                None => (starts_after, seconds, easing),
+            };
+            tracks.push(Track { node, channel, from: Some(start), to, start: begins, duration: lasts, easing, autoreverse: false, base: shown, base_held: is_base_held, lead_in_from: Some(start), pending_percent: None });
             if !owns.contains(&(node, channel)) {
                 owns.push((node, channel));
             }

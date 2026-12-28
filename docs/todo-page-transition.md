@@ -97,15 +97,15 @@ sub-line.
 | PT53 | A held tile stands flat on a page that came in by a `page_transition` | <span style='color:lightgreen'>DONE</span> 2026-12-27: a lane a slot holds at rest no longer takes the lean |
 | PT54 | The lab: an effect click plays nothing, "replay" is off on the start page and shows the page under, no slow motion with Shift, a second replay button | <span style='color:lightgreen'>DONE</span> 2026-12-27: `Nav::replay_page_transition`, the lab's bar |
 | PT55 | With `continuum` the people, messages and photos tiles fly nowhere: the page that opens has several boxes of the label | <span style='color:lightgreen'>DONE</span> 2026-12-27: of several, the first on screen flies; six more tiles carry a label |
-| PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:red'>PENDING - PT56.2 to .9, .11 and the tile's ring of .15, each waits for a design answer</span> the user picked on 2026-12-27; the others are CUT |
+| PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:lightgreen'>DONE</span> 2026-12-27: built as PT57 to PT64; PT56.4 is LATER, the others are CUT |
 | PT57 | An item's calculated `offset=` counts from 0, so a wave by place starts late | <span style='color:lightgreen'>DONE</span> 2026-12-27: each start counts from the earliest item's |
 | PT58 | On Back, `ripple` and `burst` start from the Back button | <span style='color:lightgreen'>DONE</span> 2026-12-27: on Back the press is the one that opened the page that leaves |
 | PT59 | On Back no item leaves last: nothing on the page was pressed | <span style='color:lightgreen'>DONE</span> 2026-12-27: the item that holds the box about to fly counts as the pressed one |
 | PT60 | No spring: `swivel` and `domino` land with one overshoot | <span style='color:lightgreen'>DONE</span> 2026-12-27: `easing=spring, bounce=` |
-| PT61 | A ring under the mouse would move a tile's picture: a border takes room | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `outline_color=`, `outline_thickness=`, a line that takes no room |
-| PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
-| PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:red'>TODO</span> DECIDED 2026-12-27: the demo's early swap, no new word |
-| PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:red'>TODO</span> DECIDED 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
+| PT61 | A ring under the mouse would move a tile's picture: a border takes room | <span style='color:lightgreen'>DONE</span> 2026-12-27: `outline_color=`, `outline_thickness=`, a line that takes no room |
+| PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:lightgreen'>DONE</span> 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
+| PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the demo's early swap, no new word |
+| PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:lightgreen'>DONE</span> 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
 | PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:red'>TODO</span> DECIDED 2026-12-27: gogo carries the effects, with the values the user judged |
 | PT66 | A new app that names no effect has none | <span style='color:red'>TODO</span> DECIDED 2026-12-27 "Ok, for now"; how, without changing an app that exists: see the entry |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
@@ -2420,7 +2420,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (`crates/gogo-ui/tests/page_shared_item.rs`) now says the first
     of three. Not seen in a window by a person.
 
-- <span style='color:red'>PENDING - PT56.2 to .9, .11 and the tile's ring of .15</span> **PT56: what else the demo does that the lab does not.**
+- <span style='color:lightgreen'>DONE</span> **PT56: what else the demo does that the lab does not.**
   From a line-by-line read of `turnstile-demo.html` against
   `examples/tour` on 2026-12-27 (a read, nothing run). Each is a
   thing a person can see; none is built.
@@ -2543,10 +2543,13 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     for both pages. TurboDot keeps that point with the page.
   Check: `ripple` on Back in the lab starts at the tile that opened
   the page, not at the bar's button.
-  - SHIPPED (2026-12-27): `Program::opened_at` keeps the press of
-    each page's open, `note_back_press` hands it to both pages as
-    one leaves, and `start_way` reads it for `back_exit` and
-    `back_enter` (`crates/turbodot/src/program.rs`). A page a key or
+  - SHIPPED (2026-12-27): `PageUi::opened_at` keeps the press of
+    each page's open (`crates/turbodot/src/pages.rs`),
+    `note_back_press` hands it to both pages as one leaves
+    (`PageUi::back_press`), and `start_way` reads it for `back_exit`
+    and `back_enter` (`crates/turbodot/src/program.rs`). Kept in the
+    page's own record: a list of its own cost one allocation at the
+    first press, which the counts caught. A page a key or
     code opened plays from its middle. Which box flies is still
     asked with the last press. Check:
     `a_wave_on_back_starts_where_the_page_was_opened_from`
@@ -2591,7 +2594,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     1.6 % under at 73 %; red with another stiffness. Not seen in a
     window by a person.
 
-- <span style='color:red'>TODO</span> **PT61: a line over a box's edge that takes no room.**
+- <span style='color:lightgreen'>DONE</span> **PT61: a line over a box's edge that takes no room.**
   The demo: `.tile:hover{box-shadow:inset 0 0 0 .2em …}`. gogo: a
   border lies inside the box and what is in the box starts after
   it, so a border that comes and goes moves the box's content.
@@ -2601,8 +2604,20 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     white one, 30 % solid and 3 thick, under the mouse.
   Check: a box with an outline lays out as one without; the line is
   in the draw list after the box's content.
+  - SHIPPED (2026-12-27): `PropKey::OutlineThickness` and
+    `PropKey::OutlineColor` (`prop::OUTLINE_THICKNESS`,
+    `prop::OUTLINE_COLOR`), on every box that has a plate; a shape
+    is refused (G2002). `draw.rs` draws the line after the box's
+    children, in the plate's corners, never dashed. Cards
+    `outline_thickness`, `outline_color`; spec, REFERENCE. The lab's
+    `.Tile` has `outline_thickness=3` and `when hovered
+    outline_color=alpha(#FFFFFF, 0.3)`, which closes PT56.15.
+    Checks: `crates/gogo-ui/tests/outline.rs` (5; red with the draw
+    out) and the lab's
+    `a_tile_under_the_mouse_has_a_line_inside_its_edge` (red with
+    the `when` out). Not seen in a window by a person.
 
-- <span style='color:red'>TODO</span> **PT62: a replay with a direction, and a moment for the page to change.**
+- <span style='color:lightgreen'>DONE</span> **PT62: a replay with a direction, and a moment for the page to change.**
   The demo: `nav.refresh(update, {direction})` plays the page out,
   calls `update`, plays it in; the photo page's previous and next use
   it, and Back then flies to that photo's place in the grid.
@@ -2617,8 +2632,23 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (`set_page_shared_item`).
   Check: the photo changes between the two halves, and Back from the
   third photo flies to the third box.
+  - SHIPPED (2026-12-27): `turbodot::PageDirection { Forward, Back }`;
+    `Nav::replay_page_transition(direction)` and
+    `replay_page_transition_inside(box, direction)`;
+    `Page::out_for_replay(host)`, called once the exit is over (at
+    once where no exit plays). A replay counts as a new press for
+    the back slots (`note_back_press`). The lab's `PhotoPage` flips
+    with it, forward for "next" and back for "previous", and names
+    the shown photo's box on `PhotosPage` (`set_page_shared_item`),
+    so Back flies there. Check:
+    `a_flip_of_the_photo_plays_the_effect_and_back_flies_to_that_photo`
+    (`examples/tour/src/transitions.rs`): red when the page is not
+    told, when back plays the forward slots, and when Back's flight
+    is not named. Not covered: a replay of a page of the window
+    itself (the lab's pages are in a box). Not seen in a window by
+    a person.
 
-- <span style='color:red'>TODO</span> **PT63: a flying item is two see-through copies the whole way.**
+- <span style='color:lightgreen'>DONE</span> **PT63: a flying item is two see-through copies the whole way.**
   The demo (`runContinuum`): the old box is solid to 22 % of the
   flight and gone by 50 %; the new one is clear to 18 % and solid by
   45 %. gogo fades both along the whole flight (PT40).
@@ -2626,8 +2656,16 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     every `fly`; no new word.
   Check: at 10 % of a flight the old box is solid and the new one
   clear; at 60 % the other way round.
+  - SHIPPED (2026-12-27): `FLY_OUT_FADE` (0.22, 0.5) and
+    `FLY_IN_FADE` (0.18, 0.45), shares of the way the box has flown,
+    turned into shares of the flight's time by its easing
+    (`fade_span`); `ChannelMove::span` times the fade
+    (`crates/gogo-ui/src/runtime.rs`, `anim.rs`). Check:
+    `a_shared_item_flies_from_one_pages_box_to_the_others`
+    (`crates/gogo-ui/tests/page_shared_item.rs`), red with the fade
+    over the whole flight. Not seen in a window by a person.
 
-- <span style='color:red'>TODO</span> **PT64: a flying box keeps one scale and lands in another shape.**
+- <span style='color:lightgreen'>DONE</span> **PT64: a flying box keeps one scale and lands in another shape.**
   The demo: when the two shapes are within 1.6 times of each other,
   each side is scaled by itself, so the box lands exactly on its
   target; else one scale, `sqrt(sx * sy)`. gogo: one scale, fit
@@ -2636,6 +2674,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     within 1.6 times, for a box that draws a plate or a picture; a
     Label's text keeps one scale.
   Check: a wide small photo lands exactly on a less wide big one.
+  - SHIPPED (2026-12-27): `flight_between` scales each side by
+    itself where the two shapes are within `FLY_STRETCH_MOST` (1.6)
+    of each other; a Label, and a Button that is its text, keep one
+    scale (`flies_as_text`). Further apart: as large as fits inside,
+    as before (the demo takes `sqrt(sx * sy)` there). Check:
+    `a_flying_photo_is_stretched_onto_the_shape_it_lands_on` (the
+    lab's photos), red with one scale. Not seen in a window by a
+    person.
 
 - <span style='color:red'>TODO</span> **PT65: gogo carries the effects.**
   The 13 blocks are the tour's own `examples/tour/ui/turnstile.gogo`:

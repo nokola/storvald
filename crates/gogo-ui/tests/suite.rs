@@ -93,6 +93,7 @@ mod link_focus;
 mod markdown;
 mod markdown_labels;
 mod menu;
+mod outline;
 mod page_block;
 mod page_shared_item;
 mod page_transition;

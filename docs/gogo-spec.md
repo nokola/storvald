@@ -602,6 +602,10 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   draws behind the content and covers the padding; a Button starts with
   its default plate, which `background=` recolors. On a `Circle`,
   `border_color`/`border_thickness` drive its ring instead).
+  `outline_color`/`outline_thickness` (any box with a plate): a line
+  just inside the box's edge, in the plate's corners, drawn over what
+  is in the box. It takes no room, where a border does: a line that a
+  `when` shows moves nothing. One of the two alone draws nothing.
   `padding` is air between a node's box and its CONTENT — children or
   text: on `Layers`, the `View` root, stacks and slot lines it insets
   every child's placement and adds onto the box's minimum, and
@@ -1924,8 +1928,14 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     by what the node draws: a Label's is the box of its text, an
     Image's the box of its picture (`fit=contain`), that of a Button
     with `text=` and no body the box of its text, any other node's
-    its own rectangle. The two centers are matched, and the box that
-    flies is scaled evenly to fit inside the other. Of several boxes
+    its own rectangle. The two centers are matched. Where the two
+    shapes are close (neither side more than 1.6 times further from
+    the other's than the other side is), each side is scaled by
+    itself and the box lies exactly on the other; else, and for a
+    text, it is scaled evenly to fit inside the other. The box that
+    leaves is solid for the first 22 % of the way and gone at half;
+    the one that comes is clear for the first 18 % and solid at 45 %:
+    one thing is seen that turns into the other. Of several boxes
     of a page with one label, the one code named flies
     (`set_page_shared_item`), else the one in the item that was
     pressed, else the one that flew last, else the first on screen in

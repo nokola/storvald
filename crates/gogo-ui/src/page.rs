@@ -1198,6 +1198,12 @@ pub enum PropKey {
     RevealY,
     BorderThickness,
     BorderColor,
+    /// `outline_thickness=3` with `outline_color=`: a line just inside
+    /// the box's edge, drawn over what is in the box. Needed because a
+    /// border takes room: a ring shown only under the mouse would move
+    /// what is in the box each time it shows. One alone draws nothing.
+    OutlineThickness,
+    OutlineColor,
     /// `border_dash=[4, 1]`: dash and gap lengths in `border_thickness`
     /// units, repeated along the plate's edge (WPF StrokeDashArray; an odd
     /// list repeats to even out). Drawn as crisp axis-aligned quads —
@@ -1574,6 +1580,8 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("reveal_y", PropKey::RevealY),
     ("border_thickness", PropKey::BorderThickness),
     ("border_color", PropKey::BorderColor),
+    ("outline_thickness", PropKey::OutlineThickness),
+    ("outline_color", PropKey::OutlineColor),
     ("border_dash", PropKey::BorderDash),
     ("dash", PropKey::Dash),
     ("opacity", PropKey::Opacity),
@@ -1732,7 +1740,7 @@ impl PropKey {
     /// moves alpha alone, and whose anim layer stores `VNum` alphas for
     /// `compose_anim` to put on the ladder's hue.
     pub fn is_color(self) -> bool {
-        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::CaretLineColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::OutlineColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::CaretLineColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
     }
 
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
@@ -1815,6 +1823,7 @@ impl PropKey {
                 | PropKey::Indent
                 | PropKey::CornerRadius
                 | PropKey::BorderThickness
+                | PropKey::OutlineThickness
                 | PropKey::Opacity
                 | PropKey::Brightness
                 | PropKey::Min
@@ -1865,6 +1874,7 @@ impl PropKey {
                 | PropKey::CornerRadiusBottomLeft
                 | PropKey::Thickness
                 | PropKey::BorderThickness
+                | PropKey::OutlineThickness
                 | PropKey::RowHeight
                 | PropKey::TranslateX
                 | PropKey::TranslateY
@@ -1997,7 +2007,7 @@ const BOX: &[PropKey] = &[
 /// The plate behind a box's content. Any box has one (E8): a Label with
 /// `background=` gets a plate under its text, padding included, the same
 /// as a Panel — no wrapping Panel needed.
-const PLATE: &[PropKey] = &[PropKey::Background, PropKey::CornerRadius, PropKey::CornerRadiusTopLeft, PropKey::CornerRadiusTopRight, PropKey::CornerRadiusBottomRight, PropKey::CornerRadiusBottomLeft, PropKey::BorderThickness, PropKey::BorderColor, PropKey::BorderDash, PropKey::ClipContents];
+const PLATE: &[PropKey] = &[PropKey::Background, PropKey::CornerRadius, PropKey::CornerRadiusTopLeft, PropKey::CornerRadiusTopRight, PropKey::CornerRadiusBottomRight, PropKey::CornerRadiusBottomLeft, PropKey::BorderThickness, PropKey::BorderColor, PropKey::BorderDash, PropKey::OutlineThickness, PropKey::OutlineColor, PropKey::ClipContents];
 /// Air inside the box around its children or text.
 const PADDING: &[PropKey] = &[PropKey::Padding, PropKey::PaddingLeft, PropKey::PaddingTop, PropKey::PaddingRight, PropKey::PaddingBottom];
 /// The words of a box that shows text of its own.

@@ -287,24 +287,65 @@ pub trait TextStyleName: Copy {
     fn id(self) -> StrId;
 }
 
+/// How much wider or taller than the other of the two a box that flies
+/// may get, for each of its sides to be scaled by itself
+/// (`flight_between`).
+const FLY_STRETCH_MOST: f32 = 1.6;
+
+/// Of a flight, how far along its way the box that comes is still
+/// clear, and how far along it is solid.
+const FLY_IN_FADE: (f32, f32) = (0.18, 0.45);
+
+/// Of a flight, how far along its way the box that leaves is still
+/// solid, and how far along it is gone.
+const FLY_OUT_FADE: (f32, f32) = (0.22, 0.5);
+
 /// What takes a node laid out at `node`, which scales about its `pivot`
 /// (shares of that box), so that `own`, its animation box
 /// (`draw::animation_box`), lies on the box `other`: how far it moves,
-/// x then y, and how much it scales. The two centers are one, and `own`
-/// is as large as fits inside `other` with its shape kept.
+/// x then y, and how much it scales, across then down. The two centers
+/// are one.
+///
+/// Where the two shapes are close (`FLY_STRETCH_MOST`), each side is
+/// scaled by itself and `own` lies exactly on `other`: a photo lands
+/// on a photo of a slightly other shape with no edge left over.
+/// Further apart, and for `is_shape_kept` (a text, whose letters must
+/// not be squeezed), one scale: as large as fits inside `other`.
 ///
 /// Returns `None` for a box of no size.
-fn flight_between(node: RectEpx, pivot: (f32, f32), own: RectEpx, other: RectEpx) -> Option<(f32, f32, f32)> {
+fn flight_between(node: RectEpx, pivot: (f32, f32), own: RectEpx, other: RectEpx, is_shape_kept: bool) -> Option<(f32, f32, f32, f32)> {
     if own.w <= Epx::ZERO || own.h <= Epx::ZERO || other.w <= Epx::ZERO || other.h <= Epx::ZERO {
         return None;
     }
-    let scale: f32 = (other.w.0 / own.w.0).min(other.h.0 / own.h.0);
+    let (across, down): (f32, f32) = (other.w.0 / own.w.0, other.h.0 / own.h.0);
+    let is_close: bool = across.max(down) <= across.min(down) * FLY_STRETCH_MOST;
+    let (scale_x, scale_y): (f32, f32) = if is_close && !is_shape_kept { (across, down) } else { (across.min(down), across.min(down)) };
     // A scale about the pivot moves the center, unless the pivot is the
     // center: the move makes up for it.
     let (pivot_x, pivot_y): (f32, f32) = (node.x.0 + node.w.0 * pivot.0, node.y.0 + node.h.0 * pivot.1);
     let (center_x, center_y): (f32, f32) = (own.x.0 + own.w.0 / 2.0, own.y.0 + own.h.0 / 2.0);
     let (to_x, to_y): (f32, f32) = (other.x.0 + other.w.0 / 2.0, other.y.0 + other.h.0 / 2.0);
-    Some((to_x - pivot_x - scale * (center_x - pivot_x), to_y - pivot_y - scale * (center_y - pivot_y), scale))
+    Some((to_x - pivot_x - scale_x * (center_x - pivot_x), to_y - pivot_y - scale_y * (center_y - pivot_y), scale_x, scale_y))
+}
+
+/// The shares of a play's time at which `easing` has come `fade.0` and
+/// `fade.1` of its way: a flight's fade is written by how far the box
+/// has flown, and a move is timed by the clock (`ChannelMove::span`).
+fn fade_span(easing: Easing, fade: (f32, f32)) -> (f32, f32) {
+    const STEPS: u32 = 64;
+    let reached = |share: f32| -> f32 { (0..=STEPS).map(|step| step as f32 / STEPS as f32).find(|t| easing.apply(*t) >= share).unwrap_or(1.0) };
+    (reached(fade.0), reached(fade.1))
+}
+
+/// True for a node that flies as its text (`draw::animation_box`): a
+/// Label, and a Button with a text and no body. Its letters keep their
+/// shape.
+fn flies_as_text(page: &Page, resolved: &Resolved, node: NodeId) -> bool {
+    match page.nodes[node].kind {
+        Kind::Label => true,
+        Kind::Button => !page.has_body(node) && matches!(resolved.prop_as_written(page, node, PropKey::Text), Some(Value::VText { .. } | Value::VRich(_))),
+        _ => false,
+    }
 }
 
 /// What ends a slot of a `page_transition`: `PageSlot::BackExit` puts
@@ -3544,13 +3585,17 @@ impl Runtime {
                 continue;
             }
             let Some(&laid_out) = self.last_rects.get(node.index()) else { continue };
-            let Some((dx, dy, scale)) = flight_between(laid_out, crate::draw::pivot_frac(page, &self.resolved, node), own, other) else { continue };
+            let Some((dx, dy, scale_x, scale_y)) = flight_between(laid_out, crate::draw::pivot_frac(page, &self.resolved, node), own, other, flies_as_text(page, &self.resolved, node)) else { continue };
+            // Solid for the first part of the way, gone before the
+            // middle: one thing that turns into the other, not two
+            // that fade through each other.
+            let fade: (f32, f32) = fade_span(easing, FLY_OUT_FADE);
             moves.extend([
-                ChannelMove { node, channel: Channel::TranslateX, from: None, to: dx },
-                ChannelMove { node, channel: Channel::TranslateY, from: None, to: dy },
-                ChannelMove { node, channel: Channel::ScaleX, from: None, to: scale },
-                ChannelMove { node, channel: Channel::ScaleY, from: None, to: scale },
-                ChannelMove { node, channel: Channel::Opacity, from: None, to: 0.0 },
+                ChannelMove { node, channel: Channel::TranslateX, from: None, to: dx, span: None },
+                ChannelMove { node, channel: Channel::TranslateY, from: None, to: dy, span: None },
+                ChannelMove { node, channel: Channel::ScaleX, from: None, to: scale_x, span: None },
+                ChannelMove { node, channel: Channel::ScaleY, from: None, to: scale_y, span: None },
+                ChannelMove { node, channel: Channel::Opacity, from: None, to: 0.0, span: Some(fade) },
             ]);
             flying.push(node);
         }
@@ -3582,19 +3627,23 @@ impl Runtime {
     fn play_page_shared_flights_in(&mut self, page: &Page, fly: SharedFly, text: &dyn TextMeasure, rects: &[RectEpx]) {
         let mut from: Vec<(StrId, RectEpx)> = std::mem::take(&mut self.page_shared_from);
         self.are_page_shared_arrivals_ready = true;
+        let easing: Easing = if fly.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(fly.easing)).unwrap_or(Easing::LINEAR) };
+        // Clear for the first part of the way, solid before the middle
+        // (`fly_page_shared_items_out`).
+        let fade: (f32, f32) = fade_span(easing, FLY_IN_FADE);
         let mut moves: Vec<ChannelMove> = Vec::new();
         for (label, other) in from.drain(..) {
             let Some(node) = self.page_shared_node(page, rects, label, None) else { continue };
             self.take_from_page_slots(node);
             let laid_out: RectEpx = rects[node.index()];
             let own: RectEpx = crate::draw::animation_box(page, &self.resolved, node, laid_out, text);
-            let Some((dx, dy, scale)) = flight_between(laid_out, crate::draw::pivot_frac(page, &self.resolved, node), own, other) else { continue };
+            let Some((dx, dy, scale_x, scale_y)) = flight_between(laid_out, crate::draw::pivot_frac(page, &self.resolved, node), own, other, flies_as_text(page, &self.resolved, node)) else { continue };
             moves.extend([
-                ChannelMove { node, channel: Channel::TranslateX, from: Some(dx), to: 0.0 },
-                ChannelMove { node, channel: Channel::TranslateY, from: Some(dy), to: 0.0 },
-                ChannelMove { node, channel: Channel::ScaleX, from: Some(scale), to: 1.0 },
-                ChannelMove { node, channel: Channel::ScaleY, from: Some(scale), to: 1.0 },
-                ChannelMove { node, channel: Channel::Opacity, from: Some(0.0), to: 1.0 },
+                ChannelMove { node, channel: Channel::TranslateX, from: Some(dx), to: 0.0, span: None },
+                ChannelMove { node, channel: Channel::TranslateY, from: Some(dy), to: 0.0, span: None },
+                ChannelMove { node, channel: Channel::ScaleX, from: Some(scale_x), to: 1.0, span: None },
+                ChannelMove { node, channel: Channel::ScaleY, from: Some(scale_y), to: 1.0, span: None },
+                ChannelMove { node, channel: Channel::Opacity, from: Some(0.0), to: 1.0, span: Some(fade) },
             ]);
             self.page_shared_flown.retain(|(flown, _, _)| *flown != label);
             self.page_shared_flown.push((label, node, own));
@@ -3607,7 +3656,6 @@ impl Runtime {
         if moves.is_empty() {
             return;
         }
-        let easing: Easing = if fly.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(fly.easing)).unwrap_or(Easing::LINEAR) };
         self.play_moves(page, fly.anim, &moves, fly.start, fly.duration, easing);
     }
 

@@ -214,6 +214,8 @@ words! {
     "reveal_y" => "How much of its height shows: 0 is none, 1 all.",
     "border_thickness" => "How thick its border is.",
     "border_color" => "The color of its border.",
+    "outline_thickness" => "How thick the line inside its edge is. The line takes no room.",
+    "outline_color" => "The color of the line inside its edge.",
     "border_dash" => "Makes its border dashes: how long a dash is, and the room after it.",
     "dash" => "Makes its line dashes: how long a dash is, and the room after it.",
     "opacity" => "0: it can't be seen. 1: nothing shows through it.",

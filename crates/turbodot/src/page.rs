@@ -765,6 +765,26 @@ impl KeptOffScreen {
 /// nothing leaves it out: `impl Page for HomePage`.
 ///
 /// Cached page: write [`CachedPage`] in place of this trait.
+/// Which way a page moves: the two pairs of slots of a
+/// `page_transition`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageDirection {
+    /// As when a page opens: `forward_exit`, `forward_enter`.
+    Forward,
+    /// As when the person goes back: `back_exit`, `back_enter`.
+    Back,
+}
+
+impl PageDirection {
+    /// The exit slot and the enter slot of this way.
+    pub(crate) fn slots(self) -> (gogo_ui::page::PageSlot, gogo_ui::page::PageSlot) {
+        match self {
+            PageDirection::Forward => (gogo_ui::page::PageSlot::ForwardExit, gogo_ui::page::PageSlot::ForwardEnter),
+            PageDirection::Back => (gogo_ui::page::PageSlot::BackExit, gogo_ui::page::PageSlot::BackEnter),
+        }
+    }
+}
+
 pub trait Page<A = ()>: Sized + 'static {
     /// Page's compiled file: `&ui::<file>::PAGE`.
     const PAGE: &'static BuiltPage;
@@ -981,6 +1001,20 @@ pub trait Page<A = ()>: Sized + 'static {
     /// Needed as page's last call with `host`: what page took for
     /// itself in program's state goes back here. `Drop` has no `host`.
     fn left(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// Called in the middle of a replay of page's transition
+    /// (`Nav::replay_page_transition`): page has played its exit and is
+    /// about to play its enter. No part of it shows.
+    ///
+    /// Needed by a page that changes what it shows as a whole, a photo
+    /// to the next one: changed here, the old picture leaves and the
+    /// new one comes.
+    ///
+    /// Called at once where the exit plays nothing: an empty slot, a
+    /// page with no `page_transition`, page transitions off.
+    fn out_for_replay(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
     }
 
@@ -1441,6 +1475,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::out_for_replay`.
+    fn out_for_replay(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// As `Page::language_changed`. A cached page waiting for its next
     /// open hears it too.
     fn language_changed(&mut self, host: &mut Host<'_, A>) {
@@ -1678,6 +1717,7 @@ pub(crate) trait PageObject<A> {
     fn after_layout(&mut self, host: &mut Host<'_, A>);
     fn arrived(&mut self, host: &mut Host<'_, A>);
     fn left(&mut self, host: &mut Host<'_, A>);
+    fn out_for_replay(&mut self, host: &mut Host<'_, A>);
     fn language_changed(&mut self, host: &mut Host<'_, A>);
     fn screen_changed(&mut self, host: &mut Host<'_, A>);
     fn paused(&mut self, host: &mut Host<'_, A>);
@@ -2001,6 +2041,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn left(&mut self, host: &mut Host<'_, A>) {
         self.0.left(host);
     }
+    fn out_for_replay(&mut self, host: &mut Host<'_, A>) {
+        self.0.out_for_replay(host);
+    }
     fn language_changed(&mut self, host: &mut Host<'_, A>) {
         self.0.language_changed(host);
     }
@@ -2199,6 +2242,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn left(&mut self, host: &mut Host<'_, A>) {
         self.0.left(host);
+    }
+    fn out_for_replay(&mut self, host: &mut Host<'_, A>) {
+        self.0.out_for_replay(host);
     }
     fn language_changed(&mut self, host: &mut Host<'_, A>) {
         self.0.language_changed(host);
@@ -2589,6 +2635,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn after_layout(&mut self, _host: &mut Host<'_, A>) {}
     fn arrived(&mut self, _host: &mut Host<'_, A>) {}
     fn left(&mut self, _host: &mut Host<'_, A>) {}
+    fn out_for_replay(&mut self, _host: &mut Host<'_, A>) {}
     fn language_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn screen_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn paused(&mut self, _host: &mut Host<'_, A>) {}
@@ -2653,7 +2700,7 @@ pub(crate) enum Request<A> {
     BackToFirst { parent: PageId, node: NodeId },
     /// Page `asker` to play its `page_transition` again where it
     /// stands, or the page on top in its box `node`.
-    ReplayPageTransition { asker: PageId, node: Option<NodeId> },
+    ReplayPageTransition { asker: PageId, node: Option<NodeId>, direction: PageDirection },
     Preload(Box<dyn PageObject<A>>),
     /// Page to add as a layer above every page.
     Layer(Box<dyn PageObject<A>>),
@@ -2944,21 +2991,24 @@ impl<A: 'static> Nav<A> {
     }
 
     /// The page that asks plays its `page_transition` again where it
-    /// stands: it leaves by its `forward_exit`, then comes in by its
-    /// `forward_enter`. No page is opened or closed, and no page under
-    /// it shows meanwhile.
+    /// stands: it leaves by its exit slot of `direction`, hears
+    /// `Page::out_for_replay`, then comes in by its enter slot of
+    /// `direction`. No page is opened or closed, and no page under it
+    /// shows meanwhile.
     ///
     /// Needed by a page that changes what it shows as a whole, a photo
-    /// to the next one, and by a "play it again" button.
+    /// to the next one (forward) or the one before (back), and by a
+    /// "play it again" button.
     ///
     /// A transition that still plays ends first, as for a new open.
-    /// With an empty `forward_exit` only the enter plays; a page with
-    /// no `page_transition` stands still. No shared item flies.
+    /// With an empty exit slot only the enter plays; a page with no
+    /// `page_transition` stands still and hears `out_for_replay` at
+    /// once. No shared item flies.
     ///
     /// WARNING: panics when no page's function is running.
-    pub fn replay_page_transition(&mut self) {
+    pub fn replay_page_transition(&mut self, direction: PageDirection) {
         let asker: PageId = self.caller.expect("`Nav::replay_page_transition` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::ReplayPageTransition { asker, node: None });
+        self.requests.push(Request::ReplayPageTransition { asker, node: None, direction });
     }
 
     /// As `replay_page_transition`, for the page on top in box `node` of
@@ -2967,9 +3017,9 @@ impl<A: 'static> Nav<A> {
     ///
     /// WARNING: panics when no page's function is running: only a page
     /// has child pages.
-    pub fn replay_page_transition_inside(&mut self, node: impl gogo_ui::NodeName) {
+    pub fn replay_page_transition_inside(&mut self, node: impl gogo_ui::NodeName, direction: PageDirection) {
         let asker: PageId = self.caller.expect("`Nav::replay_page_transition_inside` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::ReplayPageTransition { asker, node: Some(node.node()) });
+        self.requests.push(Request::ReplayPageTransition { asker, node: Some(node.node()), direction });
     }
 
     /// Keeps `page` off screen for the page that asks. `page` is a page

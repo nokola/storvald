@@ -4,6 +4,17 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **`outline_color=` with `outline_thickness=`**: a line inside a box's edge that takes no
+  room. It is drawn over what is in the box, so `when hovered outline_color=…` is a ring under
+  the mouse that moves nothing. The tour's lab tiles have one.
+- **Breaking: `replay_page_transition` takes a direction**, and the page is told when it is off
+  screen. `host.nav.replay_page_transition(PageDirection::Back)` plays the page's `back_exit`,
+  then its `back_enter`. Between the two TurboDot calls `Page::out_for_replay`: change what the
+  page shows there. The lab's photo page shows the next and the previous photo this way.
+- **Changed: a shared item's flight (`each page_shared_item { fly … }`).** The box that leaves
+  stays solid for the first part of the way and is gone before the middle, and the one that
+  comes is solid from there: one thing that turns into the other, where two see-through copies
+  flew. Two boxes of close shapes (not text) are stretched onto each other, each side by itself.
 - **`easing=spring`**: a landing with weight. It goes past its end, a little back under it, and
   rests inside the step. `bounce=` says how far past, from 0.05 to 0.95 (0.45 when not written).
 - **Changed, in a `page_transition`:** where a step's `offset=` is a calculation, the starts now
@@ -14,8 +25,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Of several boxes with one `page_shared_as=` label, the first on screen flies** when no
   press, no earlier flight and no code says which. Before, nothing flew. A tile that opens a
   list now flies to the list's first row.
-- **A page plays its transition again where it stands.** `host.nav.replay_page_transition()`
-  has the page that asks leave by its `forward_exit` and come in by its `forward_enter`, with no
+- **A page plays its transition again where it stands.** `host.nav.replay_page_transition(…)`
+  has the page that asks leave by its exit and come in by its enter, with no
   page opened or closed; `replay_page_transition_inside(box)` does it for the page on top in a
   box. The tour's lab uses it: a press on an effect plays it at once, "replay" works on every
   page, and Shift held while you click plays the move at a fifth of the speed.

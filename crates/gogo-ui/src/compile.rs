@@ -1185,7 +1185,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Select if kind == Kind::Tabs => "`select=` on a Tabs — one tab is always picked; a list that picks many rows, or none, is a `List`".to_string(),
         PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::ListItem => format!("`{word}=` on a ListItem moves nothing — a List places its rows itself; a row takes `halign=`, `width=`, `max_width=` and `max_height=`"),
         PropKey::Source | PropKey::Loading | PropKey::Release if kind == Kind::Surface => format!("`{word}=` is for a picture file, an Image's — a Surface's picture comes from the program's code (`Runtime::set_picture`)"),
-        PropKey::Background | PropKey::Color | PropKey::ColorA | PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor if kind == Kind::Surface => format!("`{word}=` on a Surface — gogo draws nothing of a Surface, the program's code does; a plate is a Rectangle or a Panel under it in a `Layers`"),
+        PropKey::Background | PropKey::Color | PropKey::ColorA | PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor | PropKey::OutlineThickness | PropKey::OutlineColor if kind == Kind::Surface => format!("`{word}=` on a Surface — gogo draws nothing of a Surface, the program's code does; a plate is a Rectangle or a Panel under it in a `Layers`"),
         PropKey::Draw => format!("`draw=` says how the program's code fills a Surface — gogo draws a {name} itself"),
         PropKey::Depth => format!("`depth=` gives the program's own draw calls a depth buffer, in a `Surface draw=gpu` — gogo draws a {name} itself, in paint order"),
         PropKey::Side | PropKey::Align => format!("`{word}=` says where a Popup opens against the node it is written in — a {name} is placed by its parent"),
@@ -1199,6 +1199,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Background if kind == Kind::Gradient => "`background=` on a Gradient — a Gradient paints its `stops=`".to_string(),
         PropKey::Background => format!("`background=` on a {name} — its fill is `color=`"),
         PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor | PropKey::ClipContents if kind == Kind::Circle => format!("`{word}=` on a Circle — a Circle is not a box; it has a `color=` and a ring (`border_thickness=`, `border_color=`)"),
+        PropKey::OutlineThickness | PropKey::OutlineColor => format!("`{word}=` is a line inside a box's edge, over what is in the box — a {name} takes none; wrap it in a Panel"),
         PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor | PropKey::ClipContents => format!("`{word}=` shapes a box's plate — a {name} has none; wrap it in a Panel"),
         PropKey::Padding | PropKey::PaddingLeft | PropKey::PaddingTop | PropKey::PaddingRight | PropKey::PaddingBottom if leaf => format!("`{word}=` is air inside a box around its children or text — a {name} has neither; outer air is `margin=`"),
         PropKey::Allow if kind == Kind::Tree => "a Tree pans down, always: its rows lie top to bottom — it takes no `allow=`".to_string(),
@@ -1586,7 +1587,7 @@ pub struct Compiler<'a> {
 /// Whether a property holds a color, or a list of them: a bare word given to
 /// it is one of the palette's. `font_color=` counts (GPAR30).
 pub(crate) fn is_color_key(key: PropKey) -> bool {
-    matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::CaretLineColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+    matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::OutlineColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::CaretLineColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
 }
 
 /// A value as the file spells it, for a message.
@@ -8040,7 +8041,7 @@ impl Compiler<'_> {
         // source is a WPF/XAML #AARRGGBB literal copied verbatim (gogo
         // hex is #RRGGBBAA, alpha LAST). STATIC pigment only: `when` and
         // anim endpoints keep alpha-0 values (G2004, GPAR62).
-        if self.in_when == 0 && matches!(key, PropKey::Background | PropKey::BorderColor) && let AstValue::Color { rgba, opacity: None, pos: None } = &p.value && rgba[3] == 0 && (rgba[0] != 0 || rgba[1] != 0 || rgba[2] != 0) {
+        if self.in_when == 0 && matches!(key, PropKey::Background | PropKey::BorderColor | PropKey::OutlineColor) && let AstValue::Color { rgba, opacity: None, pos: None } = &p.value && rgba[3] == 0 && (rgba[0] != 0 || rgba[1] != 0 || rgba[2] != 0) {
             let from_xaml = format!("#{:02X}{:02X}{:02X}{:02X}", rgba[1], rgba[2], rgba[3], rgba[0]);
             self.error_in(p.origin, "G2004", p.line, format!("`{}=#{:02X}{:02X}{:02X}00` is an invisible pigment — alpha 00 with color in the channels; gogo hex is #RRGGBBAA, alpha LAST (a XAML #AARRGGBB literal reads this way — if this color came from XAML it spells `{from_xaml}` here; deliberate invisibility is `#00000000` or `opacity=0`)", p.key, rgba[0], rgba[1], rgba[2]));
             return None;
