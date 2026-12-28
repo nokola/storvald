@@ -1,12 +1,12 @@
-# `open_code_page` at commit c82b73fa06b8e00263af727f949d1e6acbd1f844: instructions by function, 127216923 in all.
+# `open_code_page` at commit 9a66f263184f7dde77170c194a147de984d0826e: instructions by function, 127496990 in all.
 # A function's own code only: what it calls is counted at the called function.
 54398831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13616851 __memcmp_avx2_movbe
+13896950 __memcmp_avx2_movbe
 5516997 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
-3240446 core::slice::memchr::memchr_aligned
+3240414 core::slice::memchr::memchr_aligned
 1861968 gogo_ui::document::read_start_of_code_line
 1369662 <gogo_ui::blocks::Blocks>::letter_bytes_of
 1198507 gogo_ui::document::read_code
@@ -224,7 +224,7 @@
 461 <read_fonts::model::font::tables::Tables>::new::<read_fonts::model::font::source::Source>
 460 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 459 <fontique::font::FontInfo>::synthesis
-454 0x0000000005261680
+454 0x0000000005262680
 454 <harfrust::ot::lookup::build::Source>::coverage_cache
 450 <fontique::collection::query::QueryState>::clear
 442 <fontique::source_cache::SourceCache>::get

@@ -1,4 +1,4 @@
-# `many_carets_down` at commit c82b73fa06b8e00263af727f949d1e6acbd1f844: instructions by function, 3373441370 in all.
+# `many_carets_down` at commit 9a66f263184f7dde77170c194a147de984d0826e: instructions by function, 3373441370 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -214,7 +214,7 @@
 4539 harfrust::ot::gpos::position_finish_offsets
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
-3850 0x0000000005261680
+3850 0x0000000005262680
 3760 floorf
 3738 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
 3562 <gogo_ui::document::DocumentView>::mark
