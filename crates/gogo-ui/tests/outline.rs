@@ -4,6 +4,7 @@
 use gogo_ui::compile;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page};
+use gogo_ui::prop;
 use gogo_ui::runtime::{HOVERED, Runtime};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Epx};
 
@@ -111,6 +112,33 @@ fn an_outline_shows_only_under_the_mouse() {
     fx.rt.set_state(tile, HOVERED, false);
     fx.frame();
     assert!(fx.rings().is_empty(), "no line once the mouse is off");
+}
+
+/// The line is found wherever its thickness is written: in a style, in a
+/// `when` alone, and by code on a page whose file writes none.
+///
+/// Red when the draw asks only pages whose nodes write the thickness: a
+/// page that writes no outline reads nothing for it, so each other way
+/// of writing one must turn the reading on.
+#[test]
+fn an_outline_written_in_a_style_a_when_or_by_code_is_drawn() {
+    let styled = Fx::new("style Ringed outline_thickness=2, outline_color=#FFFFFF
+View v { Panel tile .Ringed 100x60, halign=left, valign=top, background=#202020 }");
+    assert_eq!(styled.rings().len(), 1, "from a style: {:#?}", styled.draws);
+    let mut hovered = Fx::new("View v { Button tile 100x60, halign=left, valign=top, background=#202020, outline_color=#FFFFFF {
+        when hovered outline_thickness=2
+    } }");
+    assert!(hovered.rings().is_empty());
+    let button: NodeId = hovered.node("tile");
+    hovered.rt.set_state(button, HOVERED, true);
+    hovered.frame();
+    assert_eq!(hovered.rings().len(), 1, "from a `when`: {:#?}", hovered.draws);
+    let mut coded = Fx::new(&tile(""));
+    let panel: NodeId = coded.node("tile");
+    coded.rt.set_prop(panel, prop::OUTLINE_THICKNESS, Epx(2.0));
+    coded.rt.set_prop(panel, prop::OUTLINE_COLOR, RING);
+    coded.frame();
+    assert_eq!(coded.rings().len(), 1, "from code: {:#?}", coded.draws);
 }
 
 /// A shape holds nothing, so it takes no outline: the error says so.

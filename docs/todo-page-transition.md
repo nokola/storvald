@@ -2616,6 +2616,15 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     out) and the lab's
     `a_tile_under_the_mouse_has_a_line_inside_its_edge` (red with
     the `when` out). Not seen in a window by a person.
+  - Found on GitHub (2026-12-27, at `6a70e59`): the `counts` job
+    red. The draw read `outline_thickness` for every box of every
+    page: draw of the list page +3.8 % instructions, a scroll step
+    +3.0 %, a slider drag step +2.0 %, a mouse move +1.5 %.
+    SHIPPED the same day: a page whose file writes no
+    `outline_thickness` and whose code writes none reads nothing
+    (`Resolved::outline_thickness`, as `brightness` does). Check:
+    `an_outline_written_in_a_style_a_when_or_by_code_is_drawn` (red
+    with the code write's flag out).
 
 - <span style='color:lightgreen'>DONE</span> **PT62: a replay with a direction, and a moment for the page to change.**
   The demo: `nav.refresh(update, {direction})` plays the page out,

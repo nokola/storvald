@@ -2071,7 +2071,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // Needed because a border takes room, so a ring that shows only
     // under the mouse would move what is in the box each time. Never
     // dashed: `border_dash=` is the border's.
-    let outline: Epx = res.length(page, id, PropKey::OutlineThickness).unwrap_or(Epx::ZERO);
+    let outline: Epx = res.outline_thickness(page, id);
     if outline > Epx::ZERO && let Some(outline_color) = tinted(page, res, id, PropKey::OutlineColor, opacity) {
         if uniform {
             push_shown(out, Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, corner: corners[0], border: outline, border_color: outline_color });
@@ -2522,7 +2522,7 @@ pub fn shows_itself(page: &Page, f: Frame<'_>, id: NodeId) -> bool {
     }
     let has_color = |key: PropKey| res.color(page, id, key).is_some_and(|color| color.0[3] != 0);
     let has_border: bool = res.length(page, id, PropKey::BorderThickness).is_some_and(|border| border > Epx::ZERO) && has_color(PropKey::BorderColor);
-    let has_outline: bool = res.length(page, id, PropKey::OutlineThickness).is_some_and(|outline| outline > Epx::ZERO) && has_color(PropKey::OutlineColor);
+    let has_outline: bool = res.outline_thickness(page, id) > Epx::ZERO && has_color(PropKey::OutlineColor);
     if has_border || has_outline || has_color(PropKey::Background) {
         return true;
     }
