@@ -7,11 +7,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+use turbodot::gogo::own_page_transitions::{OWN_PAGE_TRANSITIONS, OwnPageTransitionFile};
+use turbodot::gogo::own_widgets::is_own_file;
 use turbodot::gogo::{ColorNames, FileSort, LinkId, Mods, SourceByte};
 use turbodot::prelude::*;
 
 use super::{FilePage, NAMES};
 use crate::AppState;
+use crate::cannot::cannot;
 use crate::gogo_names::{GogoNames, LeadsTo, NamePlace};
 use crate::preview_page::PreviewPage;
 use crate::project_page::ProjectPage;
@@ -222,10 +225,49 @@ impl FilePage {
         named
     }
 
+    /// "Copy into my project" under one of gogo's own page transitions: writes
+    /// gogo's block into `page_transitions/<name>.gogo` of the project's pages
+    /// folder, adds the `uses` line for it to this file, and opens the copy,
+    /// ready to type in. A file that is there already is not written again.
+    ///
+    /// Needed so a person changes a page transition with no file to look
+    /// for: a block of the project is used in place of gogo's of the same
+    /// name.
+    ///
+    /// Returns why the copy is not there, in words for the person.
+    pub(super) fn copy_own_into_project(&mut self, host: &mut Host<AppState>, own: &OwnPageTransitionFile) -> Result<(), String> {
+        let Some(found) = self.names.found.clone() else { return Ok(()) };
+        let named: String = format!("page_transitions/{}.gogo", own.name);
+        let pages: String = found.pages_folder();
+        let path: String = if pages.is_empty() { named.clone() } else { format!("{pages}/{named}") };
+        let on_disk: PathBuf = self.folder.join(&path);
+        if !on_disk.is_file() {
+            let folder_made = on_disk.parent().map_or(Ok(()), std::fs::create_dir_all);
+            folder_made.and_then(|()| std::fs::write(&on_disk, own.text)).map_err(|why| cannot(format!("write file `{path}`"), why))?;
+        }
+        let text: &str = host.ui.source_of(NAMES.code).unwrap_or_default();
+        if let Some((at, line)) = uses_line_to_add(text, &named).filter(|_| self.can_type()) {
+            host.ui.edit_text(NAMES.code, [(SourceByte(at)..SourceByte(at), line.as_str())]).expect("a place of the text as it is");
+            self.text_changed(host);
+        }
+        self.save(host);
+        let from: &str = &self.path;
+        host.with_parent_page(|project: &mut ProjectPage, host| {
+            project.keep_file(host, from);
+            project.open_new_file(host, path);
+        });
+        Ok(())
+    }
+
     /// Selects the name on the line that writes it, or opens the file it names,
     /// ready to type in. This file stays open: it is what the person goes back
     /// to.
     pub(super) fn go_to_name(&mut self, host: &mut Host<AppState>, place: NamePlace) {
+        // One of gogo's own is in no file to open: the docs show its lines.
+        if place.file.as_deref().is_some_and(is_own_file) {
+            self.forget_link(host);
+            return self.show_own_in_docs(host, place);
+        }
         self.forget_link(host);
         self.note_jump(host, self.caret(host));
         match place {
@@ -246,5 +288,53 @@ impl FilePage {
                 });
             }
         }
+    }
+}
+
+/// gogo's own page transition whose file is `file` (`<gogo>/page_transitions/…`).
+pub(super) fn own_page_transition_at(file: &str) -> Option<&'static OwnPageTransitionFile> {
+    OWN_PAGE_TRANSITIONS.iter().find(|own| own.file == file)
+}
+
+/// Where a `uses` line for the file `named` goes in `text`, and the line:
+/// after the last `uses` line the text has, else before its first line that
+/// is no comment. `None`: a line of the text names the file already.
+fn uses_line_to_add(text: &str, named: &str) -> Option<(usize, String)> {
+    let line_end: &str = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let quoted: String = format!("\"{named}\"");
+    let mut after_uses: Option<usize> = None;
+    let mut first_code: Option<usize> = None;
+    let mut at: usize = 0;
+    for line in text.split_inclusive('\n') {
+        if let Some(path) = line.strip_prefix("uses ") {
+            if path.trim() == quoted {
+                return None;
+            }
+            after_uses = Some(at + line.len());
+        } else if first_code.is_none() && !line.trim().is_empty() && !line.trim_start().starts_with("//") {
+            first_code = Some(at);
+        }
+        at += line.len();
+    }
+    let place: usize = after_uses.or(first_code).unwrap_or(text.len());
+    // The last line of a text may have no end.
+    let start: &str = if place > 0 && !text[..place].ends_with('\n') { line_end } else { "" };
+    Some((place, format!("{start}uses {quoted}{line_end}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uses_line_to_add;
+
+    #[test]
+    fn a_uses_line_goes_after_the_last_one_or_before_the_first_line_of_code() {
+        let named: &str = "page_transitions/feather.gogo";
+        let line: &str = "uses \"page_transitions/feather.gogo\"\n";
+        assert_eq!(uses_line_to_add("// A page.\nuses \"look.gogo\"\n\nView v { }\n", named), Some((28, line.to_string())));
+        assert_eq!(uses_line_to_add("// A page.\n\nView v { }\n", named), Some((12, line.to_string())));
+        assert_eq!(uses_line_to_add("uses \"look.gogo\"", named), Some((16, format!("\n{line}"))), "a last line with no end");
+        assert_eq!(uses_line_to_add("", named), Some((0, line.to_string())));
+        assert_eq!(uses_line_to_add("uses \"look.gogo\"\r\nView v { }\r\n", named), Some((18, line.replace('\n', "\r\n"))), "the text's own line ends");
+        assert_eq!(uses_line_to_add("uses \"page_transitions/feather.gogo\"\nView v { }\n", named), None, "named already");
     }
 }

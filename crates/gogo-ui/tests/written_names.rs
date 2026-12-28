@@ -294,3 +294,30 @@ fn colors_are_filled_from_the_ones_before() {
     assert_eq!(filled.filled_from(before.colors()), filled);
     assert_eq!(filled.word("white"), now.colors().word("white"));
 }
+
+/// One of gogo's own that no file of the program writes leads to the line of
+/// gogo's own file that writes it: a page transition a View names, a widget a
+/// line places. The file's text is what `own_file_text` gives.
+///
+/// Red when such a name leads nowhere, or a block of the program with the
+/// same name does not come first.
+#[test]
+fn one_of_gogos_own_leads_to_gogos_file() {
+    use gogo_ui::own_widgets::{is_own_file, own_file_text};
+    const OWN_PAGE: &str = "View page page_transition=feather {\n    ProgressBar bar value=3\n}\n";
+    let (names, diags) = names_of(OWN_PAGE);
+    assert!(!has_errors(&diags), "{diags:#?}");
+    let line_of = |file: &str, starts: &str| own_file_text(file).expect("gogo has the file").lines().position(|line| line.starts_with(starts)).expect("the line") + 1;
+    for (place, name, file, starts) in [("page_transition=feather", "feather", "<gogo>/page_transitions/feather.gogo", "page_transition feather "), ("ProgressBar bar", "ProgressBar", "<gogo>/progress_bar.gogo", "widget ProgressBar ")] {
+        assert!(is_own_file(file));
+        assert_eq!(leads(&names, OWN_PAGE, place, name), Some(format!("{name} -> {file}:{} {name}", line_of(file, starts))));
+    }
+    assert_eq!(own_file_text("<gogo>/none.gogo"), None);
+    // A block of the program with that name is the one the View means.
+    const WITH_BLOCK: &str = "page_transition feather {\n    forward_enter { }\n    forward_exit { }\n    back_exit { }\n    back_enter { }\n}\nView page page_transition=feather { }\n";
+    let (names, diags) = names_of(WITH_BLOCK);
+    assert!(!has_errors(&diags), "{diags:#?}");
+    assert_eq!(leads(&names, WITH_BLOCK, "page_transition=feather", "feather"), Some("feather -> :1 feather".to_string()));
+    // A word that is neither.
+    assert_eq!(leads(&names_of("View page {\n    Button ok\n}\n").0, "View page {\n    Button ok\n}\n", "Button ok", "Button"), None);
+}

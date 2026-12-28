@@ -13,6 +13,11 @@ What changed in Storvald for the people who use it, newest first.
 - **Code picks any of the thirteen while the program runs**, on any page:
   `host.ui.set_page_transition(OwnPageTransition::Tiles)`. The page's file writes nothing for
   it. Breaking for a host of its own: `Runtime::set_page_transition` takes `&mut Page`.
+- **See and change one of gogo's page transitions in Storvald.** Hold Ctrl and click the name
+  after `page_transition=`, or press F12 on it: the docs under the text show the block as
+  gogo has it. "Copy into my project" under it writes the block to
+  `page_transitions/<name>.gogo` beside your pages, adds the `uses` line and opens the copy.
+  One of gogo's widgets, such as `ProgressBar`, shows its lines the same way.
 - **`outline_color=` with `outline_thickness=`**: a line inside a box's edge that takes no
   room. It is drawn over what is in the box, so `when hovered outline_color=…` is a ring under
   the mouse that moves nothing. The tour's lab tiles have one.

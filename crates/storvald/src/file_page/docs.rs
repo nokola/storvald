@@ -9,10 +9,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+use turbodot::gogo::own_widgets::{is_own_file, own_file_text};
 use turbodot::gogo::prop::Sizing;
 use turbodot::gogo::{GogoWord, LinkId, SourceByte};
 use turbodot::prelude::*;
 
+use super::names::own_page_transition_at;
 use super::{FilePage, NAMES, PlaceToShow};
 use crate::AppState;
 use crate::docs_search::{self, Found};
@@ -225,6 +227,8 @@ impl FilePage {
                 let title: String = if found.len() == 1 { "1 page".to_string() } else { format!("{} pages", found.len()) };
                 self.show_page(host, &title, &format!("with \u{201C}{words}\u{201D}"), docs_search::list_of(&found));
             }
+            // gogo's own: it carries the text.
+            DocsOf::Name(NamePlace { file: Some(file), .. }) if is_own_file(&file) => self.show_name(host, own_file_text(&file)),
             // Another file is read on a thread: a drive may sleep.
             DocsOf::Name(NamePlace { file: Some(file), .. }) => {
                 let path: PathBuf = self.folder.join(file);
@@ -250,11 +254,38 @@ impl FilePage {
     /// its file says. `None`: the file cannot be read, and what shows stays.
     fn show_name(&mut self, host: &mut Host<AppState>, text: Option<&str>) {
         let Some(DocsOf::Name(NamePlace { file, line: Some(PlaceToShow::Name { line, name }), sort })) = self.docs.shown.clone() else { return };
-        let Some((comment, lines)) = text.and_then(|text| written_at(text, line as usize)) else { return };
+        let own: Option<&str> = file.as_deref().filter(|file| is_own_file(file));
+        // All of one of gogo's own: no file shows the rest.
+        let most_lines: usize = if own.is_some() { usize::MAX } else { MOST_LINES };
+        let Some((comment, lines)) = text.and_then(|text| written_at(text, line as usize, most_lines)) else { return };
         let file: &str = file.as_deref().unwrap_or(&self.path);
         let mut page: String = if comment.is_empty() { String::new() } else { format!("{comment}\n\n") };
-        page.push_str(&format!("```gogo\n{lines}\n```\n\n[{file}, line {line}](place:)"));
+        page.push_str(&format!("```gogo\n{lines}\n```\n\n"));
+        page.push_str(&match own {
+            Some(file) if own_page_transition_at(file).is_some() => OWN_PAGE_TRANSITION_NOTE.to_string(),
+            Some(_) => OWN_WIDGET_NOTE.to_string(),
+            None => format!("[{file}, line {line}](place:)"),
+        });
         self.show_page(host, &name, &sort, page);
+    }
+
+    /// Ctrl+click or F12 on one of gogo's own: shows its lines in the docs,
+    /// turned on when they are not, as a link in them would. "Back" goes to
+    /// what showed.
+    pub(super) fn show_own_in_docs(&mut self, host: &mut Host<AppState>, place: NamePlace) {
+        if !host.app.settings.preview.shows_docs {
+            let look: PreviewLook = PreviewLook { shows_docs: true, ..host.app.settings.preview.clone() };
+            // An error: the settings cannot be written; on for this run.
+            let _ = host.app.set_preview_look(look);
+            self.follow_docs(host, 0.0);
+        }
+        // "Back" needs a page to go back to.
+        if self.docs.shown.is_none() {
+            self.show_docs(host, DocsOf::Page(DocsPage::Home));
+        }
+        self.go_to_docs(host, DocsOf::Name(place));
+        // The docs just turned on would look at the caret in a moment.
+        self.docs.looks_in_secs = None;
     }
 
     /// Shows `text` under `name` and `about`, what that is ("Pill", "widget"),
@@ -347,6 +378,17 @@ impl FilePage {
             && let Some(DocsOf::Name(place)) = self.docs.shown.clone()
         {
             self.go_to_name(host, place);
+        } else if address == OWN_COPY_LINK
+            && let Some(DocsOf::Name(NamePlace { file: Some(file), .. })) = self.docs.shown.clone()
+            && let Some(own) = own_page_transition_at(&file)
+            && let Err(why) = self.copy_own_into_project(host, own)
+        {
+            // Under the block, where the link was pressed.
+            let page: String = format!("{}\n\n{why}", self.docs.page);
+            let (shown, examples) = with_copy(&page, None);
+            self.docs.page = page;
+            self.docs.examples = examples;
+            host.ui.set_markdown(NAMES.docs, &shown);
         }
     }
 
@@ -374,9 +416,20 @@ impl FilePage {
     }
 }
 
+/// The address of the link under one of gogo's own page transitions that
+/// copies it into the project (`FilePage::copy_own_into_project`).
+const OWN_COPY_LINK: &str = "own:";
+
+/// Under one of gogo's own page transitions.
+const OWN_PAGE_TRANSITION_NOTE: &str = "[Copy into my project](own:)\n\ngogo has this page transition itself. A copy in your project is used in its place, and is yours to change.";
+
+/// Under one of gogo's own widgets.
+const OWN_WIDGET_NOTE: &str = "gogo has this widget itself: no file of your project writes it.";
+
 /// What writes a name on line `line` of `text`, from 1: the comment over it,
-/// with no `//`, and its lines to the end of its block.
-fn written_at(text: &str, line: usize) -> Option<(String, String)> {
+/// with no `//`, and its lines to the end of its block, `most_lines` of them
+/// at most.
+fn written_at(text: &str, line: usize, most_lines: usize) -> Option<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let first: usize = line.checked_sub(1).filter(|first| *first < lines.len())?;
     let comment_starts: usize = (0..first).rev().take_while(|at| lines[*at].trim_start().starts_with("//")).last().unwrap_or(first);
@@ -390,7 +443,7 @@ fn written_at(text: &str, line: usize) -> Option<(String, String)> {
         if depth <= 0 && !line.trim_end().ends_with(',') {
             break;
         }
-        if own.len() == MOST_LINES {
+        if own.len() == most_lines {
             own.push("…");
             break;
         }
@@ -431,13 +484,13 @@ mod tests {
     #[test]
     fn the_lines_of_a_name_are_its_block_and_the_comment_over_it() {
         let text: &str = "$back = #17181C\n// A tab under the mouse:\n// lighter.\n$hover = #1B1D22\n\nstyle Card for=Panel, padding=8,\n    corner_radius=6 {\n    when hovered background=$hover\n}\nwidget Pill $label=\"\" { Label text=$label }";
-        assert_eq!(written_at(text, 4), Some(("A tab under the mouse: lighter.".to_string(), "$hover = #1B1D22".to_string())));
-        assert_eq!(written_at(text, 1), Some((String::new(), "$back = #17181C".to_string())));
-        assert_eq!(written_at(text, 6).unwrap().1, "style Card for=Panel, padding=8,\n    corner_radius=6 {\n    when hovered background=$hover\n}");
-        assert_eq!(written_at(text, 10).unwrap().1, "widget Pill $label=\"\" { Label text=$label }");
-        assert_eq!(written_at(text, 11), None, "the file is shorter now");
+        assert_eq!(written_at(text, 4, MOST_LINES), Some(("A tab under the mouse: lighter.".to_string(), "$hover = #1B1D22".to_string())));
+        assert_eq!(written_at(text, 1, MOST_LINES), Some((String::new(), "$back = #17181C".to_string())));
+        assert_eq!(written_at(text, 6, MOST_LINES).unwrap().1, "style Card for=Panel, padding=8,\n    corner_radius=6 {\n    when hovered background=$hover\n}");
+        assert_eq!(written_at(text, 10, MOST_LINES).unwrap().1, "widget Pill $label=\"\" { Label text=$label }");
+        assert_eq!(written_at(text, 11, MOST_LINES), None, "the file is shorter now");
         let long: String = format!("Column {{\n{}}}", "    Label text=\"a\"\n".repeat(40));
-        assert_eq!(written_at(&long, 1).unwrap().1.lines().count(), MOST_LINES + 1);
+        assert_eq!(written_at(&long, 1, MOST_LINES).unwrap().1.lines().count(), MOST_LINES + 1);
     }
 
     #[test]

@@ -39,8 +39,8 @@ pub struct OwnPageTransitionFile {
 }
 
 impl OwnPageTransitionFile {
-    /// What it looks like, in a sentence: the first of its file's lines
-    /// of comment, for a list that offers it.
+    /// What it looks like: the first sentence of its file's comment, for
+    /// a list that offers it.
     pub fn says(&self) -> String {
         let mut says = String::new();
         for line in self.text.lines().map_while(|line| line.strip_prefix("//")) {
@@ -51,6 +51,10 @@ impl OwnPageTransitionFile {
             if line.trim_end().ends_with('.') {
                 break;
             }
+        }
+        // A line may end in the middle of the next sentence.
+        if let Some(end) = says.find(". ") {
+            says.truncate(end + 1);
         }
         says
     }

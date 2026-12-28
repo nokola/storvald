@@ -36,10 +36,27 @@ pub const OWN_WIDGETS: &[OwnWidget] = &[
     OwnWidget { name: "ProgressBar", file: "<gogo>/progress_bar.gogo", text: include_str!("own_widgets/progress_bar.gogo") },
 ];
 
-/// Whether `file`, as a compile names the files it read, is one of gogo's own
-/// widgets: there is none of that name to open.
+/// Whether `file`, as a compile names the files it read, is one of gogo's own:
+/// a widget's or a page transition's. No folder of a project has it.
 pub fn is_own_file(file: &str) -> bool {
     file.starts_with(OWN_FOLDER)
+}
+
+/// What gogo's own file `file` says (`is_own_file`): the text of a widget or of
+/// a page transition, as gogo is built with it.
+///
+/// Needed by a tool that shows a person where a name is written: for one of
+/// gogo's own there is no file on the disk to open.
+pub fn own_file_text(file: &str) -> Option<&'static str> {
+    let of_widget = OWN_WIDGETS.iter().find(|own| own.file == file).map(|own| own.text);
+    of_widget.or_else(|| crate::own_page_transitions::OWN_PAGE_TRANSITIONS.iter().find(|own| own.file == file).map(|own| own.text))
+}
+
+/// The line of `text`, from 1, that starts with `head`, a space and `name`:
+/// where one of gogo's own files writes what it is for.
+pub(crate) fn line_that_writes(text: &str, head: &str, name: &str) -> Option<u32> {
+    let writes = |line: &str| line.strip_prefix(head).and_then(|rest| rest.strip_prefix(' ')).and_then(|rest| rest.strip_prefix(name)).is_some_and(|rest| !rest.starts_with(|next: char| next.is_alphanumeric() || next == '_'));
+    text.lines().position(writes).map(|at| at as u32 + 1)
 }
 
 impl OwnWidget {

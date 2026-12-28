@@ -1770,6 +1770,16 @@ impl ProjectPage {
         self.go_to(host, path, line);
     }
 
+    /// Opens the file at `path` that Storvald wrote just now, picks its row
+    /// and gives it the keyboard.
+    ///
+    /// Needed apart from `go_to` so the side pane has the row at once: the
+    /// OS tells of a new file a moment later.
+    pub fn open_new_file(&mut self, host: &mut Host<AppState>, path: String) {
+        self.files_changed(host, &[self.folder.join(&path)]);
+        self.go_to(host, path, None);
+    }
+
     /// Opens the file at `path` that a link in an open one leads to, when
     /// the project has it.
     pub fn open_link(&mut self, host: &mut Host<AppState>, path: String) {

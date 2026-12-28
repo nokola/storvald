@@ -59,12 +59,19 @@ impl GogoNames {
     /// it leads.
     ///
     /// Returns `None` where no name is, for one that nothing writes, and for a
-    /// file that the project does not have.
+    /// file that the project does not have. One of gogo's own leads to gogo's
+    /// own file, which no folder has (`gogo::own_widgets::own_file_text`).
     ///
     /// WARNING: looks on the disk for a picture: not for each frame.
     pub fn at(&self, text: &str, at: SourceByte) -> Option<(Range<SourceByte>, LeadsTo)> {
         let NameInText { bytes, leads_to } = self.written.at(text, at.0)?;
         let letters: Range<SourceByte> = SourceByte(bytes.start)..SourceByte(bytes.end);
+        if let gogo::LeadsTo::Line { file, line, name, sort } = &leads_to
+            && gogo::own_widgets::is_own_file(file)
+        {
+            let place: NamePlace = NamePlace { file: Some(file.to_string()), line: Some(PlaceToShow::Name { line: *line, name: name.clone() }), sort: format!("gogo's own {sort}") };
+            return Some((letters, LeadsTo::Place(place)));
+        }
         let (file, line, sort): (String, Option<PlaceToShow>, &str) = match leads_to {
             gogo::LeadsTo::Line { file, line, name, sort } => (if file.is_empty() { self.path.clone() } else { self.found(file)? }, Some(PlaceToShow::Name { line, name }), sort),
             gogo::LeadsTo::File(file) => (self.found(&file)?, None, ""),
@@ -101,7 +108,7 @@ impl GogoNames {
     /// nearest `ui` around the file, as its build reads its pages from there.
     /// With none, the highest that a name of the file was found from, else the
     /// file's own.
-    fn pages_folder(&self) -> String {
+    pub(crate) fn pages_folder(&self) -> String {
         let own: &str = folder_of(&self.path);
         let around = std::iter::successors(Some(own), |folder| (!folder.is_empty()).then(|| folder_of(folder)));
         if let Some(ui) = around.into_iter().find(|folder| folder.rsplit('/').next() == Some("ui")) {

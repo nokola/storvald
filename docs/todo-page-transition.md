@@ -108,6 +108,7 @@ sub-line.
 | PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:lightgreen'>DONE</span> 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
 | PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:lightgreen'>DONE</span> 2026-12-27: `page_transition=feather` with no block and no `uses`; PT65.1: code gives any page any of gogo's own, with no line in a file |
 | PT66 | A new app that names no effect has none | <span style='color:red'>PENDING - the templates build with crates.io's TurboDot at each push, so the line goes in once 0.7.4 is published</span> DECIDED 2026-12-27 "Ok, for now" |
+| PT67 | A person cannot find the block of one of gogo's own page transitions to read or change it | <span style='color:lightgreen'>DONE</span> 2026-12-28: Ctrl+click or F12 shows it in Storvald's docs, "Copy into my project" makes it theirs; a table of the thirteen in the cookbook |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -2832,6 +2833,45 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       not copied), `code_gives_a_page_any_of_gogos_own` and
       `code_picks_a_block_of_the_program_in_place_of_gogos` (red
       with a copy at every pick). Not seen in a window by a person.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **PT67: a person cannot find the block of one of gogo's own page transitions.**
+  The cookbook showed `feather` and linked to a folder on GitHub; the
+  editor's list named the thirteen. Ctrl+click on `feather` went
+  nowhere (`compile.rs`: "gogo's own widgets have no file a person
+  could go to"), and the tour showed no block.
+  USER SEES: a name that works and no way to read what it does, or to
+  start a block of their own from it.
+  Check: `typing::one_of_gogos_own_shows_its_lines_and_copies_into_the_project`.
+  DESIGN, confidence high.
+  - DECIDED 2026-12-28 (the user): of four ways offered, "do 1" (the
+    editor) and "also do 4 - in cookbook explain the different
+    transitions and say to Ctrl+click or Cmd+click to find source".
+    Not built: a snippet in the editor's list (2), a source page in
+    the tour's lab (3).
+  - SHIPPED (2026-12-28): gogo: a name that no file of the program
+    writes and gogo has itself leads to gogo's own file
+    (`WrittenNames::at`, `own_line`): a page transition after
+    `page_transition=`, a widget (`ProgressBar`). A tool reads that
+    file's text from `own_widgets::own_file_text`. Storvald: Ctrl+click
+    or F12 on such a name shows its lines in the docs under the text,
+    all of them, with the docs turned on when they were off
+    (`FilePage::show_own_in_docs`); the caret on the name shows them
+    too. Under a page transition, "Copy into my project" writes gogo's
+    file to `page_transitions/<name>.gogo` in the project's pages
+    folder, adds the `uses` line after the file's last one, saves and
+    opens the copy (`FilePage::copy_own_into_project`); a file that is
+    there is not written again. A widget shows its lines and offers no
+    copy: a widget of the project with the name of one of gogo's own
+    stops the build of every other page that places gogo's. The
+    cookbook's table of the thirteen is kept by
+    `docs_tables::own_page_transitions_table_is_current`, each row the
+    first sentence of the block's own comment
+    (`OwnPageTransitionFile::says`). Checks: `written_names::one_of_gogos_own_leads_to_gogos_file`,
+    the Storvald test above, `names::tests` for where the `uses` line
+    goes. Not seen in a window by a person.
+  - Open: Storvald reads Ctrl alone, also on a Mac, where a person
+    expects Cmd+click (`turbodot/src/start.rs` hands on no Cmd key).
+    The cookbook says Ctrl+click and F12.
 
 - <span style='color:red'>PENDING - 0.7.4 on crates.io first</span> **PT66: an effect for a new app that names none.**
   - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.

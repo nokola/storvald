@@ -17,7 +17,8 @@ use std::sync::{Arc, OnceLock};
 use crate::ast::{AstItem, AstNode, AstValue, Document};
 use crate::compile::spell;
 use crate::emit::pascal_case;
-use crate::own_widgets::{OWN_WIDGETS, OwnWidget};
+use crate::own_page_transitions::own_page_transition;
+use crate::own_widgets::{OWN_WIDGETS, OwnWidget, line_that_writes};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey};
 use crate::parser::parse;
 use crate::syntax::{CodeWord, ColorInLine, ColorsInLine, LineState, gogo_words};
@@ -302,9 +303,13 @@ impl WrittenNames {
                 if self.names.iter().any(|name| (name.kind, name.file, name.line) == (kind, 0, number) && name.name == word.name && word.is_at_its_line) {
                     return None;
                 }
-                let name: &Name = self.find(kind, word.name, number)?;
-                let sign: &str = if kind == NameKind::Value { "$" } else { "" };
-                LeadsTo::Line { file: if name.file == 0 { "" } else { self.files.get(usize::from(name.file) - 1)? }, line: name.line, name: format!("{sign}{}", name.name), sort: self.sort_of(name) }
+                match self.find(kind, word.name, number) {
+                    Some(name) => {
+                        let sign: &str = if kind == NameKind::Value { "$" } else { "" };
+                        LeadsTo::Line { file: if name.file == 0 { "" } else { self.files.get(usize::from(name.file) - 1)? }, line: name.line, name: format!("{sign}{}", name.name), sort: self.sort_of(name) }
+                    }
+                    None => own_line(kind, word.name)?,
+                }
             }
         };
         Some(NameInText { bytes: start + word.bytes.start..start + word.bytes.end, leads_to })
@@ -396,6 +401,21 @@ fn own_widgets() -> &'static [WidgetWords] {
         let words = |own: &OwnWidget| parse(own.text, &mut Vec::new()).items.iter().find_map(|item| if let AstItem::Node(line) = item { Some(widget_words(own.name, line)) } else { None });
         OWN_WIDGETS.iter().filter_map(words).collect()
     })
+}
+
+/// The line of gogo's own file that writes `name`, a page transition or a
+/// widget that no file of the program writes: `feather` of
+/// `page_transition=feather`, `ProgressBar`.
+///
+/// Its `file` is one no folder has (`own_widgets::is_own_file`): a tool shows
+/// its text from `own_widgets::own_file_text`.
+fn own_line(kind: NameKind, name: &str) -> Option<LeadsTo<'static>> {
+    let (file, text, head, sort): (&str, &str, &str, &str) = match kind {
+        NameKind::PageTransition => own_page_transition(name).map(|own| (own.file, own.text, "page_transition", "page transition"))?,
+        NameKind::Widget => OWN_WIDGETS.iter().find(|own| own.name == name).map(|own| (own.file, own.text, "widget", "widget"))?,
+        _ => return None,
+    };
+    Some(LeadsTo::Line { file, line: line_that_writes(text, head, name)?, name: name.to_string(), sort })
 }
 
 /// What a widget's line and its block say to the line that places it.

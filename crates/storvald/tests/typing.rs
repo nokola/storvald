@@ -1962,6 +1962,64 @@ fn the_docs_follow_the_caret() {
     assert!(page.contains("- [`Label`](word:line/Label) Words to read.\n"), "{page}");
 }
 
+/// Ctrl+click and F12 on one of gogo's own show its lines in the docs, all of
+/// them: no file opens. "Copy into my project" under a page transition writes
+/// gogo's block into the project, adds the `uses` line and opens the copy, and
+/// the name then leads to that file. A widget of gogo's offers no copy.
+///
+/// Red when one of gogo's own leads nowhere, when its block is cut short, when
+/// a widget offers a copy, or when the copy is not the file the page uses.
+#[test]
+fn one_of_gogos_own_shows_its_lines_and_copies_into_the_project() {
+    const PAGE: &str = "// A page.\nView menu page_transition=feather {\n    ProgressBar bar value=3\n}\n";
+    const COPY: &str = "page_transitions/feather.gogo";
+    let gogos: &str = turbodot::gogo::own_widgets::own_file_text("<gogo>/page_transitions/feather.gogo").expect("gogo has it");
+    let block: &str = gogos[gogos.find("page_transition feather").expect("the block")..].trim_end();
+    assert!(block.lines().count() > 14, "longer than what the docs show of a file's name");
+    let mut open: Open = Open::with("typing_gogos_own", &[("menu.gogo", PAGE)]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let feather: PointEpx = open.point_of("menu.gogo", "=feather");
+    open.hover(feather, Mods::CTRL);
+    assert_eq!(open.underlines("menu.gogo"), 1, "a link");
+    open.click(feather, Mods::CTRL);
+    assert_eq!(open.open_files(), ["menu.gogo"], "no file opens");
+    let [word, sort, page] = docs(&mut open, "menu.gogo");
+    assert_eq!((word.as_str(), sort.as_str()), ("feather", "gogo's own page transition"));
+    assert!(page.contains(&format!("```gogo\n{block}\n```\n\n[Copy](copy:0)\n\n[Copy into my project](own:)\n\ngogo has this page transition itself.")), "{page}");
+    // A widget of gogo's, by F12: its lines, and no copy.
+    let after: usize = PAGE.find("ProgressBar").expect("there") + "ProgressBar".len();
+    open.press("menu.gogo", FILE.code);
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(after)..SourceByte(after)));
+    frame(&mut open.program);
+    open.key(Key::F(12), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    let [word, sort, page] = docs(&mut open, "menu.gogo");
+    assert_eq!((word.as_str(), sort.as_str()), ("ProgressBar", "gogo's own widget"));
+    assert!(page.contains("widget ProgressBar $value=0") && page.ends_with("gogo has this widget itself: no file of your project writes it.") && !page.contains("(own:)"), "{page}");
+    // "Back" in the docs: the page transition again. Its copy.
+    open.press("menu.gogo", FILE.docs_back);
+    frames_asked_for(&mut open.program);
+    assert_eq!(docs(&mut open, "menu.gogo")[0], "feather");
+    press_docs_link(&mut open, "menu.gogo", "own:");
+    open.read(COPY);
+    frames_asked_for(&mut open.program);
+    assert_eq!(String::from_utf8_lossy(&open.on_disk(COPY)), gogos, "gogo's file, word for word");
+    assert_eq!(open.open_files(), ["menu.gogo", COPY]);
+    let with_uses: String = PAGE.replace("View menu", "uses \"page_transitions/feather.gogo\"\nView menu");
+    assert_eq!(open.text("menu.gogo"), with_uses);
+    assert_eq!(String::from_utf8_lossy(&open.on_disk("menu.gogo")), with_uses, "saved");
+    assert!(open.rect(COPY, FILE.code).h > Epx::ZERO, "the copy shows");
+    // The name leads to the project's block now.
+    open.show("menu.gogo");
+    open.read_names("menu.gogo");
+    let feather: PointEpx = open.point_of("menu.gogo", "=feather");
+    open.click(feather, Mods::CTRL);
+    open.read(COPY);
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.selected(COPY), "feather");
+}
+
 /// A page of the docs stays while the caret moves once a link led to it, or
 /// "Pin" was pressed. "Back" goes to the page the link was in, where it was
 /// read, and they follow the caret again; with "Pin" on they stay. F1 is the

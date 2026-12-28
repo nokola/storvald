@@ -29,4 +29,5 @@ View page page_transition=slide {
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
 - gogo has thirteen of its own, which a `View` names with no block and no `uses`: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. A block of yours with the same name is used in its place.
 - Code gives a page any of gogo's own while the program runs: `host.ui.set_page_transition(OwnPageTransition::Tiles)`.
+- To read one of gogo's own, hold Ctrl and click its name, or press F12 on it. "Copy into my project" under it makes it yours to change.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.

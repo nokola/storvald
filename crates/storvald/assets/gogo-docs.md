@@ -2411,6 +2411,7 @@ View page page_transition=slide {
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
 - gogo has thirteen of its own, which a `View` names with no block and no `uses`: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. A block of yours with the same name is used in its place.
 - Code gives a page any of gogo's own while the program runs: `host.ui.set_page_transition(OwnPageTransition::Tiles)`.
+- To read one of gogo's own, hold Ctrl and click its name, or press F12 on it. "Copy into my project" under it makes it yours to change.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.
 
 <!-- line play, state play -->
@@ -7152,9 +7153,23 @@ View listPage page_transition=rows, background=#17181C {
   in any order. A `page_item` inside another does not build.
 
 <!-- question How do I turn a page in and out, as on Windows Phone? -->
-gogo has thirteen of its own: `turnstile`, `feather`, `continuum`,
-`ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`,
-`revolve`, `blinds` and `louvers`.
+gogo has thirteen of its own:
+
+| Name | What a person sees |
+|---|---|
+| `turnstile` | The whole page swings on its left edge, like a revolving door. |
+| `feather` | The items peel away one at a time, all hinged on the page's left edge. |
+| `continuum` | `feather`, and the item that was pressed flies to the next page: a box of each page says `page_shared_as=` with the same label, here a row of a list and the title of the page it opens. |
+| `ripple` | `feather` as a wave from where the person pressed: an item starts later the further its middle is from the press, 0.0006 s for each epx. |
+| `swivel` | Each item flips about its own middle line and lands with a little spring, like a departures board: `easing=spring` goes an eighth past its end, a little back under it, and rests. |
+| `tiles` | Each item turns over about its own middle, in a wave from the top left corner, like live tiles. |
+| `zipper` | `feather` from both sides: one item swings on the page's left edge, the next on its right edge, and so on down the page. |
+| `domino` | Each item falls over backward on its own bottom edge, one after another, and stands up again with a spring. |
+| `flap` | The items hinge on the page's top edge and swing back, like a garage door. |
+| `burst` | The items blow outward and toward you from where you pressed, and the next page comes in from far away. |
+| `revolve` | The two pages are faces of a cube that pulls back, turns and settles. |
+| `blinds` | The page is cut into eight strips side by side, and each one turns over to show the next page on its back. |
+| `louvers` | `blinds` in rows: six strips one under another tilt open from the top down, like a shutter. |
 
 1. Write `page_transition=feather` on a page's `View`. No block, no
    `uses`.
@@ -7170,10 +7185,18 @@ View peoplePage page_transition=feather, background=#17181C {
 }
 ```
 
-**To change one**, copy its block from
+**To see one's block** in Storvald: hold Ctrl and click the name after
+`page_transition=`, or press F12 with the caret on it. The docs under
+the text show the block as gogo has it.
+
+**To change one**, press "Copy into my project" under that block.
+Storvald writes it to `page_transitions/feather.gogo` beside your
+pages, adds the `uses` line to the page and opens the copy. A block of
+yours is used in place of gogo's of the same name.
+
+In another editor, copy the block from
 [gogo's own files](https://github.com/nokola/storvald/tree/main/crates/gogo-ui/src/own_page_transitions) into a
-file of yours. A block of yours is used in place of gogo's of the same
-name. `feather`, as gogo has it:
+file the page `uses`. `feather`, as gogo has it:
 
 ```gogo
 page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48, pressed_item=last {

@@ -1,4 +1,4 @@
-//! Two lists in `docs/` mirror tables of this crate, and these tests hold
+//! Three lists in `docs/` mirror tables of this crate, and these tests hold
 //! each pair together.
 //!
 //! Needed because a list a person keeps by hand goes stale without a
@@ -30,6 +30,20 @@ fn kind_words_doc_is_current() {
     let (a, b) = (doc.find(start).expect("start marker"), doc.find(end).expect("end marker"));
     let current: &str = doc[a + start.len()..b].trim();
     assert!(current == generated.trim(), "docs/gogo-design.md kind-words block is stale — replace it with:\n\n{generated}");
+}
+
+/// The table of gogo's own page transitions in `docs/COOKBOOK.md` says of
+/// each what its own file says first (`OwnPageTransitionFile::says`), in
+/// gogo's order; on a mismatch the test prints the rows to paste.
+#[test]
+fn own_page_transitions_table_is_current() {
+    use gogo_ui::own_page_transitions::OWN_PAGE_TRANSITIONS;
+    let doc: String = docs_file("COOKBOOK.md").replace("\r\n", "\n");
+    let head: &str = "| Name | What a person sees |\n|---|---|\n";
+    let from: usize = doc.find(head).expect("the table's first line") + head.len();
+    let current: &str = doc[from..].split("\n\n").next().unwrap_or("").trim();
+    let generated: String = OWN_PAGE_TRANSITIONS.iter().map(|own| format!("| `{}` | {} |", own.name, own.says())).collect::<Vec<String>>().join("\n");
+    assert!(current == generated, "docs/COOKBOOK.md: the table of gogo's own page transitions is stale. Replace its rows with:\n\n{generated}");
 }
 
 /// `kind_words` per kind as a Markdown table, one row per kind: the
