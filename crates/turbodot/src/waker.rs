@@ -38,9 +38,12 @@ pub struct Waker(Arc<OnceLock<Box<Wake>>>);
 type Wake = dyn Fn(bool) + Send + Sync;
 
 impl Waker {
-    /// One that calls `wake`, for a test: it counts how often it is woken, or
-    /// with `|| {}` has no window to wake.
-    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
+    /// Waker for a test, which has no window: calls `wake`.
+    ///
+    /// Needed by a test that counts wakes, and with `|| {}` by one that hands
+    /// a waker to code it does not test. Never in a program's own code: it
+    /// wakes no window there.
+    pub fn for_test(wake: impl Fn() + Send + Sync + 'static) -> Waker {
         let waker: Waker = Waker::with_no_loop();
         waker.wake_with(move |_| wake());
         waker

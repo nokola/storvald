@@ -56,6 +56,7 @@ impl turbodot::App for AppState {}
 ///
 /// Returns why page or window could not show.
 pub fn run_in_window() -> Result<(), String> {
-    let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
+    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage)?;
+    program.follow_page_files();
     turbodot::start(StartOptions::window("Backdrop", SizeEpx::new(640.0, 400.0)), program)
 }

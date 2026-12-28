@@ -6739,7 +6739,7 @@ a build's tables), `reload::same_shape`, `reload::swap` and
 `rt.carried_to`. These take a page with the nodes it was built with
 alone, and refuse a handler name the build does not have.
 
-A TurboDot program says why a page file it follows (`Files::follow_page_files`)
+A TurboDot program says why a page file it follows (`Files::follow_page_files_in`)
 cannot show: `host.files.page_file_not_shown()` gives the file and the
 reason, `None` while every open page shows its file.
 `Refused::needs_build()` on it tells a change that shows once the program is

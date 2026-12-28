@@ -370,7 +370,7 @@ impl Page<AppState> for ShellPage {
         if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
             self.show_updates(host);
             if let Some(build) = host.app.own_build.as_ref().filter(|build| build.look().was_behind == Some(false)) {
-                host.files.follow_page_files(build.page_files());
+                host.files.follow_page_files_in(build.page_files());
             }
         }
         host.app.hear_kept_chats();
@@ -397,7 +397,7 @@ impl Page<AppState> for ShellPage {
             build.changed(changed);
             let pages: PathBuf = build.page_files();
             if changed.iter().any(|path| path.starts_with(&pages)) {
-                host.files.follow_page_files(pages);
+                host.files.follow_page_files_in(pages);
             }
         }
     }

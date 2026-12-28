@@ -70,7 +70,7 @@ impl Files<'_> {
     ///
     /// Gotcha: a build without the cargo feature `hot-reload` follows
     /// nothing.
-    pub fn follow_page_files(&mut self, folder: impl AsRef<Path>) {
+    pub fn follow_page_files_in(&mut self, folder: impl AsRef<Path>) {
         self.asks.page_files = Some(folder.as_ref().to_path_buf());
     }
 
@@ -79,7 +79,7 @@ impl Files<'_> {
     /// needs the program built again. The page shows the file as it was
     /// before. `None` while every open page shows its file.
     ///
-    /// Needed by a program that follows its page files (`follow_page_files`)
+    /// Needed by a program that follows its page files (`follow_page_files_in`)
     /// and has a window: nobody sees its console, where the reason goes too.
     pub fn page_file_not_shown(&self) -> Option<&Refused> {
         self.asks.not_shown.last().map(|(_, refused)| refused)
@@ -96,7 +96,7 @@ pub(crate) struct FilesAsks {
     /// Each page that asked, with its folder.
     watched: Vec<(PageId, PathBuf)>,
     /// The folder the program's pages follow their files in from the next
-    /// frame (`Files::follow_page_files`), which the program takes, not the
+    /// frame (`Files::follow_page_files_in`), which the program takes, not the
     /// host.
     pub(crate) page_files: Option<PathBuf>,
     /// Each open page that cannot show its file, with why, the last one

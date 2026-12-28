@@ -31,6 +31,7 @@ use turbodot::{Program, StartOptions};
 ///
 /// Returns why page or window could not show.
 pub fn run_in_window() -> Result<(), String> {
-    let program: Program<()> = Program::following_page_files(&ui::BUILT, (), ProgramsPage::new())?;
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), ProgramsPage::new())?;
+    program.follow_page_files();
     turbodot::start(StartOptions::window("Programs", SizeEpx::new(1100.0, 700.0)), program)
 }

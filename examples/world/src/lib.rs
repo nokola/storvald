@@ -58,7 +58,8 @@ impl Default for AppState {
 ///
 /// Returns why page or window could not show.
 pub fn run_in_window() -> Result<(), String> {
-    let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), WorldPage::default())?;
+    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), WorldPage::default())?;
+    program.follow_page_files();
     turbodot::start(StartOptions::window("World", SizeEpx::new(960.0, 640.0)), program)
 }
 

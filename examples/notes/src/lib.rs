@@ -62,7 +62,8 @@ impl turbodot::App for AppState {
 ///
 /// Returns why the pages could not show.
 pub fn program() -> Result<Program<AppState>, String> {
-    let mut program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
+    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage)?;
+    program.follow_page_files();
     // Pages that come back after a phone's OS ended the program.
     program.restorable::<edit_page::EditPage, _>();
     program.restorable::<settings_page::SettingsPage, _>();
@@ -1100,7 +1101,8 @@ mod tests {
             let path = entry.expect("a file").path();
             std::fs::copy(&path, folder.join(path.file_name().expect("a file name"))).expect("the file is copied");
         }
-        let mut program: Program<AppState> = Program::following_page_files_in(&crate::ui::BUILT, AppState::default(), HomePage, &folder).expect("the pages can be shown");
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+        program.follow_page_files_in(&folder);
         frame(&mut program, 0.0);
         assert_eq!(program.ui().text_of(HOME.title), Some("Notes"));
 

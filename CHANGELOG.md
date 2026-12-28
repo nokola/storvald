@@ -203,9 +203,13 @@ What changed in Storvald for the people who use it, newest first.
   Storvald opened at its start, an animation of the app stopped half way until the mouse moved.
 - **A program's state can keep the window's waker from its first line**:
   `Program::new_with_waker(&ui::BUILT, |waker| AppState { waker }, FirstPage)`. A thread that the
-  first page starts wakes the window with it. Also `following_page_files_with_waker` and
-  `following_page_files_in_with_waker`. Breaking: `Waker::default()` is removed, as a waker made
-  apart from its program wakes no window. A test writes `Waker::new(|| {})`.
+  first page starts wakes the window with it. Breaking: `Waker::default()` is removed, as a waker
+  made apart from its program wakes no window, and `Waker::new` is now `Waker::for_test`.
+- **Pages follow their files by a call on the program**: `program.follow_page_files()` after
+  `Program::new`. `Program::following_page_files` still builds, with a warning that says what to
+  write. Breaking: `Program::following_page_files_in` is removed, write
+  `program.follow_page_files_in(folder)`; a page's `host.files.follow_page_files(folder)` is now
+  `follow_page_files_in`.
 - **Opening a project no longer changes its `.gitignore`.** Storvald adds the line for
   `.claude/settings.local.json` when you answer "Yes" to "Keep Claude's memory for this project
   inside the project?", and at once in a project it makes. Before, `git status` showed the change

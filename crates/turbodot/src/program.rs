@@ -348,6 +348,8 @@ pub struct Program<A = ()> {
     /// The build's tables: a reloader made later (`follow_page_files_in`)
     /// compiles pages against them.
     tables: &'static BuildTables<'static>,
+    /// Folder the pages' files were in at build (`follow_page_files`).
+    built_folder: &'static str,
     /// The folder pages follow their files in; None: they follow none.
     page_folder: Option<PathBuf>,
     /// What wakes the loop at a save (`on_page_file_saved`), kept for a
@@ -548,7 +550,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns why pages cannot show: no page names a font.
     pub fn new<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P) -> Result<Program<A>, String> {
-        Program::with_page_folder(built, |_| app, first, None)
+        Program::with_made_app(built, |_| app, first)
     }
 
     /// As `new`, for state that keeps a `Waker`. `make_app`: gets this
@@ -561,75 +563,51 @@ impl<A: App> Program<A> {
     ///
     /// Returns as `new`.
     pub fn new_with_waker<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P) -> Result<Program<A>, String> {
-        Program::with_page_folder(built, make_app, first, None)
+        Program::with_made_app(built, make_app, first)
     }
 
-    /// As `new`, and pages follow their `.gogo` files while program runs:
-    /// a save shows in the open window.
+    /// `new`, then `follow_page_files`, in one call.
     ///
-    /// Needed while a page is being written. Follows only in debug build
-    /// with cargo feature `hot-reload`, run where the folder it was built
-    /// from still is. Every other build reads no file.
-    ///
-    /// A save can change a node's look and place. Node added or removed:
-    /// build program again.
+    /// Needed because a project made from a template calls it, and the
+    /// templates build with the published crates: they move to
+    /// `follow_page_files` once a published version has it
+    /// (docs/todo-waker.md/WK3).
+    #[deprecated(note = "write `Program::new(..)`, then `program.follow_page_files()`")]
     pub fn following_page_files<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P) -> Result<Program<A>, String> {
-        Program::following_page_files_with_waker(built, |_| app, first)
+        let mut program: Program<A> = Program::new(built, app, first)?;
+        program.follow_page_files();
+        Ok(program)
     }
 
-    /// As `following_page_files`, for state that keeps a `Waker`
-    /// (`new_with_waker`).
-    pub fn following_page_files_with_waker<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P) -> Result<Program<A>, String> {
-        let folder: Option<PathBuf> = (cfg!(debug_assertions) && Path::new(built.folder).is_dir()).then(|| PathBuf::from(built.folder));
-        Program::with_page_folder(built, make_app, first, folder)
-    }
-
-    /// As `following_page_files`, for files in `folder`, which need not
-    /// be where build read them, in any build with cargo feature
-    /// `hot-reload`.
-    ///
-    /// Needed on a phone: its pages' files are where a PC pushes each
-    /// save, and its build is not a debug build.
-    pub fn following_page_files_in<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P, folder: &Path) -> Result<Program<A>, String> {
-        Program::with_page_folder(built, |_| app, first, Some(folder.to_path_buf()))
-    }
-
-    /// As `following_page_files_in`, for state that keeps a `Waker`
-    /// (`new_with_waker`).
-    pub fn following_page_files_in_with_waker<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P, folder: &Path) -> Result<Program<A>, String> {
-        Program::with_page_folder(built, make_app, first, Some(folder.to_path_buf()))
-    }
-
-    fn with_page_folder<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P, page_folder: Option<PathBuf>) -> Result<Program<A>, String> {
+    fn with_made_app<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P) -> Result<Program<A>, String> {
         if built.fonts.is_empty() {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
         let waker: Waker = Waker::with_no_loop();
         let (app, first): (Box<A>, Box<dyn PageObject<A>>) = (Box::new(make_app(waker.clone())), first.into_page_object().0);
         #[cfg(feature = "live")]
-        return Ok(crate::live::program_on(built, app, first, page_folder, waker));
+        return Ok(crate::live::program_on(built, app, first, waker));
         #[cfg(not(feature = "live"))]
-        Ok(Program::on_first_page(built, app, first, page_folder, waker))
+        Ok(Program::on_first_page(built, app, first, waker))
     }
 
     /// Program that shows `first`. `built` names a font. `waker`: the one
     /// `app` may keep, and this program's from here on.
     ///
-    /// Needed apart from `with_page_folder`, which has the page as its own
+    /// Needed apart from `with_made_app`, which has the page as its own
     /// type: this is compiled once a state type, however many pages open
     /// programs.
-    pub(crate) fn on_first_page(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>, waker: Waker) -> Program<A> {
+    pub(crate) fn on_first_page(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, waker: Waker) -> Program<A> {
         let mut images: crate::pages::ImageTable = crate::pictures::image_table(built.tables, built.release_unused);
         images.set_loads(&built.loads);
         #[cfg(feature = "live")]
         images.leave_room();
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
-        let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), waiting_to_enter: Vec::new(), shared_flights: Vec::new(), pressed_at: None, nav: own(Nav::new()), reload: own(reload),
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), waiting_to_enter: Vec::new(), shared_flights: Vec::new(), pressed_at: None, nav: own(Nav::new()), reload: own(Reloader::off()),
             #[cfg(feature = "live")]
             built,
-            tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+            tables: built.tables, built_folder: built.folder, page_folder: None, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -1314,11 +1292,27 @@ impl<A: App> Program<A> {
         self.page_file_wake = Some(wake);
     }
 
-    /// Pages follow their `.gogo` files in `folder` from now on, as
-    /// `following_page_files_in` has them, in any build with cargo
+    /// Pages follow their `.gogo` files from now on, in the folder the build
+    /// read them from: a save shows in the open window. Called before the
+    /// first frame, that frame shows what the files say.
+    ///
+    /// Needed while a page is being written. Follows only in debug build
+    /// with cargo feature `hot-reload`, run where the folder it was built
+    /// from still is. Every other build reads no file.
+    ///
+    /// A save can change a node's look and place. Node added or removed:
+    /// build program again.
+    pub fn follow_page_files(&mut self) {
+        if cfg!(debug_assertions) && Path::new(self.built_folder).is_dir() {
+            self.follow_page_files_in(Path::new(self.built_folder));
+        }
+    }
+
+    /// Pages follow their `.gogo` files in `folder` from now on, which need
+    /// not be where build read them, in any build with cargo
     /// feature `hot-reload`: an open page whose file there says something
     /// else than the page shows changes at the next frame, and so does
-    /// one at each save. A page asks it with `host.files.follow_page_files`.
+    /// one at each save. A page asks it with `host.files.follow_page_files_in`.
     ///
     /// Needed by a program that finds its pages' files while it runs, a
     /// release build too: it follows them from then on, and a start that
@@ -4529,7 +4523,7 @@ impl<A: App> Program<A> {
         self.facts.last_input_secs = self.facts.now_secs;
     }
 
-    /// True while pages follow their files (`following_page_files`).
+    /// True while pages follow their files (`follow_page_files`).
     ///
     /// Needed by a loop that sleeps until user acts: it then wakes now
     /// and again to look for a save.

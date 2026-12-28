@@ -1333,7 +1333,7 @@ mod tests {
         ].into_iter().map(FromProgram::Again).collect();
         let new: Vec<FromProgram> = vec![FromProgram::CaughtUp, FromProgram::Line(line(json!({ "type": "stream_event", "event": { "delta": { "text": ": the speed" } } }))), FromProgram::Line(line(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Found it: the speed." }] } })))];
         let note: serde_json::Value = serde_json::to_value(ChatNote { is_working: true, answered: vec!["answered".to_string()], ..ChatNote::default() }).unwrap();
-        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, Arc::new(KnownModels::new(None)), Waker::new(|| {}));
+        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, Arc::new(KnownModels::new(None)), Waker::for_test(|| {}));
         let programs: Arc<dyn Programs> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::new(again.into_iter().chain(new).collect()), note, to_program: Mutex::new(None) });
         assert!(chat.reattach(&programs), "its agent runs on in the keeper");
         let began: std::time::Instant = std::time::Instant::now();
@@ -1360,7 +1360,7 @@ mod tests {
         let folder: PathBuf = std::env::temp_dir().join(format!("storvald_chat_first_words_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let chat: Arc<Chat> = Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::new(|| {}));
+        let chat: Arc<Chat> = Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::for_test(|| {}));
         let remote_control: RemoteControl = RemoteControl::On("https://claude.ai/code/s1".to_string());
         let note: serde_json::Value = serde_json::to_value(ChatNote { queued: vec!["Before".into()], remote_control, ..ChatNote::default() }).unwrap();
         let kept: Arc<Kept> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::new(vec![FromProgram::CaughtUp]), note, to_program: Mutex::new(None) });

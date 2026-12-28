@@ -759,7 +759,8 @@ fn a_saved_file_keeps_the_board_in_its_box_and_one_naming_another_box_is_refused
         let path = entry.expect("a file").path();
         std::fs::copy(&path, folder.join(path.file_name().expect("a file name"))).expect("the file is copied");
     }
-    let mut program: Program<AppState> = Program::following_page_files_in(&crate::ui::BUILT, AppState::default(), HomePage, &folder).expect("the pages can be shown");
+    let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+    program.follow_page_files_in(&folder);
     frame(&mut program);
     program.go(SplitPage);
     let_the_slides_end(&mut program);

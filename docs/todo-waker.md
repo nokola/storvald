@@ -32,9 +32,9 @@ PROPOSED in an entry: Claude's suggestion, not agreed by the user.
 |---|---|---|---|---|
 | WK1: An app that runs live stops half way through an animation | P1 | <span style='color:lightgreen'>DONE</span> | SUSPECT | Tap a switch in the app, keep the mouse still: its thumb stops half way until the mouse moves |
 | WK2: A waker that wakes nothing can be written by accident | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | An app's own thread has news, and the window shows it only at the next move of the mouse |
-| WK3: `Program` has six constructors | P3 | <span style='color:red'>TODO</span> | DESIGN | An author reads six entries to pick one; two of them repeat a call that exists |
-| WK4: `Waker::new` is for tests and is public | P3 | <span style='color:red'>TODO</span> | DESIGN | `Waker::new(\|\| {})` in an app's code wakes nothing, as `Waker::default()` did |
-| WK5: Nothing says that the pictures of an app inside are not taken | P2 | <span style='color:red'>TODO</span> | DESIGN | The app inside looks stuck or slow, and the log is empty |
+| WK3: `Program` has six constructors | P3 | <span style='color:red'>TODO</span> landed 2026-12-28: three left; remaining: delete `following_page_files` | DESIGN | An author reads six entries to pick one; two of them repeat a call that exists |
+| WK4: `Waker::new` is for tests and is public | P3 | <span style='color:lightgreen'>DONE</span> | DESIGN | `Waker::new(\|\| {})` in an app's code wakes nothing, as `Waker::default()` did |
+| WK5: Nothing says that the pictures of an app inside are not taken | P2 | <span style='color:red'>TODO</span> not built: see entry | DESIGN | The app inside looks stuck or slow, and the log is empty |
 | WK6: One picture in 90 presses comes a refresh late | P4 | <span style='color:red'>TODO</span> | SUSPECT | Rarely, one step of an animation of the app inside lasts 33 ms, not 17 |
 | WK7: The app says "older text of its pages" for lines of the tour's transitions page | P4 | <span style='color:red'>TODO</span> | SUSPECT | Pointing at a line of that page's file may mark nothing in the running app |
 
@@ -76,6 +76,7 @@ PROPOSED in an entry: Claude's suggestion, not agreed by the user.
   - SHIPPED (2026-12-28): `acbe92d5`. Breaking: `Waker::default()` is gone.
     TurboDot makes its own with `Waker::with_no_loop()` (not public); eight
     tests outside TurboDot write `Waker::new(|| {})`. Not checked: FanRust.
+  - FanRust (2026-12-28): no use of `Waker::default()`.
 
 - P2 · <span style='color:red'>TODO</span> · **WK5: Nothing says that the pictures of an app inside are not taken.**
   PROPOSED. The thread that hears the app (`Link::picture_drawn`,
@@ -92,6 +93,16 @@ PROPOSED in an entry: Claude's suggestion, not agreed by the user.
   Check: a `Guest` whose waker wakes nothing, three pictures: the warning is
   in the log once.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "build all".
+  - NOT BUILT (2026-12-28), Claude's finding: the thread cannot tell a
+    window that sleeps from a box that is off screen (another tab, a
+    minimized window). The outer program tells the app nothing of either
+    (`ToGuest` has no such message), and in both the app falls back to one
+    picture each 100 ms by design: the warning would be written at each
+    change of tab. The cause it was for (a waker connected to no window)
+    cannot be written by accident since WK2 and WK4. Claude recommends CUT,
+    or first a message that tells the app nobody sees it, which also ends
+    the ten pictures a second that nobody sees.
 
 ## P3 — design, no defect today
 
@@ -109,8 +120,23 @@ PROPOSED in an entry: Claude's suggestion, not agreed by the user.
   USER SEES: nothing on screen; an author picks between two entries.
   Check: the docs' examples and the examples' tests build with two.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "build all".
+  - LANDED (2026-12-28): `Program::follow_page_files()` is new; the examples,
+    Storvald and FanRust write `Program::new`, then the call.
+    `following_page_files_in` and both `following_…_with_waker` are deleted.
+    `Files::follow_page_files(folder)` is now `follow_page_files_in`, as
+    `Program`'s call with a folder is named. Measured: no frame of built
+    text, the first frame after the call shows the file's
+    (`a_program_follows_a_folder_it_is_handed_while_it_runs`, notes example).
+    Check: `a_made_program_follows_its_page_files_once_told`
+    (`crates/turbodot/src/start.rs`).
+  - REMAINING: `Program::following_page_files` stays, `#[deprecated]`. The
+    two templates call it and build with the crates on crates.io
+    (`templates/README.md`): moved before a version with
+    `follow_page_files` is published, "they build for nobody". After that
+    publish: move both templates, delete the constructor.
 
-- P3 · <span style='color:red'>TODO</span> · **WK4: `Waker::new` is for tests and is public.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **WK4: `Waker::new` is for tests and is public.**
   PROPOSED. Its doc says "for a test"; all twelve uses outside
   `crates/turbodot/src/waker.rs` are in tests. With `Waker::default()` gone
   it is the one way left to write a waker that wakes nothing in an app's
@@ -120,6 +146,10 @@ PROPOSED in an entry: Claude's suggestion, not agreed by the user.
   USER SEES: as WK2, should an app's code use it.
   Check: no `Waker::new` outside tests (a search in the gate script).
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "build all".
+  - SHIPPED (2026-12-28): `Waker::new` is `Waker::for_test`; a call in an
+    app's code reads as wrong. No module and no search in a script: the
+    name says it at each call. Breaking; FanRust has no use of it.
 
 ## P4 — minor, recorded
 

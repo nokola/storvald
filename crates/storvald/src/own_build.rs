@@ -450,7 +450,7 @@ impl OwnBuild {
     }
 
     /// The folder of the sources' page files: a release build follows them
-    /// too (`Files::follow_page_files`), so each save of one shows at once.
+    /// too (`Files::follow_page_files_in`), so each save of one shows at once.
     /// From the start, unless the program is older than the sources
     /// (`BuildLook::was_behind`): then from the first save on.
     pub fn page_files(&self) -> PathBuf {
@@ -769,7 +769,7 @@ mod tests {
     /// A build of the folder of `own`, once it knows whether the running
     /// program is older than the sources.
     fn begun(own: &Arc<StandIn>) -> Arc<OwnBuild> {
-        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, Waker::new(|| {}));
+        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, Waker::for_test(|| {}));
         let began: Instant = Instant::now();
         while !build.take_news() {
             assert!(began.elapsed() < Duration::from_secs(10), "it looks");

@@ -96,7 +96,8 @@ impl AdService for PretendAds {
 ///
 /// Returns why page or window could not show.
 pub fn run_in_window() -> Result<(), String> {
-    let mut program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState, HomePage)?;
+    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState, HomePage)?;
+    program.follow_page_files();
     program.set_ad_service(PretendAds::default());
     turbodot::start(StartOptions::window("Ads", SizeEpx::new(360.0, 640.0)), program)
 }

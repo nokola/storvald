@@ -13,7 +13,8 @@
 //! // main.rs
 //! turbodot::built_pages!();               // the module `ui`
 //! fn main() -> Result<(), String> {
-//!     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
+//!     let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage)?;
+//!     program.follow_page_files();        // a save of a page's file shows in the open window
 //!     turbodot::start(StartOptions::window("Notes", 960.0, 640.0), program)
 //! }
 //!

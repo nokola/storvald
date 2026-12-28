@@ -449,7 +449,7 @@ mod tests {
         let woken: Arc<AtomicUsize> = Arc::default();
         let start = |build: u64, is_now: bool| {
             let woken: Arc<AtomicUsize> = woken.clone();
-            UpdateCheck::start(Release { address: web.address.clone(), public_key: key.public(), build }, &data, Vec::new(), Arc::new(Prepared::default()), is_now, Waker::new(move || _ = woken.fetch_add(1, Ordering::AcqRel)))
+            UpdateCheck::start(Release { address: web.address.clone(), public_key: key.public(), build }, &data, Vec::new(), Arc::new(Prepared::default()), is_now, Waker::for_test(move || _ = woken.fetch_add(1, Ordering::AcqRel)))
         };
         let wait_for_it = |check: &UpdateCheck| {
             let started: std::time::Instant = std::time::Instant::now();

@@ -5547,6 +5547,22 @@ pub(crate) mod tests {
         assert_eq!(wake_count.load(Ordering::Relaxed), 1, "state's waker is the one the loop wires");
     }
 
+    /// A made program follows its pages' files once told to
+    /// (`Program::follow_page_files`), in the folder the build read them from.
+    ///
+    /// Red when the call follows nothing: a save of a page's file then shows
+    /// only after the program is built again.
+    #[test]
+    fn a_made_program_follows_its_page_files_once_told() {
+        let mut program: Program<()> = test_program();
+        assert!(!program.follows_page_files(), "a new program reads no file");
+        program.follow_page_files();
+        // False in a build that follows no file: a release build, or one without
+        // the cargo feature `hot-reload`.
+        let can_follow: bool = cfg!(debug_assertions) && gogo_ui::reload::Reloader::new(ui::BUILT.tables, gogo_ui::reload::Sources::dir(ui::BUILT.folder)).is_on();
+        assert_eq!(program.follows_page_files(), can_follow);
+    }
+
     /// Red when the PC's own font of signs is not found: "a → b" then shows an
     /// empty box.
     #[cfg(any(windows, target_os = "macos"))]

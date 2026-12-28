@@ -1327,7 +1327,10 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
         app.bring_terminals_back();
         app
     };
-    let mut program: Program<AppState> = if does_follow_page_files { Program::following_page_files_with_waker(&ui::BUILT, make_app, first)? } else { Program::new_with_waker(&ui::BUILT, make_app, first)? };
+    let mut program: Program<AppState> = Program::new_with_waker(&ui::BUILT, make_app, first)?;
+    if does_follow_page_files {
+        program.follow_page_files();
+    }
     program.add_symbol_font();
     Ok(program)
 }

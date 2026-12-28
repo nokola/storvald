@@ -57,7 +57,7 @@ impl Inside {
 
     fn start_command(command: Command, way: Way) -> Inside {
         let (wake, woken) = mpsc::channel();
-        let mut guest: Guest = Guest::start(command, Waker::new(move || _ = wake.send(()))).expect("the notes program starts");
+        let mut guest: Guest = Guest::start(command, Waker::for_test(move || _ = wake.send(()))).expect("the notes program starts");
         if way == Way::Memory {
             guest.debug_share_through_memory();
         }
@@ -263,7 +263,7 @@ fn a_program_inside_ends_when_it_is_asked_to_and_with_its_handle() {
     // Starts nothing with a window, and ends at once.
     let mut other: Command = Command::new("rustc");
     other.arg("--version").stdout(Stdio::null());
-    let mut guest: Guest = Guest::start(other, Waker::new(|| {})).expect("rustc is here");
+    let mut guest: Guest = Guest::start(other, Waker::for_test(|| {})).expect("rustc is here");
     let start: Instant = Instant::now();
     while guest.is_running() {
         assert!(start.elapsed() < LIMIT);
@@ -552,7 +552,7 @@ fn the_outer_program() {
     if std::env::var_os(PART).is_none() {
         return;
     }
-    let guest: Guest = Guest::start(notes(), Waker::new(|| {})).expect("the notes program starts");
+    let guest: Guest = Guest::start(notes(), Waker::for_test(|| {})).expect("the notes program starts");
     let start: Instant = Instant::now();
     while guest.place() != GuestPlace::Inside {
         assert!(start.elapsed() < LIMIT);

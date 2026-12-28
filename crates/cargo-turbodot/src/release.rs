@@ -335,7 +335,7 @@ mod tests {
         std::fs::write(folder.join("dist/latest.jsonl"), format!("{said}{{\"signature\":\"{signature}\"}}\n")).unwrap();
         let waits: Arc<Waits> = Arc::default();
         let release = Release { address: serve(folder.join("dist")), public_key, build: 11 };
-        let check: Arc<UpdateCheck> = UpdateCheck::start(release, &folder, Vec::new(), waits.clone(), true, Waker::new(|| {}));
+        let check: Arc<UpdateCheck> = UpdateCheck::start(release, &folder, Vec::new(), waits.clone(), true, Waker::for_test(|| {}));
         let began: Instant = Instant::now();
         while check.ready().is_none() {
             assert!(began.elapsed() < Duration::from_secs(20), "it never waits");
