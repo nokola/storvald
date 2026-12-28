@@ -151,6 +151,16 @@ mod tests {
             .collect();
         let mut threads: Vec<(usize, i32)> = told.iter().take(COUNT).collect();
         threads.sort_unstable();
+        // Each thread says its number before it waits. On a busy machine one
+        // can be kept off the CPU for longer than `find_in` looks for it, and is
+        // then passed over as a thread that runs: two of four were, in one run
+        // on GitHub. So wait until all four wait, three looks in a row.
+        let all_wait = || threads.iter().all(|(_, thread)| fs::read_to_string(format!("{THREADS}/{thread}/syscall")).is_ok_and(|said| stack_in(&said).is_some()));
+        let (began, mut looks_in_a_row): (std::time::Instant, u32) = (std::time::Instant::now(), 0);
+        while looks_in_a_row < 3 && began.elapsed() < Duration::from_secs(10) {
+            looks_in_a_row = if all_wait() { looks_in_a_row + 1 } else { 0 };
+            thread::sleep(BETWEEN_TRIES);
+        }
         let mut are_found: Vec<bool> = vec![false; COUNT];
         find_in(&marks, &mut are_found);
         let reports: Vec<String> = threads.iter().map(|(_, thread)| report_of(*thread, &marks)).collect();
