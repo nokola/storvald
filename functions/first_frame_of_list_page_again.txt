@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 00be4dec56bd2d8c691be67df1362fa8be42c1fa: instructions by function, 8485648 in all.
+# `first_frame_of_list_page_again` at commit 0069fa27c804c34fcdb4d80f1e0e9c2bc7790884: instructions by function, 8485648 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -126,7 +126,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 167 <gogo_ui::runtime::Runtime>::compose_motion
-164 0x0000000005265680
+164 0x000000000525f680
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
