@@ -40,7 +40,7 @@ pub struct Words {
 impl Words {
     /// Of a program that nobody has run yet.
     pub fn before_first_run(hot_reload: HotReload) -> Words {
-        Words::with_run("", if hot_reload == HotReload::Off { "" } else { "Each save updates your app." })
+        Words::with_run("", if hot_reload == HotReload::Off { "" } else { "Change source code to update your app live." })
     }
 
     /// Of a project with several programs of which the person has picked none.
@@ -62,7 +62,7 @@ impl Words {
             Stage::Prepares(_) if said.trouble.is_some() || (said.is_held && !said.mistakes.is_empty()) => Words::in_middle("App will start once you fix this", ""),
             Stage::Prepares(step) if step.is_empty() => Words::in_middle("Starting your app…", ""),
             Stage::Prepares(step) => Words { step: step_in_words(step), ..Words::in_middle("Starting your app…", if is_off { "First start can take a minute or more." } else { "First start can take a minute or more. Afterwards, hot reload is instant." }) },
-            Stage::Runs if is_off => Words { again: if said.is_outdated { "Run again to see your changes".to_string() } else { String::new() }, aside: "Hot reload is off".to_string(), ..Words::default() },
+            Stage::Runs if is_off => Words { again: if said.is_outdated { "App changed. Run again to see your changes".to_string() } else { String::new() }, aside: "Hot reload is off".to_string(), ..Words::default() },
             Stage::Runs => {
                 let waits: String = what_waits(said);
                 // Both stand over the program's lower edge.
@@ -111,11 +111,11 @@ pub fn built_ahead(built: Option<Built>) -> String {
 
 fn what_waits(said: &Said) -> String {
     match &said.changes_wait {
-        _ if said.is_behind => "App is not responding. Changes will show once app responds".to_string(),
-        Some(_) if let Some(crates) = listed(&said.goes_live) => format!("App will restart once, so that changes in {crates} show at once"),
+        _ if said.is_behind => "App not responding. Changes paused until app responds".to_string(),
+        Some(_) if let Some(crates) = listed(&said.goes_live) => format!("App will restart once. Afterwards changes in {crates} show without restart"),
         Some(step) if step == BUILDS_THE_CRATES => step_in_words(step),
         Some(step) if step == BUILDS_SCRIPTS => "`build.rs` updated. Changes will show in a moment".to_string(),
-        Some(_) => "Your changes will show in a moment".to_string(),
+        Some(_) => "Changes will show in a moment".to_string(),
         None => String::new(),
     }
 }
@@ -193,10 +193,10 @@ mod tests {
             words.waits
         };
         let step = |step: &str| Said { changes_wait: Some(step.to_string()), ..at(Stage::Runs) };
-        assert_eq!([waits(at(Stage::Runs)), waits(step("reading your app's source")), waits(step(BUILDS_THE_CRATES))], ["", "Your changes will show in a moment", "Building the crates your app uses…"]);
+        assert_eq!([waits(at(Stage::Runs)), waits(step("reading your app's source")), waits(step(BUILDS_THE_CRATES))], ["", "Changes will show in a moment", "Building the crates your app uses…"]);
         assert_eq!(waits(step(BUILDS_SCRIPTS)), "`build.rs` updated. Changes will show in a moment");
-        assert_eq!(waits(Said { goes_live: vec!["gogo-ui".to_string()], ..step(BUILDS_THE_CRATES) }), "App will restart once, so that changes in `gogo-ui` show at once");
-        assert_eq!(waits(Said { is_behind: true, ..step(BUILDS_THE_CRATES) }), "App is not responding. Changes will show once app responds");
+        assert_eq!(waits(Said { goes_live: vec!["gogo-ui".to_string()], ..step(BUILDS_THE_CRATES) }), "App will restart once. Afterwards changes in `gogo-ui` show without restart");
+        assert_eq!(waits(Said { is_behind: true, ..step(BUILDS_THE_CRATES) }), "App not responding. Changes paused until app responds");
     }
 
     #[test]
@@ -218,8 +218,8 @@ mod tests {
             [words.title, words.note.to_string(), words.waits, words.aside]
         };
         assert_eq!(words(at(Stage::Runs)), ["", "", "", "Hot reload is off"]);
-        assert_eq!([false, true].map(|is_outdated| Words::of(&Said { is_outdated, ..at(Stage::Runs) }, None, HotReload::Off).again), ["", "Run again to see your changes"]);
-        assert_eq!([HotReload::On, HotReload::Off].map(|way| Words::before_first_run(way).note), ["Each save updates your app.", ""]);
+        assert_eq!([false, true].map(|is_outdated| Words::of(&Said { is_outdated, ..at(Stage::Runs) }, None, HotReload::Off).again), ["", "App changed. Run again to see your changes"]);
+        assert_eq!([HotReload::On, HotReload::Off].map(|way| Words::before_first_run(way).note), ["Change source code to update your app live.", ""]);
         assert_eq!(words(at(Stage::Ended(Some(3))))[..2], ["App ended with code 3", ""]);
         assert!(!words(at(Stage::Prepares(BUILDS_THE_CRATES.to_string())))[1].contains("hot reload"));
         let mistake = Mistake { file: "src/main.rs".into(), line: 2, column: 5, text: "mismatched types".to_string(), function: None, kind: MistakeKind::Waits };
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(with(&["a", "b", "c", "d"], None).again, "Run again to see your change in `a`, `b`, `c` and 1 more");
         assert_eq!(with(&[], None).again, "");
         let Words { waits, again, .. } = with(&["main"], Some("reading your app's source"));
-        assert_eq!((waits.as_str(), again.as_str()), ("Your changes will show in a moment", ""), "one at a time");
+        assert_eq!((waits.as_str(), again.as_str()), ("Changes will show in a moment", ""), "one at a time");
     }
 
     #[test]

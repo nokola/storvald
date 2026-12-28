@@ -184,7 +184,7 @@ impl Heard for Said {
                 self.answer = Some(answer);
                 self.answer_count += 1;
             }
-            News::LostConnection => self.trouble = Some("Rinko lost the connection to your app. Press Stop, then Run.".to_string()),
+            News::LostConnection => self.trouble = Some("Lost connection to your app. Press Stop, then Run.".to_string()),
         }
     }
 

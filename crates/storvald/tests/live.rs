@@ -381,7 +381,7 @@ fn nothing_runs_before_run_is_pressed() {
     assert!(rinko.heard().is_empty() && program.app().settings.projects_run_live.is_empty(), "{:?}", rinko.heard());
     assert_eq!((page(&program).open_files(), line(&program).as_deref(), tool(&program)), ([LIVE_PATH.to_string()].as_slice(), Some(""), "Run"));
     assert!(shows(&program, LIVE.message) && shows(&program, LIVE.how_to_run) && !shows(&program, LIVE.message_title));
-    assert_eq!(live(&program).text_of(LIVE.message_note), Some("Each save updates your app."));
+    assert_eq!(live(&program).text_of(LIVE.message_note), Some("Change source code to update your app live."));
     let of_reader: String = program.access_outline();
     assert_eq!(of_reader.matches("Run to start").count(), 1, "{of_reader}");
     assert!(of_reader.contains("\"Select Run to start\""), "{of_reader}");
@@ -539,7 +539,7 @@ fn the_pane_follows_the_run_and_ends_it() {
     assert!(!shows(&program, LIVE.message) && !shows(&program, LIVE.build_log) && tool(&program) == "Stop");
     // It runs with the code of last time, while Rinko reads what is new.
     rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
-    wait_for_now(&mut program, "Your changes will show in a moment");
+    wait_for_now(&mut program, "Changes will show in a moment");
     rinko.say(r#"{"changes_wait":null}"#);
     wait_for_now(&mut program, "App is running");
 
@@ -785,7 +785,7 @@ fn an_app_of_another_turbodot_is_told_of() {
     run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     rinko.say("!connects 100000");
-    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains("different TurboDot versions"))));
+    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains("needs update to"))));
     assert!(shows(&program, LIVE.note) && !shows(&program, LIVE.printed));
     press_stop(&mut program);
     wait_for_now(&mut program, "App stopped");
@@ -1027,7 +1027,7 @@ fn the_pane_comes_back_and_starts_nothing() {
         wait(&mut program, |program| live_ui(program).is_some());
         let run = program.app().live_run(&place.folder).expect("it is there");
         assert!(run.borrow().is_asleep() && run.borrow().rinko.is_none() && rinko.heard().len() == heard);
-        assert_eq!((now(&program).as_str(), tool(&program), live(&program).text_of(LIVE.message_note)), ("", "Run", Some("Each save updates your app.")));
+        assert_eq!((now(&program).as_str(), tool(&program), live(&program).text_of(LIVE.message_note)), ("", "Run", Some("Change source code to update your app live.")));
         let off: Vec<bool> = [LIVE.run_or_stop, LIVE.output, LIVE.tests, LIVE.own_window].map(|tool| is_off(&program, tool)).into();
         assert_eq!(off, [false, true, true, true]);
         if by_the_pane { press(&mut program, LIVE.run_or_stop) } else { run_live(&mut program) }
@@ -1227,7 +1227,7 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     // What a change waits for stands over the program, which stays as it is and
     // hears the press all the same.
     rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
-    drawn.save("waits", |program| now(program) == "Your changes will show in a moment" && is_at_rest(program));
+    drawn.save("waits", |program| now(program) == "Changes will show in a moment" && is_at_rest(program));
     assert_eq!(live_rect(&drawn.program, LIVE.app), app);
     let before: Picture = drawn.once(is_at_rest);
     let pressed: Picture = press_in_app(&mut drawn, PointEpx { x: app.x + Epx(56.0), y: app.bottom() - Epx(85.0) });

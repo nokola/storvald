@@ -51,7 +51,7 @@ const STOPS_AFTER: Duration = Duration::from_millis(500);
 
 /// What to do about a program Storvald can't show. Storvald and TurboDot come
 /// out together, with one number.
-const OF_ANOTHER_VERSION: &str = concat!("Your app opened in its own window, because your app and Storvald use different TurboDot versions. To see your app here, set `turbodot` to ", env!("CARGO_PKG_VERSION"), " in your app's Cargo.toml.");
+const OF_ANOTHER_VERSION: &str = concat!("App opened in separate window because its `turbodot` dependency in `Cargo.toml` needs update to ", env!("CARGO_PKG_VERSION"), ".");
 
 /// A line break inside a Markdown paragraph: two spaces at a line's end.
 const HARD_BREAK: &str = "  \n";
@@ -484,7 +484,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
     let note: &str = match &said.stage {
         _ if words.can_run || !words.title.is_empty() => "",
-        _ if is_in_own_window => "The app is in its own window.",
+        _ if is_in_own_window => "App running in separate window.",
         Stage::Runs if is_of_another_version && runs => OF_ANOTHER_VERSION,
         _ => "",
     };

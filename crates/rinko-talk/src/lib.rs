@@ -15,7 +15,7 @@ pub mod test;
 pub const BUILDS_THE_CRATES: &str = "building the crates your app uses";
 /// Meanwhile the program shows each change, but for what a build script makes of
 /// it.
-pub const BUILDS_SCRIPTS: &str = "building your app's build scripts again";
+pub const BUILDS_SCRIPTS: &str = "running your app's build scripts again";
 
 /// `{"changed":{"functions":1,"milliseconds":3.2}}`: one object with one key.
 pub fn line_of(said: &impl Serialize) -> String {
