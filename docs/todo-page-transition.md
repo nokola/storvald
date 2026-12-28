@@ -2895,6 +2895,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `written.rs`, `own_widgets.rs`, `own_page_transitions.rs` and
     Storvald, none of them on that path. Cause as far as known: the
     compiler built the same code another way. Not chased.
+  - GitHub's `counts` job at `c82b73f` (2026-12-28): red for
+    `open_code_page` alone, +0.24 % against `6102846`, which puts it
+    back where it was at `0c48c5c` (127,181,704, then 126,917,382,
+    then 127,216,923 instructions); `color_code` read 91,518,698,
+    then 92,026,419, then 91,919,071. Neither commit changed code on
+    those paths: the two scenarios move by a few tenths of a percent
+    from one build to the next. Open: the job's 0.2 % limit is under
+    that for these two.
   - Open: Storvald reads Ctrl alone, also on a Mac, where a person
     expects Cmd+click (`turbodot/src/start.rs` hands on no Cmd key).
     The cookbook says Ctrl+click and F12.
