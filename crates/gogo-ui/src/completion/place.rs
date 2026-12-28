@@ -66,9 +66,6 @@ pub(super) enum Place<'t> {
     Condition,
     /// Between the `"` of a file's name. `is_closed`: the second one is there.
     File { sort: FileSort, is_closed: bool },
-    /// After `uses`, with no `"` typed: a part of gogo itself
-    /// (`gogo.page_transitions`), or a file, which a pick puts in quotes.
-    Used,
 }
 
 /// The place of the caret in a text (`Spot::read`).
@@ -353,8 +350,6 @@ impl<'t> Spot<'t> {
                 Some(Asked::Argument { call }) => Some(Place::Argument { call }),
                 Some(Asked::Number) => None,
                 None if matches!(self.head(), Some("when" | "transition")) && !line.iter().any(|word| word.sort == CodeWord::Property) => Some(Place::Condition),
-                // A `uses` line names one thing.
-                None if self.head() == Some("uses") => (line.len() == 1).then_some(Place::Used),
                 None => Some(Place::Member),
             },
         }

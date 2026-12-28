@@ -180,10 +180,7 @@ on one line (`uses "a.gogo", "b.gogo"`) is refused. A nested `uses`
 resolves against the INCLUDING file's directory (`sub/widgets.gogo`
 writing `uses "inner.gogo"` loads `sub/inner.gogo`; `..` climbs).
 
-A word with no quotes names a part of gogo itself, and there is one:
-`uses gogo.page_transitions`. Another word is refused: `uses look.gogo`
-is a file's path with its quotes left out, and `uses gogo.widgets` names
-a part gogo does not have.
+A path with no quotes is refused too: `uses look.gogo`.
 
 The same code answers a translation key on a picture's address:
 `source="res://a.png"/k`. An address is never translated; the key goes

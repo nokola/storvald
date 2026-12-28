@@ -841,7 +841,7 @@ fn emit_anims(page: &Page, out: &mut String) -> Result<(), String> {
 /// The `page_transition` blocks a file writes as code, for the module
 /// of that file: `enum PageTransition`, one variant per block, plus the
 /// `PageTransitionName` impl that says each one's name. So
-/// `Runtime::set_page_transition(&page, PageTransition::Feather)` cannot
+/// `Runtime::set_page_transition(&mut page, PageTransition::Feather)` cannot
 /// misspell, and one value names the block on every page whose file
 /// uses that file. `names`: the blocks, as the file writes them.
 /// Nothing for a file with no block. `Err` when two names spell one

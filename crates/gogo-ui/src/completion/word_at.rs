@@ -53,7 +53,7 @@ impl Spot<'_> {
                 let last = self.line().iter().rev().find(|word| word.sort == CodeWord::Property);
                 last.and_then(|word| self.key(word.text))
             }
-            Place::Style | Place::Used => None,
+            Place::Style => None,
         };
         own.or_else(|| match self.head() {
             Some(head) => line(head).or_else(|| if self.block_head(0) == Some("text_theme") { GogoWord::find(WordSort::Part, head) } else { None }),

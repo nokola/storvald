@@ -106,7 +106,7 @@ sub-line.
 | PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:lightgreen'>DONE</span> 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
 | PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the demo's early swap, no new word |
 | PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:lightgreen'>DONE</span> 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
-| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:lightgreen'>DONE</span> 2026-12-27: `page_transition=feather` with no block and no `uses`; PT65.1 (code that picks among gogo's own): `uses gogo.page_transitions` |
+| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:lightgreen'>DONE</span> 2026-12-27: `page_transition=feather` with no block and no `uses`; PT65.1: code gives any page any of gogo's own, with no line in a file |
 | PT66 | A new app that names no effect has none | <span style='color:red'>PENDING - the templates build with crates.io's TurboDot at each push, so the line goes in once 0.7.4 is published</span> DECIDED 2026-12-27 "Ok, for now" |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
@@ -2804,6 +2804,34 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       `set_page_transition(OwnPageTransition::Tiles)` works on any
       page, a `View` names one as now, and the `uses` line is
       deleted before 0.7.4 is published. For the user to say.
+    - DECIDED 2026-12-28 (the user): "yes, build compile once and
+      share, delete the uses line"; the user deleted
+      `ui/turnstile.gogo` (`4bb0071`).
+    - SHIPPED (2026-12-28): the `uses gogo.page_transitions` line,
+      its flag in the compiler, its two refusals and the editor's
+      list after `uses` are deleted. Code gives any page any of
+      gogo's own: `Runtime::set_page_transition(&mut page,
+      OwnPageTransition::Tiles)` (breaking: `&mut Page`; TurboDot's
+      `host.ui.set_page_transition` is as before). A block is
+      compiled by itself the first time code asks for it
+      (`OwnPageTransitionFile::with_compiled`, once for the thread a
+      program's pages are on: a `Page` is not shared between
+      threads), and the page takes a copy
+      (`Page::take_page_transitions`: its steps, their heads, their
+      calculations and the block, with each text named as the page
+      names it). A page that is never asked holds the one its View
+      names, as before. A block of the program's files with the same
+      name is picked in gogo's place. A `uses` path with no quotes
+      is still refused (G0023), and the error now shows the path in
+      quotes. The tour's `lab_look.gogo` writes no line. Checks, in
+      `own_page_transitions.rs`:
+      `a_block_code_gives_plays_as_one_the_view_names` (all
+      thirteen, four slots each, twelve frames: every item's motion,
+      every draw and every strip are those of a page built with the
+      block; red with the calculations not moved and with the curve
+      not copied), `code_gives_a_page_any_of_gogos_own` and
+      `code_picks_a_block_of_the_program_in_place_of_gogos` (red
+      with a copy at every pick). Not seen in a window by a person.
 
 - <span style='color:red'>PENDING - 0.7.4 on crates.io first</span> **PT66: an effect for a new app that names none.**
   - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.

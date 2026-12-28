@@ -159,7 +159,7 @@ words! {
     "slot" => "Where the boxes go that a page puts into the widget.",
     "seat" => "A place that another box can move to.",
     "empty" => "Shows while there are no rows.",
-    "uses" => "Takes the theme, styles, widgets and anims of another file, or gogo's own page transitions.",
+    "uses" => "Takes the theme, styles, widgets and anims of another file.",
     "theme" => "Names for colors and sizes, and how each kind looks.",
     "style" => "A look with a name, for any line to take.",
     "widget" => "A part to use again, with parameters of its own.",

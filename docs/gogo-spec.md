@@ -153,8 +153,6 @@ painting) is in REFERENCE.md, "Host API".
   }
   ```
 - `uses "relative/path.gogo"` imports another file's theme values, styles, and widgets.
-  With no quotes the line names a part of gogo itself:
-  `uses gogo.page_transitions` (see `page_transition`).
 - Comments: `//` to end of line. No block comments in v1.
 - Whitespace between tokens: space, tab, CR — and NBSP (U+00A0), so text
   pasted from rendered docs tokenizes identically (D86).
@@ -563,10 +561,6 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   wiring, no placement props — G3006). Nearest scope wins (an instance line
   beats the entry); the entry's style seats base-most.
 - **`uses "path.gogo"`** — import (relative to the current file).
-- **`uses gogo.page_transitions`** — no quotes: a part of gogo itself.
-  The page is built with all of gogo's own `page_transition` blocks,
-  for code that picks one while the program runs. It is the only part
-  there is; another word with no quotes is refused (G0023).
 - **`on:<event>=HandlerName`** — wiring property. The events are a closed
   set of bare stems (D181): `activate`, `double_click`, `press`, `release`, `autorepeat`, `change`,
   `edit`, `show`, `hide`, `pointer`, `hover`, `wheel`, `zoom`,
@@ -1919,14 +1913,16 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     `crates/gogo-ui/src/own_page_transitions/`). A root that names one
     needs no block and no `uses`: the compiler reads that one block,
     and no other. A block of the same name in the program's files is
-    used in its place. Code picks no other of gogo's own on such a
-    page (`set_page_transition`): the page was built with one.
-  - `uses gogo.page_transitions`, in the page's file or one it uses,
-    builds the page with all thirteen, less those the program has a
-    block of the same name for. Code then picks one by
-    `OwnPageTransition` (`set_page_transition(&page,
-    OwnPageTransition::Tiles)`). Until it does, the page plays what its
-    root names.
+    used in its place.
+  - Code gives any page any of gogo's own while the program runs:
+    `set_page_transition(&mut page, OwnPageTransition::Tiles)`. No
+    file writes a line for it. The block is compiled by itself the
+    first time code asks for it, once for the program, and the page
+    takes a copy (`Page::take_page_transitions`): a page holds the
+    block its root names and those code gave it. A block of the
+    program's files with that name, which the page sees, is picked in
+    gogo's place. Until code picks, the page plays what its root
+    names.
   - The build writes `enum PageTransition` once for each file that
     writes blocks: in the page's module for a page's own blocks, and in
     a module named as the file for a file that pages use

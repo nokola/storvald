@@ -5169,6 +5169,88 @@ impl Page {
         StrId::from_index(self.strings.len() - 1)
     }
 
+    /// Copies every `page_transition` block of `from` into this page,
+    /// with the anims its slots play. Returns the first block's name as
+    /// this page knows it; `None` when `from` has no block.
+    ///
+    /// Needed so code gives a page one of gogo's own blocks that the
+    /// page was not built with (`Runtime::set_page_transition`): the
+    /// block is compiled once for the program, by itself, and each page
+    /// that asks takes a copy of it. No page's file writes a line for
+    /// it, and a page that never asks holds none.
+    ///
+    /// `from` is a page of blocks alone: every anim it has is a block's.
+    /// A block names no box of a page: its steps are on the root, which
+    /// is box 0 of every page.
+    ///
+    /// WARNING: call it once for a block. It does not look whether this
+    /// page has a block of that name already.
+    pub fn take_page_transitions(&mut self, from: &Page) -> Option<StrId> {
+        let first_calc_step: usize = self.calc_steps.len();
+        let calc_here = |calc: Calc| -> Calc {
+            if calc.count == 0 {
+                return Calc::NONE;
+            }
+            // More steps than a `Calc` can point at: the number is read as written.
+            u16::try_from(first_calc_step + usize::from(calc.first)).map_or(Calc::NONE, |first| Calc { first, count: calc.count })
+        };
+        self.calc_steps.extend_from_slice(&from.calc_steps);
+        for track in &from.anims {
+            debug_assert!(track.node.index() == 0, "a step of a `page_transition` is on the page's root");
+            let taken: AnimTrack = AnimTrack {
+                anim: self.str_taken(from, track.anim),
+                channel: self.str_taken(from, track.channel),
+                easing: self.str_taken(from, track.easing),
+                from: track.from.map(|value| self.value_taken(from, value)),
+                to: self.value_taken(from, track.to),
+                from_calc: calc_here(track.from_calc),
+                to_calc: calc_here(track.to_calc),
+                start_calc: calc_here(track.start_calc),
+                ..*track
+            };
+            self.anims.push(taken);
+        }
+        for head in &from.anim_heads {
+            let taken: AnimHead = AnimHead { anim: self.str_taken(from, head.anim), ..*head };
+            self.anim_heads.push(taken);
+        }
+        let mut first: Option<StrId> = None;
+        for block in &from.page_transitions {
+            let mut taken: PageTransition = PageTransition { name: self.str_taken(from, block.name), ..*block };
+            for plan in &mut taken.slots {
+                plan.page_anim = self.str_taken(from, plan.page_anim);
+                plan.item_anim = self.str_taken(from, plan.item_anim);
+                if let Some(fly) = &mut plan.fly {
+                    fly.anim = self.str_taken(from, fly.anim);
+                    fly.easing = self.str_taken(from, fly.easing);
+                }
+            }
+            first.get_or_insert(taken.name);
+            self.page_transitions.push(taken);
+        }
+        first
+    }
+
+    /// The text `id` of `from`, as this page names it.
+    fn str_taken(&mut self, from: &Page, id: StrId) -> StrId {
+        if id == NO_STR { NO_STR } else { self.intern(from.str(id)) }
+    }
+
+    /// `value` of `from`, with the texts it names as this page names
+    /// them. A step of a `page_transition` writes a number or a word.
+    fn value_taken(&mut self, from: &Page, value: Value) -> Value {
+        match value {
+            Value::VIdent(word) => Value::VIdent(self.str_taken(from, word)),
+            Value::VRef { name, opacity } => Value::VRef { name: self.str_taken(from, name), opacity },
+            Value::VText { text, key } => Value::VText { text: self.str_taken(from, text), key },
+            Value::VCall { .. } | Value::VList(..) | Value::VItem(_) | Value::VRich(_) => {
+                debug_assert!(false, "a step of a `page_transition` writes no {value:?}");
+                value
+            }
+            other => other,
+        }
+    }
+
     pub fn find(&self, name: &str) -> Option<NodeId> {
         self.nodes.iter().position(|n| n.name != NO_STR && self.str(n.name) == name).map(NodeId::from_index)
     }

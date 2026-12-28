@@ -1081,19 +1081,6 @@ G0030). A file is brought in once, so a cycle of `uses` lines is no error. A
 `theme { font = ... }` in a shared include therefore sets the default font of
 **every view that uses it** — the usual place for an app-wide typeface.
 
-With no quotes the line names a part of gogo itself. There is one:
-
-```gogo partial
-uses gogo.page_transitions
-```
-
-The page is built with all thirteen of gogo's own `page_transition` blocks,
-so code picks one while the program runs
-(`set_page_transition(OwnPageTransition::Tiles)`). A page without the line
-is built with the one its `View` names. Another word with no quotes is
-refused (G0023): a file's path is in quotes. gogo's own widgets need no
-line.
-
 ### Atlases — one picture, cut into slices
 
 An **atlas** is one picture file holding many small pictures: a sheet of
@@ -6571,7 +6558,7 @@ glide freezes mid-flight until the next input.
 | `rt.save_layout(&page)` / `restore_layout(&page, &saved)` / `reset_layout(&page)` | What the person changed of the page's layout, as one value (`SavedLayout`): the size of each pane they dragged with a `Splitter`, by the pane's name, and the places, sizes and picked panes of each `Dock` they changed, by the Dock's. `restore_layout` before the first frame opens the page as it was left, with one layout; what the value does not name goes back to the file's size, and so does all of it with `reset_layout`. A pane the file has no more, or whose number the file made a `fill`, is left out. With the feature `serde` (TurboDot turns it on) it is written as plain words: `{"files":{"width":312.0}}`. |
 | `rt.row_at_top(&page, list, rects)` / `set_row_at_top(&page, list, &at)` | Where a List or a Tree is scrolled to, as its first row in view (`RowAtTop`: the row's key, and how much of it is over the top edge). It shows the same rows after items above came, went or grew, and at a program's next start. On TurboDot: `host.ui.row_at_top(NAMES.files)`. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
-| `rt.play_page_slot(&page, slot, pressed_at)`, `rt.is_page_slot_playing`, `rt.end_page_slots_now(&mut page)`, `rt.rest_page_slots()` | One slot of the page's `page_transition` (`PageSlot::ForwardEnter`, `ForwardExit`, `BackExit`, `BackEnter`): played, asked about and taken to its end by a host that opens and closes pages. `pressed_at` is where the person pressed, for `order=from_tap`. `rt.must_page_slot_complete_first` says whether the other page waits for an exit slot. `rt.set_page_transition(&page, turns::PageTransition::Feather)` picks another block the page sees: the build writes the enum once for a file of blocks, in a module named as the file, and a page's own blocks are in the page's module. One of gogo's own is `OwnPageTransition::Feather`, on a page whose file writes `uses gogo.page_transitions`. `rt.set_page_transition_tuning(PageTransitionTuning { stagger_scale, field_of_view_deg })` is for a tool's sliders, on top of every block's numbers. |
+| `rt.play_page_slot(&page, slot, pressed_at)`, `rt.is_page_slot_playing`, `rt.end_page_slots_now(&mut page)`, `rt.rest_page_slots()` | One slot of the page's `page_transition` (`PageSlot::ForwardEnter`, `ForwardExit`, `BackExit`, `BackEnter`): played, asked about and taken to its end by a host that opens and closes pages. `pressed_at` is where the person pressed, for `order=from_tap`. `rt.must_page_slot_complete_first` says whether the other page waits for an exit slot. `rt.set_page_transition(&mut page, turns::PageTransition::Feather)` picks another block the page sees: the build writes the enum once for a file of blocks, in a module named as the file, and a page's own blocks are in the page's module. One of gogo's own is `OwnPageTransition::Feather`, on any page: the page takes a copy of the block the first time. `rt.set_page_transition_tuning(PageTransitionTuning { stagger_scale, field_of_view_deg })` is for a tool's sliders, on top of every block's numbers. |
 | `rt.is_on_show_playing(&page, node)`, `rt.is_on_hide_playing(&page, node)` | Whether the anim of the node's own `on:show=play(…)` or `on:hide=play(…)` plays now. A node that is hidden stays drawn while its `on:hide` plays. |
 | `gogo_ui::drawn_shift(&page, frame, node)` | How far anims moved a node together with the nodes it sits under, and how see-through they are together. For what a host draws in a node's rectangle: a picture, another page. |
 | `rt.is_root_posed_by_host = true`, `rt.root_pose()` | The host draws the root's `translate.x`, `translate.y` and `opacity` anim lanes itself: it reads them here and moves the page's finished picture. The page is then not laid out or drawn again while only they move (a page that slides in). While an anim has such a lane the look has it at rest, so the anim's value replaces what was written on the root, as on any node. A touch meanwhile lands where the page is laid out. |

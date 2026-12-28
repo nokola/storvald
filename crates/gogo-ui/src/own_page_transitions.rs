@@ -12,19 +12,18 @@
 //! names and no other. A block of the same name in the program's own files
 //! is used in its place.
 //!
-//! Code that picks one while the program runs (`Runtime::set_page_transition`
-//! with an `OwnPageTransition`) needs all of them in the page: the page's
-//! file, or one it uses, writes `uses gogo.page_transitions`
-//! (`USES_PAGE_TRANSITIONS`).
+//! Code picks any of them while the program runs
+//! (`Runtime::set_page_transition` with an `OwnPageTransition`), on any
+//! page, and the page's file writes nothing for it. The block is compiled
+//! by itself the first time code asks for it, once for the thread a
+//! program's pages are on (`OwnPageTransitionFile::with_compiled`), and
+//! each page that asks takes a copy (`Page::take_page_transitions`). A
+//! page that never asks holds none but the one its View names.
 
+use std::cell::OnceCell;
+
+use crate::page::Page;
 use crate::runtime::PageTransitionName;
-
-/// What a `uses` line writes, with no quotes, for all of gogo's own page
-/// transitions: `uses gogo.page_transitions`.
-pub const USES_PAGE_TRANSITIONS: &str = "gogo.page_transitions";
-
-/// What every part of gogo that a `uses` line names starts with.
-pub const USES_OWN_PREFIX: &str = "gogo.";
 
 /// The file of one of gogo's own page transitions.
 #[derive(Clone, Copy, Debug)]
@@ -64,12 +63,8 @@ impl OwnPageTransitionFile {
 macro_rules! own_page_transitions {
     ($($variant:ident $name:literal),+ $(,)?) => {
         /// One of gogo's own page transitions, for code:
-        /// `Runtime::set_page_transition(&page, OwnPageTransition::Tiles)`.
-        ///
-        /// WARNING: a page that code gives one to is built with all of
-        /// them only when its file, or one it uses, writes
-        /// `uses gogo.page_transitions`. Without the line a debug build
-        /// stops, and a release build keeps the block the page had.
+        /// `Runtime::set_page_transition(&mut page, OwnPageTransition::Tiles)`,
+        /// on any page.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum OwnPageTransition {
             $($variant),+
@@ -122,6 +117,32 @@ impl OwnPageTransition {
     /// Its file: what the compiler reads for it.
     pub fn file(self) -> &'static OwnPageTransitionFile {
         &OWN_PAGE_TRANSITIONS[self as usize]
+    }
+}
+
+thread_local! {
+    /// Each block compiled by itself, by its place in
+    /// `OWN_PAGE_TRANSITIONS`: empty until code first asks for it. One
+    /// set a thread, because a `Page` is not shared between threads.
+    static COMPILED: [OnceCell<Page>; OwnPageTransition::ALL.len()] = const { [const { OnceCell::new() }; OwnPageTransition::ALL.len()] };
+}
+
+impl OwnPageTransitionFile {
+    /// Hands `read` the block as a page of its own that holds nothing
+    /// else: what a page copies from when code gives it this block
+    /// (`Page::take_page_transitions`).
+    ///
+    /// Needed so the text is compiled once, the first time code asks,
+    /// and not into every page at build: a page with all thirteen is
+    /// 72 KB more of built source than a page with none.
+    pub fn with_compiled<R>(&self, read: impl FnOnce(&Page) -> R) -> R {
+        COMPILED.with(|compiled| {
+            read(compiled[self.transition as usize].get_or_init(|| {
+                let compiled = crate::compile(&format!("{}\nView own {{ }}\n", self.text), &|_| None);
+                debug_assert!(compiled.diags.is_empty(), "{}: {:?}", self.file, compiled.diags);
+                compiled.page
+            }))
+        })
     }
 }
 

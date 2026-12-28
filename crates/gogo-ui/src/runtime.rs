@@ -446,7 +446,7 @@ fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: crate
 /// block, one variant per block. `Runtime::set_page_transition` takes
 /// one, so a misspelled name does not build, and the same value names
 /// the block on every page whose file uses that file. One of gogo's own
-/// is an `OwnPageTransition`.
+/// is an `OwnPageTransition`, which names it on every page.
 pub trait PageTransitionName: Copy {
     /// The block's name, as its file writes it.
     fn name(self) -> &'static str;
@@ -3371,16 +3371,27 @@ impl Runtime {
     /// Needed by code that knows more than the file: a page that opens
     /// one way from a list and another way from a notification.
     ///
-    /// WARNING: a debug build stops when page's file does not see the
-    /// block (it has no `uses` line for the file that writes it); a
-    /// release build keeps the block page had. Of gogo's own
-    /// (`OwnPageTransition`) a page sees the one its View names, and all
-    /// of them when its file writes `uses gogo.page_transitions`.
-    pub fn set_page_transition<T: PageTransitionName>(&mut self, page: &Page, transition: T) {
-        let name: &str = transition.name();
-        match page.page_transitions.iter().find(|block| page.str(block.name) == name) {
-            Some(block) => self.page_transition_picked = block.name,
-            None if crate::own_page_transitions::own_page_transition(name).is_some() => debug_assert!(false, "page `{}` does not see `page_transition {name}`: of gogo's own a page is built with the one its View names, so write `uses gogo.page_transitions` in the page's file, which builds it with all of them", page.nodes.first().map_or("", |root| page.str(root.name))),
+    /// One of gogo's own (`OwnPageTransition`) works on any page: page
+    /// takes a copy of the block the first time code gives it that one
+    /// (`Page::take_page_transitions`), which is why page is `&mut`. A
+    /// block of page's own files with the same name is picked in its
+    /// place.
+    ///
+    /// WARNING: a debug build stops when the name is none of gogo's own
+    /// and page's file does not see the block (it has no `uses` line for
+    /// the file that writes it); a release build keeps the block page
+    /// had.
+    pub fn set_page_transition<T: PageTransitionName>(&mut self, page: &mut Page, transition: T) {
+        self.set_page_transition_named(page, transition.name());
+    }
+
+    /// `set_page_transition` for a block's name: one body for every type
+    /// that names a block.
+    fn set_page_transition_named(&mut self, page: &mut Page, name: &str) {
+        let seen: Option<StrId> = page.page_transitions.iter().find(|block| page.str(block.name) == name).map(|block| block.name);
+        let picked: Option<StrId> = seen.or_else(|| crate::own_page_transitions::own_page_transition(name)?.with_compiled(|block| page.take_page_transitions(block)));
+        match picked {
+            Some(block) => self.page_transition_picked = block,
             None => debug_assert!(false, "page `{}` does not see `page_transition {name}`: its file needs a `uses` line for the file that writes the block", page.nodes.first().map_or("", |root| page.str(root.name))),
         }
     }

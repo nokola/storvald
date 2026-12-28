@@ -327,29 +327,6 @@ fn a_value(row: &Completion) -> &'static str {
 /// In the quotes of a file's name are the files of its sort. A pick writes the
 /// name whole, and the caret comes after its second `"`.
 ///
-/// After `uses`, with no `"` typed, gogo's own part is offered and then
-/// the program's files, and a pick of a file writes its quotes.
-///
-/// Red when `uses gogo.` offers nothing, when a file is written with no
-/// quotes, or when a second word of the line is offered anything.
-#[test]
-fn what_a_uses_line_names() {
-    assert_eq!(words(&offered_in("uses |\n").0), ["gogo.page_transitions", "look.gogo", "side.gogo"]);
-    assert_eq!(offered_in("uses |\n").0.map(|list| list.opens_at), Some(0), "at once");
-    for typed in ["gogo.", "gogo.pa", "page", "tra"] {
-        assert_eq!(words(&offered_in(&format!("uses {typed}|\n")).0), ["gogo.page_transitions"], "`{typed}`");
-    }
-    assert_eq!(words(&offered_in("uses gogo|\n").0), ["gogo.page_transitions", "look.gogo", "side.gogo"], "what begins with the letters, then the files that end with them");
-    let (list, text) = offered_in("uses gogo.|\n");
-    let list: Completions = list.expect("gogo's own part");
-    assert_eq!(with_picked(&text, &list, &list.rows[0]), "uses gogo.page_transitions\n");
-    assert!(list.rows[0].note == "gogo's own" && list.rows[0].explained.contains("feather"), "{:?}", list.rows[0]);
-    let (list, text) = offered_in("uses lo|\n");
-    let list: Completions = list.expect("a file");
-    assert_eq!(with_picked(&text, &list, &list.rows[0]), "uses \"look.gogo\"\n");
-    assert!(offered_in("uses gogo.page_transitions |\n").0.is_none(), "a line names one thing");
-}
-
 /// Red when a picture's line offers a font, when a pick leaves `res://` twice,
 /// or when an Image's words are taken for a file's.
 #[test]

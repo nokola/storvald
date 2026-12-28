@@ -28,5 +28,5 @@ View page page_transition=slide {
 - `each page_strip columns=8 { }` in the place of `each page_item` cuts a picture of the page into eight strips side by side and moves each; `rows=6` cuts it into six, one under another.
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
 - gogo has thirteen of its own, which a `View` names with no block and no `uses`: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. A block of yours with the same name is used in its place.
-- Code that picks among gogo's own while the program runs: write `uses gogo.page_transitions` in the page's file.
+- Code gives a page any of gogo's own while the program runs: `host.ui.set_page_transition(OwnPageTransition::Tiles)`.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.

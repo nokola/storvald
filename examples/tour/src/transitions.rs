@@ -119,8 +119,8 @@ impl Lab {
 /// The one of gogo's own page transitions that is an effect of the bar's
 /// list.
 ///
-/// Every page of the stage is built with all thirteen: each uses
-/// `ui/lab_look.gogo`, which writes `uses gogo.page_transitions`.
+/// A page of the stage is built with the one its View names, and takes
+/// each of the others the first time `play_picked` gives it that one.
 fn block_of(effect: Effect) -> OwnPageTransition {
     match effect {
         Effect::Turnstile => OwnPageTransition::Turnstile,

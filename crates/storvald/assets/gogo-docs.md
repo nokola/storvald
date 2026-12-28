@@ -2410,7 +2410,7 @@ View page page_transition=slide {
 - `each page_strip columns=8 { }` in the place of `each page_item` cuts a picture of the page into eight strips side by side and moves each; `rows=6` cuts it into six, one under another.
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
 - gogo has thirteen of its own, which a `View` names with no block and no `uses`: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. A block of yours with the same name is used in its place.
-- Code that picks among gogo's own while the program runs: write `uses gogo.page_transitions` in the page's file.
+- Code gives a page any of gogo's own while the program runs: `host.ui.set_page_transition(OwnPageTransition::Tiles)`.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.
 
 <!-- line play, state play -->
@@ -2912,14 +2912,6 @@ uses "widgets.gogo"
 ```
 
 A style or a widget written again later takes the place of the first one. A `$value`, an anim or an arrangement can be written once only.
-
-With no quotes the line names a part of gogo itself. There is one:
-
-```gogo partial
-uses gogo.page_transitions
-```
-
-The page is built with all thirteen of gogo's own page transitions, for code that picks one while the program runs. A page whose `View` names one needs no line.
 
 <!-- line when, state when -->
 What is different while something is so. It ends by itself.
@@ -5849,10 +5841,7 @@ Styles usually live in a shared file, pulled in with `uses`:
 uses "styles/theme.gogo"
 ```
 
-The path starts at the folder of the file that writes the line. With no
-quotes a `uses` line names a part of gogo itself:
-`uses gogo.page_transitions` ("How do I let a person pick how pages
-turn?").
+The path starts at the folder of the file that writes the line.
 
 (If you guess `style=ToolButton` instead, the compiler refuses it: `style=`
 is not a property (G2001). The spelling is `.ToolButton`.)
@@ -7286,8 +7275,7 @@ View peoplePage page_transition=feather, background=#17181C {
   variant names the block on every page that uses the file. The blocks
   a page's own file writes are in the page's module
   (`people_page::PageTransition`).
-- Code picks among gogo's own with one more line in the page's file:
-  the next recipe.
+- Code picks among gogo's own on any page: the next recipe.
 - A tool with sliders turns two numbers of every block at once, on top
   of what the files write:
   `host.nav.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 2.0, field_of_view_deg: Some(90.0) })`.
@@ -7312,23 +7300,9 @@ View peoplePage page_transition=feather, background=#17181C {
   edge compiles a shader: that frame takes longer.
 
 <!-- question How do I let a person pick how pages turn? -->
-A page is built with the one of gogo's own page transitions that its
-`View` names. For code that picks another while the program runs:
-
-1. Write `uses gogo.page_transitions` in the page's file, or in a file
-   the page uses. The page is then built with all thirteen.
-2. In code, give the page one by `OwnPageTransition`.
-
-```gogo
-uses gogo.page_transitions
-
-View peoplePage page_transition=feather, background=#17181C {
-    Column spacing=8 {
-        Label title page_item=true, text="People"
-        Label first page_item=true, text="Ada"
-    }
-}
-```
+Give the page one of gogo's own page transitions from code, by
+`OwnPageTransition`. It works on any page: the page's file writes
+nothing for it.
 
 The tour's "Transitions" page picks by the list in its bar
 (`examples/tour/src/transitions.rs`):
@@ -7349,18 +7323,10 @@ fn play_picked(host: &mut Host<AppState>) {
   comes in, and on the page that opens another before `host.nav.go(…)`
   for how that page goes.
 - Until code picks, the page plays what its `View` names.
-- Write the line only where code picks: a page with it carries all
-  thirteen blocks, a page without it carries one.
-- Without the line, a debug build stops at `set_page_transition` and
-  names the page. A release build keeps the block the page had.
-- A block of yours with the name of one of gogo's own is used in its
-  place, with the line too.
-- A `uses` line with no quotes names a part of gogo itself:
-  `gogo.page_transitions` is the only one. A file of yours is in
-  quotes, `uses "look.gogo"`. gogo's own widgets (`ProgressBar`,
-  `OnOffSwitch`, `FindBar`) need no line.
-- In Storvald's editor, the list after `uses` offers
-  `gogo.page_transitions`, then your files.
+- A block of yours with the name of one of gogo's own, in a file the
+  page uses, is picked in its place.
+- The first pick of a block compiles it, once for the program. A page
+  holds only the blocks it was given.
 
 <!-- question How do I make the pressed item fly to the next page? -->
 A row's photo grows into the photo of the page it opens; a name in a

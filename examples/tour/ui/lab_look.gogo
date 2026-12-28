@@ -3,16 +3,13 @@
 // list, and the lab's own slider and switch.
 //
 // The lab's code picks among gogo's own page transitions while it runs
-// (`OwnPageTransition` in `src/transitions.rs`), and code can give a page
-// only a block the page was built with. `uses gogo.page_transitions`
-// builds every page that uses this file with all thirteen. A page that
-// only names one on its View, as `shop_page.gogo` does, needs no line.
+// (`OwnPageTransition` in `src/transitions.rs`): no file writes a line
+// for that.
 //
 // To change one for the lab, write a `page_transition` block of the same
 // name here: yours is used in place of gogo's. gogo's own are in
 // `crates/gogo-ui/src/own_page_transitions/`.
 uses "look.gogo"
-uses gogo.page_transitions
 
 $accent = #1BA1E2
 // Behind a page of the stage, and behind the lab's bar beside it.

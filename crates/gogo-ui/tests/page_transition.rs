@@ -671,7 +671,7 @@ fn at_speed_plays_the_slots_slower_and_other_anims_as_written() {
 fn code_picks_the_block_a_page_plays() {
     let mut fx = Fx::new(&format!("{SLIDE}{ITEMS}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
     assert_eq!(fx.page.str(fx.rt.page_transition(&fx.page).expect("the root names one").name), "slide");
-    fx.rt.set_page_transition(&fx.page, "items");
+    fx.rt.set_page_transition(&mut fx.page, "items");
     assert_eq!(fx.page.str(fx.rt.page_transition(&fx.page).expect("code picked one").name), "items");
 }
 
@@ -682,7 +682,7 @@ fn code_picks_the_block_a_page_plays() {
 #[should_panic(expected = "page `v` does not see `page_transition wipe`: its file needs a `uses` line for the file that writes the block")]
 fn a_block_the_page_does_not_see_stops_a_debug_build() {
     let mut fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
-    fx.rt.set_page_transition(&fx.page, "wipe");
+    fx.rt.set_page_transition(&mut fx.page, "wipe");
 }
 
 /// The build writes the blocks of a file many pages use once, as the

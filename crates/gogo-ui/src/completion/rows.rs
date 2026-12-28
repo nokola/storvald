@@ -8,7 +8,7 @@ use super::place::{Place, Spot, Word, value_of};
 use super::{Completion, CompletionSort, RES};
 use crate::anim::EASING_PARAM_KEYS;
 use crate::compile::RAW_POINTER_EVENTS;
-use crate::own_page_transitions::{OWN_PAGE_TRANSITIONS, USES_PAGE_TRANSITIONS};
+use crate::own_page_transitions::OWN_PAGE_TRANSITIONS;
 use crate::own_widgets::OWN_WIDGETS;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, GRID_CELL, ItemOrder, KIND_WORDS, Kind, PropKey, SCREEN_CLASSES, SCREEN_ORIENTATIONS, TILES_CELL, TextPart, WORDS, kind_words, legal};
 use crate::popup::{PopupAlign, PopupSide};
@@ -215,19 +215,6 @@ pub(super) fn files(files: Vec<String>) -> Vec<Completion> {
     files.into_iter().map(row).collect()
 }
 
-/// The rows of `files` for a place with no `"` typed: a pick writes both.
-pub(super) fn files_in_quotes(files: Vec<String>) -> Vec<Completion> {
-    let row = |file: String| Completion { text: format!("\"{file}\""), word: file, note: String::new(), explained: Cow::Borrowed(""), sort: CompletionSort::File, leads_on: false };
-    files.into_iter().map(row).collect()
-}
-
-/// The parts of gogo itself that a `uses` line names, with no quotes.
-pub(super) fn own_parts() -> Vec<Completion> {
-    let names: String = OWN_PAGE_TRANSITIONS.iter().map(|own| own.name).collect::<Vec<&str>>().join(", ");
-    let explained: String = format!("Builds the page with all of gogo's own page transitions, for code that picks one while the program runs: {names}.");
-    vec![Completion { word: USES_PAGE_TRANSITIONS.to_string(), text: USES_PAGE_TRANSITIONS.to_string(), note: "gogo's own".to_string(), explained: Cow::Owned(explained), sort: CompletionSort::Name, leads_on: false }]
-}
-
 /// The rows of one list as they are put together, no word twice.
 pub(super) struct Rows<'a> {
     names: &'a WrittenNames,
@@ -251,7 +238,7 @@ impl<'a> Rows<'a> {
             Place::Style => rows.styles(),
             Place::Condition => rows.conditions(),
             // The program's, not the file's (`files`).
-            Place::File { .. } | Place::Used => {}
+            Place::File { .. } => {}
         }
         rows.list
     }
