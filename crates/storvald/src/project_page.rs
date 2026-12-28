@@ -61,7 +61,7 @@ use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, f
 use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
 use crate::run_command;
-use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
+use crate::project_setup::{keep_memory_inside, says_where_memory_is};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
 use crate::settings::UpdatesFrom;
@@ -923,17 +923,19 @@ impl ProjectPage {
         }
     }
 
-    /// Sets the project up for Claude Code, once ever: Git leaves out the
-    /// settings of this PC. Then asks, until it is answered, whether Claude's
-    /// memory of it is kept inside; in a new project (`is_new`) it is, with no
-    /// question.
+    /// Sets the project up for Claude Code: asks, until it is answered,
+    /// whether Claude's memory of it is kept inside; in a new project
+    /// (`is_new`) it is, with no question.
+    ///
+    /// Gotcha: no file of the project changes until the memory is kept
+    /// inside, `.gitignore` included: its line for Claude Code's settings of
+    /// this PC comes with the memory (`keep_memory_inside`). Needed so opening
+    /// a project shows no change in `git status` that nobody asked for
+    /// (docs/todo-claude.md/CL33).
     fn set_up_for_claude(&mut self, host: &mut Host<AppState>, is_new: bool) {
         let is_first: bool = !host.app.settings.projects_set_up.contains(&self.folder);
-        if is_first {
-            let done: Result<(), String> = leave_out_local_settings(&self.folder).and_then(|()| host.app.note_set_up(&self.folder, false));
-            if let Err(why) = done {
-                self.say(host, &why);
-            }
+        if is_first && let Err(why) = host.app.note_set_up(&self.folder, false) {
+            self.say(host, &why);
         }
         if says_where_memory_is(&self.folder) || host.app.settings.memory_stays_outside.contains(&self.folder) {
             return;

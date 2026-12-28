@@ -63,7 +63,7 @@ fn leave_out(project: &Path, line: &str, comment: &str) -> Result<(), String> {
 ///
 /// Needed in the project's own `.gitignore`: without it another clone
 /// commits a path of one PC.
-pub fn leave_out_local_settings(project: &Path) -> Result<(), String> {
+fn leave_out_local_settings(project: &Path) -> Result<(), String> {
     leave_out(project, LOCAL_SETTINGS, "Claude Code's settings for this PC only.")
 }
 

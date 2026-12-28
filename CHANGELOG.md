@@ -206,6 +206,10 @@ What changed in Storvald for the people who use it, newest first.
   first page starts wakes the window with it. Also `following_page_files_with_waker` and
   `following_page_files_in_with_waker`. Breaking: `Waker::default()` is removed, as a waker made
   apart from its program wakes no window. A test writes `Waker::new(|| {})`.
+- **Opening a project no longer changes its `.gitignore`.** Storvald adds the line for
+  `.claude/settings.local.json` when you answer "Yes" to "Keep Claude's memory for this project
+  inside the project?", and at once in a project it makes. Before, `git status` showed the change
+  before you had answered.
 
 ## 0.7.3
 

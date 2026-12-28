@@ -238,9 +238,10 @@ fn folders_alone_in_each_other_open_together() {
     assert_eq!(of_rules(&program), ["group/project", "group/project/memory", "group/project/memory/ai/public"]);
 }
 
-/// A project opened the first time gets its `.gitignore` line, and is asked
-/// once where Claude's memory goes; the answer holds at the next start. One
-/// with nothing in it yet keeps the memory inside with no question.
+/// A project opened the first time is asked once where Claude's memory goes,
+/// and no file of it changes before the answer; the answer holds at the next
+/// start. One with nothing in it yet keeps the memory inside with no
+/// question.
 #[test]
 fn a_project_is_set_up_for_claude_code_once() {
     let settings = |place: &Place| std::fs::read_to_string(place.folder.join(".claude/settings.local.json")).unwrap_or_default();
@@ -248,12 +249,13 @@ fn a_project_is_set_up_for_claude_code_once() {
 
     let place: Place = Place::new("asked_yes", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    assert!(ignored(&place).contains(".claude/settings.local.json"));
+    assert_eq!(ignored(&place), "", "no file changes before the answer");
     assert!(is_shown(&program, PROJECT.memory_question));
     let at: PointEpx = rect(&program, PROJECT.memory_yes).center();
     tap_at(&mut program, at);
     assert!(!is_shown(&program, PROJECT.memory_question));
-    assert!(settings(&place).contains("autoMemoryDirectory") && ignored(&place).contains(".claude/memory/ai/private/"));
+    assert!(settings(&place).contains("autoMemoryDirectory"));
+    assert!(ignored(&place).contains(".claude/settings.local.json") && ignored(&place).contains(".claude/memory/ai/private/"));
     program.quitting();
     std::fs::write(place.folder.join(".gitignore"), "").expect("the person took the lines out");
     let program: Program<AppState> = place.start_and_look();
@@ -272,11 +274,12 @@ fn a_project_is_set_up_for_claude_code_once() {
     }
     assert!(!is_shown(&program, PROJECT.memory_question), "answered");
     assert_eq!(settings(&place), "");
+    assert_eq!(ignored(&place), "", "no: no file changes");
 
     let place: Place = Place::new("new", &[]);
     let program: Program<AppState> = place.start_and_look();
     assert!(!is_shown(&program, PROJECT.memory_question));
-    assert!(settings(&place).contains("autoMemoryDirectory"));
+    assert!(settings(&place).contains("autoMemoryDirectory") && ignored(&place).contains(".claude/settings.local.json"));
 }
 
 /// With no `claude` on the PC nothing is written into the project, and "+

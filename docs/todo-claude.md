@@ -1064,6 +1064,15 @@ user's PC:
   - DECIDED 2026-12-18 (the user): the question stands under the
     project's name in the side pane until it is answered, with two
     buttons: "Yes (recommended)" and "No".
+  - CHANGED 2026-12-28 (the user, "yes" to Claude's proposal): the
+    `.gitignore` line for `.claude/settings.local.json` comes with the
+    memory: on "Yes", and at once in a project Storvald makes. Opening a
+    project changes none of its files. The user had asked: "claude adds
+    .claude/settings.local.json to gitignore even before selecting "keep
+    claude memory..." - is this expected?": the line showed in
+    `git status` before they answered. After "No", only a Git ignore list
+    of the person's own covers the file (on this PC,
+    `~/.config/git/ignore`).
 
 - <span style='color:lightgreen'>DONE</span> **CL34: A warning when a project has private memory or rules.**
   The user, 2026-12-18: "Display warning when repo has private memory or
