@@ -92,7 +92,11 @@ macro_rules! own_page_transitions {
         /// All of them, in the order a list shows them: the whole page
         /// first, then the ones that move a page's items, then the ones
         /// that cut the page into strips.
-        pub const OWN_PAGE_TRANSITIONS: &[OwnPageTransitionFile] = &[
+        ///
+        /// A `static`, so that a program has their text once: a `const`
+        /// is written again in each part of the program that names it,
+        /// 20 KB a time.
+        pub static OWN_PAGE_TRANSITIONS: &[OwnPageTransitionFile] = &[
             $(OwnPageTransitionFile { transition: OwnPageTransition::$variant, name: $name, file: concat!("<gogo>/page_transitions/", $name, ".gogo"), text: include_str!(concat!("own_page_transitions/", $name, ".gogo")) }),+
         ];
     };
