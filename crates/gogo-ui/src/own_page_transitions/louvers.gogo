@@ -1,0 +1,33 @@
+// `blinds` in rows: six strips one under another tilt open from the
+// top down, like a shutter.
+// On Back the strips start at the bottom (`order=bottom_up`).
+page_transition louvers order=top_down, stagger_by=0.045 {
+    forward_enter {
+        each page_strip rows=6, offset=0.28 {
+            rotate.x from=-90, to=0, duration=0.28, easing=bezier(0.5, 1, 0.89, 1)
+            and brightness from=0.4, to=1, duration=0.28, easing=bezier(0.5, 1, 0.89, 1)
+            and opacity from=0, to=1, duration=0.01
+        }
+    }
+    forward_exit {
+        each page_strip rows=6 {
+            rotate.x to=90, duration=0.28, easing=bezier(0.11, 0, 0.5, 0)
+            and brightness to=0.4, duration=0.28, easing=bezier(0.11, 0, 0.5, 0)
+            and opacity to=0, duration=0.01, offset=0.27
+        }
+    }
+    back_exit {
+        each page_strip rows=6, order=bottom_up {
+            rotate.x to=-90, duration=0.28, easing=bezier(0.11, 0, 0.5, 0)
+            and brightness to=0.4, duration=0.28, easing=bezier(0.11, 0, 0.5, 0)
+            and opacity to=0, duration=0.01, offset=0.27
+        }
+    }
+    back_enter {
+        each page_strip rows=6, order=bottom_up, offset=0.28 {
+            rotate.x from=90, to=0, duration=0.28, easing=bezier(0.5, 1, 0.89, 1)
+            and brightness from=0.4, to=1, duration=0.28, easing=bezier(0.5, 1, 0.89, 1)
+            and opacity from=0, to=1, duration=0.01
+        }
+    }
+}

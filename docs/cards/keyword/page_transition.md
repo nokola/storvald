@@ -27,4 +27,5 @@ View page page_transition=slide {
 - A step names no node and moves the whole page. `each page_item { }` moves each box marked `page_item=true`.
 - `each page_strip columns=8 { }` in the place of `each page_item` cuts a picture of the page into eight strips side by side and moves each; `rows=6` cuts it into six, one under another.
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
+- gogo has thirteen of its own, which a `View` names with no block and no `uses`: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. A block of yours with the same name is used in its place.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.

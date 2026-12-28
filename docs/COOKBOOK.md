@@ -1850,20 +1850,31 @@ View listPage page_transition=rows, background=#17181C {
 
 ## How do I turn a page in and out, as on Windows Phone?
 
-Thirteen such transitions are written out in
-[`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
-`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`,
-`zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds` and `louvers`.
+gogo has thirteen of its own: `turnstile`, `feather`, `continuum`,
+`ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`,
+`revolve`, `blinds` and `louvers`.
 
-1. Copy the file into your project's `ui` folder.
-2. In a page's file write `uses "turnstile.gogo"`, and
-   `page_transition=feather` on its `View`.
-3. Mark each box that moves by itself with `page_item=true`.
-
-`feather`, as that file has it:
+1. Write `page_transition=feather` on a page's `View`. No block, no
+   `uses`.
+2. Mark each box that moves by itself with `page_item=true`.
 
 ```gogo
-page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
+View peoplePage page_transition=feather, background=#17181C {
+    Column spacing=8 {
+        Label title page_item=true, text="People"
+        Label first page_item=true, text="Ada"
+        Label second page_item=true, text="Grace"
+    }
+}
+```
+
+**To change one**, copy its block from
+[gogo's own files](https://github.com/nokola/storvald/tree/main/crates/gogo-ui/src/own_page_transitions) into a
+file of yours. A block of yours is used in place of gogo's of the same
+name. `feather`, as gogo has it:
+
+```gogo
+page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item {
             rotate.y from=-48, to=0, duration=0.5, easing=expo_out
@@ -1953,6 +1964,10 @@ View peoplePage page_transition=feather, background=#17181C {
 - For a strip of the page that comes to start as its twin of the page
   that goes ends, no exit waits, and the enter's line starts later by
   the exit's time: `each page_strip columns=8, offset=0.28 { … }`.
+- A page is built with the one of gogo's own that its `View` names, so
+  code picks among blocks of your files only: for a choice while the
+  program runs, copy the blocks you choose from into a file that the
+  page `uses`, as the tour's `ui/turnstile.gogo` does.
 - Code picks another block of the page:
   `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens

@@ -1,0 +1,19 @@
+// The whole page swings on its left edge, like a revolving door.
+page_transition turnstile pivot_page=0x0.5 {
+    forward_enter {
+        rotate.y from=-48, to=0, duration=0.56, easing=expo_out
+        and opacity from=0, to=1, duration=0.02
+    }
+    forward_exit wait_for_completion=true {
+        rotate.y to=82, duration=0.32, easing=expo_in
+        and opacity to=0, duration=0.024, offset=0.296
+    }
+    back_exit wait_for_completion=true {
+        rotate.y to=-48, duration=0.32, easing=expo_in
+        and opacity to=0, duration=0.024, offset=0.296
+    }
+    back_enter {
+        rotate.y from=82, to=0, duration=0.56, easing=expo_out
+        and opacity from=0, to=1, duration=0.02
+    }
+}

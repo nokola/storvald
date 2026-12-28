@@ -8,6 +8,7 @@ use super::place::{Place, Spot, Word, value_of};
 use super::{Completion, CompletionSort, RES};
 use crate::anim::EASING_PARAM_KEYS;
 use crate::compile::RAW_POINTER_EVENTS;
+use crate::own_page_transitions::OWN_PAGE_TRANSITIONS;
 use crate::own_widgets::OWN_WIDGETS;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, GRID_CELL, ItemOrder, KIND_WORDS, Kind, PropKey, SCREEN_CLASSES, SCREEN_ORIENTATIONS, TILES_CELL, TextPart, WORDS, kind_words, legal};
 use crate::popup::{PopupAlign, PopupSide};
@@ -316,6 +317,16 @@ impl<'a> Rows<'a> {
         }
     }
 
+    /// gogo's own page transitions (`own_page_transitions`), after the
+    /// file's: a page names one with no block and no `uses`. One whose
+    /// name a block of the file has is left out: the file's is used.
+    fn push_own_page_transitions(&mut self) {
+        let written: Vec<&str> = self.names(NameKind::PageTransition).iter().map(|name| name.name.as_str()).collect();
+        for own in OWN_PAGE_TRANSITIONS.iter().filter(|own| !written.contains(&own.name)) {
+            self.push_word(own.name, "gogo's own", own.says(), CompletionSort::Name);
+        }
+    }
+
     /// Every box of the file, with the `.` after which its property comes.
     fn push_boxes(&mut self) {
         for name in self.names(NameKind::Box) {
@@ -543,7 +554,10 @@ impl<'a> Rows<'a> {
         match names_of(own, self.spot.head()) {
             Some(NameKind::Box) => return self.seats(own),
             // A block's name alone: no `$value` stands for one.
-            Some(NameKind::PageTransition) => return self.push_names(NameKind::PageTransition),
+            Some(NameKind::PageTransition) => {
+                self.push_names(NameKind::PageTransition);
+                return self.push_own_page_transitions();
+            }
             Some(kind) => self.push_names(kind),
             None => {}
         }

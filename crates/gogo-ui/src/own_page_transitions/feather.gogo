@@ -1,0 +1,29 @@
+// The items peel away one at a time, all hinged on the page's left edge.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item {
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=80, duration=0.28, easing=expo_in
+            and opacity to=0, duration=0.021, offset=0.259
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=-48, duration=0.28, easing=expo_in
+            and opacity to=0, duration=0.021, offset=0.259
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+}

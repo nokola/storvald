@@ -4,6 +4,12 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **gogo has the thirteen page transitions itself.** Write `page_transition=feather` on a
+  page's `View`: no block, no `uses`, no file to copy. The names: `turnstile`, `feather`,
+  `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`,
+  `blinds`, `louvers`. A block of yours with the same name is used in gogo's place. In every
+  one that moves items, the item that was pressed now leaves last, and no item waits longer
+  than 0.48 s.
 - **`outline_color=` with `outline_thickness=`**: a line inside a box's edge that takes no
   room. It is drawn over what is in the box, so `when hovered outline_color=…` is a ring under
   the mouse that moves nothing. The tour's lab tiles have one.

@@ -1,0 +1,43 @@
+// The items blow outward and toward you from where you pressed, and
+// the next page comes in from far away. `as $item` names the item a
+// step moves, so a step can read which way the item is from the press,
+// and how far: the nearest go first.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition burst stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item as $item {
+            translate.z from=-640, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.x from=-40 * $item.direction_from_tap.x, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.y from=-40 * $item.direction_from_tap.y, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and opacity from=0, to=1, duration=0.04, offset=0.0004 * $item.distance_from_tap
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item as $item {
+            translate.z to=300, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and translate.x to=150 * $item.direction_from_tap.x, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and translate.y to=150 * $item.direction_from_tap.y, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and rotate.y to=20 * $item.direction_from_tap.x, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and rotate.x to=-20 * $item.direction_from_tap.y, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and opacity to=0, duration=0.093, offset=0.267 + 0.0004 * $item.distance_from_tap, easing=quad_in
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item as $item {
+            translate.z to=-560, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and scale to=0.9, duration=0.36, easing=bezier(0.5, 0, 0.75, 0), offset=0.0004 * $item.distance_from_tap
+            and opacity to=0, duration=0.093, offset=0.267 + 0.0004 * $item.distance_from_tap, easing=quad_in
+        }
+    }
+    back_enter {
+        each page_item as $item {
+            translate.z from=240, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.x from=120 * $item.direction_from_tap.x, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.y from=120 * $item.direction_from_tap.y, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and rotate.y from=16 * $item.direction_from_tap.x, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and rotate.x from=-16 * $item.direction_from_tap.y, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and opacity from=0, to=1, duration=0.04, offset=0.0004 * $item.distance_from_tap
+        }
+    }
+}

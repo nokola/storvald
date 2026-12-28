@@ -94,6 +94,7 @@ mod markdown;
 mod markdown_labels;
 mod menu;
 mod outline;
+mod own_page_transitions;
 mod page_block;
 mod page_shared_item;
 mod page_transition;

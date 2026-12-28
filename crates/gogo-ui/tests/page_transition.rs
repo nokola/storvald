@@ -679,10 +679,10 @@ fn code_picks_the_block_a_page_plays() {
 /// file lacks the `uses` line for the file that writes it.
 #[test]
 #[cfg(debug_assertions)]
-#[should_panic(expected = "page `v` does not see `page_transition feather`: its file needs a `uses` line for the file that writes the block")]
+#[should_panic(expected = "page `v` does not see `page_transition wipe`: its file needs a `uses` line for the file that writes the block")]
 fn a_block_the_page_does_not_see_stops_a_debug_build() {
     let mut fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
-    fx.rt.set_page_transition(&fx.page, "feather");
+    fx.rt.set_page_transition(&fx.page, "wipe");
 }
 
 /// The build writes the blocks of a file many pages use once, as the

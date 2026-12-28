@@ -168,15 +168,22 @@ fn a_property_s_words_and_the_values_that_fit_it() {
 }
 
 /// After `page_transition=` the blocks of the file and of the files it
-/// uses are offered, the file's own first.
+/// uses are offered, the file's own first, then gogo's own: all but one
+/// whose name a block of the file has.
 ///
-/// Red when a page's root is typed with nothing to pick from.
+/// Red when a page's root is typed with nothing to pick from, or gogo's
+/// own are not offered to a file that writes no block.
 #[test]
 fn the_page_transitions_a_file_can_name() {
     const BLOCK: &str = "{\n forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { }\n}\n";
-    let source: String = format!("uses \"look.gogo\"\npage_transition turn {BLOCK}page_transition slide {BLOCK}View v page_transition=| {{\n}}\n");
-    assert_eq!(words(&offered_in(&source).0), ["turn", "slide"]);
-    assert_eq!(words(&offered_in(&source.replace("=|", "=sl|")).0), ["slide"]);
+    let source: String = format!("uses \"look.gogo\"\npage_transition turn {BLOCK}page_transition feather {BLOCK}View v page_transition=| {{\n}}\n");
+    let list = offered_in(&source).0;
+    assert_eq!(words(&list)[..4], ["turn", "feather", "turnstile", "continuum"], "the file's, then gogo's own without `feather`");
+    assert_eq!(words(&list).len(), 2 + 12);
+    let tiles = list.iter().flat_map(|list| &list.rows).find(|row| row.word == "tiles").expect("gogo's `tiles` is offered");
+    assert!(tiles.note == "gogo's own" && tiles.explained.starts_with("Each item turns over about its own middle"), "{tiles:?}");
+    assert_eq!(words(&offered_in(&source.replace("=|", "=fe|")).0), ["feather"]);
+    assert_eq!(words(&offered("View v page_transition=sw|")), ["swivel"], "a file with no block is offered gogo's own");
 }
 
 #[test]

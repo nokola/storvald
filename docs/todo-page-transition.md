@@ -106,8 +106,8 @@ sub-line.
 | PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:lightgreen'>DONE</span> 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
 | PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the demo's early swap, no new word |
 | PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:lightgreen'>DONE</span> 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
-| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:red'>TODO</span> DECIDED 2026-12-27: gogo carries the effects, with the values the user judged |
-| PT66 | A new app that names no effect has none | <span style='color:red'>TODO</span> DECIDED 2026-12-27 "Ok, for now"; how, without changing an app that exists: see the entry |
+| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:lightgreen'>DONE</span> 2026-12-27: `page_transition=feather` with no block and no `uses`; PT65.1 (code that picks among gogo's own) waits for the user |
+| PT66 | A new app that names no effect has none | <span style='color:red'>PENDING - the templates build with crates.io's TurboDot at each push, so the line goes in once 0.7.4 is published</span> DECIDED 2026-12-27 "Ok, for now" |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -2683,7 +2683,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     lab's photos), red with one scale. Not seen in a window by a
     person.
 
-- <span style='color:red'>TODO</span> **PT65: gogo carries the effects.**
+- <span style='color:lightgreen'>DONE</span> **PT65: gogo carries the effects.**
   The 13 blocks are the tour's own `examples/tour/ui/turnstile.gogo`:
   a new app copies the file.
   - DECIDED 2026-12-27 (the user: "1. Yes", "3. Yes"): the file
@@ -2694,8 +2694,41 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     lands.
   Check: a page that uses the shipped file and names `feather`
   builds and plays with no block in the app.
+  - SHIPPED (2026-12-27): one file a block in
+    `crates/gogo-ui/src/own_page_transitions/`
+    (`own_page_transitions::OWN_PAGE_TRANSITIONS`), as gogo's own
+    widgets are. `Compiler::own_page_transition` reads the one the
+    page's root names, where no file of the program writes a block
+    of that name: a page is built with that block and no other, and
+    a block of the program takes gogo's place. No `uses` line, so
+    no new word in the language. An unknown name's error (G4011)
+    lists gogo's own; the editor offers them after
+    `page_transition=`, each with its first line of comment.
+    Values: `stagger_max_total=0.48` in the nine that move items
+    (`continuum` said 0.4, `domino` 0.5), `pressed_item=last` in
+    all nine (`feather`, `swivel`, `tiles`, `zipper`, `domino`,
+    `flap` and `burst` are new to it), `expo` at 7 and the spring
+    as before. The tour's `ui/turnstile.gogo` is a copy of the
+    thirteen, kept word for word by the test
+    `the_labs_blocks_are_gogos_own` (`TOUR_WRITE_TURNSTILE=1`
+    writes it). Checks: `crates/gogo-ui/tests/own_page_transitions.rs`
+    (5: each of the thirteen builds alone on a page that names it,
+    `feather` plays, the program's block wins, the error lists
+    them, code that picks another stops a debug build; red with
+    the read out and with the read made beside a program's block),
+    `the_page_transitions_a_file_can_name` (completion). Not seen
+    in a window by a person.
+  - <span style='color:red'>TODO</span> PT65.1: code cannot pick
+    among gogo's own while the program runs: a page is built with
+    the one its root names. The tour's lab does pick, so it keeps
+    a copy of all thirteen that its pages `uses`. An app with a
+    "page turn" setting would copy too. PROPOSED (Claude), for
+    the user: a `uses` line that names gogo's own, such as
+    `uses gogo.page_transitions`, which brings all thirteen into
+    the page; the lab's copy and its test are then deleted. A new
+    form of `uses`, so not built before the user says.
 
-- <span style='color:red'>TODO</span> **PT66: an effect for a new app that names none.**
+- <span style='color:red'>PENDING - 0.7.4 on crates.io first</span> **PT66: an effect for a new app that names none.**
   - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.
   - To settle before it is built (Claude, 2026-12-27): a default for
     every page that names none would also turn the pages of an app
@@ -2708,6 +2741,16 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     yes, it is; a box would move because of where it stands, with
     no word on it. Not built. `page_item=true` stays the one way.
   Check: a new project from the starter turns its pages.
+  - Found (2026-12-27): a new project starts from
+    `templates/turbodot-app` or `templates/turbodot-game`, which
+    take `turbodot = "0.7"` from crates.io, and GitHub builds
+    both with the published crates at each push
+    (`scripts/test-templates.sh --published`). The published 0.7.3
+    has no `feather`: the line would fail that job until 0.7.4 is
+    out. To do then: `page_transition=feather` on the `View` of
+    `ui/home_page.gogo` and `ui/game_page.gogo`, and a line in
+    each template's `CLAUDE.md` that a new page's `View` says the
+    same and marks its rows `page_item=true`.
 
 - PT56.4 (the pressed row's text slides): LATER, the user's "Do all
   items per your recommendation" and Claude's "leave it for later".

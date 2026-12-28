@@ -1,0 +1,31 @@
+// Each item flips about its own middle line and lands with a little
+// spring, like a departures board: `easing=spring` goes an eighth past
+// its end, a little back under it, and rests.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item {
+            rotate.x from=90, to=0, duration=0.62, easing=spring
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.x to=-90, duration=0.23, easing=bezier(0.11, 0, 0.5, 0)
+            and opacity to=0, duration=0.01, offset=0.22
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.x to=90, duration=0.23, easing=bezier(0.11, 0, 0.5, 0)
+            and opacity to=0, duration=0.01, offset=0.22
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.x from=-90, to=0, duration=0.62, easing=spring
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+}

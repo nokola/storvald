@@ -861,6 +861,51 @@ mod tests {
         assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "let go, the tile is flat again");
     }
 
+    /// What the lab's `ui/turnstile.gogo` says before gogo's own blocks.
+    const TURNSTILE_HEADER: &str = "// The page transitions of Windows Phone, each a `page_transition` block.\n\
+//\n\
+// A copy of gogo's own (`crates/gogo-ui/src/own_page_transitions/`),\n\
+// made by the test `the_labs_blocks_are_gogos_own`: change the files\n\
+// there, then run that test with TOUR_WRITE_TURNSTILE=1.\n\
+//\n\
+// A page takes one of gogo's own with one word, `page_transition=feather`\n\
+// on its View, and no `uses`. The lab uses this copy instead: its code\n\
+// picks among all thirteen while it runs, and a page is built with only\n\
+// the block its View names. The boxes that move by themselves say\n\
+// `page_item=true`; a page that marks none moves as one piece.\n\
+//\n\
+// Each exit says `wait_for_completion=true`: the page that comes in\n\
+// starts once the one that goes is gone, as on the phone.\n\
+//\n\
+// The curves: `expo_in` leaves, slow for most of its time and then\n\
+// away at once; `expo_out` arrives, there almost at once and then\n\
+// settling. A box that leaves stays solid until\n\
+// the last frames of its turn, and one that comes is solid from its\n\
+// first: the turn is what a person sees, not a fade.\n\
+";
+
+    /// The lab's `ui/turnstile.gogo` is gogo's own thirteen blocks, word
+    /// for word, under the lab's own lines of comment
+    /// (`TURNSTILE_HEADER`).
+    ///
+    /// Needed because the lab's code picks among all of them while it
+    /// runs, so its pages use a file that has them all; a repair of one
+    /// of gogo's own must reach that file.
+    #[test]
+    fn the_labs_blocks_are_gogos_own() {
+        use turbodot::gogo::own_page_transitions::OWN_PAGE_TRANSITIONS;
+        let mut made: String = TURNSTILE_HEADER.to_string();
+        for own in OWN_PAGE_TRANSITIONS {
+            made.push('\n');
+            made.push_str(&own.text.replace("\r\n", "\n"));
+        }
+        let file: std::path::PathBuf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/turnstile.gogo");
+        if std::env::var_os("TOUR_WRITE_TURNSTILE").is_some() {
+            std::fs::write(&file, &made).expect("written");
+        }
+        assert!(std::fs::read_to_string(&file).is_ok_and(|copy| copy.replace("\r\n", "\n") == made), "ui/turnstile.gogo is older than gogo's own page transitions: run this test with TOUR_WRITE_TURNSTILE=1");
+    }
+
     /// A tile under the mouse has a pale line inside its edge, and no
     /// tile has one while the mouse is elsewhere. The line takes no room:
     /// all else on the page is drawn as before.

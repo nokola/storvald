@@ -1907,6 +1907,14 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - `Runtime::end_page_slots_now` takes the playing slots to their
     end: a host calls it when the person goes on while a transition
     plays.
+  - gogo has thirteen blocks of its own (`turnstile`, `feather`,
+    `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`,
+    `flap`, `burst`, `revolve`, `blinds`, `louvers`:
+    `crates/gogo-ui/src/own_page_transitions/`). A root that names one
+    needs no block and no `uses`: the compiler reads that one block,
+    and no other. A block of the same name in the program's files is
+    used in its place. Code picks no other of gogo's own on such a
+    page (`set_page_transition`): the page was built with one.
   - The build writes `enum PageTransition` once for each file that
     writes blocks: in the page's module for a page's own blocks, and in
     a module named as the file for a file that pages use

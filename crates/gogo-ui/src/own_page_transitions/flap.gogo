@@ -1,0 +1,30 @@
+// The items hinge on the page's top edge and swing back, like a garage
+// door.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition flap pivot_page=0.5x0, order=top_down, stagger_by=0.036, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item {
+            rotate.x from=36, to=0, duration=0.56, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.x to=-76, duration=0.3, easing=expo_in
+            and opacity to=0, duration=0.023, offset=0.277
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.x to=36, duration=0.3, easing=expo_in
+            and opacity to=0, duration=0.023, offset=0.277
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.x from=-76, to=0, duration=0.56, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+}

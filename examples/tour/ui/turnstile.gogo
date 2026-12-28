@@ -1,9 +1,14 @@
 // The page transitions of Windows Phone, each a `page_transition` block.
 //
-// A page takes one with two lines: `uses "turnstile.gogo"`, and
-// `page_transition=feather` on its View. The boxes that move by
-// themselves say `page_item=true`; a page that marks none moves as one
-// piece. The numbers are yours to change.
+// A copy of gogo's own (`crates/gogo-ui/src/own_page_transitions/`),
+// made by the test `the_labs_blocks_are_gogos_own`: change the files
+// there, then run that test with TOUR_WRITE_TURNSTILE=1.
+//
+// A page takes one of gogo's own with one word, `page_transition=feather`
+// on its View, and no `uses`. The lab uses this copy instead: its code
+// picks among all thirteen while it runs, and a page is built with only
+// the block its View names. The boxes that move by themselves say
+// `page_item=true`; a page that marks none moves as one piece.
 //
 // Each exit says `wait_for_completion=true`: the page that comes in
 // starts once the one that goes is gone, as on the phone.
@@ -35,7 +40,9 @@ page_transition turnstile pivot_page=0x0.5 {
 }
 
 // The items peel away one at a time, all hinged on the page's left edge.
-page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item {
             rotate.y from=-48, to=0, duration=0.5, easing=expo_out
@@ -69,7 +76,7 @@ page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stag
 // other fades away. The rest of the page that comes starts 0.11 s
 // later, behind the item that flies. `pressed_item=last`: the row that
 // was pressed leaves after the others.
-page_transition continuum pivot_page=0x0.5, order=top_down, stagger_by=0.036, stagger_max_total=0.4, pressed_item=last {
+page_transition continuum pivot_page=0x0.5, order=top_down, stagger_by=0.036, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_shared_item { fly duration=0.56, easing=bezier(0.2, 0, 0, 1) }
         and each page_item offset=0.11 {
@@ -135,7 +142,9 @@ page_transition ripple pivot_page=0x0.5, stagger_max_total=0.48, pressed_item=la
 // Each item flips about its own middle line and lands with a little
 // spring, like a departures board: `easing=spring` goes an eighth past
 // its end, a little back under it, and rests.
-page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item {
             rotate.x from=90, to=0, duration=0.62, easing=spring
@@ -170,7 +179,9 @@ page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48 
 // are listed in the file. The starts count from the earliest item's:
 // the first tile turns at once. On Back the same sum with a minus runs
 // the wave the other way.
-page_transition tiles stagger_max_total=0.48 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition tiles stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item as $item {
             rotate.y from=-90, to=0, duration=0.52, easing=expo_out, offset=0.28 * $item.x + 0.28 * $item.y
@@ -205,7 +216,9 @@ page_transition tiles stagger_max_total=0.48 {
 // the next on its right edge, and so on down the page.
 // `every_other_item=mirrored` plays the slot as its mirror image, left
 // to right, for the second item, the fourth and so on.
-page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_down, stagger_by=0.036, stagger_max_total=0.48 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_down, stagger_by=0.036, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item {
             rotate.y from=-46, to=0, duration=0.54, easing=expo_out
@@ -236,7 +249,9 @@ page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_do
 // another, and stands up again with a spring. `pivot_item=0.5x1` is the
 // middle of each item's bottom edge. On Back they fall and stand up the
 // other way, toward you.
-page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagger_max_total=0.5 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item {
             rotate.x from=90, to=0, duration=0.88, easing=spring
@@ -265,7 +280,9 @@ page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagg
 
 // The items hinge on the page's top edge and swing back, like a garage
 // door.
-page_transition flap pivot_page=0.5x0, order=top_down, stagger_by=0.036, stagger_max_total=0.48 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition flap pivot_page=0.5x0, order=top_down, stagger_by=0.036, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item {
             rotate.x from=36, to=0, duration=0.56, easing=expo_out
@@ -296,7 +313,9 @@ page_transition flap pivot_page=0.5x0, order=top_down, stagger_by=0.036, stagger
 // the next page comes in from far away. `as $item` names the item a
 // step moves, so a step can read which way the item is from the press,
 // and how far: the nearest go first.
-page_transition burst stagger_max_total=0.48 {
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition burst stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item as $item {
             translate.z from=-640, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap

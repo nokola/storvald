@@ -13,6 +13,7 @@ use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURV
 use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
 use crate::diag::Diagnostic;
 use crate::locale::Keys;
+use crate::own_page_transitions::{OWN_PAGE_TRANSITIONS, own_page_transition};
 use crate::own_widgets::{OWN_WIDGETS, is_own_file};
 use crate::page::*;
 use crate::runtime::{DISABLED, LEAF, SELECTED};
@@ -1710,7 +1711,8 @@ pub struct Compiled {
     pub named_parts: Vec<NamedPart>,
     /// The file each block of `Page::page_transitions` is written in, in
     /// the blocks' order: as the loader was asked for it
-    /// (`styles/slide.gogo`), or `""` for the file compiled.
+    /// (`styles/slide.gogo`), `""` for the file compiled, or the name
+    /// gogo gives one of its own (`own_page_transitions`).
     ///
     /// Needed by the build: it writes one `enum PageTransition` a file
     /// that writes blocks, in that file's module, so code names a block
@@ -2130,7 +2132,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         let colors: ColorNames = c.color_names();
         c.written_names.set_colors(colors);
     }
-    let page_transition_files: Vec<String> = c.page_transition_origins.iter().map(|origin| c.uses_read.get((*origin as usize).wrapping_sub(1)).filter(|file| !is_own_file(file)).cloned().unwrap_or_default()).collect();
+    let page_transition_files: Vec<String> = c.page_transition_origins.iter().map(|origin| c.uses_read.get((*origin as usize).wrapping_sub(1)).cloned().unwrap_or_default()).collect();
     Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, unplayed_pictures: c.unplayed_pictures, named_parts: c.named_parts, page_transition_files, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
 }
 
@@ -5082,6 +5084,7 @@ impl Compiler<'_> {
     /// then checks the three words a node takes for them
     /// (`check_page_transition_words`).
     fn compile_page_transitions(&mut self) {
+        self.own_page_transition();
         let decls: Vec<AstNode> = std::mem::take(&mut self.page_transition_decls);
         for decl in &decls {
             let outer: u16 = self.enter_origin(decl.origin);
@@ -5518,6 +5521,26 @@ impl Compiler<'_> {
         }
     }
 
+    /// Reads gogo's own block (`own_page_transitions`) that the page's
+    /// View names with `page_transition=`, where no file of the program
+    /// writes a block of that name.
+    ///
+    /// Needed so a page turns with one word and no file to copy. Only
+    /// the block named is read: a page pays for no other.
+    fn own_page_transition(&mut self) {
+        if self.page.nodes.is_empty() {
+            return;
+        }
+        let Some(Value::VIdent(name)) = self.page.prop(NodeId::from_index(0), PropKey::PageTransitionProp) else { return };
+        let name: &str = self.page.str(name);
+        if self.page_transition_decls.iter().any(|decl| decl.name.as_deref() == Some(name)) {
+            return;
+        }
+        if let Some(own) = own_page_transition(name) {
+            self.used_text(own.file, own.text);
+        }
+    }
+
     /// Checks `page_transition=`, `page_item=` and `page_shared_as=` on
     /// every node, once the page's blocks are compiled.
     ///
@@ -5536,7 +5559,8 @@ impl Compiler<'_> {
                     Value::VIdent(name) if self.page.page_transitions.iter().any(|t| t.name == name) => {}
                     Value::VIdent(name) => {
                         let written: String = self.page.str(name).to_string();
-                        let have: String = if known.is_empty() { "this page sees none: write one, or `uses` the file that has it".to_string() } else { format!("this page sees {}", known.join(", ")) };
+                        let own: String = OWN_PAGE_TRANSITIONS.iter().map(|own| own.name).collect::<Vec<&str>>().join(", ");
+                        let have: String = if known.is_empty() { format!("this page sees none: write one, `uses` the file that has it, or name one of gogo's own: {own}") } else { format!("this page sees {}; gogo's own are {own}", known.join(", ")) };
                         self.error_at(index, "G4011", line, format!("`page_transition={written}` names no `page_transition` block — {have}"));
                     }
                     _ => self.error_at(index, "G4011", line, "`page_transition=` takes the name of a `page_transition` block: `page_transition=slide`"),

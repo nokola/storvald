@@ -1,0 +1,32 @@
+// `feather` from both sides: one item swings on the page's left edge,
+// the next on its right edge, and so on down the page.
+// `every_other_item=mirrored` plays the slot as its mirror image, left
+// to right, for the second item, the fourth and so on.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_down, stagger_by=0.036, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item {
+            rotate.y from=-46, to=0, duration=0.54, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=80, duration=0.3, easing=expo_in
+            and opacity to=0, duration=0.023, offset=0.277
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=-46, duration=0.3, easing=expo_in
+            and opacity to=0, duration=0.023, offset=0.277
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.y from=80, to=0, duration=0.54, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+}

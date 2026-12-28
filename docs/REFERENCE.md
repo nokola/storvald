@@ -5284,6 +5284,11 @@ What `on:` takes:
   forward_exit { … } back_exit { … } back_enter { … } }` says how a
   page comes onto the screen and leaves it, and the page's root names
   it (`page_transition=<name>`). All four slots are written (G4009).
+  gogo has thirteen of its own, which a root names with no block and
+  no `uses`: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`,
+  `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`,
+  `louvers`. A block of the same name in the program's files is used
+  in its place.
   A step in a slot names no node and moves the whole page;
   `each page_item { … }` moves each box marked `page_item=true`, those
   on screen, in the block's `order=`, `stagger_by=` apart and never

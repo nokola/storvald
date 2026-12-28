@@ -1,0 +1,35 @@
+// `feather`, and the item that was pressed flies to the next page: a
+// box of each page says `page_shared_as=` with the same label, here a
+// row of a list and the title of the page it opens. The one that comes
+// starts where the other is and grows into its own place, while the
+// other fades away. The rest of the page that comes starts 0.11 s
+// later, behind the item that flies. `pressed_item=last`: the row that
+// was pressed leaves after the others.
+page_transition continuum pivot_page=0x0.5, order=top_down, stagger_by=0.036, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_shared_item { fly duration=0.56, easing=bezier(0.2, 0, 0, 1) }
+        and each page_item offset=0.11 {
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=80, duration=0.26, easing=expo_in
+            and opacity to=0, duration=0.02, offset=0.24
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.y to=-48, duration=0.26, easing=expo_in
+            and opacity to=0, duration=0.02, offset=0.24
+        }
+    }
+    back_enter {
+        each page_shared_item { fly duration=0.56, easing=bezier(0.2, 0, 0, 1) }
+        and each page_item offset=0.11 {
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
+            and opacity from=0, to=1, duration=0.02
+        }
+    }
+}

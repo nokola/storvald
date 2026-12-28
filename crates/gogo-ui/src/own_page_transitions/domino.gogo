@@ -1,0 +1,32 @@
+// Each item falls over backward on its own bottom edge, one after
+// another, and stands up again with a spring. `pivot_item=0.5x1` is the
+// middle of each item's bottom edge. On Back they fall and stand up the
+// other way, toward you.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item {
+            rotate.x from=90, to=0, duration=0.88, easing=spring
+            and opacity from=0, to=1, duration=0.03
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item {
+            rotate.x to=90, duration=0.36, easing=bezier(0.5, 0, 0.75, 0)
+            and opacity to=0, duration=0.01, offset=0.35
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item {
+            rotate.x to=-90, duration=0.36, easing=bezier(0.5, 0, 0.75, 0)
+            and opacity to=0, duration=0.01, offset=0.35
+        }
+    }
+    back_enter {
+        each page_item {
+            rotate.x from=-90, to=0, duration=0.88, easing=spring
+            and opacity from=0, to=1, duration=0.03
+        }
+    }
+}

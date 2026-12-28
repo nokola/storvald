@@ -3355,11 +3355,13 @@ impl Runtime {
     ///
     /// WARNING: a debug build stops when page's file does not see the
     /// block (it has no `uses` line for the file that writes it); a
-    /// release build keeps the block page had.
+    /// release build keeps the block page had. Of gogo's own
+    /// (`own_page_transitions`) a page sees the one its View names.
     pub fn set_page_transition<T: PageTransitionName>(&mut self, page: &Page, transition: T) {
         let name: &str = transition.name();
         match page.page_transitions.iter().find(|block| page.str(block.name) == name) {
             Some(block) => self.page_transition_picked = block.name,
+            None if crate::own_page_transitions::own_page_transition(name).is_some() => debug_assert!(false, "page `{}` does not see `page_transition {name}`: of gogo's own a page is built with the one its View names, so write `page_transition={name}` there, or `uses` a file of the program that writes the block", page.nodes.first().map_or("", |root| page.str(root.name))),
             None => debug_assert!(false, "page `{}` does not see `page_transition {name}`: its file needs a `uses` line for the file that writes the block", page.nodes.first().map_or("", |root| page.str(root.name))),
         }
     }

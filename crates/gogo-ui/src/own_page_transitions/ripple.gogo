@@ -1,0 +1,33 @@
+// `feather` as a wave from where the person pressed: an item starts
+// later the further its middle is from the press, 0.0006 s for each
+// epx. `as $item` names the item a step moves, so the step's `offset=`
+// can read `$item.distance_from_tap`. `stagger_max_total=0.48`: the
+// furthest item waits no longer than that, however wide the page.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition ripple pivot_page=0x0.5, stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item as $item {
+            rotate.y from=-48, to=0, duration=0.52, easing=expo_out, offset=0.0006 * $item.distance_from_tap
+            and opacity from=0, to=1, duration=0.02, offset=0.0006 * $item.distance_from_tap
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item as $item {
+            rotate.y to=80, duration=0.29, easing=expo_in, offset=0.0006 * $item.distance_from_tap
+            and opacity to=0, duration=0.022, offset=0.268 + 0.0006 * $item.distance_from_tap
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item as $item {
+            rotate.y to=-48, duration=0.29, easing=expo_in, offset=0.0006 * $item.distance_from_tap
+            and opacity to=0, duration=0.022, offset=0.268 + 0.0006 * $item.distance_from_tap
+        }
+    }
+    back_enter {
+        each page_item as $item {
+            rotate.y from=80, to=0, duration=0.52, easing=expo_out, offset=0.0006 * $item.distance_from_tap
+            and opacity from=0, to=1, duration=0.02, offset=0.0006 * $item.distance_from_tap
+        }
+    }
+}

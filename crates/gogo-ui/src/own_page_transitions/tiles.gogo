@@ -1,0 +1,40 @@
+// Each item turns over about its own middle, in a wave from the top left
+// corner, like live tiles. An item starts later the further right and
+// the further down its middle is on the page: `$item.x` and `$item.y`
+// are 0 at the page's left and top and 1 at its right and bottom, so
+// the wave is a straight line that crosses the page, however the items
+// are listed in the file. The starts count from the earliest item's:
+// the first tile turns at once. On Back the same sum with a minus runs
+// the wave the other way.
+// `pressed_item=last`: the item that was pressed leaves after the
+// others.
+page_transition tiles stagger_max_total=0.48, pressed_item=last {
+    forward_enter {
+        each page_item as $item {
+            rotate.y from=-90, to=0, duration=0.52, easing=expo_out, offset=0.28 * $item.x + 0.28 * $item.y
+            and scale from=0.94, to=1, duration=0.52, easing=expo_out, offset=0.28 * $item.x + 0.28 * $item.y
+            and opacity from=0, to=1, duration=0.01, offset=0.28 * $item.x + 0.28 * $item.y
+        }
+    }
+    forward_exit wait_for_completion=true {
+        each page_item as $item {
+            rotate.y to=90, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0.28 * $item.x + 0.28 * $item.y
+            and scale to=0.94, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0.28 * $item.x + 0.28 * $item.y
+            and opacity to=0, duration=0.01, offset=0.24 + 0.28 * $item.x + 0.28 * $item.y
+        }
+    }
+    back_exit wait_for_completion=true {
+        each page_item as $item {
+            rotate.y to=-90, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and scale to=0.94, duration=0.25, easing=bezier(0.11, 0, 0.5, 0), offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and opacity to=0, duration=0.01, offset=0.24 - 0.28 * $item.x - 0.28 * $item.y
+        }
+    }
+    back_enter {
+        each page_item as $item {
+            rotate.y from=90, to=0, duration=0.52, easing=expo_out, offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and scale from=0.94, to=1, duration=0.52, easing=expo_out, offset=0 - 0.28 * $item.x - 0.28 * $item.y
+            and opacity from=0, to=1, duration=0.01, offset=0 - 0.28 * $item.x - 0.28 * $item.y
+        }
+    }
+}

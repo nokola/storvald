@@ -48,6 +48,7 @@ pub mod menu;
 mod kept_numbers;
 mod new_numbers;
 pub mod outlines;
+pub mod own_page_transitions;
 pub mod own_widgets;
 pub mod page;
 pub mod parser;
@@ -555,7 +556,9 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
     {
         let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
         for ((_, page), of_blocks) in compiled_pages.iter().zip(&transition_files) {
-            for (block, file) in page.page_transitions.iter().zip(of_blocks).filter(|(_, file)| !file.is_empty()) {
+            // One of gogo's own is in no file of the program: it has no
+            // module, and code names it as text.
+            for (block, file) in page.page_transitions.iter().zip(of_blocks).filter(|(_, file)| !file.is_empty() && !own_widgets::is_own_file(file)) {
                 let name: &str = page.str(block.name);
                 match files.iter_mut().find(|(known, _)| *known == file.as_str()) {
                     Some((_, names)) if !names.contains(&name) => names.push(name),
