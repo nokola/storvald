@@ -1,11 +1,11 @@
-# `first_frame_of_list_page` at commit 59383ca8fdf7c3326e956eecdbfb44ab70a22dbc: instructions by function, 17270032 in all.
+# `first_frame_of_list_page` at commit 6a70e59bc777c776243cdf8f528959339790d67a: instructions by function, 17372527 in all.
 # A function's own code only: what it calls is counted at the called function.
-1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
-1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
-1022789 <gogo_ui::page::Page>::prop_by_id
-894444 <gogo_ui::runtime::Resolved>::prop_as_written
+1516723 <gogo_ui::page::Page>::kind_default::{closure#0}
+1254659 <gogo_ui::runtime::Resolved>::override_of_by_id
+1039811 <gogo_ui::page::Page>::prop_by_id
+918864 <gogo_ui::runtime::Resolved>::prop_as_written
+723374 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
-717091 gogo_ui::draw::walk'2
 579190 parley_engine::analysis::analyze_text
 574237 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -70,7 +70,7 @@
 41814 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
 41612 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 40292 gogo_ui::runtime::ladder_node::<false>
-39982 <gogo_ui::tree::PlacedTree>::build
+39882 <gogo_ui::tree::PlacedTree>::build
 39592 <gogo_ui::layout::Lay>::bare_image_in_column
 39099 gogo_ui::layout::star_split
 38986 parley::layout::style_metrics::resolve_style_metrics::<()>
@@ -264,7 +264,7 @@
 2715 __rustc::__rust_alloc
 2600 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 2112 _int_free_maybe_trim
-1736 gogo_ui::draw::walk
+1751 gogo_ui::draw::walk
 1636 __rustc::__rust_dealloc
 1634 <gogo_ui::draw::DrawCache>::emit
 1616 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
@@ -323,7 +323,7 @@
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-144 0x0000000005256680
+144 0x000000000525c680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -336,7 +336,7 @@
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
 104 gogo_ui::layout::rows_box
-102 <gogo_ui::input::Input>::tick
+103 <gogo_ui::input::Input>::tick
 98 <gogo_ui::runtime::Runtime>::root_pose
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 gogo_ui::runtime::copy_repeat_rows

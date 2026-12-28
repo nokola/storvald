@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 59383ca8fdf7c3326e956eecdbfb44ab70a22dbc: instructions by function, 113331 in all.
+# `leave_and_come_back` at commit 6a70e59bc777c776243cdf8f528959339790d67a: instructions by function, 113407 in all.
 # A function's own code only: what it calls is counted at the called function.
 10378 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -10,7 +10,7 @@
 3144 _int_free_maybe_trim
 3104 __memcpy_avx_unaligned_erms
 3069 <gogo_ui::input::Input>::tell_kept
-2856 <gogo_ui::input::Input>::tick
+2884 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
 2227 _int_free_chunk
 2119 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -24,8 +24,8 @@
 1332 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1316 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 1316 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
+1185 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 1183 <gogo_ui::anim::Easing>::apply
-1181 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 1038 gogo_ui::runtime::settle_seats
 1014 <gogo_ui::draw::DrawCache>::patch
 980 <gogo_ui::input::Input>::follow_runtime
@@ -116,6 +116,7 @@
 50 <gogo_ui::runtime::Runtime>::page_shared_fly
 49 <turbodot::pages::PageStack>::remove
 46 core::ptr::drop_glue::<gogo_ui::input::Input>
+44 <turbodot::program::Program<storvald_perf::AppState>>::end_way
 42 <gogo_ui::runtime::Runtime>::must_page_slot_complete_first
 40 <turbodot::program::Program<storvald_perf::AppState>>::opened_page_for_back
 38 <turbodot::program::Program<storvald_perf::AppState>>::pair_shared_items
