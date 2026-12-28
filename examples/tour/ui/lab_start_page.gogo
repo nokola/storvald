@@ -3,7 +3,9 @@
 // and the room between them, and they stand in blocks of two by two,
 // which wrap as the stage gets narrower. Seven of them open a page that
 // stands for an app: the tile flies to that page's block
-// (`page_shared_as=tile`) when the effect is `continuum`.
+// (`page_shared_as=tile`) when the effect is `continuum`. The people,
+// messages and photos tiles carry the label of their page's rows, and
+// fly to the first of them.
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
@@ -17,7 +19,7 @@ View labStart background=$stage, page_transition=feather {
             gap 24
             Flow tiles spacing=10, width=fill {
                 Column spacing=10 {
-                    Button people .Tile width=310, page_item=true {
+                    Button people .Tile width=310, page_item=true, page_shared_as=avatar {
                         Layers width=fill, height=fill {
                             Image source="res://assets/icons/lab_people.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=74, margin_top=40
                             Label .TileName text="people"
@@ -25,7 +27,7 @@ View labStart background=$stage, page_transition=feather {
                         }
                     }
                     Row spacing=10 {
-                        Button messages .Tile page_item=true {
+                        Button messages .Tile page_item=true, page_shared_as=name {
                             Layers width=fill, height=fill {
                                 Image source="res://assets/icons/lab_message.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=28, margin_top=40
                                 Label .TileCount text="5", halign=right, valign=top, margin_right=14, margin_top=30
@@ -50,7 +52,7 @@ View labStart background=$stage, page_transition=feather {
                     }
                 }
                 Column spacing=10 {
-                    Button photos .Tile width=310, page_item=true, background=#1C0F24 {
+                    Button photos .Tile width=310, page_item=true, page_shared_as=photo, background=#1C0F24 {
                         // The sun's glow is wider than the sky over it.
                         Layers width=fill, height=fill, clip_contents=true {
                             Gradient sky angle=180, stops=[#2A1A45@0, #7A3F62@0.5, #D9825F@0.82, #E9A56B@1], width=fill, height=fill

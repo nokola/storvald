@@ -96,8 +96,8 @@ sub-line.
 | PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:lightgreen'>DONE</span> 2026-12-27: the code asks for the pass (`SurfaceTarget::pass`) |
 | PT53 | A held tile stands flat on a page that came in by a `page_transition` | <span style='color:lightgreen'>DONE</span> 2026-12-27: a lane a slot holds at rest no longer takes the lean |
 | PT54 | The lab: an effect click plays nothing, "replay" is off on the start page and shows the page under, no slow motion with Shift, a second replay button | <span style='color:lightgreen'>DONE</span> 2026-12-27: `Nav::replay_page_transition`, the lab's bar |
-| PT55 | With `continuum` the people, messages and photos tiles fly nowhere: the page that opens has several boxes of the label | <span style='color:red'>TODO</span> PROPOSED: of several, the first on screen flies; me, weather and calendar fly since 2026-12-27 |
-| PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:red'>TODO</span> a list to pick from |
+| PT55 | With `continuum` the people, messages and photos tiles fly nowhere: the page that opens has several boxes of the label | <span style='color:lightgreen'>DONE</span> 2026-12-27: of several, the first on screen flies; six more tiles carry a label |
+| PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:red'>PENDING - PT56.2 to .9, .11 and the tile's ring of .15, each waits for a design answer</span> the user picked on 2026-12-27; the others are CUT |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -2363,7 +2363,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (the lab's pages are in a box). Not seen in a window by a
     person.
 
-- <span style='color:red'>TODO</span> **PT55: with `continuum`, a start tile whose page has several boxes of the label flies nowhere.**
+- <span style='color:lightgreen'>DONE</span> **PT55: with `continuum`, a start tile whose page has several boxes of the label flies nowhere.**
   The demo: the hero is the clicked element; its twin is the FIRST
   `[data-ts-hero]` of the page that opens (`turnstile-demo.html`,
   `go`). So the people tile flies to the first person's picture, the
@@ -2389,8 +2389,22 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     and no code names a row.
   Check: a test per tile that the tile is held and a flight plays.
   DESIGN, confidence high on the cause.
+  - DECIDED 2026-12-27 (the user): "build the first on screen rule".
+  - SHIPPED (2026-12-27): `page_shared_node` ends with the first
+    box on screen in the file's order
+    (`crates/gogo-ui/src/runtime.rs`). The people tile says
+    `page_shared_as=avatar`, the messages tile `page_shared_as=name`,
+    the photos tile `page_shared_as=photo`
+    (`examples/tour/ui/lab_start_page.gogo`). The page that opens is
+    asked with no press, so the first row's box is the target; on
+    Back the box that flew goes back to the tile. Checks:
+    `a_tile_that_opens_a_list_flies_to_its_first_row`
+    (`examples/tour/src/transitions.rs`), red with the old rule put
+    back; `which_box_is_the_shared_one`
+    (`crates/gogo-ui/tests/page_shared_item.rs`) now says the first
+    of three. Not seen in a window by a person.
 
-- <span style='color:red'>TODO</span> **PT56: what else the demo does that the lab does not.**
+- <span style='color:red'>PENDING - PT56.2 to .9, .11 and the tile's ring of .15</span> **PT56: what else the demo does that the lab does not.**
   From a line-by-line read of `turnstile-demo.html` against
   `examples/tour` on 2026-12-27 (a read, nothing run). Each is a
   thing a person can see; none is built.
@@ -2447,6 +2461,35 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     "reduce motion".
   - PT56.18 An app's page shows a plain 190 block; the demo's block
     copies the tile's size, color and picture.
+  - DECIDED 2026-12-27 (the user): "I'm mentioning only the things
+    I want built or discussed, rest no need": PT56.1, .10, .13,
+    .14, .16, .17 and .18 are CUT. PT56.12: "keep gogo behavior",
+    CUT. PT56.5, .7, .8, .9, .15: "fix". PT56.2, .3, .4, .6, .11:
+    "which is better?", Claude's answers given in the chat, each
+    waits for the user's call.
+  - SHIPPED (2026-12-27), of PT56.15: a photo of the grid is
+    brighter under the mouse (`when hovered brightness=1.12`), a
+    pressed round button is filled and its arrow takes the color
+    behind it, and the settings rows 3 to 7 and the person page's
+    four rows are Buttons that lean (`.RowPlate`) and open nothing.
+    Still owed: the tile's ring under the mouse. A border takes room
+    inside its box (`border_thickness=`), so a ring that comes and
+    goes would move the tile's picture. PROPOSED: a line drawn over
+    the box's edge that takes no room.
+  - PT56.7, tried and taken out (2026-12-27): `tiles` with each
+    item's start worked out from where it is (`offset=0.28 *
+    $item.x + 0.28 * $item.y`). The first item started 0.1 s late,
+    0.2 s on Back from a page whose items stand at its left: no
+    item sits in the page's corner, and the lateness differs from
+    page to page. The demo counts each start from the earliest
+    item's. PROPOSED: the same in gogo, for an `each` whose
+    `offset=` is a calculation.
+  - PT56.9, measured (2026-12-27): the lab's
+    `bezier(0.45, 1.8, 0.1, 0.9)` is within 0.03 of the demo's
+    spring over the whole move (13.8 % over at 34 % of the time
+    against 12.6 % at 36 %; 0.8 % under against 1.6 %). gogo's
+    `elastic` with one swing is further off (0.09). The 1.6 % dip
+    needs a spring of its own. PROPOSED: `easing=spring, bounce=`.
 
 ## The lab against the demo (2026-12-27)
 

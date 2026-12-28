@@ -118,8 +118,11 @@ View transitionsRoot background=$panel {
         Rectangle width=1, height=fill, color=$line
         Column width=fill, height=fill, padding_left=18, padding_right=18, padding_top=14, padding_bottom=18 {
             Row titleBar width=fill, spacing=14, padding_left=2, padding_right=2, padding_bottom=12 {
+                // Pressed, the button is filled and its arrow takes the
+                // color behind it.
                 Button backRound .Round valign=center {
-                    Image source="res://assets/icons/lab_back.svg", color=$fg, 16x16, halign=center, valign=center
+                    Image arrow source="res://assets/icons/lab_back.svg", color=$fg, 16x16, halign=center, valign=center
+                    when held arrow.color=$panel
                 }
                 // Where the person is: `start > people > Anna`.
                 Label path font_weight=medium, text="start", font_size=13, font_color=$fg, width=fill, valign=center

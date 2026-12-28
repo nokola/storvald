@@ -15,7 +15,10 @@ View labPhotos background=$stage, page_transition=feather {
             gap 22
             Tiles grid cols=4, spacing=10, width=fill, max_width=1120, halign=left {
                 repeat photos by $item.at {
-                    Button photo page_item=true, page_shared_as=photo, height=130, corner_radius=0, padding=0, press_tilt=true, background=$item.color, on:activate=PhotoOpened
+                    Button photo page_item=true, page_shared_as=photo, height=130, corner_radius=0, padding=0, press_tilt=true, background=$item.color, on:activate=PhotoOpened {
+                        // A little lighter under the mouse.
+                        when hovered brightness=1.12
+                    }
                 }
             }
         }

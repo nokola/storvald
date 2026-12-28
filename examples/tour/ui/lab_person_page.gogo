@@ -21,21 +21,29 @@ View labPerson background=$stage, page_transition=feather {
             }
             gap 24
             Column width=fill, max_width=720, halign=left, spacing=14 {
-                Column call page_item=true {
-                    Label .RowTitle text="call mobile"
-                    Label number .Sub text="555 0114"
+                Button call .RowPlate page_item=true, width=fill {
+                    Column {
+                        Label .RowTitle text="call mobile"
+                        Label number .Sub text="555 0114"
+                    }
                 }
-                Column text page_item=true {
-                    Label .RowTitle text="text"
-                    Label .Sub text="mobile"
+                Button text .RowPlate page_item=true, width=fill {
+                    Column {
+                        Label .RowTitle text="text"
+                        Label .Sub text="mobile"
+                    }
                 }
-                Column mail page_item=true {
-                    Label .RowTitle text="send email"
-                    Label .Sub text="home"
+                Button mail .RowPlate page_item=true, width=fill {
+                    Column {
+                        Label .RowTitle text="send email"
+                        Label .Sub text="home"
+                    }
                 }
-                Column wall page_item=true {
-                    Label .RowTitle text="write on wall"
-                    Label .Sub text="last post two days ago"
+                Button wall .RowPlate page_item=true, width=fill {
+                    Column {
+                        Label .RowTitle text="write on wall"
+                        Label .Sub text="last post two days ago"
+                    }
                 }
             }
         }

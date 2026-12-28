@@ -1914,7 +1914,11 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     Image's the box of its picture (`fit=contain`), that of a Button
     with `text=` and no body the box of its text, any other node's
     its own rectangle. The two centers are matched, and the box that
-    flies is scaled evenly to fit inside the other. A build of a
+    flies is scaled evenly to fit inside the other. Of several boxes
+    of a page with one label, the one code named flies
+    (`set_page_shared_item`), else the one in the item that was
+    pressed, else the one that flew last, else the first on screen in
+    the file's order. A build of a
     program's pages (`build_pages`) refuses a label that one page
     alone carries: nothing pairs with it.
   - While the program plays no page transitions

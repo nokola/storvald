@@ -3661,8 +3661,9 @@ impl Runtime {
     /// Page's node that is the shared item of `label`: of the boxes on
     /// screen that carry the label, the one code named
     /// (`set_page_shared_item`), else the one in the item pressed, else
-    /// the one that flew last, else the only one. `None` when no such
-    /// box is on screen, or none of the rules picks one of several.
+    /// the one that flew last, else the first on screen, in the file's
+    /// order: a tile that opens a list flies to the list's first row.
+    /// `None` when no such box is on screen.
     fn page_shared_node(&self, page: &Page, rects: &[RectEpx], label: StrId, pressed_at: Option<PointEpx>) -> Option<NodeId> {
         let mut candidates: Vec<NodeId> = Vec::new();
         if let Some(view) = rects.first() {
@@ -3697,10 +3698,7 @@ impl Runtime {
         if let Some(&(_, flown, _)) = self.page_shared_flown.iter().find(|(flown_label, node, _)| *flown_label == label && candidates.contains(node)) {
             return Some(flown);
         }
-        match candidates.as_slice() {
-            [only] => Some(*only),
-            _ => None,
-        }
+        candidates.first().copied()
     }
 
     /// Adds to `found` each box at and under `node` that carries

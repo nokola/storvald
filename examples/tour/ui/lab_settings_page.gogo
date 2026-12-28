@@ -24,25 +24,35 @@ View labSettings background=$stage, page_transition=feather {
                         Label .Sub text="what the effects are made of"
                     }
                 }
-                Column theme page_item=true, padding_top=8, padding_bottom=10 {
-                    Label .RowTitle text="theme"
-                    Label .Sub text="dark"
+                Button theme .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="theme"
+                        Label .Sub text="dark"
+                    }
                 }
-                Column lock page_item=true, padding_top=8, padding_bottom=10 {
-                    Label .RowTitle text="lock screen"
-                    Label .Sub text="after 1 minute"
+                Button lock .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="lock screen"
+                        Label .Sub text="after 1 minute"
+                    }
                 }
-                Column sounds page_item=true, padding_top=8, padding_bottom=10 {
-                    Label .RowTitle text="ringtones + sounds"
-                    Label .Sub text="on"
+                Button sounds .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="ringtones + sounds"
+                        Label .Sub text="on"
+                    }
                 }
-                Column wifi page_item=true, padding_top=8, padding_bottom=10 {
-                    Label .RowTitle text="Wi-Fi"
-                    Label .Sub text="home"
+                Button wifi .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="Wi-Fi"
+                        Label .Sub text="home"
+                    }
                 }
-                Column battery page_item=true, padding_top=8, padding_bottom=10 {
-                    Label .RowTitle text="battery saver"
-                    Label .Sub text="off"
+                Button battery .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="battery saver"
+                        Label .Sub text="off"
+                    }
                 }
             }
         }

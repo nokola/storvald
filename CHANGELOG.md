@@ -4,6 +4,9 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Of several boxes with one `page_shared_as=` label, the first on screen flies** when no
+  press, no earlier flight and no code says which. Before, nothing flew. A tile that opens a
+  list now flies to the list's first row.
 - **A page plays its transition again where it stands.** `host.nav.replay_page_transition()`
   has the page that asks leave by its `forward_exit` and come in by its `forward_enter`, with no
   page opened or closed; `replay_page_transition_inside(box)` does it for the page on top in a

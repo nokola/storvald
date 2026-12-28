@@ -50,7 +50,7 @@ style Outline font_weight=medium, font_size=14, font_color=$fg, background=trans
 // A round button with an arrow in it.
 style Round background=transparent, border_color=$fg, border_thickness=2, corner_radius=17, padding=0, width=34, height=34 {
     when hovered background=$chip
-    when held background=$line
+    when held background=$fg
     when disabled opacity=0.2
 }
 

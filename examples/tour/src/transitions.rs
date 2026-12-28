@@ -453,7 +453,11 @@ impl Page<AppState> for PersonPage {
     }
 
     fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
-        match event.handler {}
+        use lab_person_page::Handler as Row;
+        // Rows that open nothing: each leans under a press.
+        match event.handler {
+            Row::Call | Row::Text | Row::Mail | Row::Wall => {}
+        }
     }
 }
 
@@ -618,10 +622,19 @@ impl Page<AppState> for SettingsPage {
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
-        stage_page_opens(host);
+        use lab_settings_page::Handler as Row;
         match event.handler {
-            lab_settings_page::Handler::AccentColor => host.nav.go(AccentPage),
-            lab_settings_page::Handler::ReadMe => host.nav.go(ReadMePage),
+            Row::AccentColor => {
+                stage_page_opens(host);
+                host.nav.go(AccentPage);
+            }
+            Row::ReadMe => {
+                stage_page_opens(host);
+                host.nav.go(ReadMePage);
+            }
+            // Rows that open nothing: each leans under a press, as a
+            // row of a phone's settings does.
+            Row::Theme | Row::Lock | Row::Sounds | Row::Wifi | Row::Battery => {}
         }
     }
 }
@@ -1484,6 +1497,38 @@ mod tests {
         assert_eq!(lifted, [lab_start_page::NAMES.weather], "the pressed tile is held for its flight");
         let_the_turn_end(&mut program);
         assert!(program.child_page::<TurnedPage>(NAMES.stage).is_some());
+    }
+
+    /// With `continuum`, the people tile flies to the first person's
+    /// picture: the page that opens has a picture of that label in each
+    /// row, none of them pressed and none flown before, and the first on
+    /// screen takes the flight.
+    ///
+    /// Red when several boxes of one label leave the flight with no
+    /// target: the pressed tile is held, then turns away.
+    #[test]
+    fn a_tile_that_opens_a_list_flies_to_its_first_row() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.continuum, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 2.0);
+        frame(&mut program, 0.1);
+        let mut lifted: Vec<NodeId> = Vec::new();
+        program.with_page::<StartPage>(|_, host| lifted = host.ui.runtime.page_shared_lifted().to_vec());
+        assert_eq!(lifted, [lab_start_page::NAMES.people], "the pressed tile is held for its flight");
+        until_drawn::<PeoplePage>(&mut program);
+        for _ in 0..4 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let mut flying: Vec<NodeId> = Vec::new();
+        program.with_page::<PeoplePage>(|_, host| flying = host.ui.runtime.page_shared_lifted().to_vec());
+        let [picture] = flying[..] else { panic!("one picture of the people page flies: {flying:?}") };
+        let anna: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 0);
+        let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page");
+        let layout = ui.layout().expect("laid out");
+        assert!(layout.rect(anna).contains(layout.rect(picture).center()), "it is the first row's");
+        let_the_turn_end(&mut program);
+        assert!(drawn_above::<PeoplePage>(&mut program).is_empty(), "at rest nothing is above the page");
     }
 
     /// With Shift held, a move plays at a fifth of the slider's speed;

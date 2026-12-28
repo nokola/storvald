@@ -92,7 +92,8 @@ impl PageUi {
     /// Needed where the page knows more than a press says: a row chosen
     /// with a key, a page opened by code for one of many rows. Call it
     /// before `nav.go`. With no call the box in the item that was
-    /// pressed flies, or the only one on screen.
+    /// pressed flies, else the one that flew last, else the first on
+    /// screen.
     pub fn set_page_shared_item(&mut self, node: impl NodeName) {
         self.runtime.set_page_shared_item(node);
     }

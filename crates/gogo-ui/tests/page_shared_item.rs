@@ -248,15 +248,17 @@ fn a_button_flies_by_the_box_of_its_text() {
 
 /// Of several boxes with one label the shared one is the box code
 /// named, else the one in the item pressed, else the one that flew
-/// last, else the only one on screen. With none of these nothing is
-/// held.
+/// last, else the first on screen in the file's order: a tile that
+/// opens a list flies to the list's first row.
 #[test]
 fn which_box_is_the_shared_one() {
     let mut people: Fx = people_page();
     let photo: StrId = people.label("photo");
     let mut held: Vec<(StrId, RectEpx)> = Vec::new();
     people.rt.hold_page_shared_items(&people.page, &[photo], None, &Ruler, &mut held);
-    assert!(held.is_empty() && people.rt.page_shared_lifted().is_empty(), "three boxes, no press: none");
+    assert_eq!(held, vec![(photo, people.rect("annaThumb"))], "three boxes, no press: the first on screen");
+    people.rt.rest_page_slots();
+    held.clear();
 
     people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &Ruler, &mut held);
     assert_eq!(held, vec![(photo, people.rect("veraThumb"))], "the pressed row's");
