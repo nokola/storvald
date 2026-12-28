@@ -146,6 +146,11 @@ impl WrittenNames {
                 typed = typed.strip_prefix(RES).unwrap_or(if RES.starts_with(typed) { "" } else { typed });
                 rows::files(files(sort))
             }
+            Place::Used => {
+                let mut rows: Vec<Completion> = rows::own_parts();
+                rows.extend(rows::files_in_quotes(files(FileSort::Gogo)));
+                rows
+            }
             _ => Rows::of(self, &spot, text, place),
         };
         if let Place::PropertyOf { name } = place {

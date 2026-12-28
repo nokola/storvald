@@ -1,15 +1,14 @@
 //! Recipe "How do I turn a page in and out, as on Windows Phone?": the
-//! lab (`ui/transitions_page.gogo`). A bar on the left picks one of the
-//! effects of `ui/turnstile.gogo`; the pages of a small phone open
-//! in the box on the right, each by the effect picked.
+//! lab (`ui/transitions_page.gogo`). A bar on the left picks one of
+//! gogo's own page transitions; the pages of a small phone open in the
+//! box on the right, each by the effect picked.
 
-use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, PageTransitionName};
+use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, OwnPageTransition, PageTransitionName};
 use turbodot::{PageDirection, PageTransitionTuning};
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::ui::transitions_page::{Handler, NAMES};
-use crate::ui::turnstile::PageTransition as Block;
 use crate::ui::{lab_accent_page, lab_conversation_page, lab_long_list_page, lab_messages_page, lab_people_page, lab_person_page, lab_photo_page, lab_photos_page, lab_read_me_page, lab_settings_page, lab_start_page, turned_page};
 
 /// One of the effects: a tab of the bar's list.
@@ -17,7 +16,7 @@ pub use crate::ui::transitions_page::EffectTab as Effect;
 
 const EFFECTS: [Effect; 13] = [Effect::Turnstile, Effect::Feather, Effect::Continuum, Effect::Ripple, Effect::Swivel, Effect::Tiles, Effect::Zipper, Effect::Domino, Effect::Flap, Effect::Burst, Effect::Revolve, Effect::Blinds, Effect::Louvers];
 
-/// The effect's name, as `turnstile.gogo` writes its block.
+/// The effect's name, as gogo writes its block.
 pub fn name_of(effect: Effect) -> &'static str {
     block_of(effect).name()
 }
@@ -117,25 +116,26 @@ impl Lab {
     }
 }
 
-/// The block of `turnstile.gogo` that is an effect of the bar's list.
+/// The one of gogo's own page transitions that is an effect of the bar's
+/// list.
 ///
-/// One enum for every page of the stage: each of them uses that file, and
-/// the build writes the file's blocks once, as `ui::turnstile`.
-fn block_of(effect: Effect) -> Block {
+/// Every page of the stage is built with all thirteen: each uses
+/// `ui/turnstile.gogo`, which writes `uses gogo.page_transitions`.
+fn block_of(effect: Effect) -> OwnPageTransition {
     match effect {
-        Effect::Turnstile => Block::Turnstile,
-        Effect::Feather => Block::Feather,
-        Effect::Continuum => Block::Continuum,
-        Effect::Ripple => Block::Ripple,
-        Effect::Swivel => Block::Swivel,
-        Effect::Tiles => Block::Tiles,
-        Effect::Zipper => Block::Zipper,
-        Effect::Domino => Block::Domino,
-        Effect::Flap => Block::Flap,
-        Effect::Burst => Block::Burst,
-        Effect::Revolve => Block::Revolve,
-        Effect::Blinds => Block::Blinds,
-        Effect::Louvers => Block::Louvers,
+        Effect::Turnstile => OwnPageTransition::Turnstile,
+        Effect::Feather => OwnPageTransition::Feather,
+        Effect::Continuum => OwnPageTransition::Continuum,
+        Effect::Ripple => OwnPageTransition::Ripple,
+        Effect::Swivel => OwnPageTransition::Swivel,
+        Effect::Tiles => OwnPageTransition::Tiles,
+        Effect::Zipper => OwnPageTransition::Zipper,
+        Effect::Domino => OwnPageTransition::Domino,
+        Effect::Flap => OwnPageTransition::Flap,
+        Effect::Burst => OwnPageTransition::Burst,
+        Effect::Revolve => OwnPageTransition::Revolve,
+        Effect::Blinds => OwnPageTransition::Blinds,
+        Effect::Louvers => OwnPageTransition::Louvers,
     }
 }
 
@@ -861,51 +861,6 @@ mod tests {
         assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "let go, the tile is flat again");
     }
 
-    /// What the lab's `ui/turnstile.gogo` says before gogo's own blocks.
-    const TURNSTILE_HEADER: &str = "// The page transitions of Windows Phone, each a `page_transition` block.\n\
-//\n\
-// A copy of gogo's own (`crates/gogo-ui/src/own_page_transitions/`),\n\
-// made by the test `the_labs_blocks_are_gogos_own`: change the files\n\
-// there, then run that test with TOUR_WRITE_TURNSTILE=1.\n\
-//\n\
-// A page takes one of gogo's own with one word, `page_transition=feather`\n\
-// on its View, and no `uses`. The lab uses this copy instead: its code\n\
-// picks among all thirteen while it runs, and a page is built with only\n\
-// the block its View names. The boxes that move by themselves say\n\
-// `page_item=true`; a page that marks none moves as one piece.\n\
-//\n\
-// Each exit says `wait_for_completion=true`: the page that comes in\n\
-// starts once the one that goes is gone, as on the phone.\n\
-//\n\
-// The curves: `expo_in` leaves, slow for most of its time and then\n\
-// away at once; `expo_out` arrives, there almost at once and then\n\
-// settling. A box that leaves stays solid until\n\
-// the last frames of its turn, and one that comes is solid from its\n\
-// first: the turn is what a person sees, not a fade.\n\
-";
-
-    /// The lab's `ui/turnstile.gogo` is gogo's own thirteen blocks, word
-    /// for word, under the lab's own lines of comment
-    /// (`TURNSTILE_HEADER`).
-    ///
-    /// Needed because the lab's code picks among all of them while it
-    /// runs, so its pages use a file that has them all; a repair of one
-    /// of gogo's own must reach that file.
-    #[test]
-    fn the_labs_blocks_are_gogos_own() {
-        use turbodot::gogo::own_page_transitions::OWN_PAGE_TRANSITIONS;
-        let mut made: String = TURNSTILE_HEADER.to_string();
-        for own in OWN_PAGE_TRANSITIONS {
-            made.push('\n');
-            made.push_str(&own.text.replace("\r\n", "\n"));
-        }
-        let file: std::path::PathBuf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/turnstile.gogo");
-        if std::env::var_os("TOUR_WRITE_TURNSTILE").is_some() {
-            std::fs::write(&file, &made).expect("written");
-        }
-        assert!(std::fs::read_to_string(&file).is_ok_and(|copy| copy.replace("\r\n", "\n") == made), "ui/turnstile.gogo is older than gogo's own page transitions: run this test with TOUR_WRITE_TURNSTILE=1");
-    }
-
     /// A tile under the mouse has a pale line inside its edge, and no
     /// tile has one while the mouse is elsewhere. The line takes no room:
     /// all else on the page is drawn as before.
@@ -1366,7 +1321,7 @@ mod tests {
         let_the_turn_end(&mut program);
         let whole = gpu.draw_program(&mut program).expect("the page is drawn");
         let tile: RectEpx = { let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page"); let rect: RectEpx = ui.layout().expect("laid out").rect(lab_start_page::NAMES.messages); let corner: PointEpx = ui.to_window(PointEpx { x: rect.x, y: rect.y }); RectEpx { x: corner.x, y: corner.y, ..rect } };
-        assert!(program.with_page::<TransitionsPage>(|_, host| host.ui.set_page_transition(Block::Blinds)));
+        assert!(program.with_page::<TransitionsPage>(|_, host| host.ui.set_page_transition(OwnPageTransition::Blinds)));
         program.go(TurnedPage { color: Color::opaque(0x202020), name: "over" });
         frame(&mut program, 0.001);
         let cut = gpu.draw_program(&mut program).expect("the page is drawn");

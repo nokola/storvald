@@ -3,9 +3,9 @@
 
 use gogo_ui::compile;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::own_page_transitions::OWN_PAGE_TRANSITIONS;
+use gogo_ui::own_page_transitions::{OWN_PAGE_TRANSITIONS, OwnPageTransition};
 use gogo_ui::page::{NodeId, Page, PageSlot};
-use gogo_ui::runtime::Runtime;
+use gogo_ui::runtime::{PageTransitionName, Runtime};
 use gogo_ui::Draw;
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -98,5 +98,88 @@ fn an_unknown_name_is_refused_and_the_error_lists_gogos_own() {
 fn code_that_picks_another_of_gogos_own_stops_a_debug_build() {
     let c = compile(&page_that_names("feather"), &|_| None);
     let mut rt = Runtime::new(&c.page);
-    rt.set_page_transition(&c.page, "tiles");
+    rt.set_page_transition(&c.page, OwnPageTransition::Tiles);
+}
+
+/// A page whose file writes `uses gogo.page_transitions` is built with
+/// all thirteen, and code gives it each of them by `OwnPageTransition`.
+///
+/// Red when the line reads nothing, or reads only the block the View
+/// names.
+#[test]
+fn a_uses_line_builds_the_page_with_all_of_gogos_own() {
+    let c = compile(&format!("uses gogo.page_transitions\n{}", page_that_names("feather")), &|_| None);
+    assert!(c.diags.is_empty(), "{:#?}", c.diags);
+    let seen: Vec<&str> = c.page.page_transitions.iter().map(|block| c.page.str(block.name)).collect();
+    let all: Vec<&str> = OWN_PAGE_TRANSITIONS.iter().map(|own| own.name).collect();
+    assert_eq!(seen, all);
+    assert!(c.uses.is_empty(), "no file of the program was read: {:?}", c.uses);
+    let mut rt = Runtime::new(&c.page);
+    assert_eq!(c.page.str(rt.page_transition(&c.page).expect("the View names one").name), "feather");
+    for own in OwnPageTransition::ALL {
+        rt.set_page_transition(&c.page, *own);
+        assert_eq!(c.page.str(rt.page_transition(&c.page).expect("code picked one").name), own.name());
+    }
+}
+
+/// The line works from a file the page uses, and on a page whose View
+/// names none.
+///
+/// Red when only the page's own file is asked for the line.
+#[test]
+fn the_uses_line_may_be_in_a_file_the_page_uses() {
+    let loader = |name: &str| (name == "look.gogo").then(|| "uses gogo.page_transitions\nstyle Big for=Label, font_size=30\n".to_string());
+    let c = compile("uses \"look.gogo\"\nView v { Label a text=\"A\" }\n", &loader);
+    assert!(c.diags.is_empty(), "{:#?}", c.diags);
+    assert_eq!(c.page.page_transitions.len(), 13);
+    assert_eq!(c.uses, ["look.gogo"]);
+}
+
+/// With the line too, a block of the program's is used in place of
+/// gogo's of the same name, wherever the file writes it.
+///
+/// Red when gogo's is read as well: the name would be defined twice.
+#[test]
+fn with_the_uses_line_a_block_of_the_program_still_takes_the_place_of_gogos() {
+    const BLOCK: &str = "page_transition tiles {\n    forward_enter { }\n    forward_exit { }\n    back_exit { }\n    back_enter { }\n}\n";
+    for source in [format!("uses gogo.page_transitions\n{BLOCK}{}", page_that_names("tiles")), format!("{BLOCK}uses gogo.page_transitions\n{}", page_that_names("tiles"))] {
+        let c = compile(&source, &|_| None);
+        assert!(c.diags.is_empty(), "{:#?}", c.diags);
+        assert_eq!(c.page.page_transitions.len(), 13);
+        let tiles = c.page.page_transitions.iter().find(|block| c.page.str(block.name) == "tiles").expect("a block named tiles");
+        assert!(tiles.slot(PageSlot::ForwardEnter).is_empty(), "the program's block: it moves nothing");
+    }
+}
+
+/// `OwnPageTransition` and gogo's files are one list: each variant's
+/// name is its file's, in the same place.
+#[test]
+fn the_enum_names_each_file() {
+    assert_eq!(OwnPageTransition::ALL.len(), OWN_PAGE_TRANSITIONS.len());
+    for (own, file) in OwnPageTransition::ALL.iter().zip(OWN_PAGE_TRANSITIONS) {
+        assert_eq!(own.name(), file.name);
+        assert_eq!(own.file().name, file.name);
+        assert_eq!(file.transition, *own);
+    }
+}
+
+/// A `uses` line with no quotes names a part of gogo: another word is
+/// refused, and the error says what to write.
+///
+/// Red when a path typed with no quotes, or a part gogo does not have,
+/// builds and reads nothing.
+#[test]
+fn a_uses_line_with_no_quotes_names_a_part_of_gogo() {
+    let said = |source: &str| -> String {
+        let c = compile(source, &|_| None);
+        let errors: Vec<&str> = c.diags.iter().filter(|d| d.code == "G0023").map(|d| d.message.as_str()).collect();
+        assert_eq!(errors.len(), 1, "{source}: {:#?}", c.diags);
+        errors[0].to_string()
+    };
+    let unknown: String = said("uses gogo.widgets\nView v { }\n");
+    assert!(unknown.contains("gogo has no part of that name") && unknown.contains("gogo.page_transitions"), "{unknown}");
+    let bare: String = said("uses look.gogo\nView v { }\n");
+    assert!(bare.contains("uses \"look.gogo\""), "{bare}");
+    let two: String = said("uses gogo.page_transitions, \"look.gogo\"\nView v { }\n");
+    assert!(two.contains("on a line of its own"), "{two}");
 }

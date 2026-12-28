@@ -12,22 +12,34 @@
 //! names and no other. A block of the same name in the program's own files
 //! is used in its place.
 //!
-//! Limit: code can give a page only a block the page was compiled with
-//! (`Runtime::set_page_transition`), so of gogo's own that is the one its
-//! View names.
+//! Code that picks one while the program runs (`Runtime::set_page_transition`
+//! with an `OwnPageTransition`) needs all of them in the page: the page's
+//! file, or one it uses, writes `uses gogo.page_transitions`
+//! (`USES_PAGE_TRANSITIONS`).
 
-/// One of gogo's own page transitions.
+use crate::runtime::PageTransitionName;
+
+/// What a `uses` line writes, with no quotes, for all of gogo's own page
+/// transitions: `uses gogo.page_transitions`.
+pub const USES_PAGE_TRANSITIONS: &str = "gogo.page_transitions";
+
+/// What every part of gogo that a `uses` line names starts with.
+pub const USES_OWN_PREFIX: &str = "gogo.";
+
+/// The file of one of gogo's own page transitions.
 #[derive(Clone, Copy, Debug)]
-pub struct OwnPageTransition {
+pub struct OwnPageTransitionFile {
+    /// Which of them it is.
+    pub transition: OwnPageTransition,
     /// The name a page writes after `page_transition=`.
     pub name: &'static str,
-    /// Its file, as an error names it.
+    /// The file, as an error names it.
     pub file: &'static str,
     /// What the file says: some lines of comment, then the block.
     pub text: &'static str,
 }
 
-impl OwnPageTransition {
+impl OwnPageTransitionFile {
     /// What it looks like, in a sentence: the first of its file's lines
     /// of comment, for a list that offers it.
     pub fn says(&self) -> String {
@@ -45,26 +57,71 @@ impl OwnPageTransition {
     }
 }
 
-/// All of them, in the order a list shows them: the whole page first,
-/// then the ones that move a page's items, then the ones that cut the
-/// page into strips.
-pub const OWN_PAGE_TRANSITIONS: &[OwnPageTransition] = &[
-    OwnPageTransition { name: "turnstile", file: "<gogo>/page_transitions/turnstile.gogo", text: include_str!("own_page_transitions/turnstile.gogo") },
-    OwnPageTransition { name: "feather", file: "<gogo>/page_transitions/feather.gogo", text: include_str!("own_page_transitions/feather.gogo") },
-    OwnPageTransition { name: "continuum", file: "<gogo>/page_transitions/continuum.gogo", text: include_str!("own_page_transitions/continuum.gogo") },
-    OwnPageTransition { name: "ripple", file: "<gogo>/page_transitions/ripple.gogo", text: include_str!("own_page_transitions/ripple.gogo") },
-    OwnPageTransition { name: "swivel", file: "<gogo>/page_transitions/swivel.gogo", text: include_str!("own_page_transitions/swivel.gogo") },
-    OwnPageTransition { name: "tiles", file: "<gogo>/page_transitions/tiles.gogo", text: include_str!("own_page_transitions/tiles.gogo") },
-    OwnPageTransition { name: "zipper", file: "<gogo>/page_transitions/zipper.gogo", text: include_str!("own_page_transitions/zipper.gogo") },
-    OwnPageTransition { name: "domino", file: "<gogo>/page_transitions/domino.gogo", text: include_str!("own_page_transitions/domino.gogo") },
-    OwnPageTransition { name: "flap", file: "<gogo>/page_transitions/flap.gogo", text: include_str!("own_page_transitions/flap.gogo") },
-    OwnPageTransition { name: "burst", file: "<gogo>/page_transitions/burst.gogo", text: include_str!("own_page_transitions/burst.gogo") },
-    OwnPageTransition { name: "revolve", file: "<gogo>/page_transitions/revolve.gogo", text: include_str!("own_page_transitions/revolve.gogo") },
-    OwnPageTransition { name: "blinds", file: "<gogo>/page_transitions/blinds.gogo", text: include_str!("own_page_transitions/blinds.gogo") },
-    OwnPageTransition { name: "louvers", file: "<gogo>/page_transitions/louvers.gogo", text: include_str!("own_page_transitions/louvers.gogo") },
-];
+/// Writes `OwnPageTransition` and `OWN_PAGE_TRANSITIONS` from one list.
+///
+/// Needed so that the enum code names one by and the files the compiler
+/// reads cannot differ: a name in one and not in the other would build.
+macro_rules! own_page_transitions {
+    ($($variant:ident $name:literal),+ $(,)?) => {
+        /// One of gogo's own page transitions, for code:
+        /// `Runtime::set_page_transition(&page, OwnPageTransition::Tiles)`.
+        ///
+        /// WARNING: a page that code gives one to is built with all of
+        /// them only when its file, or one it uses, writes
+        /// `uses gogo.page_transitions`. Without the line a debug build
+        /// stops, and a release build keeps the block the page had.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum OwnPageTransition {
+            $($variant),+
+        }
+
+        impl OwnPageTransition {
+            /// All of them, in the order a list shows them
+            /// (`OWN_PAGE_TRANSITIONS`).
+            pub const ALL: &'static [OwnPageTransition] = &[$(OwnPageTransition::$variant),+];
+        }
+
+        impl PageTransitionName for OwnPageTransition {
+            fn name(self) -> &'static str {
+                match self {
+                    $(OwnPageTransition::$variant => $name),+
+                }
+            }
+        }
+
+        /// All of them, in the order a list shows them: the whole page
+        /// first, then the ones that move a page's items, then the ones
+        /// that cut the page into strips.
+        pub const OWN_PAGE_TRANSITIONS: &[OwnPageTransitionFile] = &[
+            $(OwnPageTransitionFile { transition: OwnPageTransition::$variant, name: $name, file: concat!("<gogo>/page_transitions/", $name, ".gogo"), text: include_str!(concat!("own_page_transitions/", $name, ".gogo")) }),+
+        ];
+    };
+}
+
+own_page_transitions! {
+    Turnstile "turnstile",
+    Feather "feather",
+    Continuum "continuum",
+    Ripple "ripple",
+    Swivel "swivel",
+    Tiles "tiles",
+    Zipper "zipper",
+    Domino "domino",
+    Flap "flap",
+    Burst "burst",
+    Revolve "revolve",
+    Blinds "blinds",
+    Louvers "louvers",
+}
+
+impl OwnPageTransition {
+    /// Its file: what the compiler reads for it.
+    pub fn file(self) -> &'static OwnPageTransitionFile {
+        &OWN_PAGE_TRANSITIONS[self as usize]
+    }
+}
 
 /// The one named `name`, if gogo has it.
-pub fn own_page_transition(name: &str) -> Option<&'static OwnPageTransition> {
+pub fn own_page_transition(name: &str) -> Option<&'static OwnPageTransitionFile> {
     OWN_PAGE_TRANSITIONS.iter().find(|own| own.name == name)
 }

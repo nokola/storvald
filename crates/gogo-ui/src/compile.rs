@@ -13,7 +13,7 @@ use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURV
 use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
 use crate::diag::Diagnostic;
 use crate::locale::Keys;
-use crate::own_page_transitions::{OWN_PAGE_TRANSITIONS, own_page_transition};
+use crate::own_page_transitions::{OWN_PAGE_TRANSITIONS, USES_OWN_PREFIX, USES_PAGE_TRANSITIONS, own_page_transition};
 use crate::own_widgets::{OWN_WIDGETS, is_own_file};
 use crate::page::*;
 use crate::runtime::{DISABLED, LEAF, SELECTED};
@@ -1386,6 +1386,9 @@ pub struct Compiler<'a> {
     /// `page_transition` blocks, compiled after the anims: their bare
     /// steps move the page's root.
     page_transition_decls: Vec<AstNode>,
+    /// A file that was read writes `uses gogo.page_transitions`: the page
+    /// is built with all of gogo's own (`own_page_transition`).
+    uses_own_page_transitions: bool,
     /// The file each block of `Page::page_transitions` is written in, as
     /// an origin (`enter_origin`).
     page_transition_origins: Vec<u16>,
@@ -2003,6 +2006,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
         page_transition_decls: Vec::new(),
+        uses_own_page_transitions: false,
         page_transition_origins: Vec::new(),
         image_lines: Vec::new(),
         unplayed_pictures: Vec::new(),
@@ -3368,6 +3372,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn uses(&mut self, n: &AstNode) {
+        // A word with no quotes is the line's name, as a parser reads it.
+        if let Some(part) = n.name.as_deref() {
+            if let Some(extra) = n.args.first() {
+                self.error_in(n.origin, "G0023", n.line, format!("`uses` takes one name — write `uses {}` on a line of its own", spell(extra)));
+            }
+            return self.uses_own(n, part);
+        }
         let Some(path) = n.args.first().and_then(|a| a.as_str()) else {
             self.error_in(n.origin, "G0023", n.line, "`uses` needs a quoted path");
             return;
@@ -3396,6 +3407,28 @@ impl<'a> Compiler<'a> {
             return;
         };
         self.used_text(&full, &text);
+    }
+
+    /// `uses gogo.page_transitions`: a `uses` line with no quotes names a
+    /// part of gogo itself, here `part`.
+    ///
+    /// Needed by code that picks one of gogo's own page transitions while
+    /// the program runs: a page is built with only the one its View
+    /// names, and code can give a page no block it was not built with.
+    ///
+    /// The blocks are read at the end (`own_page_transition`), when every
+    /// block of the program is known: one of the program's with the same
+    /// name is used in place of gogo's.
+    ///
+    /// Refused (G0023): another part, and a file's path with no quotes.
+    fn uses_own(&mut self, n: &AstNode, part: &str) {
+        if part == USES_PAGE_TRANSITIONS {
+            self.uses_own_page_transitions = true;
+        } else if part.starts_with(USES_OWN_PREFIX) {
+            self.error_in(n.origin, "G0023", n.line, format!("`uses {part}`: gogo has no part of that name — the one a `uses` line names is `{USES_PAGE_TRANSITIONS}`, its page transitions"));
+        } else {
+            self.error_in(n.origin, "G0023", n.line, format!("`uses {part}`: a file's path goes in quotes — `uses \"{part}\"`; with no quotes the line names a part of gogo itself: `uses {USES_PAGE_TRANSITIONS}`"));
+        }
     }
 
     /// Takes what `text`, the file `full`, declares.
@@ -5527,7 +5560,19 @@ impl Compiler<'_> {
     ///
     /// Needed so a page turns with one word and no file to copy. Only
     /// the block named is read: a page pays for no other.
+    ///
+    /// With `uses gogo.page_transitions` in a file that was read
+    /// (`uses_own`), every one of gogo's own is read that the program has
+    /// no block of the same name for: code picks among them.
     fn own_page_transition(&mut self) {
+        if self.uses_own_page_transitions {
+            for own in OWN_PAGE_TRANSITIONS {
+                if !self.page_transition_decls.iter().any(|decl| decl.name.as_deref() == Some(own.name)) {
+                    self.used_text(own.file, own.text);
+                }
+            }
+            return;
+        }
         if self.page.nodes.is_empty() {
             return;
         }

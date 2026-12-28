@@ -10,6 +10,9 @@ What changed in Storvald for the people who use it, newest first.
   `blinds`, `louvers`. A block of yours with the same name is used in gogo's place. In every
   one that moves items, the item that was pressed now leaves last, and no item waits longer
   than 0.48 s.
+- **`uses gogo.page_transitions`** builds a page with all thirteen, for code that picks one
+  while the program runs: `host.ui.set_page_transition(OwnPageTransition::Tiles)`. In
+  Storvald's editor, the list after `uses` offers it, then your files.
 - **`outline_color=` with `outline_thickness=`**: a line inside a box's edge that takes no
   room. It is drawn over what is in the box, so `when hovered outline_color=…` is a ring under
   the mouse that moves nothing. The tour's lab tiles have one.

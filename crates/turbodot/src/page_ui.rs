@@ -74,8 +74,10 @@ impl PageUi {
 
     /// Picks the `page_transition` block the page comes and goes by from
     /// now on, in place of the one its file names:
-    /// `ui::turnstile::PageTransition::Feather` for a block that
-    /// `turnstile.gogo` writes, on every page whose file uses that file.
+    /// `ui::turns::PageTransition::Feather` for a block that the
+    /// program's `turns.gogo` writes, on every page whose file uses that
+    /// file, and `gogo::OwnPageTransition::Feather` for one of gogo's
+    /// own, on every page whose file writes `uses gogo.page_transitions`.
     ///
     /// Needed by code that knows more than the file: a page that opens
     /// one way from a list and another way from a notification. Call it

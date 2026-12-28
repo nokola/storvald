@@ -106,7 +106,7 @@ sub-line.
 | PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:lightgreen'>DONE</span> 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
 | PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the demo's early swap, no new word |
 | PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:lightgreen'>DONE</span> 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
-| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:lightgreen'>DONE</span> 2026-12-27: `page_transition=feather` with no block and no `uses`; PT65.1 (code that picks among gogo's own) waits for the user |
+| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:lightgreen'>DONE</span> 2026-12-27: `page_transition=feather` with no block and no `uses`; PT65.1 (code that picks among gogo's own): `uses gogo.page_transitions` |
 | PT66 | A new app that names no effect has none | <span style='color:red'>PENDING - the templates build with crates.io's TurboDot at each push, so the line goes in once 0.7.4 is published</span> DECIDED 2026-12-27 "Ok, for now" |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
@@ -2736,7 +2736,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     the read out and with the read made beside a program's block),
     `the_page_transitions_a_file_can_name` (completion). Not seen
     in a window by a person.
-  - <span style='color:red'>TODO</span> PT65.1: code cannot pick
+  - <span style='color:lightgreen'>DONE</span> PT65.1: code cannot pick
     among gogo's own while the program runs: a page is built with
     the one its root names. The tour's lab does pick, so it keeps
     a copy of all thirteen that its pages `uses`. An app with a
@@ -2745,6 +2745,39 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `uses gogo.page_transitions`, which brings all thirteen into
     the page; the lab's copy and its test are then deleted. A new
     form of `uses`, so not built before the user says.
+    - DECIDED 2026-12-27 (the user): "yes, build the uses line for
+      gogo's own page transitions. let's have autocomplete for uses
+      gogo.* and also see how other uses work with gogo today. and
+      make sure to have these in the cookbook".
+    - SHIPPED (2026-12-27): `uses gogo.page_transitions`, with no
+      quotes, in a page's file or one it uses: the page is built
+      with all thirteen, less those the program has a block of the
+      same name for (`Compiler::uses_own`, read at the end by
+      `own_page_transition`). Code names one by
+      `gogo_ui::OwnPageTransition` (`OwnPageTransition::Tiles`),
+      which one macro writes with the list of files
+      (`OwnPageTransitionFile`, before `OwnPageTransition`), so the
+      two cannot differ. Refused (G0023): `uses gogo.<other>`, a
+      path with no quotes, a second thing on the line. The editor's
+      list after `uses` offers `gogo.page_transitions`, then the
+      program's `.gogo` files, which a pick puts in quotes
+      (`Place::Used`). How the other things of gogo's own are used
+      today: its widgets and the block a View names need no `uses`
+      line; this is the only part a `uses` line names. The tour's
+      lab: its copy of the blocks and the test
+      `the_labs_blocks_are_gogos_own` are deleted;
+      `ui/turnstile.gogo`, which its ten pages use, holds the one
+      line, and is where a person writes a block of their own for
+      the lab. Docs: cookbook recipe "How do I let a person pick
+      how pages turn?", spec, REFERENCE, cards `uses` and
+      `page_transition`, G0023, CHANGELOG. Checks:
+      `own_page_transitions.rs` (5 new: all thirteen with the line,
+      the line in a used file, the program's block wins with the
+      line too, the enum names each file, the three refusals; red
+      with the line reading nothing and with gogo's read beside the
+      program's), `completion::what_a_uses_line_names` (red with no
+      list after `uses`), the tour's lab tests on the new line.
+      Not seen in a window by a person.
 
 - <span style='color:red'>PENDING - 0.7.4 on crates.io first</span> **PT66: an effect for a new app that names none.**
   - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.

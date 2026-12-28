@@ -463,6 +463,11 @@ Styles usually live in a shared file, pulled in with `uses`:
 uses "styles/theme.gogo"
 ```
 
+The path starts at the folder of the file that writes the line. With no
+quotes a `uses` line names a part of gogo itself:
+`uses gogo.page_transitions` ("How do I let a person pick how pages
+turn?").
+
 (If you guess `style=ToolButton` instead, the compiler refuses it: `style=`
 is not a property (G2001). The spelling is `.ToolButton`.)
 
@@ -1964,20 +1969,17 @@ View peoplePage page_transition=feather, background=#17181C {
 - For a strip of the page that comes to start as its twin of the page
   that goes ends, no exit waits, and the enter's line starts later by
   the exit's time: `each page_strip columns=8, offset=0.28 { … }`.
-- A page is built with the one of gogo's own that its `View` names, so
-  code picks among blocks of your files only: for a choice while the
-  program runs, copy the blocks you choose from into a file that the
-  page `uses`, as the tour's `ui/turnstile.gogo` does.
-- Code picks another block of the page:
-  `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)` in
+- Code picks another block of your files:
+  `host.ui.set_page_transition(ui::turns::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens
   another before `host.nav.go(…)` for how that page goes. The build
   writes `enum PageTransition` once for a file of blocks, in a module
-  named as the file (`ui/turnstile.gogo` is `ui::turnstile`): the same
+  named as the file (`ui/turns.gogo` is `ui::turns`): the same
   variant names the block on every page that uses the file. The blocks
   a page's own file writes are in the page's module
-  (`people_page::PageTransition`). The pages of the tour's
-  "Transitions" page do both (`examples/tour/src/transitions.rs`).
+  (`people_page::PageTransition`).
+- Code picks among gogo's own with one more line in the page's file:
+  the next recipe.
 - A tool with sliders turns two numbers of every block at once, on top
   of what the files write:
   `host.nav.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 2.0, field_of_view_deg: Some(90.0) })`.
@@ -2000,6 +2002,60 @@ View peoplePage page_transition=feather, background=#17181C {
   The tour's shop page comes in by `turnstile` with its model.
 - The first transition of a program that turns a row under a list's
   edge compiles a shader: that frame takes longer.
+
+---
+
+## How do I let a person pick how pages turn?
+
+A page is built with the one of gogo's own page transitions that its
+`View` names. For code that picks another while the program runs:
+
+1. Write `uses gogo.page_transitions` in the page's file, or in a file
+   the page uses. The page is then built with all thirteen.
+2. In code, give the page one by `OwnPageTransition`.
+
+```gogo
+uses gogo.page_transitions
+
+View peoplePage page_transition=feather, background=#17181C {
+    Column spacing=8 {
+        Label title page_item=true, text="People"
+        Label first page_item=true, text="Ada"
+    }
+}
+```
+
+The tour's "Transitions" page picks by the list in its bar
+(`examples/tour/src/transitions.rs`):
+
+```rust
+fn block_of(effect: Effect) -> OwnPageTransition {
+    match effect {
+        Effect::Turnstile => OwnPageTransition::Turnstile,
+        Effect::Feather => OwnPageTransition::Feather,
+```
+
+```rust
+fn play_picked(host: &mut Host<AppState>) {
+    host.ui.set_page_transition(block_of(host.app.lab.effect));
+```
+
+- Call `set_page_transition` in the page's `loaded` for how the page
+  comes in, and on the page that opens another before `host.nav.go(…)`
+  for how that page goes.
+- Until code picks, the page plays what its `View` names.
+- Write the line only where code picks: a page with it carries all
+  thirteen blocks, a page without it carries one.
+- Without the line, a debug build stops at `set_page_transition` and
+  names the page. A release build keeps the block the page had.
+- A block of yours with the name of one of gogo's own is used in its
+  place, with the line too.
+- A `uses` line with no quotes names a part of gogo itself:
+  `gogo.page_transitions` is the only one. A file of yours is in
+  quotes, `uses "look.gogo"`. gogo's own widgets (`ProgressBar`,
+  `OnOffSwitch`, `FindBar`) need no line.
+- In Storvald's editor, the list after `uses` offers
+  `gogo.page_transitions`, then your files.
 
 ---
 
@@ -2061,7 +2117,7 @@ View peoplePage page_transition=people {
   above both pages; its row may turn away under it.
 - A slot may hold both lines: `each page_shared_item { … }`, then
   `and each page_item { … }` for the boxes that come one after
-  another. `continuum` in the tour's `turnstile.gogo` does.
+  another. gogo's own `continuum` does.
 - **The animation box is determined by what the node draws.** A
   `Label` flies by the box of its text and an `Image` by the box of
   its picture, whatever room the node takes: a title that fills its

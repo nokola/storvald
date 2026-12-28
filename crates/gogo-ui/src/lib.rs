@@ -92,6 +92,7 @@ pub use kept_numbers::NumbersFile;
 pub use new_numbers::NewNumbers;
 pub use layout::{AxisStory, FixedAdvance, FoundPicture, LayoutBuffers, ParentRoom, SizeStory, SizeWhy, StackLine, TextMeasure, layout, layout_into, size_story};
 pub use locale::{KeyName, Keys, Locale};
+pub use own_page_transitions::OwnPageTransition;
 pub use runtime::{AnimName, PageTransitionName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, TextStyleName, ThemeName};
 pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, Sentence, StaticPage, StyleFormat, StrId, TextPart, TextThemeDef, Value, Visibility};
 pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translation, read_sentence};
@@ -557,7 +558,7 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
         let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
         for ((_, page), of_blocks) in compiled_pages.iter().zip(&transition_files) {
             // One of gogo's own is in no file of the program: it has no
-            // module, and code names it as text.
+            // module, and code names it by `OwnPageTransition`.
             for (block, file) in page.page_transitions.iter().zip(of_blocks).filter(|(_, file)| !file.is_empty() && !own_widgets::is_own_file(file)) {
                 let name: &str = page.str(block.name);
                 match files.iter_mut().find(|(known, _)| *known == file.as_str()) {
