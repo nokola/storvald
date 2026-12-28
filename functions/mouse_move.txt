@@ -1,4 +1,4 @@
-# `mouse_move` at commit 9c28729f172eb1ad4e18b79b9840410f5969ec9e: instructions by function, 119303 in all.
+# `mouse_move` at commit 00be4dec56bd2d8c691be67df1362fa8be42c1fa: instructions by function, 119305 in all.
 # A function's own code only: what it calls is counted at the called function.
 16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
@@ -22,7 +22,7 @@
 734 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
-446 <gogo_ui::input::Input>::apply_hover
+445 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 374 gogo_ui::draw::own_opacity
 369 <gogo_ui::runtime::Runtime>::tick
@@ -37,7 +37,7 @@
 241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
 238 <gogo_ui::runtime::Runtime>::frame_retained
-229 <gogo_ui::input::Input>::tick
+227 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 218 gogo_ui::scroll_bar::bars_of
 210 gogo_ui::runtime::shown_for_key
@@ -64,9 +64,9 @@
 118 <gogo_ui::runtime::Resolved>::kind_default_of
 116 <gogo_ui::layout::LookCopy>::diff
 115 gogo_ui::input::event_action
+107 <gogo_ui::input::Input>::hover_sample
 104 <gogo_ui::layout::LookCopy>::follow
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-102 <gogo_ui::input::Input>::hover_sample
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>

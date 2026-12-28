@@ -1,4 +1,4 @@
-# `start_program` at commit 9c28729f172eb1ad4e18b79b9840410f5969ec9e: instructions by function, 820134 in all.
+# `start_program` at commit 00be4dec56bd2d8c691be67df1362fa8be42c1fa: instructions by function, 820129 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 111130 __memcpy_avx_unaligned_erms
@@ -103,7 +103,7 @@
 779 parley::layout::style_metrics::resolve_style_metrics::<()>
 768 <parlance::font_family::ParseCssList as core::iter::traits::iterator::Iterator>::next
 768 <parley::resolve::ResolveContext>::resolve_font_family
-763 <gogo_ui::tree::PlacedTree>::build
+764 <gogo_ui::tree::PlacedTree>::build
 754 <harfrust::planner::ShapePlanner>::compile
 742 <read_fonts::FontRef>::table_data
 734 gogo_ui::draw::walk
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-713 __memcmp_avx2_movbe
+707 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -538,7 +538,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x0000000005262680
+34 0x0000000005265680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout

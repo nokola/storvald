@@ -1,4 +1,4 @@
-# `scroll_step` at commit 9c28729f172eb1ad4e18b79b9840410f5969ec9e: instructions by function, 3407463 in all.
+# `scroll_step` at commit 00be4dec56bd2d8c691be67df1362fa8be42c1fa: instructions by function, 3407457 in all.
 # A function's own code only: what it calls is counted at the called function.
 721463 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -52,10 +52,10 @@
 457 <gogo_ui::layout::LayoutCache>::patch
 389 <gogo_ui::input::Input>::tell_kept
 366 <gogo_ui::runtime::Runtime>::tick
-304 <gogo_ui::input::Input>::touch_press
+302 <gogo_ui::input::Input>::touch_press
 277 <gogo_ui::runtime::Runtime>::frame_retained
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-236 <gogo_ui::input::Input>::tick
+234 <gogo_ui::input::Input>::tick
 218 gogo_ui::scroll_bar::bars_of
 208 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
@@ -63,8 +63,8 @@
 170 <gogo_ui::draw::DrawCache>::remember
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-153 <gogo_ui::input::Input>::touch
 153 <gogo_ui::layout::LayoutCache>::run
+151 <gogo_ui::input::Input>::touch
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
