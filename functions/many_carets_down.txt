@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 4bb0071842d3f764cbc16bf92c3ca7460550d6f9: instructions by function, 3373416168 in all.
+# `many_carets_down` at commit 0c48c5cd14dd638ed155d7044d775a2ef755d5af: instructions by function, 3373416164 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -346,10 +346,10 @@
 33 __glibc_morecore
 33 brk
 31 <gogo_ui::runtime::Resolved>::text_size
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 26 <gogo_ui::document::DocumentView>::place_link
 26 <gogo_ui::input::Input>::menu_key
 26 gogo_ui::document::edit::edit_key
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <gogo_ui::document::edit::Editing>::run
 24 gogo_ui::draw::selection_color

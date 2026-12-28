@@ -1,4 +1,4 @@
-# `mouse_move` at commit 4bb0071842d3f764cbc16bf92c3ca7460550d6f9: instructions by function, 119320 in all.
+# `mouse_move` at commit 0c48c5cd14dd638ed155d7044d775a2ef755d5af: instructions by function, 119301 in all.
 # A function's own code only: what it calls is counted at the called function.
 16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
@@ -78,7 +78,6 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::layout::LayoutCache>::remember_part
 70 <gogo_ui::input::Input>::follow_runtime
-70 __memcmp_avx2_movbe
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 67 <gogo_ui::runtime::Runtime>::is_moving
@@ -89,6 +88,7 @@
 60 <turbodot::pages::PageUi>::covers
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
+55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 51 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
@@ -110,7 +110,7 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 34 gogo_ui::zoom::settle
 33 gogo_ui::layout::lanes_of_both_ways
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
