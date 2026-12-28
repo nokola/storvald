@@ -16,8 +16,7 @@ act, and what happens when they do.
 Passive is fine where nobody needs to know who did it: "Saved".
 
 Name who or what a sentence is about. No "it", and no missing subject,
-unless the same sentence names what is meant: "App is not responding.
-Changes will show once app responds", not "Doesn't respond. Changes show
+unless the same sentence names what is meant: "App not responding. Changes paused until app responds", not "Doesn't respond. Changes show
 once it does".
 
 ## Leave out what they already know
