@@ -1,10 +1,10 @@
-# `first_frame_of_list_page` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 17372527 in all.
+# `first_frame_of_list_page` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 17274827 in all.
 # A function's own code only: what it calls is counted at the called function.
-1516723 <gogo_ui::page::Page>::kind_default::{closure#0}
-1254659 <gogo_ui::runtime::Resolved>::override_of_by_id
-1039811 <gogo_ui::page::Page>::prop_by_id
-918864 <gogo_ui::runtime::Resolved>::prop_as_written
-723374 gogo_ui::draw::walk'2
+1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
+1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
+1022789 <gogo_ui::page::Page>::prop_by_id
+894444 <gogo_ui::runtime::Resolved>::prop_as_written
+721366 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
 579190 parley_engine::analysis::analyze_text
 574237 __memcpy_avx_unaligned_erms
@@ -23,7 +23,7 @@
 183258 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 178920 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
-168287 gogo_ui::runtime::resolve_into
+168289 gogo_ui::runtime::resolve_into
 167862 <fontique::family_name::NameKey>::from_str
 166243 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 159511 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
@@ -142,12 +142,12 @@
 13471 free
 13398 <gogo_ui::layout::Lay>::put_fitted
 13332 <gogo_text::parley_parts::ParleyParts>::lay_out_places
+13287 <gogo_ui::runtime::Resolved>::push_override
 13038 <gogo_ui::runtime::Resolved>::color_by_id
 13005 gogo_ui::runtime::deref
 12928 <parlance::script::Script as core::str::traits::FromStr>::from_str
 12900 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 12704 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-12691 <gogo_ui::runtime::Resolved>::push_override
 12524 <gogo_ui::layout::Lay>::measure_plain
 12524 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 12200 roundf
@@ -264,7 +264,7 @@
 2715 __rustc::__rust_alloc
 2600 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 2112 _int_free_maybe_trim
-1751 gogo_ui::draw::walk
+1749 gogo_ui::draw::walk
 1636 __rustc::__rust_dealloc
 1634 <gogo_ui::draw::DrawCache>::emit
 1616 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
@@ -292,7 +292,7 @@
 520 __rustc::__rust_realloc
 500 <gogo_ui::runtime::Runtime>::tick
 448 <read_fonts::model::charmap::Charmap>::map_unicode::<u32>
-426 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
+430 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 404 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 400 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
@@ -301,7 +301,7 @@
 371 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 338 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
-295 gogo_ui::runtime::compose_anim
+299 gogo_ui::runtime::compose_anim
 260 <gogo_ui::runtime::Runtime>::resolve_retained
 258 harfrust::ot::lookup::glyph_class_uncached
 252 <read_fonts::model::charmap::SfntUnicodeCharmap>::map

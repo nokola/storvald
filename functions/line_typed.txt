@@ -1,4 +1,4 @@
-# `line_typed` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 521488 in all.
+# `line_typed` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 521011 in all.
 # A function's own code only: what it calls is counted at the called function.
 67764 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -29,20 +29,20 @@
 4567 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 4272 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 4183 <fontique::charmap::Charmap>::map::<char>
-3958 <gogo_ui::page::Page>::kind_default::{closure#0}
 3854 gogo_ui::document::push_draws::{closure#4}
 3800 <gogo_ui::document::DocumentView>::mark
+3795 <gogo_ui::page::Page>::kind_default::{closure#0}
 3550 <gogo_ui::blocks::Blocks>::push_words
 3473 _int_malloc
 3418 <gogo_ui::document::edit::DocumentRows>::read_line
 3344 <parley::layout::run::Run<u16>>::line_slice
-3307 <gogo_ui::page::Page>::prop_by_id
+3202 <gogo_ui::page::Page>::prop_by_id
 3102 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 2977 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
-2944 <gogo_ui::runtime::Resolved>::prop_as_written
 2938 fontique::collection::query::load_bucket
 2937 <harfrust::buffer::Buffer>::push
-2623 <gogo_ui::runtime::Resolved>::override_of_by_id
+2824 <gogo_ui::runtime::Resolved>::prop_as_written
+2537 <gogo_ui::runtime::Resolved>::override_of_by_id
 2493 <fontique::family_name::NameKey>::from_str
 2473 harfrust::normalize::normalize
 2431 harfrust::ot::layout::substitute_start_with_digest
@@ -69,13 +69,13 @@
 1360 <alloc::raw_vec::RawVecInner>::finish_grow
 1303 <gogo_ui::rich::RichText>::clear
 1220 core::slice::memchr::memchr_aligned
-1084 gogo_ui::runtime::resolve_into
+1085 gogo_ui::runtime::resolve_into
 1020 <gogo_ui::blocks::SourceMap>::line_of
 980 <gogo_ui::blocks::Blocks>::push_run
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
 974 <gogo_ui::blocks::Blocks>::splice_lines
 942 <gogo_text::parley_parts::ParleyParts>::is_settled
-938 gogo_ui::draw::walk'2
+934 gogo_ui::draw::walk'2
 924 free
 896 <harfrust::buffer::Buffer>::set_glyph_flags
 882 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
@@ -83,7 +83,7 @@
 851 parley::shape::shape_text::<u16>
 833 gogo_ui::document::read_start_of_code_line::{closure#1}
 738 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
-723 gogo_ui::draw::walk
+721 gogo_ui::draw::walk
 713 <gogo_text::parley_parts::ParleyParts>::build_rich
 706 core::slice::sort::unstable::ipnsort::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 697 <harfrust::buffer::Buffer>::sync
@@ -299,9 +299,9 @@
 88 <gogo_text::parley_parts::ParleyParts>::lay_out
 88 <parley::layout::line_break::BreakLines<u16> as core::ops::drop::Drop>::drop
 87 <icu_segmenter::line::LineSegmenterBorrowed>::segment_str
+87 gogo_ui::runtime::compose_anim
 85 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<u16>>, parley::shape::shape_text<u16>::{closure#0}>>>::spec_extend
 85 <gogo_ui::input::Input>::key_in_document
-85 gogo_ui::runtime::compose_anim
 84 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 84 <parley::resolve::ResolveContext>::stack
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>

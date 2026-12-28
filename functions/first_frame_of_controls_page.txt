@@ -1,13 +1,13 @@
-# `first_frame_of_controls_page` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 4202385 in all.
+# `first_frame_of_controls_page` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 4174895 in all.
 # A function's own code only: what it calls is counted at the called function.
-391046 <gogo_ui::page::Page>::kind_default::{closure#0}
-306931 <gogo_ui::page::Page>::prop_by_id
-265482 <gogo_ui::runtime::Resolved>::override_of_by_id
-233360 <gogo_ui::runtime::Resolved>::prop_as_written
+381481 <gogo_ui::page::Page>::kind_default::{closure#0}
+301269 <gogo_ui::page::Page>::prop_by_id
+260537 <gogo_ui::runtime::Resolved>::override_of_by_id
+226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
 135654 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
-94250 gogo_ui::draw::walk'2
+93824 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 70593 <gogo_ui::runtime::Resolved>::written_from
@@ -18,7 +18,7 @@
 52072 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 51736 <parley_engine::shape::shaped_text::ShapedText>::push_run
 51522 <fontique::family_name::NameKey>::from_str
-51174 gogo_ui::runtime::resolve_into
+51176 gogo_ui::runtime::resolve_into
 50950 harfrust::shape::shape_with_font
 38812 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 37962 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
@@ -260,8 +260,8 @@
 768 <gogo_ui::runtime::Resolved>::num_by_id
 761 <gogo_ui::layout::Lay>::seat
 743 <gogo_ui::layout::Lay>::place_stack
-736 gogo_ui::draw::walk
 735 <gogo_ui::runtime::Resolved>::letter_spacing
+734 gogo_ui::draw::walk
 671 <gogo_ui::draw::DrawCache>::emit
 572 gogo_ui::runtime::settle_seats
 558 <read_fonts::model::charmap::SfntUnicodeCharmap>::map
@@ -273,7 +273,7 @@
 496 <parley::layout::data::LineData>::style_baseline
 496 <parley::resolve::ResolveContext>::variations
 496 gogo_ui::layout::free_axis
-400 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
+404 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 372 harfrust::plan::features_equivalent
 371 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
@@ -282,8 +282,8 @@
 322 __rustc::__rust_no_alloc_shim_is_unstable_v2
 320 __rustc::__rust_realloc
 312 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
+299 gogo_ui::runtime::compose_anim
 296 <turbodot::pages::PageUi>::relayout
-295 gogo_ui::runtime::compose_anim
 288 <alloc::raw_vec::RawVec<char>>::grow_one
 288 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 288 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one

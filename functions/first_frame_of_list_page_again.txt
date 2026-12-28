@@ -1,15 +1,15 @@
-# `first_frame_of_list_page_again` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 8583249 in all.
+# `first_frame_of_list_page_again` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 8485549 in all.
 # A function's own code only: what it calls is counted at the called function.
-1516822 <gogo_ui::page::Page>::kind_default::{closure#0}
-1254702 <gogo_ui::runtime::Resolved>::override_of_by_id
-1039904 <gogo_ui::page::Page>::prop_by_id
-918924 <gogo_ui::runtime::Resolved>::prop_as_written
-723374 gogo_ui::draw::walk'2
+1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
+1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
+1022882 <gogo_ui::page::Page>::prop_by_id
+894504 <gogo_ui::runtime::Resolved>::prop_as_written
+721366 gogo_ui::draw::walk'2
 288990 __memcpy_avx_unaligned_erms
 272673 <gogo_ui::runtime::Resolved>::written_from
 197278 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-168288 gogo_ui::runtime::resolve_into
+168290 gogo_ui::runtime::resolve_into
 131283 <gogo_ui::layout::Lay>::size_at_flag'2
 111503 <gogo_ui::layout::Lay>::place_stack'2
 109789 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -47,9 +47,9 @@
 14948 gogo_text::parley_parts::laid_key
 13838 gogo_ui::draw::own_opacity
 13398 <gogo_ui::layout::Lay>::put_fitted
+13287 <gogo_ui::runtime::Resolved>::push_override
 13038 <gogo_ui::runtime::Resolved>::color_by_id
 13005 gogo_ui::runtime::deref
-12691 <gogo_ui::runtime::Resolved>::push_override
 12524 <gogo_ui::layout::Lay>::measure_plain
 12200 roundf
 12180 gogo_ui::draw::shows_a_part
@@ -88,7 +88,7 @@
 2776 <gogo_ui::layout::Lay>::list_fixed_min
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2406 _int_free_maybe_trim
-1751 gogo_ui::draw::walk
+1749 gogo_ui::draw::walk
 1683 _int_free_chunk
 1634 <gogo_ui::draw::DrawCache>::emit
 1585 gogo_ui::runtime::settle_seats
@@ -102,9 +102,9 @@
 520 __rustc::__rust_realloc
 500 <gogo_ui::runtime::Runtime>::tick
 495 __rustc::__rust_no_alloc_shim_is_unstable_v2
-426 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
+430 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 404 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
-385 gogo_ui::runtime::compose_anim
+389 gogo_ui::runtime::compose_anim
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one

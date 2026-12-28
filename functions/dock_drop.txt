@@ -1,20 +1,20 @@
-# `dock_drop` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 2111015 in all.
+# `dock_drop` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 2105810 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
-230019 <gogo_ui::page::Page>::kind_default::{closure#0}
-171196 <gogo_ui::runtime::Resolved>::override_of_by_id
-168471 gogo_ui::runtime::resolve_into
-158733 <gogo_ui::runtime::Resolved>::prop_as_written
+228046 <gogo_ui::page::Page>::kind_default::{closure#0}
+169844 <gogo_ui::runtime::Resolved>::override_of_by_id
+168473 gogo_ui::runtime::resolve_into
+157113 <gogo_ui::runtime::Resolved>::prop_as_written
 124810 __memcpy_avx_unaligned_erms
-122390 <gogo_ui::page::Page>::prop_by_id
-48302 gogo_ui::draw::walk'2
+121549 <gogo_ui::page::Page>::prop_by_id
+48242 gogo_ui::draw::walk'2
 44302 <gogo_ui::tree::PlacedTree>::build
 32145 gogo_ui::runtime::resolve_into::{closure#47}
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 22700 <gogo_ui::layout::Lay>::reveal
 15016 <gogo_ui::runtime::Resolved>::follow
+14058 <gogo_ui::runtime::Resolved>::push_override
 13708 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-13419 <gogo_ui::runtime::Resolved>::push_override
 12257 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 11394 <gogo_ui::runtime::Resolved>::written_from
 10817 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
@@ -41,7 +41,7 @@
 2695 <gogo_ui::layout::Lay>::place_children'2
 2432 <gogo_ui::layout::Lay>::text_extent
 2152 <gogo_ui::layout::Lay>::seat
-1808 gogo_ui::draw::walk
+1806 gogo_ui::draw::walk
 1787 gogo_ui::runtime::settle_seats
 1738 <gogo_ui::layout::Lay>::content_min
 1727 <gogo_ui::layout::LayoutCache>::full
@@ -156,7 +156,7 @@
 90 <gogo_ui::runtime::Resolved>::letter_spacing
 89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 88 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-85 gogo_ui::runtime::compose_anim
+87 gogo_ui::runtime::compose_anim
 80 <gogo_ui::draw::DrawCache>::run
 78 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::bar_count::{closure#0}>
 78 <gogo_ui::runtime::Runtime>::is_moving

@@ -1,4 +1,4 @@
-# `many_carets_down` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 3373414004 in all.
+# `many_carets_down` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 3373413527 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -218,13 +218,13 @@
 3760 floorf
 3738 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
 3562 <gogo_ui::document::DocumentView>::mark
-3510 <gogo_ui::page::Page>::kind_default::{closure#0}
 3471 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
+3347 <gogo_ui::page::Page>::kind_default::{closure#0}
 3292 __rustc::__rust_dealloc
-2887 <gogo_ui::page::Page>::prop_by_id
-2524 <gogo_ui::runtime::Resolved>::prop_as_written
+2782 <gogo_ui::page::Page>::prop_by_id
 2469 __rustc::__rust_alloc
-2322 <gogo_ui::runtime::Resolved>::override_of_by_id
+2404 <gogo_ui::runtime::Resolved>::prop_as_written
+2236 <gogo_ui::runtime::Resolved>::override_of_by_id
 2136 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
 2136 <parley::layout::data::LineData>::style_baseline
 2136 <parley::resolve::ResolveContext>::variations
@@ -232,7 +232,7 @@
 1602 harfrust::plan::features_equivalent
 1503 <gogo_ui::runtime::Runtime>::frame_retained
 1344 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
-1084 gogo_ui::runtime::resolve_into
+1085 gogo_ui::runtime::resolve_into
 1068 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
 1068 <harfrust::buffer::Buffer>::set_post_context
 1068 <harfrust::buffer::Buffer>::set_pre_context
@@ -240,10 +240,10 @@
 1068 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 1068 <parley::resolve::ResolveContext>::features
 1068 <parley_engine::analyzer::Analyzer>::analyze
-989 gogo_ui::draw::walk'2
+985 gogo_ui::draw::walk'2
 823 __rustc::__rust_no_alloc_shim_is_unstable_v2
 741 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-723 gogo_ui::draw::walk
+721 gogo_ui::draw::walk
 654 <gogo_ui::draw::DrawCache>::patch
 576 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 504 <alloc::raw_vec::RawVec<usize>>::grow_one
@@ -291,7 +291,7 @@
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 92 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-85 gogo_ui::runtime::compose_anim
+87 gogo_ui::runtime::compose_anim
 82 gogo_ui::runtime::settle_seats
 78 gogo_ui::draw::clips
 78 mmap

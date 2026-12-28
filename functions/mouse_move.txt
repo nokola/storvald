@@ -1,11 +1,11 @@
-# `mouse_move` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 120933 in all.
+# `mouse_move` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 119303 in all.
 # A function's own code only: what it calls is counted at the called function.
-16980 gogo_ui::runtime::resolve_into
-16162 gogo_ui::draw::walk'2
-15878 <gogo_ui::page::Page>::kind_default::{closure#0}
-12044 <gogo_ui::runtime::Resolved>::prop_as_written
-10320 <gogo_ui::page::Page>::prop_by_id
-9589 <gogo_ui::runtime::Resolved>::override_of_by_id
+16981 gogo_ui::runtime::resolve_into
+16264 gogo_ui::draw::walk'2
+15331 <gogo_ui::page::Page>::kind_default::{closure#0}
+11564 <gogo_ui::runtime::Resolved>::prop_as_written
+9958 <gogo_ui::page::Page>::prop_by_id
+9245 <gogo_ui::runtime::Resolved>::override_of_by_id
 5352 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
@@ -19,7 +19,7 @@
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
-736 gogo_ui::draw::walk
+734 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
 446 <gogo_ui::input::Input>::apply_hover
@@ -46,7 +46,7 @@
 192 gogo_ui::draw::push_shown
 192 gogo_ui::draw::seen_in_depth
 184 <turbodot::pages::PageUi>::relayout
-175 gogo_ui::runtime::compose_anim
+177 gogo_ui::runtime::compose_anim
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref

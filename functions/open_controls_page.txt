@@ -1,7 +1,7 @@
-# `open_controls_page` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 147175 in all.
+# `open_controls_page` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 148453 in all.
 # A function's own code only: what it calls is counted at the called function.
 72179 __memcpy_avx_unaligned_erms
-7802 <gogo_ui::runtime::Runtime>::new
+9078 <gogo_ui::runtime::Runtime>::new
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 5668 _int_malloc
 5206 <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>> as alloc::vec::spec_extend::SpecExtend<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}>>>::spec_extend
@@ -39,7 +39,7 @@
 318 gogo_ui::draw::hit_under_splitters
 309 <gogo_ui::anim::Player>::new
 272 <gogo_ui::runtime::Runtime>::write_state
-238 <turbodot::pages::PageUi>::new
+240 <turbodot::pages::PageUi>::new
 233 <turbodot::pages::PageStack>::pointer_to
 231 <turbodot::pages::PageStack>::get
 214 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>

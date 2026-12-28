@@ -1,19 +1,19 @@
-# `text_change` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 69650 in all.
+# `text_change` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 68403 in all.
 # A function's own code only: what it calls is counted at the called function.
-14485 gogo_ui::draw::walk'2
-8540 <gogo_ui::page::Page>::kind_default::{closure#0}
-6704 <gogo_ui::runtime::Resolved>::override_of_by_id
-5958 <gogo_ui::page::Page>::prop_by_id
-5935 <gogo_ui::runtime::Resolved>::prop_as_written
+14584 gogo_ui::draw::walk'2
+8086 <gogo_ui::page::Page>::kind_default::{closure#0}
+6425 <gogo_ui::runtime::Resolved>::override_of_by_id
+5701 <gogo_ui::page::Page>::prop_by_id
+5575 <gogo_ui::runtime::Resolved>::prop_as_written
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3119 __memcpy_avx_unaligned_erms
-2229 gogo_ui::runtime::resolve_into
+2230 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
 1083 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 756 <gogo_ui::draw::DrawCache>::patch
-751 gogo_ui::draw::walk
+749 gogo_ui::draw::walk
 566 <gogo_ui::layout::LookCopy>::diff
 529 <gogo_ui::layout::LayoutCache>::patch
 466 gogo_ui::runtime::settle_seats
@@ -35,7 +35,7 @@
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
 184 <gogo_ui::layout::Lay>::content_min
-175 gogo_ui::runtime::compose_anim
+177 gogo_ui::runtime::compose_anim
 174 <gogo_ui::runtime::Resolved>::font
 170 <turbodot::pages::PageUi>::frame
 160 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -75,8 +75,8 @@
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
 69 __memcmp_avx2_movbe
+66 <gogo_ui::runtime::Resolved>::push_override
 66 malloc
-63 <gogo_ui::runtime::Resolved>::push_override
 62 <gogo_ui::layout::Lay>::measure_plain
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements

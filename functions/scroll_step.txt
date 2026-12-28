@@ -1,14 +1,14 @@
-# `scroll_step` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 3505163 in all.
+# `scroll_step` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 3407463 in all.
 # A function's own code only: what it calls is counted at the called function.
-723471 gogo_ui::draw::walk'2
-670057 <gogo_ui::page::Page>::kind_default::{closure#0}
-551428 <gogo_ui::runtime::Resolved>::override_of_by_id
-435053 <gogo_ui::runtime::Resolved>::prop_as_written
-433031 <gogo_ui::page::Page>::prop_by_id
+721463 gogo_ui::draw::walk'2
+636904 <gogo_ui::page::Page>::kind_default::{closure#0}
+529727 <gogo_ui::runtime::Resolved>::override_of_by_id
+416009 <gogo_ui::page::Page>::prop_by_id
+410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 75760 <gogo_ui::layout::LookCopy>::diff
 68864 __memcpy_avx_unaligned_erms
-43712 gogo_ui::runtime::resolve_into
+43713 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
 23469 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -18,9 +18,9 @@
 14701 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 13838 gogo_ui::draw::own_opacity
 13737 <gogo_ui::runtime::Resolved>::follow
+13266 <gogo_ui::runtime::Resolved>::push_override
 13038 <gogo_ui::runtime::Resolved>::color_by_id
 12745 gogo_ui::runtime::deref
-12663 <gogo_ui::runtime::Resolved>::push_override
 12180 gogo_ui::draw::shows_a_part
 11716 <gogo_ui::runtime::Resolved>::font
 11443 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
@@ -41,7 +41,7 @@
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 3015 <gogo_ui::runtime::Resolved>::letter_spacing
-1751 gogo_ui::draw::walk
+1749 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1479 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
@@ -59,7 +59,7 @@
 218 gogo_ui::scroll_bar::bars_of
 208 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
-175 gogo_ui::runtime::compose_anim
+177 gogo_ui::runtime::compose_anim
 170 <gogo_ui::draw::DrawCache>::remember
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write

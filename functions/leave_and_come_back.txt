@@ -1,10 +1,10 @@
-# `leave_and_come_back` at commit aff1b2797facf4cc27bc78006141808c6d667b84: instructions by function, 113407 in all.
+# `leave_and_come_back` at commit feb874f24813083d56de083eb4609a1c9be0e75c: instructions by function, 113416 in all.
 # A function's own code only: what it calls is counted at the called function.
 10378 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
 7814 free
 5071 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-4995 gogo_ui::runtime::resolve_into
+4998 gogo_ui::runtime::resolve_into
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 3388 <gogo_ui::anim::Player>::apply_at
 3144 _int_free_maybe_trim
@@ -48,7 +48,7 @@
 615 <gogo_ui::layout::LayoutCache>::patch
 600 <turbodot::pages::PageStack>::next_selects
 586 <gogo_ui::anim::Player>::new
-574 gogo_ui::runtime::compose_anim
+580 gogo_ui::runtime::compose_anim
 560 roundf
 554 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 520 <turbodot::pages::PageUi>::root_pose
