@@ -3,7 +3,6 @@
 // (`page_shared_as=avatar`).
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labPeople background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {

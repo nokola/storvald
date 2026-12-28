@@ -3,7 +3,6 @@
 // comes and goes by `turnstile`: the model turns with it, and the
 // page's code draws as it does at rest.
 uses "look.gogo"
-uses "turnstile.gogo"
 
 View shopPage background=$back, page_transition=turnstile {
     Layers width=fill, height=fill {

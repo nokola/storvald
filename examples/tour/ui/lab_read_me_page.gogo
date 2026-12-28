@@ -1,7 +1,6 @@
 // A few lines about the lab, each one item of the page.
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labReadMe background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {
@@ -12,7 +11,7 @@ View labReadMe background=$stage, page_transition=feather {
             gap 24
             Column width=fill, max_width=780, halign=left {
                 Label lead page_item=true, wrap=true, width=fill, font_size=18, font_color=$fg,
-                    text="Everything in this window is gogo. Each effect is a `page_transition` block that gogo has itself. Write a block of the same name in `turnstile.gogo`, and the lab plays yours."
+                    text="Everything in this window is gogo. Each effect is a `page_transition` block that gogo has itself. Write a block of the same name in `lab_look.gogo`, and the lab plays yours."
                 gap 22
                 Label font_weight=light, page_item=true, text="a block", font_size=32, font_color=$accent
                 gap 10

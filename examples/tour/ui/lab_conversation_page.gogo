@@ -3,7 +3,6 @@
 // with `continuum` (`page_shared_as=name`).
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 style Said background=$accent, font_color=$fg, font_size=15.5, padding_left=14, padding_right=14, padding_top=10, padding_bottom=9, halign=left
 style Answered background=#105D83, font_color=$fg, font_size=15.5, padding_left=14, padding_right=14, padding_top=10, padding_bottom=9, halign=right

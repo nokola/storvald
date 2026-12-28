@@ -2,7 +2,6 @@
 // first two open a page.
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labSettings background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {

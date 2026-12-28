@@ -1,11 +1,10 @@
-// The lab: the ways a page comes and goes, as on Windows Phone
-// (`turnstile.gogo`), tried on pages a phone has. The bar on the left
+// The lab: the ways a page comes and goes, as on Windows Phone (gogo's
+// own page transitions), tried on pages a phone has. The bar on the left
 // picks the effect and how it plays. The pages open in the box on the
 // right (`open_pages_inside=true`), each over the one before it: the bar
 // stays. `src/transitions.rs` hears the picks.
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View transitionsRoot background=$panel {
     Row width=fill, height=fill {
@@ -70,9 +69,9 @@ View transitionsRoot background=$panel {
                         LabSwitch motion on:changed=Motion
                     }
                 }
-                // How the effects play, for a person who does not open
-                // `turnstile.gogo`. Each slider turns a number of every
-                // effect, on top of what the file writes.
+                // How the effects play, for a person who opens no file.
+                // Each slider turns a number of every effect, on top of
+                // what its block writes.
                 Column width=fill {
                     Label timingWord .Caps text="TIMING", font_size=11, font_color=$sub
                     gap 6

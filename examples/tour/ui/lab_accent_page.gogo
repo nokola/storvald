@@ -2,7 +2,6 @@
 // back to the page before.
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labAccent background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {

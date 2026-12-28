@@ -2,7 +2,6 @@
 // the small one lands with `continuum` (`page_shared_as=photo`).
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labPhoto background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {

@@ -4,7 +4,6 @@
 // The page comes and goes by `blinds`, as strips of its picture: the
 // world is in the picture.
 uses "look.gogo"
-uses "turnstile.gogo"
 
 View worldPage background=$back, page_transition=blinds {
     Layers width=fill, height=fill {

@@ -8,7 +8,6 @@
 // fly to the first of them.
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labStart background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {
@@ -85,7 +84,7 @@ View labStart background=$stage, page_transition=feather {
                             Image source="res://assets/icons/lab_code.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=55, margin_top=40
                             Column halign=right, valign=top, margin_right=15, margin_top=34 {
                                 Label text="how to use", font_size=19, font_color=$fg, halign=right
-                                Label text="turnstile.gogo", font_size=19, font_color=$fg, halign=right
+                                Label text="these effects", font_size=19, font_color=$fg, halign=right
                             }
                             Label .TileName text="read me"
                         }

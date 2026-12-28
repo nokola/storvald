@@ -120,7 +120,7 @@ impl Lab {
 /// list.
 ///
 /// Every page of the stage is built with all thirteen: each uses
-/// `ui/turnstile.gogo`, which writes `uses gogo.page_transitions`.
+/// `ui/lab_look.gogo`, which writes `uses gogo.page_transitions`.
 fn block_of(effect: Effect) -> OwnPageTransition {
     match effect {
         Effect::Turnstile => OwnPageTransition::Turnstile,

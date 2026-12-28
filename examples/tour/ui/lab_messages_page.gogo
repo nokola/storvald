@@ -2,7 +2,6 @@
 // title of the conversation with `continuum` (`page_shared_as=name`).
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View labMessages background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {

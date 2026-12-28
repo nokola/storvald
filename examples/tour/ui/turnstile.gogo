@@ -1,16 +1,2 @@
-// The lab's page transitions: gogo's own thirteen, the page turns of
-// Windows Phone.
-//
-// A page takes one of them with one word, `page_transition=feather` on
-// its View, and no `uses`. The lab's code picks among all thirteen while
-// it runs (`OwnPageTransition` in `src/transitions.rs`), and code can
-// give a page only a block the page was built with. The line below
-// builds every page that uses this file with all thirteen.
-//
-// To change one for the lab, write a `page_transition` block of the same
-// name here: yours is used in place of gogo's. gogo's own are in
-// `crates/gogo-ui/src/own_page_transitions/`.
-//
-// The boxes that move by themselves say `page_item=true`; a page that
-// marks none moves as one piece.
-uses gogo.page_transitions
+// No page uses this file any more: delete it. The lab's pages take
+// gogo's own page transitions through `lab_look.gogo`.

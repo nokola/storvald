@@ -2785,6 +2785,25 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       test job and `counts` green at `00be4de` and `0069fa2`; the
       Mac release build job of `0069fa2` was cancelled, cause not
       known.
+    - SHIPPED (2026-12-28; the user: "do it and lmk to delete it"):
+      the lab's line is in `ui/lab_look.gogo`, which its thirteen
+      pages use; `shop_page.gogo` and `world_page.gogo` only name one
+      on their View and need no line. No page uses
+      `ui/turnstile.gogo` any more: PENDING - the user deletes the
+      file (`git rm` is blocked for Claude); the tour's build warns
+      of it until then.
+    - OPEN (the user, 2026-12-28: "why do we need uses
+      gogo.page_transitions then? as opposed to 'just works?'"). The
+      line is there for cost alone: blocks are compiled into each
+      page, and the compiler does not see the code that picks.
+      Measured: a page with all thirteen is 72 KB more of built
+      source and 0.9 ms more to compile than a page with none.
+      PROPOSED (Claude): compile gogo's thirteen once for the
+      program and let every page read them from there; a block names
+      no node of a page, so one copy serves all pages. Then
+      `set_page_transition(OwnPageTransition::Tiles)` works on any
+      page, a `View` names one as now, and the `uses` line is
+      deleted before 0.7.4 is published. For the user to say.
 
 - <span style='color:red'>PENDING - 0.7.4 on crates.io first</span> **PT66: an effect for a new app that names none.**
   - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.

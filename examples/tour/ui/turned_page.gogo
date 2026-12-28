@@ -3,7 +3,6 @@
 // with `continuum` (`page_shared_as=tile`).
 uses "look.gogo"
 uses "lab_look.gogo"
-uses "turnstile.gogo"
 
 View turnedRoot background=$stage, page_transition=feather {
     Scroll width=fill, height=fill {
