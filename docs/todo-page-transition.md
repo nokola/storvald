@@ -98,6 +98,16 @@ sub-line.
 | PT54 | The lab: an effect click plays nothing, "replay" is off on the start page and shows the page under, no slow motion with Shift, a second replay button | <span style='color:lightgreen'>DONE</span> 2026-12-27: `Nav::replay_page_transition`, the lab's bar |
 | PT55 | With `continuum` the people, messages and photos tiles fly nowhere: the page that opens has several boxes of the label | <span style='color:lightgreen'>DONE</span> 2026-12-27: of several, the first on screen flies; six more tiles carry a label |
 | PT56 | What else the demo does that the lab does not (2026-12-27 comparison) | <span style='color:red'>PENDING - PT56.2 to .9, .11 and the tile's ring of .15, each waits for a design answer</span> the user picked on 2026-12-27; the others are CUT |
+| PT57 | An item's calculated `offset=` counts from 0, so a wave by place starts late | <span style='color:red'>TODO</span> DECIDED 2026-12-27: each start counts from the earliest item's |
+| PT58 | On Back, `ripple` and `burst` start from the Back button | <span style='color:red'>TODO</span> DECIDED 2026-12-27: on Back the press is the one that opened the page that leaves |
+| PT59 | On Back no item leaves last: nothing on the page was pressed | <span style='color:red'>TODO</span> DECIDED 2026-12-27: the item that holds the box about to fly counts as the pressed one |
+| PT60 | No spring: `swivel` and `domino` land with one overshoot | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `easing=spring, bounce=` |
+| PT61 | A ring under the mouse would move a tile's picture: a border takes room | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `outline_color=`, `outline_thickness=`, a line that takes no room |
+| PT62 | The photo page's previous and next swap at once; a replay has no direction and no moment to change the page | <span style='color:red'>TODO</span> DECIDED 2026-12-27: `replay_page_transition(direction)`, `Page::out_for_replay` |
+| PT63 | A flying item is see-through the whole way (PT40, PT56.2) | <span style='color:red'>TODO</span> DECIDED 2026-12-27: the demo's early swap, no new word |
+| PT64 | A flying box keeps one scale and lands in another shape (PT56.3) | <span style='color:red'>TODO</span> DECIDED 2026-12-27: each side by itself for boxes and pictures of close shapes; text keeps one scale |
+| PT65 | A new app must copy the tour's `turnstile.gogo` to have an effect | <span style='color:red'>TODO</span> DECIDED 2026-12-27: gogo carries the effects, with the values the user judged |
+| PT66 | A new app that names no effect has none | <span style='color:red'>TODO</span> DECIDED 2026-12-27 "Ok, for now"; how, without changing an app that exists: see the entry |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -2496,6 +2506,132 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     against 12.6 % at 36 %; 0.8 % under against 1.6 %). gogo's
     `elastic` with one swing is further off (0.09). The 1.6 % dip
     needs a spring of its own. PROPOSED: `easing=spring, bounce=`.
+
+- <span style='color:red'>TODO</span> **PT57: an item's calculated `offset=` counts from 0, so a wave by place starts late.**
+  The demo (`schedule`, `delayMode: 'value'`): each unit's delay is
+  its share of the spread, counted from the earliest unit. gogo:
+  `offset=0.28 * $item.x + 0.28 * $item.y` is taken as written, and
+  no item sits in a page's corner.
+  USER SEES: tried on `tiles` (PT56.7): nothing moved for 0.1 s,
+  0.2 s on Back.
+  - DECIDED 2026-12-27 (the user: "Do all items per your
+    recommendation"): for an `each` whose steps' `offset=` are
+    calculations, the earliest start among its items is 0: only the
+    differences count. A step's own lead over another step of the
+    same item (`0.24 + …`) is kept. Then `tiles` by place.
+  Check: a wave by place whose first item starts in the first frame,
+  forward and on Back.
+
+- <span style='color:red'>TODO</span> **PT58: on Back, a wave from the press starts from the Back button.**
+  The demo: on Back the wave of the page that leaves starts at its
+  hero, that of the page that comes at the tile that opened it.
+  gogo: `distance_from_tap` reads the last press (`Program`'s
+  `pressed_at`), which on Back is the Back button, often outside the
+  page.
+  - DECIDED 2026-12-27 (the user, as above): on Back, where the
+    person pressed is the press that opened the page that leaves,
+    for both pages. TurboDot keeps that point with the page.
+  Check: `ripple` on Back in the lab starts at the tile that opened
+  the page, not at the bar's button.
+
+- <span style='color:red'>TODO</span> **PT59: on Back no item leaves last.**
+  The demo's `heroLast`: the unit that holds the page's hero leaves
+  after the others, forward and on Back. gogo's `pressed_item=last`
+  holds for the item pressed; on Back none of the page's items was.
+  - DECIDED 2026-12-27 (the user, as above): on a Back exit the
+    item that holds the box about to fly (`page_shared_as=`) counts
+    as the pressed one. No new word.
+  Check: on Back from a person's page with `continuum`, the item
+  with the picture starts after every other item.
+
+- <span style='color:red'>TODO</span> **PT60: no spring easing.**
+  The demo: `spring(0.45)`, a damped spring sampled into the time of
+  the step: 12.6 % over at 36 % of the time, 1.6 % under at 73 %.
+  The lab's `bezier(0.45, 1.8, 0.1, 0.9)` is within 0.03 of it
+  (PT56.9).
+  - DECIDED 2026-12-27 (the user, as above): `easing=spring`, with
+    `bounce=` from 0.05 to 0.95 (0.45 when not written), the demo's
+    formula: damping `1 - bounce`, settled inside the step.
+    `swivel` and `domino` land on it.
+  Check: the curve's highest and lowest points, against the demo's
+  numbers.
+
+- <span style='color:red'>TODO</span> **PT61: a line over a box's edge that takes no room.**
+  The demo: `.tile:hover{box-shadow:inset 0 0 0 .2em …}`. gogo: a
+  border lies inside the box and what is in the box starts after
+  it, so a border that comes and goes moves the box's content.
+  - DECIDED 2026-12-27 (the user, as above): `outline_color=` and
+    `outline_thickness=` on every box: drawn inside the box's edge,
+    over what is in the box, taking no room. The lab's tiles show a
+    white one, 30 % solid and 3 thick, under the mouse.
+  Check: a box with an outline lays out as one without; the line is
+  in the draw list after the box's content.
+
+- <span style='color:red'>TODO</span> **PT62: a replay with a direction, and a moment for the page to change.**
+  The demo: `nav.refresh(update, {direction})` plays the page out,
+  calls `update`, plays it in; the photo page's previous and next use
+  it, and Back then flies to that photo's place in the grid.
+  gogo: `Nav::replay_page_transition()` plays forward only and the
+  page is not told.
+  - DECIDED 2026-12-27 (the user, as above):
+    `replay_page_transition(direction)` (forward: `forward_exit`,
+    `forward_enter`; back: `back_exit`, `back_enter`), the same for
+    `_inside`; `Page::out_for_replay(host)` is called when the exit
+    is over, before the enter. The lab's photo page flips with it and
+    names the photo's box of the grid for Back's flight
+    (`set_page_shared_item`).
+  Check: the photo changes between the two halves, and Back from the
+  third photo flies to the third box.
+
+- <span style='color:red'>TODO</span> **PT63: a flying item is two see-through copies the whole way.**
+  The demo (`runContinuum`): the old box is solid to 22 % of the
+  flight and gone by 50 %; the new one is clear to 18 % and solid by
+  45 %. gogo fades both along the whole flight (PT40).
+  - DECIDED 2026-12-27 (the user, as above): the demo's way, for
+    every `fly`; no new word.
+  Check: at 10 % of a flight the old box is solid and the new one
+  clear; at 60 % the other way round.
+
+- <span style='color:red'>TODO</span> **PT64: a flying box keeps one scale and lands in another shape.**
+  The demo: when the two shapes are within 1.6 times of each other,
+  each side is scaled by itself, so the box lands exactly on its
+  target; else one scale, `sqrt(sx * sy)`. gogo: one scale, fit
+  inside.
+  - DECIDED 2026-12-27 (the user, as above): each side by itself
+    within 1.6 times, for a box that draws a plate or a picture; a
+    Label's text keeps one scale.
+  Check: a wide small photo lands exactly on a less wide big one.
+
+- <span style='color:red'>TODO</span> **PT65: gogo carries the effects.**
+  The 13 blocks are the tour's own `examples/tour/ui/turnstile.gogo`:
+  a new app copies the file.
+  - DECIDED 2026-12-27 (the user: "1. Yes", "3. Yes"): the file
+    ships with gogo, and an app names an effect with no block of its
+    own. Its values: `expo` at 7 for leave and arrive,
+    `stagger_max_total=0.48` in every block, `pressed_item=last`
+    wherever an item is pressed, the spring (PT60) where an effect
+    lands.
+  Check: a page that uses the shipped file and names `feather`
+  builds and plays with no block in the app.
+
+- <span style='color:red'>TODO</span> **PT66: an effect for a new app that names none.**
+  - DECIDED 2026-12-27 (the user: "Ok, for now"): a new app has one.
+  - To settle before it is built (Claude, 2026-12-27): a default for
+    every page that names none would also turn the pages of an app
+    that exists and moves its pages by its own anims. PROPOSED: the
+    new app's starter writes the line (one place, in its look file);
+    `feather` serves both a page with marked items and one with
+    none, which is one item and turns as `turnstile` does.
+  - Default 4, "each direct child is an item" (the user:
+    "unexpected action at distance? Not rust-y?"): Claude's answer:
+    yes, it is; a box would move because of where it stands, with
+    no word on it. Not built. `page_item=true` stays the one way.
+  Check: a new project from the starter turns its pages.
+
+- PT56.4 (the pressed row's text slides): LATER, the user's "Do all
+  items per your recommendation" and Claude's "leave it for later".
+  PT56.6 (`zipper` on Back) and PT56.11 (the slider and the cap):
+  gogo's way stays, CUT.
 
 ## The lab against the demo (2026-12-27)
 
