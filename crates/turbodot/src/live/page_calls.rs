@@ -14,7 +14,7 @@ use super::app::{CallIn, with_no_functions};
 use crate::app::{App, AppHost};
 use crate::page::{Host, PageObject, Request, call_as};
 use crate::pages::PageId;
-use crate::{Built, Program};
+use crate::{Built, Program, Waker};
 
 /// `from`, taken as a `To`: a `Program<AppState>` as a `Program<LiveApp>`.
 ///
@@ -50,13 +50,13 @@ pub(crate) fn live_program_ref<A: App>(program: &Program<A>) -> &Program<LiveApp
 }
 
 /// `Program::on_first_page` for the project's state, in compiled code.
-pub(crate) fn program_on<A: App>(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>) -> Program<A> {
+pub(crate) fn program_on<A: App>(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>, waker: Waker) -> Program<A> {
     // SAFETY: a box, a box of a page, and a `Program`: `same_bytes`' own cases.
-    unsafe { same_bytes(live_program_on(built, same_bytes(app), same_bytes(first), page_folder)) }
+    unsafe { same_bytes(live_program_on(built, same_bytes(app), same_bytes(first), page_folder, waker)) }
 }
 
-fn live_program_on(built: &'static Built, app: Box<LiveApp>, first: Box<dyn PageObject<LiveApp>>, page_folder: Option<PathBuf>) -> Program<LiveApp> {
-    with_no_functions(|| Program::on_first_page(built, app, first, page_folder))
+fn live_program_on(built: &'static Built, app: Box<LiveApp>, first: Box<dyn PageObject<LiveApp>>, page_folder: Option<PathBuf>, waker: Waker) -> Program<LiveApp> {
+    with_no_functions(|| Program::on_first_page(built, app, first, page_folder, waker))
 }
 
 /// A call into a live page. Returns whether the page is of the type it is for.

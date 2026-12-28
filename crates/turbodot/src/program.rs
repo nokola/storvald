@@ -548,7 +548,20 @@ impl<A: App> Program<A> {
     ///
     /// Returns why pages cannot show: no page names a font.
     pub fn new<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P) -> Result<Program<A>, String> {
-        Program::with_page_folder(built, app, first, None)
+        Program::with_page_folder(built, |_| app, first, None)
+    }
+
+    /// As `new`, for state that keeps a `Waker`. `make_app`: gets this
+    /// program's waker, returns state.
+    ///
+    /// Needed because first page opens before `new` returns, and what it
+    /// starts (a thread, a program inside) takes state's waker at once.
+    /// State made before its program has no waker of that program to give:
+    /// news of such a thread shows only at next move of mouse.
+    ///
+    /// Returns as `new`.
+    pub fn new_with_waker<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P) -> Result<Program<A>, String> {
+        Program::with_page_folder(built, make_app, first, None)
     }
 
     /// As `new`, and pages follow their `.gogo` files while program runs:
@@ -561,8 +574,14 @@ impl<A: App> Program<A> {
     /// A save can change a node's look and place. Node added or removed:
     /// build program again.
     pub fn following_page_files<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P) -> Result<Program<A>, String> {
+        Program::following_page_files_with_waker(built, |_| app, first)
+    }
+
+    /// As `following_page_files`, for state that keeps a `Waker`
+    /// (`new_with_waker`).
+    pub fn following_page_files_with_waker<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P) -> Result<Program<A>, String> {
         let folder: Option<PathBuf> = (cfg!(debug_assertions) && Path::new(built.folder).is_dir()).then(|| PathBuf::from(built.folder));
-        Program::with_page_folder(built, app, first, folder)
+        Program::with_page_folder(built, make_app, first, folder)
     }
 
     /// As `following_page_files`, for files in `folder`, which need not
@@ -572,26 +591,34 @@ impl<A: App> Program<A> {
     /// Needed on a phone: its pages' files are where a PC pushes each
     /// save, and its build is not a debug build.
     pub fn following_page_files_in<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P, folder: &Path) -> Result<Program<A>, String> {
-        Program::with_page_folder(built, app, first, Some(folder.to_path_buf()))
+        Program::with_page_folder(built, |_| app, first, Some(folder.to_path_buf()))
     }
 
-    fn with_page_folder<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P, page_folder: Option<PathBuf>) -> Result<Program<A>, String> {
+    /// As `following_page_files_in`, for state that keeps a `Waker`
+    /// (`new_with_waker`).
+    pub fn following_page_files_in_with_waker<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P, folder: &Path) -> Result<Program<A>, String> {
+        Program::with_page_folder(built, make_app, first, Some(folder.to_path_buf()))
+    }
+
+    fn with_page_folder<P: IntoPage<A, Kind>, Kind>(built: &'static Built, make_app: impl FnOnce(Waker) -> A, first: P, page_folder: Option<PathBuf>) -> Result<Program<A>, String> {
         if built.fonts.is_empty() {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
-        let (app, first): (Box<A>, Box<dyn PageObject<A>>) = (Box::new(app), first.into_page_object().0);
+        let waker: Waker = Waker::default();
+        let (app, first): (Box<A>, Box<dyn PageObject<A>>) = (Box::new(make_app(waker.clone())), first.into_page_object().0);
         #[cfg(feature = "live")]
-        return Ok(crate::live::program_on(built, app, first, page_folder));
+        return Ok(crate::live::program_on(built, app, first, page_folder, waker));
         #[cfg(not(feature = "live"))]
-        Ok(Program::on_first_page(built, app, first, page_folder))
+        Ok(Program::on_first_page(built, app, first, page_folder, waker))
     }
 
-    /// Program that shows `first`. `built` names a font.
+    /// Program that shows `first`. `built` names a font. `waker`: the one
+    /// `app` may keep, and this program's from here on.
     ///
     /// Needed apart from `with_page_folder`, which has the page as its own
     /// type: this is compiled once a state type, however many pages open
     /// programs.
-    pub(crate) fn on_first_page(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>) -> Program<A> {
+    pub(crate) fn on_first_page(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>, waker: Waker) -> Program<A> {
         let mut images: crate::pages::ImageTable = crate::pictures::image_table(built.tables, built.release_unused);
         images.set_loads(&built.loads);
         #[cfg(feature = "live")]
@@ -641,7 +668,7 @@ impl<A: App> Program<A> {
             files_asks: own(FilesAsks::default()),
             updates: own(UpdatesState::default()),
             group_asks: own(GroupAsks::default()),
-            facts: own(ProgramFacts::new()),
+            facts: own(ProgramFacts::new(waker)),
             is_clock_from_host: false,
             is_screen_measured: false,
         };

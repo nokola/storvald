@@ -201,6 +201,10 @@ What changed in Storvald for the people who use it, newest first.
   from before `/clear`.
 - **An app that runs live in Storvald keeps moving while the mouse is still.** In a project that
   Storvald opened at its start, an animation of the app stopped half way until the mouse moved.
+- **A program's state can keep the window's waker from its first line**:
+  `Program::new_with_waker(&ui::BUILT, |waker| AppState { waker }, FirstPage)`. A thread that the
+  first page starts wakes the window with it. Also `following_page_files_with_waker` and
+  `following_page_files_in_with_waker`.
 
 ## 0.7.3
 

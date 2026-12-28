@@ -319,10 +319,11 @@ pub(crate) struct ProgramFacts {
 
 impl ProgramFacts {
     /// Facts of a program before its first frame: no device of its own,
-    /// an empty screen at one device pixel per epx, clock at 0.
-    pub(crate) fn new() -> ProgramFacts {
+    /// an empty screen at one device pixel per epx, clock at 0. `waker`:
+    /// wakes loop that runs program, once one does.
+    pub(crate) fn new(waker: Waker) -> ProgramFacts {
         let no_edges: EdgesEpx = EdgesEpx::default();
-        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None, is_window_maximized: false, is_window_focused: true, os_motion: OsMotion::Full, waker: Waker::default() }
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None, is_window_maximized: false, is_window_focused: true, os_motion: OsMotion::Full, waker }
     }
 
     /// `DeviceRef::rest_secs`.

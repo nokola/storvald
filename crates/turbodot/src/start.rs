@@ -5528,6 +5528,25 @@ pub(crate) mod tests {
         assert_eq!(counts.0, 2, "those before the loop did nothing, those after it came");
     }
 
+    /// Waker that `Program::new_with_waker` hands to `make_app` is program's
+    /// own: state that keeps it wakes loop that runs program.
+    ///
+    /// Red when state gets another waker than program's: what first page
+    /// starts with state's waker (a thread, a program inside) then wakes
+    /// nothing, and its news shows at next move of mouse.
+    #[test]
+    fn state_made_with_the_waker_wakes_the_programs_loop() {
+        struct KeepsWaker(Waker);
+        impl crate::App for KeepsWaker {}
+
+        let program: Program<KeepsWaker> = Program::new_with_waker(&ui::BUILT, KeepsWaker, crate::FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown");
+        let wake_count: Arc<std::sync::atomic::AtomicU32> = Arc::default();
+        let counted: Arc<std::sync::atomic::AtomicU32> = wake_count.clone();
+        program.waker().wake_with(move |_| _ = counted.fetch_add(1, Ordering::Relaxed));
+        program.app().0.wake();
+        assert_eq!(wake_count.load(Ordering::Relaxed), 1, "state's waker is the one the loop wires");
+    }
+
     /// Red when the PC's own font of signs is not found: "a → b" then shows an
     /// empty box.
     #[cfg(any(windows, target_os = "macos"))]

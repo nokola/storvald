@@ -18,6 +18,9 @@ use std::sync::{Arc, OnceLock};
 /// });
 /// ```
 ///
+/// State that keeps one for its own threads gets it as it is made:
+/// `Program::new_with_waker`.
+///
 /// A wake before the loop runs (`Loop::run`) does nothing: its first frame
 /// comes by itself. Nor does one in a program with no window.
 #[derive(Clone, Default)]
@@ -27,11 +30,7 @@ pub struct Waker(Arc<OnceLock<Box<Wake>>>);
 type Wake = dyn Fn(bool) + Send + Sync;
 
 impl Waker {
-    /// Waker that calls `wake`.
-    ///
-    /// Needed by test that counts wakes, and by state made before its
-    /// program: its `wake` passes each wake on to `Program::waker` once
-    /// program exists.
+    /// One that calls `wake`, for a test that counts how often it is woken.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
         let waker: Waker = Waker::default();
         waker.wake_with(move |_| wake());
