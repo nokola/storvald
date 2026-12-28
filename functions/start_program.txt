@@ -1,7 +1,7 @@
-# `start_program` at commit 2fba7165d76c6f7e601c105e880337d6db18e6f5: instructions by function, 811831 in all.
+# `start_program` at commit 20e3c4b0f6beb3d90f2bd36b4fe7a4fbca815e6e: instructions by function, 811988 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-102840 __memcpy_avx_unaligned_erms
+103008 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -208,8 +208,8 @@
 300 roundf
 297 <read_fonts::model::font::SharedFont>::kind
 290 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
-289 <turbodot::program::Program<storvald_perf::AppState>>::with_page_folder::<storvald_perf::pages::FirstPage, turbodot::page::AsPage, <turbodot::program::Program<storvald_perf::AppState>>::new<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>
 280 <hashbrown::map::HashMap<u64, gogo_text::parley_parts::TextPlaces, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
+280 <turbodot::program::Program<storvald_perf::AppState>>::with_made_app::<storvald_perf::pages::FirstPage, turbodot::page::AsPage, <turbodot::program::Program<storvald_perf::AppState>>::new<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>
 276 <parley::layout::line_break::BreakLines<()>>::new
 272 fontique::fallback::canonical_locale
 264 <gogo_text::parley_parts::ParleyParts>::lay_out_places
@@ -479,7 +479,6 @@
 49 <read_fonts::tables::layout::CoverageFormat1>::glyph_array_byte_range
 49 <std::sys::sync::once::futex::Once>::call'2
 49 <turbodot::pages::PageStack>::next_autorepeats
-49 storvald_perf::counts::counted::<storvald_perf::scenarios::start_program::{closure#0}>::{closure#0}
 48 <alloc::raw_vec::RawVec<bool>>::grow_one
 48 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 48 <alloc::raw_vec::RawVec<harfrust::ot::map::FeatureMap>>::grow_one
@@ -490,6 +489,7 @@
 47 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::hmtx_extended
 47 <gogo_ui::layout::Lay>::place_alone
 47 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<read_fonts::model::metrics::style::StyleMetrics>>>::initialize<<std::sync::once_lock::OnceLock<alloc::boxed::Box<read_fonts::model::metrics::style::StyleMetrics>>>::get_or_init<<read_fonts::model::font::SharedFont>::style_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+47 storvald_perf::counts::counted::<storvald_perf::scenarios::start_program::{closure#0}>::{closure#0}
 46 <gogo_ui::layout::LayoutCache>::run
 46 <smallvec::SmallVec<[fontique::font::AxisInfo; 1]> as core::iter::traits::collect::Extend<fontique::font::AxisInfo>>::extend::<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<fontique::font::AxisInfo>>>
 45 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::kern
