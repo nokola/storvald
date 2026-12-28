@@ -18,7 +18,7 @@ use rinko_talk::run::Answer;
 use turbodot::gogo::prop::{Halign, Sizing, Valign};
 use turbodot::gogo::runtime::DISABLED;
 use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx};
-use turbodot::inside::GuestPlace;
+use turbodot::inside::{AnotherVersion, GuestPlace};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -26,9 +26,9 @@ use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
 use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_program::{LiveProgram, LivePrograms};
-use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain};
+use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain, turbodot_of};
 use crate::live_tests_page::LiveTestsPage;
-use crate::live_words::{HotReload, Words, built_ahead, listed};
+use crate::live_words::{HotReload, Words, built_ahead, listed, of_another_turbodot};
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::pick_tool::Picking;
@@ -48,10 +48,6 @@ const EDGE: Epx = Epx(1.0);
 /// How long after "Run" its button takes no press for "Stop": the second one of
 /// a double click.
 const STOPS_AFTER: Duration = Duration::from_millis(500);
-
-/// What to do about a program Storvald can't show. Storvald and TurboDot come
-/// out together, with one number.
-const OF_ANOTHER_VERSION: &str = concat!("App opened in separate window because its `turbodot` dependency in `Cargo.toml` needs update to ", env!("CARGO_PKG_VERSION"), ".");
 
 /// A line break inside a Markdown paragraph: two spaces at a line's end.
 const HARD_BREAK: &str = "  \n";
@@ -77,8 +73,8 @@ struct Look {
     place: Option<GuestPlace>,
     /// The program has no window: what it prints takes all the room.
     is_console: bool,
-    /// The program can't be shown here (`LiveRun::is_of_another_version`).
-    is_of_another_version: bool,
+    /// The program can't be shown here (`LiveRun::another_version`).
+    another_version: Option<AnotherVersion>,
     has_shown_itself: bool,
     /// The side of its switch.
     has_hot_reload: bool,
@@ -124,7 +120,7 @@ pub struct LivePage {
 impl Look {
     /// The program is here and answers what is at a place of it.
     fn can_pick(&self) -> bool {
-        self.is_running && self.has_hot_reload && self.has_shown_itself && !self.is_of_another_version && self.place == Some(GuestPlace::Inside)
+        self.is_running && self.has_hot_reload && self.has_shown_itself && self.another_version.is_none() && self.place == Some(GuestPlace::Inside)
     }
 }
 
@@ -246,7 +242,8 @@ impl LivePage {
         let was_console: bool = self.look.is_some_and(|look| look.is_console);
         let is_undecided: bool = run.place().is_none() || may_show_itself;
         let is_ready: bool = !matches!(said.stage, Stage::Prepares(_));
-        let is_of_another_version: bool = run.is_of_another_version();
+        let another_version: Option<AnotherVersion> = run.another_version();
+        let is_of_another_version: bool = another_version.is_some();
         // One that never ran has nothing to show: `trouble` says why.
         let has_output: bool = said.has_run || said.trouble.is_none() || said.lines.iter().any(|line| !line.is_empty());
         let is_console: bool = is_ready && has_output && !may_start_without && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
@@ -257,7 +254,7 @@ impl LivePage {
             show_programs(host, &run.programs.labels(&run.project), picked);
             self.shown_programs = Some((run.programs.clone(), picked));
         }
-        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), needs_pick: picked.is_none() && run.programs.all.len() > 1, built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
+        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), needs_pick: picked.is_none() && run.programs.all.len() > 1, built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -279,7 +276,7 @@ impl LivePage {
             } else {
                 host.ui.set_visible(NAMES.needed.root, false);
             }
-            show(host, &said, &look);
+            show(host, &said, &look, &run.project);
         }
         self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
         self.log_end.keep_of_new_text(host.ui, NAMES.build_log, is_news);
@@ -430,8 +427,8 @@ fn show_programs(host: &mut Host<AppState>, labels: &[String], picked: Option<us
 }
 
 /// Shows how far the run is, what can be done with it, and what it printed.
-fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
-    let Look { is_asleep, place, is_console, is_of_another_version, picks, .. } = *look;
+fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
+    let Look { is_asleep, place, is_console, another_version, picks, .. } = *look;
     let is_in_own_window: bool = place == Some(GuestPlace::InOwnWindow);
     let runs: bool = said.stage == Stage::Runs && !said.is_stopped;
 
@@ -469,7 +466,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.set_checked(NAMES.output, picks.shows_output);
     host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
     host.ui.set_visible(NAMES.run_without, hot_reload == HotReload::Fails && !is_asleep);
-    host.ui.set_visible(NAMES.pick, look.has_shown_itself && !is_of_another_version);
+    host.ui.set_visible(NAMES.pick, look.has_shown_itself && another_version.is_none());
 
     let why_again: String = said.started_again.as_ref().filter(|_| runs).map(start_in_markdown).unwrap_or_default();
     if host.ui.source_of(NAMES.why_again) != Some(&why_again) {
@@ -482,10 +479,16 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.set_visible(NAMES.edge, picks.size != PreviewSize::Fill && place.is_some() && !is_in_own_window);
     // Its last picture, once it has ended: nothing in it answers.
     host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
-    let note: &str = match &said.stage {
+    let of_another_version: String;
+    let note: &str = match (&said.stage, another_version) {
         _ if words.can_run || !words.title.is_empty() => "",
         _ if is_in_own_window => "App running in separate window.",
-        Stage::Runs if is_of_another_version && runs => OF_ANOTHER_VERSION,
+        (Stage::Runs, Some(version)) if runs => {
+            // Read at a change of what the pane shows, not each frame.
+            let of_app: Option<String> = if version == AnotherVersion::Newer { turbodot_of(project) } else { None };
+            of_another_version = of_another_turbodot(version, env!("CARGO_PKG_VERSION"), of_app.as_deref());
+            &of_another_version
+        }
         _ => "",
     };
     host.ui.set_text(NAMES.note, note);
@@ -548,7 +551,7 @@ fn start_in_markdown(started_again: &StartedAgain) -> String {
     let why: String = escaped(why.trim_end_matches('.'));
     match listed(changed) {
         None => format!("App restarted because {why}."),
-        Some(types) => format!("App restarted because {types} changed and Rinko couldn't keep the app's values: {why}."),
+        Some(types) => format!("App restarted because {types} changed and the app's values couldn't be kept: {why}."),
     }
 }
 
@@ -587,7 +590,7 @@ pub fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path
         lines.push(format!("{} {what}", place_of(&panic.file, panic.line)));
     }
     for mistake in &said.mistakes {
-        let what: String = if mistake.kind == MistakeKind::Limit { format!("Rinko can't run this code live: {}", escaped(&mistake.text)) } else { escaped(&mistake.text) };
+        let what: String = if mistake.kind == MistakeKind::Limit { format!("Can't run this code live: {}", escaped(&mistake.text)) } else { escaped(&mistake.text) };
         let of: String = mistake.function.as_ref().filter(|_| mistake.line == 0).map(|name| format!(" (in `{name}`)")).unwrap_or_default();
         lines.push(format!("{} {what}{of}", place_of(&mistake.file, mistake.line)));
     }
@@ -735,7 +738,7 @@ mod tests {
         assert_eq!(markdown.split(HARD_BREAK).collect::<Vec<&str>>(), [
             r"[src/sky.rs:9](place:0) panicked: index 3 of \[\_; 3\]",
             r"[src/main.rs:12](place:1) expected `Vec<u8>`, found \*u8",
-            "[lib.rs](place:2) Rinko can't run this code live: inline assembly (in `game::step`)",
+            "[lib.rs](place:2) Can't run this code live: inline assembly (in `game::step`)",
             "vec.rs:7 gone",
         ]);
         assert_eq!(places, [("src/sky.rs".to_string(), 9), ("src/main.rs".to_string(), 12), ("/games/rules/src/lib.rs".to_string(), 0)]);
@@ -746,10 +749,10 @@ mod tests {
         let told = |changed: &[&str], why: &str| start_in_markdown(&StartedAgain { changed: changed.iter().map(ToString::to_string).collect(), why: why.to_string() });
         assert_eq!(
             told(&["app::Enemy"], "`since` of `app::Enemy`, which the program holds in `app::Game`: `std::time::Instant` has no `Default`"),
-            "App restarted because `app::Enemy` changed and Rinko couldn't keep the app's values: `since` of `app::Enemy`, which the program holds in `app::Game`: `std::time::Instant` has no `Default`.",
+            "App restarted because `app::Enemy` changed and the app's values couldn't be kept: `since` of `app::Enemy`, which the program holds in `app::Game`: `std::time::Instant` has no `Default`.",
         );
-        assert_eq!(told(&["A", "B"], "a *mut u8"), r"App restarted because `A` and `B` changed and Rinko couldn't keep the app's values: a \*mut u8.");
-        assert_eq!(told(&["A", "B", "C", "D", "E"], "no."), "App restarted because `A`, `B`, `C` and 2 more changed and Rinko couldn't keep the app's values: no.");
+        assert_eq!(told(&["A", "B"], "a *mut u8"), r"App restarted because `A` and `B` changed and the app's values couldn't be kept: a \*mut u8.");
+        assert_eq!(told(&["A", "B", "C", "D", "E"], "no."), "App restarted because `A`, `B`, `C` and 2 more changed and the app's values couldn't be kept: no.");
         assert_eq!(told(&[], "a change came while the program had no frames"), "App restarted because a change came while the program had no frames.");
     }
 }

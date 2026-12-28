@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use rinko_talk::run::{Answer, Ask, News, Question};
 use rinko_talk::{Mistake, MistakeKind, Panic, of_line};
-use turbodot::inside::{Guest, GuestBox, GuestEnd, GuestPlace};
+use turbodot::inside::{AnotherVersion, Guest, GuestBox, GuestEnd, GuestPlace};
 use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
 
@@ -48,6 +48,27 @@ const NEW_ONE_SHOWS_ITSELF_WITHIN: Duration = Duration::from_secs(2);
 pub struct Built {
     pub done: u32,
     pub of: u32,
+}
+
+/// The version of TurboDot the project in `project` builds with, as its
+/// `Cargo.lock` has it; the lock of a workspace is in a folder above.
+///
+/// Needed to name both versions when the app's TurboDot is newer than
+/// Storvald's: only the person can tell then which of the two to update.
+///
+/// WARNING: reads a file. Call at a change of what the pane shows, not each
+/// frame.
+///
+/// Returns `None` when no lock is found, or it names no `turbodot`.
+pub fn turbodot_of(project: &Path) -> Option<String> {
+    let lock: PathBuf = project.ancestors().map(|folder| folder.join("Cargo.lock")).find(|lock| lock.is_file())?;
+    turbodot_in(&std::fs::read_to_string(lock).ok()?).map(str::to_string)
+}
+
+/// The version of the package `turbodot` in the text of a `Cargo.lock`.
+fn turbodot_in(lock: &str) -> Option<&str> {
+    let mut lines = lock.lines().skip_while(|line| line.trim() != "name = \"turbodot\"");
+    lines.nth(1)?.trim().strip_prefix("version = \"")?.strip_suffix('"')
 }
 
 /// A step of Rinko's as a line of its own: "Reading your app's source…".
@@ -373,10 +394,10 @@ impl LiveRun {
         self.app.guest().is_some_and(|guest| guest.process_id().is_some())
     }
 
-    /// Whether the program was built with another version of TurboDot than
-    /// Storvald, and is in a window of its own for that.
-    pub fn is_of_another_version(&self) -> bool {
-        self.app.guest().is_some_and(Guest::is_of_another_version)
+    /// How the program's TurboDot differs from Storvald's, when the program was
+    /// built with another version and is in a window of its own for that.
+    pub fn another_version(&self) -> Option<AnotherVersion> {
+        self.app.guest().and_then(Guest::another_version)
     }
 
     /// Whether the program has just begun to run, and may still show itself.
@@ -533,6 +554,16 @@ fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, has_hot_
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Red when the app's TurboDot is not found in its lock: the pane then
+    /// names Storvald's version alone.
+    #[test]
+    fn the_turbodot_of_a_project_is_read_from_its_lock() {
+        let lock: &str = "version = 4\n\n[[package]]\nname = \"turbodot\"\nversion = \"0.8.0\"\nsource = \"registry\"\n\n[[package]]\nname = \"turbodot-wgpu\"\nversion = \"31.0.3\"\n";
+        assert_eq!(turbodot_in(lock), Some("0.8.0"));
+        assert_eq!(turbodot_in("[[package]]\nname = \"turbodot-wgpu\"\nversion = \"31.0.3\"\n"), None);
+        assert_eq!(turbodot_in(""), None);
+    }
 
     fn said(lines: &[&str]) -> Said {
         let mut said = Said::default();

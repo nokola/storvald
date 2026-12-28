@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use gogo_ui::{MouseCursor, Px, RectPx};
 
-use super::guest::GuestPlace;
+use super::guest::{AnotherVersion, GuestPlace};
 use super::message::{Drawn, FromGuest, PictureId, Reader, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{OuterPictures, Way};
 use super::process::Process;
@@ -61,8 +61,8 @@ pub(super) struct News {
     pub(super) new_program: Option<Sender<ToGuest>>,
     pub(super) process_id: Option<u32>,
     /// The last program that connected was built with a TurboDot that says other
-    /// things (`VERSION`), and was sent away.
-    pub(super) is_of_another_version: bool,
+    /// things (`VERSION`), and was sent away: an older one, or a newer one.
+    pub(super) another_version: Option<AnotherVersion>,
     pub(super) way: Way,
     /// The set the program draws into.
     pub(super) pictures: Option<Arc<OuterPictures>>,
@@ -100,7 +100,7 @@ impl News {
         self.place = GuestPlace::Inside;
         self.new_program = Some(to_program);
         self.process_id = Some(process_id);
-        self.is_of_another_version = false;
+        self.another_version = None;
         self.pictures = None;
         self.next = None;
     }
@@ -112,7 +112,7 @@ impl Link {
     ///
     /// Returns why there is no thread for that.
     pub(super) fn start(process: Process, listener: TcpListener, word: String, wake: Waker) -> Result<Arc<Link>, String> {
-        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, is_of_another_version: false, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
+        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, another_version: None, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
         let link: Arc<Link> = Arc::new(Link { news: Mutex::new(news), picture_came: Condvar::new(), process: Mutex::new(process), connection: Mutex::new(None), is_dropped: AtomicBool::new(false), has_saved: AtomicBool::new(false), is_over: AtomicBool::new(false), wake });
         let of_thread: Arc<Link> = link.clone();
         std::thread::Builder::new().name("turbodot-guest".to_string()).spawn(move || of_thread.run(listener, &word)).map_err(|why| format!("no thread for the program: {why}"))?;
@@ -228,9 +228,9 @@ impl Link {
             if let Ok((stream, _)) = listener.accept() {
                 match greet(stream, word) {
                     Greeted::Program(from_program, process_id) => return Some((from_program, process_id)),
-                    Greeted::OfAnotherVersion => {
+                    Greeted::OfAnotherVersion(version) => {
                         log::warn!("TURBODOT_INSIDE the program was built with another version of TurboDot: it is one of its own");
-                        self.news().is_of_another_version = true;
+                        self.news().another_version = Some(version);
                         self.wake.wake();
                     }
                     Greeted::Stranger => log::warn!("TURBODOT_INSIDE a program connected that is not the one started here"),
@@ -327,7 +327,7 @@ enum Greeted {
     /// The program that was started here: its connection and its process id.
     Program(BufReader<Reader>, u32),
     /// The same, but what it says is not understood here.
-    OfAnotherVersion,
+    OfAnotherVersion(AnotherVersion),
     Stranger,
 }
 
@@ -346,7 +346,9 @@ fn greet(stream: TcpStream, word: &str) -> Greeted {
     let mut connection: &TcpStream = &from.get_ref().0;
     if said != word || version != VERSION {
         let _ = write_message(&mut connection, &ToGuest::NotYou);
-        return if said == word { Greeted::OfAnotherVersion } else { Greeted::Stranger };
+        // Each TurboDot that says other things has a higher number.
+        let version: AnotherVersion = if version < VERSION { AnotherVersion::Older } else { AnotherVersion::Newer };
+        return if said == word { Greeted::OfAnotherVersion(version) } else { Greeted::Stranger };
     }
     match connection.set_read_timeout(None) {
         Ok(()) => Greeted::Program(from, process_id),
@@ -382,7 +384,8 @@ mod tests {
             (greeted, answer)
         };
         assert!(matches!(greeted("the word", VERSION), (Greeted::Program(_, 7), None)));
-        assert!(matches!(greeted("the word", VERSION + 1), (Greeted::OfAnotherVersion, Some(ToGuest::NotYou))));
+        assert!(matches!(greeted("the word", VERSION + 1), (Greeted::OfAnotherVersion(AnotherVersion::Newer), Some(ToGuest::NotYou))));
+        assert!(matches!(greeted("the word", VERSION - 1), (Greeted::OfAnotherVersion(AnotherVersion::Older), Some(ToGuest::NotYou))));
         assert!(matches!(greeted("a word", VERSION + 1), (Greeted::Stranger, Some(ToGuest::NotYou))));
     }
 }

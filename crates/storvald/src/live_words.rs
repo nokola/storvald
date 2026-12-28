@@ -3,7 +3,7 @@
 //! over the program's lower edge while it runs. The rest stands beside the tools.
 
 use rinko_talk::{BUILDS_SCRIPTS, BUILDS_THE_CRATES};
-use turbodot::inside::GuestPlace;
+use turbodot::inside::{AnotherVersion, GuestPlace};
 
 use crate::live_run::{Built, Said, Stage, step_in_words};
 
@@ -40,7 +40,7 @@ pub struct Words {
 impl Words {
     /// Of a program that nobody has run yet.
     pub fn before_first_run(hot_reload: HotReload) -> Words {
-        Words::with_run("", if hot_reload == HotReload::Off { "" } else { "Change source code to update your app live." })
+        Words::with_run("", if hot_reload == HotReload::Off { "" } else { "Change source code to update your app live on save." })
     }
 
     /// Of a project with several programs of which the person has picked none.
@@ -62,7 +62,7 @@ impl Words {
             Stage::Prepares(_) if said.trouble.is_some() || (said.is_held && !said.mistakes.is_empty()) => Words::in_middle("App will start once you fix this", ""),
             Stage::Prepares(step) if step.is_empty() => Words::in_middle("Starting your app…", ""),
             Stage::Prepares(step) => Words { step: step_in_words(step), ..Words::in_middle("Starting your app…", if is_off { "First start can take a minute or more." } else { "First start can take a minute or more. Afterwards, hot reload is instant." }) },
-            Stage::Runs if is_off => Words { again: if said.is_outdated { "App changed. Run again to see your changes".to_string() } else { String::new() }, aside: "Hot reload is off".to_string(), ..Words::default() },
+            Stage::Runs if is_off => Words { again: if said.is_outdated { "Code changed. Run again to see your changes".to_string() } else { String::new() }, aside: "Hot reload is off".to_string(), ..Words::default() },
             Stage::Runs => {
                 let waits: String = what_waits(said);
                 // Both stand over the program's lower edge.
@@ -109,6 +109,20 @@ pub fn built_ahead(built: Option<Built>) -> String {
     built.map_or_else(|| BUILDS.to_string(), |Built { done, of }| format!("{BUILDS}: {done} of {of}"))
 }
 
+/// What to do about an app Storvald can't show: it was built with another
+/// TurboDot (`LiveRun::another_version`). `of_storvald`, `of_app`: the versions
+/// of TurboDot the two build with; `None`: the app's is not known.
+///
+/// Needed in two wordings: an app with an older TurboDot is the app's to
+/// update, one with a newer TurboDot is Storvald's.
+pub fn of_another_turbodot(version: AnotherVersion, of_storvald: &str, of_app: Option<&str>) -> String {
+    match (version, of_app.filter(|of_app| *of_app != of_storvald)) {
+        (AnotherVersion::Older, _) => format!("App opened in separate window because its `turbodot` dependency in `Cargo.toml` needs update to {of_storvald}."),
+        (AnotherVersion::Newer, Some(of_app)) => format!("App opened in separate window. Storvald uses TurboDot {of_storvald} and app uses {of_app}. Update Storvald to latest version to pick up TurboDot {of_app}."),
+        (AnotherVersion::Newer, None) => format!("App opened in separate window. Storvald uses TurboDot {of_storvald} and app uses a newer one. Update Storvald to latest version."),
+    }
+}
+
 fn what_waits(said: &Said) -> String {
     match &said.changes_wait {
         _ if said.is_behind => "App not responding. Changes paused until app responds".to_string(),
@@ -121,7 +135,7 @@ fn what_waits(said: &Said) -> String {
 }
 
 fn shows_when_run_again(said: &Said) -> String {
-    listed(&said.shows_at_next_start).map(|names| format!("Run again to see your change in {names}")).unwrap_or_default()
+    listed(&said.shows_at_next_start).map(|names| format!("{names} changed. Run again to see your changes")).unwrap_or_default()
 }
 
 /// "`main`, `Game::new` and `first`". `None`: there is none.
@@ -218,8 +232,8 @@ mod tests {
             [words.title, words.note.to_string(), words.waits, words.aside]
         };
         assert_eq!(words(at(Stage::Runs)), ["", "", "", "Hot reload is off"]);
-        assert_eq!([false, true].map(|is_outdated| Words::of(&Said { is_outdated, ..at(Stage::Runs) }, None, HotReload::Off).again), ["", "App changed. Run again to see your changes"]);
-        assert_eq!([HotReload::On, HotReload::Off].map(|way| Words::before_first_run(way).note), ["Change source code to update your app live.", ""]);
+        assert_eq!([false, true].map(|is_outdated| Words::of(&Said { is_outdated, ..at(Stage::Runs) }, None, HotReload::Off).again), ["", "Code changed. Run again to see your changes"]);
+        assert_eq!([HotReload::On, HotReload::Off].map(|way| Words::before_first_run(way).note), ["Change source code to update your app live on save.", ""]);
         assert_eq!(words(at(Stage::Ended(Some(3))))[..2], ["App ended with code 3", ""]);
         assert!(!words(at(Stage::Prepares(BUILDS_THE_CRATES.to_string())))[1].contains("hot reload"));
         let mistake = Mistake { file: "src/main.rs".into(), line: 2, column: 5, text: "mismatched types".to_string(), function: None, kind: MistakeKind::Waits };
@@ -230,11 +244,21 @@ mod tests {
     #[test]
     fn a_change_that_only_a_new_run_shows_is_named() {
         let with = |names: &[&str], changes_wait: Option<&str>| Words::of(&Said { shows_at_next_start: names.iter().map(ToString::to_string).collect(), changes_wait: changes_wait.map(str::to_string), ..at(Stage::Runs) }, None, HotReload::On);
-        assert_eq!(with(&["main"], None).again, "Run again to see your change in `main`");
-        assert_eq!(with(&["a", "b", "c", "d"], None).again, "Run again to see your change in `a`, `b`, `c` and 1 more");
+        assert_eq!(with(&["main"], None).again, "`main` changed. Run again to see your changes");
+        assert_eq!(with(&["a", "b", "c", "d"], None).again, "`a`, `b`, `c` and 1 more changed. Run again to see your changes");
         assert_eq!(with(&[], None).again, "");
         let Words { waits, again, .. } = with(&["main"], Some("reading your app's source"));
         assert_eq!((waits.as_str(), again.as_str()), ("Changes will show in a moment", ""), "one at a time");
+    }
+
+    /// Red when an app with a newer TurboDot is told to change its own
+    /// `Cargo.toml`: what helps there is a newer Storvald.
+    #[test]
+    fn an_app_of_another_turbodot_hears_which_of_the_two_to_update() {
+        assert_eq!(of_another_turbodot(AnotherVersion::Older, "0.8.0", Some("0.7.3")), "App opened in separate window because its `turbodot` dependency in `Cargo.toml` needs update to 0.8.0.");
+        assert_eq!(of_another_turbodot(AnotherVersion::Newer, "0.7.3", Some("0.8.0")), "App opened in separate window. Storvald uses TurboDot 0.7.3 and app uses 0.8.0. Update Storvald to latest version to pick up TurboDot 0.8.0.");
+        let unknown: &str = "App opened in separate window. Storvald uses TurboDot 0.7.3 and app uses a newer one. Update Storvald to latest version.";
+        assert_eq!([of_another_turbodot(AnotherVersion::Newer, "0.7.3", None), of_another_turbodot(AnotherVersion::Newer, "0.7.3", Some("0.7.3"))], [unknown, unknown], "the same number says nothing");
     }
 
     #[test]

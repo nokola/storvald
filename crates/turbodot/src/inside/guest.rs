@@ -25,6 +25,16 @@ use crate::picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 /// mouse since.
 const LONGEST_WAIT: Duration = Duration::from_millis(4);
 
+/// How the TurboDot a program inside was built with differs from the one of
+/// the program around it (`Guest::another_version`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnotherVersion {
+    /// The program inside was built with an older TurboDot.
+    Older,
+    /// The program inside was built with a newer TurboDot.
+    Newer,
+}
+
 /// Where a guest is now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuestPlace {
@@ -189,14 +199,15 @@ impl Guest {
         self.link.news().process_id
     }
 
-    /// Whether the program was built with a version of TurboDot that says other
-    /// things than this one, so that it can't be shown here: it is a program of
-    /// its own, in a window of its own.
+    /// How the program's TurboDot differs from this one, when the program was
+    /// built with a version that says other things, so that it can't be shown
+    /// here: it is a program of its own, in a window of its own. `None`: it
+    /// was built with one that says the same.
     ///
-    /// Needed to tell its user why the box stays empty: `place` is `Starting`,
-    /// or `Waiting`.
-    pub fn is_of_another_version(&self) -> bool {
-        self.link.news().is_of_another_version
+    /// Needed to tell its user why the box stays empty, and which of the two
+    /// programs to update: `place` is `Starting`, or `Waiting`.
+    pub fn another_version(&self) -> Option<AnotherVersion> {
+        self.link.news().another_version
     }
 
     /// The standard input of `command`, when that said `Stdio::piped()`. The

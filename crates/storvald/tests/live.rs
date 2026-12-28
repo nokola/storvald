@@ -381,7 +381,7 @@ fn nothing_runs_before_run_is_pressed() {
     assert!(rinko.heard().is_empty() && program.app().settings.projects_run_live.is_empty(), "{:?}", rinko.heard());
     assert_eq!((page(&program).open_files(), line(&program).as_deref(), tool(&program)), ([LIVE_PATH.to_string()].as_slice(), Some(""), "Run"));
     assert!(shows(&program, LIVE.message) && shows(&program, LIVE.how_to_run) && !shows(&program, LIVE.message_title));
-    assert_eq!(live(&program).text_of(LIVE.message_note), Some("Change source code to update your app live."));
+    assert_eq!(live(&program).text_of(LIVE.message_note), Some("Change source code to update your app live on save."));
     let of_reader: String = program.access_outline();
     assert_eq!(of_reader.matches("Run to start").count(), 1, "{of_reader}");
     assert!(of_reader.contains("\"Select Run to start\""), "{of_reader}");
@@ -554,7 +554,7 @@ fn the_pane_follows_the_run_and_ends_it() {
     rinko.say(STARTS_AGAIN);
     rinko.say(r#"{"changed":{"functions":2,"milliseconds":80.0}}"#);
     wait_for_now(&mut program, "App restarted in 80 ms");
-    let why: &str = "App restarted because `moon::Star` changed and Rinko couldn't keep the app's values: `since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`.";
+    let why: &str = "App restarted because `moon::Star` changed and the app's values couldn't be kept: `since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`.";
     assert!(shows(&program, LIVE.why_again) && live(&program).source_of(LIVE.why_again) == Some(why), "{:?}", live(&program).source_of(LIVE.why_again));
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
     wait_for_now(&mut program, "App updated in 7 ms");
@@ -563,7 +563,7 @@ fn the_pane_follows_the_run_and_ends_it() {
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":8.0}}"#);
     wait_for_now(&mut program, "App updated in 8 ms");
     // This one has no window: the button stands over its output.
-    assert_eq!((shows(&program, LIVE.output_run_again), live(&program).text_of(LIVE.output_run_again)), (true, Some("Run again to see your change in `main`")));
+    assert_eq!((shows(&program, LIVE.output_run_again), live(&program).text_of(LIVE.output_run_again)), (true, Some("`main` changed. Run again to see your changes")));
     press(&mut program, LIVE.output_run_again);
     wait(&mut program, |_| rinko.heard().last().is_some_and(|line| line == "\"start_again\""));
     assert!(!shows(&program, LIVE.output_run_again));
@@ -775,21 +775,23 @@ fn a_mistake_leads_to_its_line() {
 }
 
 /// A program built with another version of TurboDot opens its own window, and
-/// the pane says what to do about it. Nothing of that is there after it has
-/// ended.
+/// the pane says which of the two to update: the app with an older TurboDot,
+/// Storvald with a newer one. Nothing of that is there after it has ended.
 #[test]
 fn an_app_of_another_turbodot_is_told_of() {
-    let place: Place = Place::new("live_version", &["notes.md"]);
-    let rinko: FakeRinko = FakeRinko::on(&place);
-    let mut program: Program<AppState> = place.start();
-    run_live(&mut program);
-    rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    rinko.say("!connects 100000");
-    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains("needs update to"))));
-    assert!(shows(&program, LIVE.note) && !shows(&program, LIVE.printed));
-    press_stop(&mut program);
-    wait_for_now(&mut program, "App stopped");
-    assert!(!shows(&program, LIVE.note));
+    for (name, version, told) in [("live_version_newer", "100000", "Update Storvald to latest version"), ("live_version_older", "0", "needs update to")] {
+        let place: Place = Place::new(name, &["notes.md"]);
+        let rinko: FakeRinko = FakeRinko::on(&place);
+        let mut program: Program<AppState> = place.start();
+        run_live(&mut program);
+        rinko.say(r#"{"started":{"seconds":2.5}}"#);
+        rinko.say(&format!("!connects {version}"));
+        wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains(told))));
+        assert!(shows(&program, LIVE.note) && !shows(&program, LIVE.printed));
+        press_stop(&mut program);
+        wait_for_now(&mut program, "App stopped");
+        assert!(!shows(&program, LIVE.note));
+    }
 }
 
 /// Rinko's own last words show when it cannot start the program, and "Run"
@@ -1027,7 +1029,7 @@ fn the_pane_comes_back_and_starts_nothing() {
         wait(&mut program, |program| live_ui(program).is_some());
         let run = program.app().live_run(&place.folder).expect("it is there");
         assert!(run.borrow().is_asleep() && run.borrow().rinko.is_none() && rinko.heard().len() == heard);
-        assert_eq!((now(&program).as_str(), tool(&program), live(&program).text_of(LIVE.message_note)), ("", "Run", Some("Change source code to update your app live.")));
+        assert_eq!((now(&program).as_str(), tool(&program), live(&program).text_of(LIVE.message_note)), ("", "Run", Some("Change source code to update your app live on save.")));
         let off: Vec<bool> = [LIVE.run_or_stop, LIVE.output, LIVE.tests, LIVE.own_window].map(|tool| is_off(&program, tool)).into();
         assert_eq!(off, [false, true, true, true]);
         if by_the_pane { press(&mut program, LIVE.run_or_stop) } else { run_live(&mut program) }

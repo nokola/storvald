@@ -210,6 +210,10 @@ What changed in Storvald for the people who use it, newest first.
   write. Breaking: `Program::following_page_files_in` is removed, write
   `program.follow_page_files_in(folder)`; a page's `host.files.follow_page_files(folder)` is now
   `follow_page_files_in`.
+- **Live run says which of the two to update when an app and Storvald use different TurboDot
+  versions**: the app's `turbodot` dependency when the app's is older, Storvald when the app's is
+  newer. Breaking: `Guest::is_of_another_version` is now `Guest::another_version`, which says
+  older or newer.
 - **Opening a project no longer changes its `.gitignore`.** Storvald adds the line for
   `.claude/settings.local.json` when you answer "Yes" to "Keep Claude's memory for this project
   inside the project?", and at once in a project it makes. Before, `git status` showed the change
