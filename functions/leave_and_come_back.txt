@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 0c48c5cd14dd638ed155d7044d775a2ef755d5af: instructions by function, 113376 in all.
+# `leave_and_come_back` at commit 6102846c581cfb040ead608d15fceb119cc0038a: instructions by function, 113422 in all.
 # A function's own code only: what it calls is counted at the called function.
 10378 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -10,7 +10,7 @@
 3144 _int_free_maybe_trim
 3104 __memcpy_avx_unaligned_erms
 3069 <gogo_ui::input::Input>::tell_kept
-2856 <gogo_ui::input::Input>::tick
+2884 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
 2227 _int_free_chunk
 2119 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -39,7 +39,7 @@
 810 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 744 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 726 <turbodot::pages::PageStack>::one_and_other_slots
-714 <gogo_ui::runtime::Runtime>::frame_retained
+720 <gogo_ui::runtime::Runtime>::frame_retained
 708 <gogo_ui::runtime::Runtime>::is_moving
 684 <gogo_ui::runtime::Resolved>::follow
 644 <gogo_ui::runtime::Runtime>::set_screen
@@ -93,10 +93,10 @@
 107 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 102 gogo_ui::zoom::settle
 98 <turbodot::program::Program<storvald_perf::AppState>>::page_covers_screen
+87 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 86 <gogo_ui::runtime::Resolved>::override_of_by_id
 76 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
-75 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 75 core::ptr::drop_glue::<turbodot::pages::PageUi>
 72 <turbodot::program::Program<storvald_perf::AppState>>::back_body
 72 gogo_ui::layout::sym_diff_nodes
