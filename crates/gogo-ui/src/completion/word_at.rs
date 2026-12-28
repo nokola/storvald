@@ -1,9 +1,25 @@
 //! Which word of gogo's a place of a `.gogo` text is about (`GogoWord::at`):
 //! what a tool shows the docs of while the caret goes through a file.
 
+use std::ops::Range;
+
 use super::explained::{GogoWord, WordSort};
 use super::place::{Place, Spot};
-use crate::syntax::CodeWord;
+use crate::syntax::{CodeWord, gogo_words};
+use crate::written::state_before;
+
+/// A word of a `.gogo` text, and the word of gogo's that it is
+/// (`GogoWord::word_at`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordAt {
+    /// The bytes of the text that say the word, a value's `$` and a style's
+    /// `.` with it.
+    pub bytes: Range<usize>,
+    /// The word of gogo's that it is, or that it is a value of. `None`: gogo
+    /// has none for it: a property or a kind that is written wrong, or a name
+    /// that nothing writes.
+    pub word: Option<GogoWord>,
+}
 
 impl GogoWord {
     /// The word of gogo's that byte `at` of `text`, a `.gogo` file, is about.
@@ -35,6 +51,41 @@ impl GogoWord {
         // `gap 12`: what the line begins with.
         let first: usize = start + text[start..].find(|letter: char| !matches!(letter, ' ' | '\t'))?;
         Spot::read(text, end_of_word(first))?.says()
+    }
+}
+
+impl GogoWord {
+    /// The word that byte `at` of `text`, a `.gogo` file, is in, and the word
+    /// of gogo's that it is.
+    ///
+    /// Needed by a tool that shows the docs of a word a person clicks. As
+    /// `at`, but a property and the first word of a line are themselves or
+    /// nothing: `widht=3` is no word of gogo's, where `at` says what its line
+    /// makes, and a click on it should say so.
+    ///
+    /// A value says the property that gets it, and a name what its line
+    /// makes, as `at` has them.
+    ///
+    /// Returns `None` where no word is: between words, in a number, in a
+    /// text in quotes, in a comment, on a sign.
+    pub fn word_at(text: &str, at: usize) -> Option<WordAt> {
+        let start: usize = text.get(..at)?.rfind('\n').map_or(0, |end| end + 1);
+        let line: &str = text[start..].split('\n').next().unwrap_or("").trim_end_matches('\r');
+        let mut words: Vec<(usize, usize, CodeWord)> = Vec::new();
+        gogo_words(line, &mut state_before(text, start), |from, to, sort| words.push((from, to, sort)));
+        // A style's `.` is a sign of its own before its word.
+        let from_of = |&(from, _, sort): &(usize, usize, CodeWord)| if sort == CodeWord::Style { from.saturating_sub(1) } else { from };
+        let &(from, to, sort) = words.iter().find(|word| (from_of(word)..word.1).contains(&(at - start)) && word.2 != CodeWord::Symbol)?;
+        let written: &str = &line[from..to];
+        let bytes: Range<usize> = start + from_of(&(from, to, sort))..start + to;
+        let word: Option<GogoWord> = match sort {
+            CodeWord::Comment | CodeWord::Number | CodeWord::Symbol | CodeWord::Quoted | CodeWord::Added | CodeWord::Removed => return None,
+            // The project's own: `WrittenNames::at` has those that are written.
+            CodeWord::Reference | CodeWord::Style => None,
+            CodeWord::Kind | CodeWord::Property => GogoWord::at(text, at).filter(|found| written == found.word || written.rsplit(['.', ':']).next() == Some(found.word) || written.ends_with(&format!(".{}", found.word))),
+            CodeWord::Keyword | CodeWord::Value | CodeWord::Name => GogoWord::at(text, at),
+        };
+        Some(WordAt { bytes, word })
     }
 }
 
@@ -110,6 +161,37 @@ mod tests {
         assert_eq!(at("uses \"lo|ok.gogo\""), "line uses");
         // On further lines of a line.
         assert_eq!(at("Label title text=\"Hi\",\n    wrap=tr|ue,\n    width=20"), "property wrap");
+    }
+
+    /// What `GogoWord::word_at` says of the place marked `|`: the letters of
+    /// the word, and the word of gogo's.
+    fn word_at(text: &str) -> String {
+        let caret: usize = text.find('|').expect("a mark");
+        let text: String = text.replace('|', "");
+        GogoWord::word_at(&text, caret).map_or("no word".to_string(), |found| format!("{} -> {}", &text[found.bytes], found.word.map_or("nothing".to_string(), |word| word.to_string())))
+    }
+
+    #[test]
+    fn a_clicked_word_is_itself_or_nothing() {
+        assert_eq!(word_at("Col|umn main spacing=4 {"), "Column -> line Column");
+        assert_eq!(word_at("Column main spa|cing=4 {"), "spacing -> property spacing");
+        assert_eq!(word_at("Button ok on:acti|vate=Save"), "on:activate -> event activate");
+        assert_eq!(word_at("when open {\n    menu.wid|th = 20\n}"), "menu.width -> property width");
+        assert_eq!(word_at("anim go {\n    card.opa|city from=0, to=1\n}"), "card.opacity -> property opacity");
+        assert_eq!(word_at("Button ok {\n    wh|en hovered background=red\n}"), "when -> line when");
+        assert_eq!(word_at("Button ok {\n    when hov|ered background=red\n}"), "hovered -> state hovered");
+        // A value: the property that gets it. A name: what its line makes.
+        assert_eq!(word_at("Label title halign=cen|ter"), "center -> property halign");
+        assert_eq!(word_at("Label tit|le text=\"Hi\""), "title -> line Label");
+        // Written wrong: no word of gogo's, where `at` says the line's.
+        assert_eq!(word_at("Label title wid|ht=3"), "widht -> nothing");
+        assert_eq!(word_at("Col|um main {\n}"), "Colum -> nothing");
+        assert_eq!(word_at("Label title font_color=$acc|ent"), "$accent -> nothing");
+        assert_eq!(word_at("Button ok .Qui|et text=\"OK\""), ".Quiet -> nothing");
+        // No word.
+        for line in ["Label title text=\"H|i\"", "Label title width=30|0", "// a no|te", "Label title width|=300", "Label | title"] {
+            assert_eq!(word_at(line), "no word", "{line}");
+        }
     }
 
     #[test]

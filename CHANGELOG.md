@@ -18,6 +18,10 @@ What changed in Storvald for the people who use it, newest first.
   gogo has it. "Copy into my project" under it writes the block to
   `page_transitions/<name>.gogo` beside your pages, adds the `uses` line and opens the copy.
   One of gogo's widgets, such as `ProgressBar`, shows its lines the same way.
+- **Ctrl+click on any word of a `.gogo` file in Storvald.** A name of your project goes to the
+  line that writes it, as before. Every other word, such as `Column` or `padding`, shows its
+  docs under the text, and so does F12. A word with no docs says "Docs not found" and asks
+  whether it is misspelled.
 - **`outline_color=` with `outline_thickness=`**: a line inside a box's edge that takes no
   room. It is drawn over what is in the box, so `when hovered outline_color=…` is a ring under
   the mouse that moves nothing. The tour's lab tiles have one.

@@ -19,6 +19,7 @@ use crate::compile::{ATLAS_PICTURE_EXTS, FONT_EXTS, IMAGE_EXTS};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::written::WrittenNames;
 pub use explained::{GogoWord, WordSort};
+pub use word_at::WordAt;
 use place::{Place, Spot};
 use rows::Rows;
 

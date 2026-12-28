@@ -1,7 +1,8 @@
 //! The names in an open `.gogo` file: with Ctrl held, the one under the mouse
 //! is a link to where it is written, and F12 goes there from the caret; a
-//! handler's leads to the Rust code that hears it. Under each color, a bar of
-//! it.
+//! handler's leads to the Rust code that hears it. A word that nothing of the
+//! project writes, such as `Column` or `padding`, is a link to its docs. Under
+//! each color, a bar of it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use turbodot::gogo::own_page_transitions::{OWN_PAGE_TRANSITIONS, OwnPageTransitionFile};
 use turbodot::gogo::own_widgets::is_own_file;
-use turbodot::gogo::{ColorNames, FileSort, LinkId, Mods, SourceByte};
+use turbodot::gogo::{ColorNames, FileSort, GogoWord, LinkId, Mods, SourceByte, WordAt};
 use turbodot::prelude::*;
 
 use super::{FilePage, NAMES};
@@ -102,7 +103,7 @@ impl FilePage {
         if letter == self.names.under_mouse.as_ref().map(|(letter, _)| *letter) {
             return;
         }
-        let mut name = letter.and_then(|letter| self.name_at(host, letter));
+        let mut name = letter.and_then(|letter| self.name_at(host, letter).or_else(|| self.word_at(host, letter)));
         // A handler is a link once its code is found: with none, there is
         // nowhere to go.
         if let Some((_, LeadsTo::Handler(handler))) = &name {
@@ -169,7 +170,20 @@ impl FilePage {
                 }
                 self.follow_handler(host);
             }
+            LeadsTo::Docs { word, written } => {
+                self.forget_link(host);
+                self.show_word_in_docs(host, word, written);
+            }
         }
+    }
+
+    /// The word `at` is in that no name of the project is: its letters, and
+    /// its docs. `None` where no word is: in a number, a text, a comment.
+    fn word_at(&self, host: &Host<AppState>, at: SourceByte) -> Option<(std::ops::Range<SourceByte>, LeadsTo)> {
+        let text: &str = host.ui.source_of(NAMES.code)?;
+        let WordAt { bytes, word } = GogoWord::word_at(text, at.0)?;
+        let written: String = text[bytes.clone()].to_string();
+        Some((SourceByte(bytes.start)..SourceByte(bytes.end), LeadsTo::Docs { word, written }))
     }
 
     /// The name `at` is in: its letters, and what it leads to.
@@ -183,6 +197,14 @@ impl FilePage {
         let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
         let name = self.name_at(host, caret).or_else(|| self.name_at(host, SourceByte(caret.0.checked_sub(1)?)));
         name.map(|(_, place)| place)
+    }
+
+    /// The docs of the word the caret is at, or right after: where F12 leads
+    /// from a word that is no name of the project.
+    fn word_at_caret(&self, host: &Host<AppState>) -> Option<LeadsTo> {
+        let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
+        let word = self.word_at(host, caret).or_else(|| self.word_at(host, SourceByte(caret.0.checked_sub(1)?)));
+        word.map(|(_, docs)| docs)
     }
 
     /// The link was pressed: goes to where the name is written.
@@ -199,7 +221,8 @@ impl FilePage {
         host.ui.runtime.set_prop(NAMES.go_to_definition, prop::DISABLED, !has_definition);
     }
 
-    /// F12: goes to where the name at the caret is written.
+    /// F12: goes to where the name at the caret is written, or to the docs
+    /// of a word that is no name of the project.
     ///
     /// Returns whether the file has names at all: F12 is another's in a file
     /// with none.
@@ -207,7 +230,7 @@ impl FilePage {
         if self.names.found.is_none() {
             return false;
         }
-        if let Some(leads_to) = self.name_at_caret(host) {
+        if let Some(leads_to) = self.name_at_caret(host).or_else(|| self.word_at_caret(host)) {
             self.go_to(host, leads_to);
         }
         true

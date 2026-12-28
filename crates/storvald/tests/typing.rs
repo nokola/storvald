@@ -1144,9 +1144,9 @@ fn a_name_leads_to_where_it_is_written() {
     assert_eq!(open.underlines("menu.gogo"), 0, "no Ctrl");
     open.hover(own, Mods::CTRL);
     assert_eq!(open.underlines("menu.gogo"), 1);
-    // A word that leads nowhere.
-    let thickness: PointEpx = open.point_of("menu.gogo", "thickness");
-    open.hover(thickness, Mods::CTRL);
+    // A number is no word, and leads nowhere.
+    let number: PointEpx = open.point_of("menu.gogo", "=8");
+    open.hover(number, Mods::CTRL);
     assert_eq!(open.underlines("menu.gogo"), 0);
     open.hover(own, Mods::CTRL);
     open.hover(own, CTRL_SHIFT);
@@ -1986,7 +1986,7 @@ fn one_of_gogos_own_shows_its_lines_and_copies_into_the_project() {
     assert_eq!(open.open_files(), ["menu.gogo"], "no file opens");
     let [word, sort, page] = docs(&mut open, "menu.gogo");
     assert_eq!((word.as_str(), sort.as_str()), ("feather", "gogo's own page transition"));
-    assert!(page.contains(&format!("```gogo\n{block}\n```\n\n[Copy](copy:0)\n\n[Copy into my project](own:)\n\ngogo has this page transition itself.")), "{page}");
+    assert!(page.contains(&format!("```gogo\n{block}\n```\n\n[Copy](copy:0)\n\n[Copy into my project](own:)\n\nThis page transition is made available by gogo.")), "{page}");
     // A widget of gogo's, by F12: its lines, and no copy.
     let after: usize = PAGE.find("ProgressBar").expect("there") + "ProgressBar".len();
     open.press("menu.gogo", FILE.code);
@@ -1996,7 +1996,7 @@ fn one_of_gogos_own_shows_its_lines_and_copies_into_the_project() {
     frames_asked_for(&mut open.program);
     let [word, sort, page] = docs(&mut open, "menu.gogo");
     assert_eq!((word.as_str(), sort.as_str()), ("ProgressBar", "gogo's own widget"));
-    assert!(page.contains("widget ProgressBar $value=0") && page.ends_with("gogo has this widget itself: no file of your project writes it.") && !page.contains("(own:)"), "{page}");
+    assert!(page.contains("widget ProgressBar $value=0") && page.ends_with("This widget is made available by gogo. It is not in your project's files.") && !page.contains("(own:)"), "{page}");
     // "Back" in the docs: the page transition again. Its copy.
     open.press("menu.gogo", FILE.docs_back);
     frames_asked_for(&mut open.program);
@@ -2018,6 +2018,60 @@ fn one_of_gogos_own_shows_its_lines_and_copies_into_the_project() {
     open.read(COPY);
     frames_asked_for(&mut open.program);
     assert_eq!(open.selected(COPY), "feather");
+}
+
+/// With Ctrl held, a word that is no name of the project is a link too, and a
+/// click on it shows its docs: a kind, a property. A word that gogo has no
+/// docs of says so, with the word and a way to the cookbook. F12 does the same
+/// from the caret. No file opens, and a name of the project still leads to the
+/// line that writes it.
+///
+/// Red when a kind or a property is no link, when a word written wrong shows
+/// the docs of its line's kind, or when a `$value` shows docs.
+#[test]
+fn a_word_that_is_no_name_leads_to_its_docs() {
+    const PAGE: &str = "uses \"look.gogo\"\nView menu {\n    Column main spacing=4 {\n        Divider one .Card, widht=3, color=$accent\n    }\n}\n";
+    let mut open: Open = Open::with("typing_word_docs", &[("look.gogo", LOOK_FILE), ("menu.gogo", PAGE)]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let click = |open: &mut Open, words: &str| -> [String; 3] {
+        let at: PointEpx = open.point_of("menu.gogo", words);
+        open.hover(at, Mods::CTRL);
+        assert_eq!(open.underlines("menu.gogo"), 1, "`{words}` is a link");
+        open.click(at, Mods::CTRL);
+        frames_asked_for(&mut open.program);
+        docs(open, "menu.gogo")
+    };
+    assert_eq!(click(&mut open, "Column")[0], "Column");
+    let [word, sort, page] = click(&mut open, "spacing");
+    assert_eq!((word.as_str(), sort.as_str()), ("spacing", "property"));
+    assert!(!page.contains("Docs not found"), "{page}");
+    // Written wrong: no docs, and the word that may be why.
+    let [word, sort, page] = click(&mut open, "widht");
+    assert_eq!((word.as_str(), sort.as_str()), ("widht", ""));
+    assert_eq!(page, "Docs not found. Is there a misspelling in `widht`?\n\n[Look in the cookbook](docs:questions)");
+    assert_eq!(open.open_files(), ["menu.gogo"], "no file opens");
+    press_docs_link(&mut open, "menu.gogo", "docs:questions");
+    assert!(docs(&mut open, "menu.gogo")[2].contains("](docs:question/0)"), "the cookbook's questions");
+    // A number is no word.
+    let number: PointEpx = open.point_of("menu.gogo", "=3,");
+    open.hover(number, Mods::CTRL);
+    assert_eq!(open.underlines("menu.gogo"), 0);
+    // F12, from right after a word.
+    let after: usize = PAGE.find("Divider").expect("there") + "Divider".len();
+    open.press("menu.gogo", FILE.code);
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(after)..SourceByte(after)));
+    frame(&mut open.program);
+    open.key(Key::F(12), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert_eq!(docs(&mut open, "menu.gogo")[0], "Divider");
+    // A name of the project: to the line that writes it, as before.
+    let accent: PointEpx = open.point_of("menu.gogo", "$accent");
+    open.click(accent, Mods::CTRL);
+    open.read("look.gogo");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.selected("look.gogo"), "$accent");
+    assert_eq!(docs(&mut open, "menu.gogo")[0], "Divider", "the docs stay");
 }
 
 /// A page of the docs stays while the caret moves once a link led to it, or

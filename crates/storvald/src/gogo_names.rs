@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use turbodot::gogo::{self, ColorNames, FileSort, NameInText, SourceByte, WrittenNames};
+use turbodot::gogo::{self, ColorNames, FileSort, GogoWord, NameInText, SourceByte, WrittenNames};
 
 use crate::ai_files::path_text;
 use crate::file_page::PlaceToShow;
@@ -52,6 +52,10 @@ pub enum LeadsTo {
     /// The Rust code that hears the handler of this name, which is to be
     /// looked for (`rust_handlers::find`).
     Handler(String),
+    /// The docs of a word that nothing of the project writes: a kind, a
+    /// property, a state. `word`: the word of gogo's it is; `None` when gogo
+    /// has none for what the file says, which is `written`.
+    Docs { word: Option<GogoWord>, written: String },
 }
 
 impl GogoNames {

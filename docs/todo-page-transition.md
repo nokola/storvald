@@ -2869,6 +2869,32 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (`OwnPageTransitionFile::says`). Checks: `written_names::one_of_gogos_own_leads_to_gogos_file`,
     the Storvald test above, `names::tests` for where the `uses` line
     goes. Not seen in a window by a person.
+  - DECIDED 2026-12-28 (the user): "Build Ctrl+click on everything -
+    e.g. Column, properties etc etc. If docs not found, show a default
+    'Docs not found' card with link to cookbook"; "Ctrl+click on every
+    word that doesn't have it. e.g. for $var we go to definition by
+    design still"; the words under one of gogo's own in lower case:
+    "This widget is made available by gogo."
+  - SHIPPED (2026-12-28): gogo: `GogoWord::word_at(text, at)` gives the
+    word under a byte and the word of gogo's it is: a kind, a property,
+    a state by itself, a value by the property that gets it, a name by
+    what its line makes; nothing for a property or a kind written
+    wrong, and no word in a number, a text, a comment. Storvald: with
+    Ctrl held such a word is a link, and a click or F12 shows its docs
+    under the text (`FilePage::show_word_in_docs`). A word with no
+    docs shows "Docs not found. Is there a misspelling in `widht`?"
+    and a link to the cookbook's questions. A name of the project
+    leads to its line as before. Checks:
+    `typing::a_word_that_is_no_name_leads_to_its_docs`, gogo's
+    `a_clicked_word_is_itself_or_nothing`. Not seen in a window by a
+    person.
+  - GitHub's `counts` job at `6102846` (2026-12-28): red for
+    `color_code` alone, +0.55 % instructions against `0c48c5c`
+    (`open_code_page` -0.21 %). The scenario colors Rust, C#, JSON and
+    Markdown text (`Syntax::words`, `gogo-edit`); the commit changed
+    `written.rs`, `own_widgets.rs`, `own_page_transitions.rs` and
+    Storvald, none of them on that path. Cause as far as known: the
+    compiler built the same code another way. Not chased.
   - Open: Storvald reads Ctrl alone, also on a Mac, where a person
     expects Cmd+click (`turbodot/src/start.rs` hands on no Cmd key).
     The cookbook says Ctrl+click and F12.

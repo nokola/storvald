@@ -447,7 +447,7 @@ fn line_of(item: &AstItem) -> u32 {
 
 /// What the line of `text` that starts at byte `start` starts inside of: a
 /// text of several lines (`"""`), or nothing.
-fn state_before(text: &str, start: usize) -> LineState {
+pub(crate) fn state_before(text: &str, start: usize) -> LineState {
     let mut state: LineState = LineState::default();
     for line in text[..start].split_inclusive('\n') {
         if state != LineState::default() || line.contains("\"\"\"") {

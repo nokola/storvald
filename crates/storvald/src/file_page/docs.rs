@@ -38,6 +38,9 @@ enum DocsOf {
     Name(NamePlace),
     /// The pages that say these words (`docs_search`).
     Found(String),
+    /// A word that was clicked and that gogo has no docs of, as the file
+    /// says it: `widht`.
+    NotFound(String),
 }
 
 /// The docs under the page of one file.
@@ -222,6 +225,7 @@ impl FilePage {
                     self.show_page(host, &page.title(), about, text);
                 }
             }
+            DocsOf::NotFound(written) => self.show_page(host, &written, "", not_found(&written)),
             DocsOf::Found(words) => {
                 let found: Vec<Found> = docs_search::find(&words, None);
                 let title: String = if found.len() == 1 { "1 page".to_string() } else { format!("{} pages", found.len()) };
@@ -269,10 +273,22 @@ impl FilePage {
         self.show_page(host, &name, &sort, page);
     }
 
-    /// Ctrl+click or F12 on one of gogo's own: shows its lines in the docs,
-    /// turned on when they are not, as a link in them would. "Back" goes to
-    /// what showed.
+    /// Ctrl+click or F12 on one of gogo's own: shows its lines in the docs.
     pub(super) fn show_own_in_docs(&mut self, host: &mut Host<AppState>, place: NamePlace) {
+        self.go_to_docs_from_text(host, DocsOf::Name(place));
+    }
+
+    /// Ctrl+click or F12 on a word that is no name of the project: shows the
+    /// docs of `word`. With no word of gogo's for it, or none with a page,
+    /// says that there are none for `written`, what the file says there.
+    pub(super) fn show_word_in_docs(&mut self, host: &mut Host<AppState>, word: Option<GogoWord>, written: String) {
+        let page: Option<DocsPage> = word.map(DocsPage::Word).filter(|page| page.text().is_some());
+        self.go_to_docs_from_text(host, page.map_or(DocsOf::NotFound(written), DocsOf::Page));
+    }
+
+    /// Shows `of` in the docs, turned on when they are not, as a link in them
+    /// would: "Back" goes to what showed.
+    fn go_to_docs_from_text(&mut self, host: &mut Host<AppState>, of: DocsOf) {
         if !host.app.settings.preview.shows_docs {
             let look: PreviewLook = PreviewLook { shows_docs: true, ..host.app.settings.preview.clone() };
             // An error: the settings cannot be written; on for this run.
@@ -283,7 +299,7 @@ impl FilePage {
         if self.docs.shown.is_none() {
             self.show_docs(host, DocsOf::Page(DocsPage::Home));
         }
-        self.go_to_docs(host, DocsOf::Name(place));
+        self.go_to_docs(host, of);
         // The docs just turned on would look at the caret in a moment.
         self.docs.looks_in_secs = None;
     }
@@ -421,10 +437,15 @@ impl FilePage {
 const OWN_COPY_LINK: &str = "own:";
 
 /// Under one of gogo's own page transitions.
-const OWN_PAGE_TRANSITION_NOTE: &str = "[Copy into my project](own:)\n\ngogo has this page transition itself. A copy in your project is used in its place, and is yours to change.";
+const OWN_PAGE_TRANSITION_NOTE: &str = "[Copy into my project](own:)\n\nThis page transition is made available by gogo. A copy in your project is used in its place, and is yours to change.";
 
 /// Under one of gogo's own widgets.
-const OWN_WIDGET_NOTE: &str = "gogo has this widget itself: no file of your project writes it.";
+const OWN_WIDGET_NOTE: &str = "This widget is made available by gogo. It is not in your project's files.";
+
+/// What the docs say of `written`, a word that was clicked and has none.
+fn not_found(written: &str) -> String {
+    format!("Docs not found. Is there a misspelling in `{written}`?\n\n[Look in the cookbook](docs:questions)")
+}
 
 /// What writes a name on line `line` of `text`, from 1: the comment over it,
 /// with no `//`, and its lines to the end of its block, `most_lines` of them

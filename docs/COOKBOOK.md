@@ -1886,7 +1886,8 @@ View peoplePage page_transition=feather, background=#17181C {
 
 **To see one's block** in Storvald: hold Ctrl and click the name after
 `page_transition=`, or press F12 with the caret on it. The docs under
-the text show the block as gogo has it.
+the text show the block as gogo has it. Any other word of a `.gogo`
+file shows its docs the same way.
 
 **To change one**, press "Copy into my project" under that block.
 Storvald writes it to `page_transitions/feather.gogo` beside your
