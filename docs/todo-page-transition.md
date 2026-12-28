@@ -2629,7 +2629,11 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     a scroll step +0.14 %; `counts` red once more, for opening the
     controls page (+0.9 %): `Runtime::new` made a third pass over
     the page's words. SHIPPED: one pass finds all three properties
-    (`brightness`, `letter_spacing`, `outline_thickness`).
+    (`brightness`, `letter_spacing`, `outline_thickness`). GitHub at
+    `9c28729`: every job green, `counts` too. Against `59383ca`, the
+    commit before the outline: draw of the list page +0.16 %, a
+    scroll step +0.14 %, opening the controls page -0.32 %, compiling
+    it +0.31 %.
 
 - <span style='color:lightgreen'>DONE</span> **PT62: a replay with a direction, and a moment for the page to change.**
   The demo: `nav.refresh(update, {direction})` plays the page out,
