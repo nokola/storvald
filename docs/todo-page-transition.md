@@ -2420,6 +2420,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     back; `which_box_is_the_shared_one`
     (`crates/gogo-ui/tests/page_shared_item.rs`) now says the first
     of three. Not seen in a window by a person.
+  - CHANGED (2026-12-28), the messages tile alone. The user, in a
+    window: "when I click \"messages\" in Continuum mode, the
+    \"messages\" icon goes to \"Anna\" instead of \"messages\" on
+    top". The tile and the title of the messages page now share
+    `page_shared_as=title`, so the tile flies to the word it carries.
+    The demo flies it to the first thread's name. The people and
+    photos tiles still fly to their first row. Check:
+    `the_messages_tile_flies_to_its_pages_title`
+    (`examples/tour/src/transitions.rs`), red with both lines as they
+    were; frames `target/pictures/lab_messages_fly_*.png`
+    (`pictures_of_the_lab`) looked at.
 
 - <span style='color:lightgreen'>DONE</span> **PT56: what else the demo does that the lab does not.**
   From a line-by-line read of `turnstile-demo.html` against

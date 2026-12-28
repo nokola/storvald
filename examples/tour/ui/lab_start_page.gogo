@@ -3,9 +3,10 @@
 // and the room between them, and they stand in blocks of two by two,
 // which wrap as the stage gets narrower. Seven of them open a page that
 // stands for an app: the tile flies to that page's block
-// (`page_shared_as=tile`) when the effect is `continuum`. The people,
-// messages and photos tiles carry the label of their page's rows, and
-// fly to the first of them.
+// (`page_shared_as=tile`) when the effect is `continuum`. The people
+// and photos tiles carry the label of their page's rows, and fly to the
+// first of them. The messages tile flies to its page's title, which says
+// the same word (`page_shared_as=title`).
 uses "look.gogo"
 uses "lab_look.gogo"
 
@@ -26,7 +27,7 @@ View labStart background=$stage, page_transition=feather {
                         }
                     }
                     Row spacing=10 {
-                        Button messages .Tile page_item=true, page_shared_as=name {
+                        Button messages .Tile page_item=true, page_shared_as=title {
                             Layers width=fill, height=fill {
                                 Image source="res://assets/icons/lab_message.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=28, margin_top=40
                                 Label .TileCount text="5", halign=right, valign=top, margin_right=14, margin_top=30

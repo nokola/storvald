@@ -19,6 +19,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MADE_CODE = ["rinko --lib", "rinko --test same_as_rustc", "rinko --test build"]
 RUNS_LIVE = ["rinko --lib", "rinko --test live"]
+# TurboDot's part of a program that runs live. Nothing else builds these tests:
+# they need the feature `live`, which no crate here turns on.
+LIVE_LOOP = "turbodot --features live --lib -- live::"
 
 # What a path starts with, and the tests for it: words after `cargo test -p`.
 # The first line that fits counts. A path that fits none: scripts/test-all.py.
@@ -44,6 +47,8 @@ TESTS = [
     ("crates/gogo-edit/", ["gogo-edit", "gogo-ui", "turbodot", "storvald"]),
     ("crates/gogo-ui/", ["gogo-ui", "gogo-text", "gogo-wgpu", "turbodot", "storvald"]),
     ("crates/storvald/", ["storvald"]),
+    ("crates/turbodot/src/live", [LIVE_LOOP, "scripts/test-all.py"]),
+    ("crates/turbodot/src/program/live_change.rs", [LIVE_LOOP, "scripts/test-all.py"]),
     ("docs/todo-", []),
     # TurboDot with Storvald: that turns on the feature this test needs.
     ("docs/", ["gogo-ui --test docs_examples --test docs_tables", "turbodot -p storvald --test asset_errors", "storvald --test suite -- docs_copy:: catalog_copy::"]),
@@ -70,8 +75,9 @@ def tests_of(file):
 
 
 def is_part_of(one, other):
-    """`rinko --lib` is a part of `rinko`, and everything has all but Rinko's own."""
-    return one != other and (one.startswith(other + " ") or other == EVERYTHING and one.split()[0] != "rinko")
+    """`rinko --lib` is a part of `rinko`, and everything has all but Rinko's own
+    and those that need a feature."""
+    return one != other and (one.startswith(other + " ") or other == EVERYTHING and one.split()[0] != "rinko" and "--features" not in one)
 
 
 def run(tests):

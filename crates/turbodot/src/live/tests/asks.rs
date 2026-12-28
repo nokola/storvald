@@ -343,6 +343,41 @@ fn a_place_is_told_with_the_lines_that_wrote_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The page of a layer with nothing to show: all it has but its outermost boxes
+/// is gone.
+struct ShowsNothing;
+
+impl Code for ShowsNothing {
+    type Handler = Pressed;
+    fn loaded(_caught: &mut u32, host: &mut Host<'_, AppState>) {
+        for node in [NAMES.field, NAMES.lazy_picture, NAMES.second_field, NAMES.notes, NAMES.words] {
+            host.ui.set_visible(node, false);
+        }
+        host.ui.set_visible(NAMES.grid, false);
+    }
+}
+
+/// Red when a layer whose empty outermost box covers the window is told before
+/// the box of the page under it: Storvald's Pick outlines the whole window, and
+/// no box of the page.
+#[test]
+fn a_layer_that_shows_nothing_at_a_place_is_told_after_the_page_under_it() {
+    let (mut program, _) = started::<Panics<1>>();
+    as_the_projects(&mut program).add_layer(GamePage::<ShowsNothing>::NEW);
+    program.follow_page_files_unless_followed();
+    let mut asker: Asker = Asker::of(program);
+    asker.folder = ui::BUILT.folder.to_string();
+    (0..3).for_each(|_| _ = frame(&mut asker.program));
+
+    let own: &str = include_str!("../../../tests/loop_page/loop_test_page.gogo");
+    let line_of = |words: &str| own.lines().position(|line| line.contains(words)).expect("the page has it") + 1;
+    let at_field: String = asker.told(&["at", "20,150"]);
+    let lines: Vec<&str> = at_field.lines().collect();
+    assert_eq!(lines.first(), Some(&format!("loop_test_page.gogo:{} Input field 8,136 320x40", line_of("Input field")).as_str()), "{at_field}");
+    let outermost: String = format!("loop_test_page.gogo:{} View loopTestPage ", line_of("View loopTestPage"));
+    assert_eq!(lines.iter().filter(|line| line.starts_with(&outermost)).count(), 2, "the layer's boxes are told too: {at_field}");
+}
+
 /// Red when a program whose code asks for no page files (`Program::new` alone)
 /// names no line for a box after the loop's first look at Rinko's news: Storvald's
 /// Pick outlines no box of such a program and opens no line.

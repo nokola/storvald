@@ -1583,6 +1583,28 @@ mod tests {
         assert!(drawn_above::<PeoplePage>(&mut program).is_empty(), "at rest nothing is above the page");
     }
 
+    /// With `continuum`, the messages tile flies to the title of the page
+    /// it opens, which says the same word.
+    ///
+    /// Red when the tile carries the label of the rows' names: it flies
+    /// to the first row and turns into "Anna".
+    #[test]
+    fn the_messages_tile_flies_to_its_pages_title() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.continuum, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_start_page::NAMES.messages, 2.0);
+        until_drawn::<MessagesPage>(&mut program);
+        for _ in 0..4 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let mut flying: Vec<NodeId> = Vec::new();
+        program.with_page::<MessagesPage>(|_, host| flying = host.ui.runtime.page_shared_lifted().to_vec());
+        assert_eq!(flying, [lab_messages_page::NAMES.title], "the page's title takes the flight");
+        let_the_turn_end(&mut program);
+        assert!(drawn_above::<MessagesPage>(&mut program).is_empty(), "at rest nothing is above the page");
+    }
+
     /// How far anims have turned `node` of the live page `P` about its
     /// upright axis, in degrees.
     fn turn_of<P: 'static>(program: &mut Program<AppState>, node: NodeId) -> f32 {
@@ -1856,6 +1878,10 @@ mod tests {
         film(&mut program, "person_back", 9);
         program.tap(NAMES.home, 4.0);
         film(&mut program, "home", 3);
+        tap_in_stage(&mut program, lab_start_page::NAMES.messages, 4.3);
+        film(&mut program, "messages_fly", 14);
+        program.tap(NAMES.home, 4.6);
+        let_the_turn_end(&mut program);
 
         program.tap(NAMES.turnstile, 5.0);
         frame(&mut program, 0.016);

@@ -218,10 +218,13 @@ What changed in Storvald for the people who use it, newest first.
   `.claude/settings.local.json` when you answer "Yes" to "Keep Claude's memory for this project
   inside the project?", and at once in a project it makes. Before, `git status` showed the change
   before you had answered.
-- **Fixed: Pick did nothing in an app that never calls `program.follow_page_files()`.** In Live
-  run it now outlines the box under the mouse and opens its line in every app, and what you type
-  in a page's file shows at once. Before, such an app's Pick button turned on and outlined no
-  box.
+- **Fixed: Pick in Live run works in every app.** It outlines the box under the mouse, and a
+  click opens that box's line. Before, in an app that never calls `program.follow_page_files()`,
+  Pick outlined no box and a click opened nothing. In an app with a layer over its pages, such
+  as the tour, Pick outlined the whole window and a click opened the layer's file. What you
+  type in a page's file now shows at once in every app too.
+- **The tour's messages tile flies to the title "messages"** of the page it opens when the
+  effect is `continuum`. It flew to the first row and turned into "Anna".
 
 ## 0.7.3
 

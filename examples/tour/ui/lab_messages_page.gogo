@@ -1,5 +1,6 @@
-// The lab's conversations: a row each. The row's name flies to the
-// title of the conversation with `continuum` (`page_shared_as=name`).
+// The lab's conversations: a row each. With `continuum` the row's name
+// flies to the title of the conversation (`page_shared_as=name`), and the
+// start page's messages tile to this page's title (`page_shared_as=title`).
 uses "look.gogo"
 uses "lab_look.gogo"
 
@@ -8,7 +9,7 @@ View labMessages background=$stage, page_transition=feather {
         Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
             Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
             gap 2
-            Label title .PageTitle page_item=true, text="messages"
+            Label title .PageTitle page_item=true, page_shared_as=title, text="messages"
             gap 24
             Column rows width=fill, max_width=720, halign=left {
                 repeat threads by $item.name {

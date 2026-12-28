@@ -500,40 +500,55 @@ fn page_text(program: &Program<LiveApp>, name: Option<&str>) -> Result<String, S
 
 /// What is at `at`, a line for each box, the one a person means first
 /// (`BoxLines::picks_at`): `ui/home_page.gogo:12 Button newGame 48,253 264x52`.
-/// `written`: what is known of the pages already.
+/// Boxes of a page that shows nothing there and takes no press there come
+/// after those of the page under it. `written`: what is known of the pages
+/// already.
 fn boxes_text(program: &Program<LiveApp>, written: &mut Vec<(PageId, WrittenPage)>, asked: PlaceAsked, folder: &Path) -> Result<String, String> {
     let at: PointEpx = match asked {
         PlaceAsked::Epx(at) => at,
         PlaceAsked::Px(at) => at / program.px_per_epx(),
     };
     let mut lines: Vec<String> = Vec::new();
+    // Of pages above that show nothing at this place and take no press there.
+    //
+    // Needed for a layer whose empty outermost box covers the window, as one
+    // that shows a line of text now and then: Storvald's Pick outlined that
+    // box alone, the whole window, and no box of the page under it.
+    let mut behind: Vec<String> = Vec::new();
+    // Of a page and its child pages.
+    let mut of_page: Vec<String> = Vec::new();
+    let mut shows_something: bool = false;
     // The topmost page first, and a child page before the box it is in.
     for PageToRead { id, parent } in program.pages_to_read().into_iter().rev() {
         let page: &PageUi = program.stack.get(id);
-        if page.box_at(at).is_none() {
-            continue;
-        }
-        let line_of = |node: NodeId, place: Option<String>| {
-            let rect: Option<String> = place_in_window(page, node).map(|rect| asked.unit().rect_words(&rect, program.px_per_epx()));
-            box_words(page, node, place.as_deref(), rect.as_deref())
-        };
-        match lines_of_page(program, written, id) {
-            Some((file, boxes)) => lines.extend(boxes.picks_at(page, at).into_iter().map(|(node, BoxLine { file: used, line })| {
-                let of_line: Vec<NodeId> = boxes_that_show(page, &boxes, used.as_deref(), line);
-                let place: String = format!("{}:{line}", shown_path(program, used.as_deref().unwrap_or(&file), folder));
-                line_of(node, Some(place)) + &of_how_many(of_line.iter().position(|one| *one == node).unwrap_or(0), of_line.len())
-            })),
-            // Its file says something else for the moment.
-            None => {
-                let mut under: Vec<NodeId> = Vec::new();
-                page.boxes_at(at, &mut under);
-                lines.extend(under.iter().find(|node| page.shows_itself(**node)).map(|node| line_of(*node, None)));
+        if page.box_at(at).is_some() {
+            let line_of = |node: NodeId, place: Option<String>| {
+                let rect: Option<String> = place_in_window(page, node).map(|rect| asked.unit().rect_words(&rect, program.px_per_epx()));
+                box_words(page, node, place.as_deref(), rect.as_deref())
+            };
+            let mut under: Vec<NodeId> = Vec::new();
+            page.boxes_at(at, &mut under);
+            shows_something |= page.hit(at).is_some() || under.iter().any(|node| page.shows_itself(*node));
+            match lines_of_page(program, written, id) {
+                Some((file, boxes)) => of_page.extend(boxes.picks_at(page, at).into_iter().map(|(node, BoxLine { file: used, line })| {
+                    let of_line: Vec<NodeId> = boxes_that_show(page, &boxes, used.as_deref(), line);
+                    let place: String = format!("{}:{line}", shown_path(program, used.as_deref().unwrap_or(&file), folder));
+                    line_of(node, Some(place)) + &of_how_many(of_line.iter().position(|one| *one == node).unwrap_or(0), of_line.len())
+                })),
+                // Its file says something else for the moment.
+                None => of_page.extend(under.iter().find(|node| page.shows_itself(**node)).map(|node| line_of(*node, None))),
             }
         }
-        if parent.is_none() && !lines.is_empty() {
+        if parent.is_some() {
+            continue;
+        }
+        if std::mem::take(&mut shows_something) && !of_page.is_empty() {
+            lines.append(&mut of_page);
             break;
         }
+        behind.append(&mut of_page);
     }
+    lines.append(&mut behind);
     if lines.is_empty() { Err(format!("Nothing is at {}.", asked.words())) } else { Ok(lines.join("\n")) }
 }
 
