@@ -1,6 +1,6 @@
-# `letter_typed` at commit 6ca456ff323f3cb174a9f3c6c26d2b4024edd793: instructions by function, 652944 in all.
+# `letter_typed` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 653008 in all.
 # A function's own code only: what it calls is counted at the called function.
-59732 __memcpy_avx_unaligned_erms
+59720 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 28674 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -83,8 +83,8 @@
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
 1081 gogo_ui::runtime::resolve_into
+1077 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
-1066 __memcmp_avx2_movbe
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
 984 <harfrust::buffer::Buffer>::sync
@@ -95,9 +95,9 @@
 918 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 917 <gogo_ui::blocks::Blocks>::push_run
 888 malloc
+883 <gogo_ui::blocks::Blocks>::splice_lines
 880 <fontique::collection::Inner>::family
 871 <fontique::collection::query::QueryFont>::load
-818 <gogo_ui::blocks::Blocks>::splice_lines
 784 <parley::layout::run::Run<u16>>::glyphs_in
 781 gogo_ui::document::read_start_of_code_line::{closure#1}
 780 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>

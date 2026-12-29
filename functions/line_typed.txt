@@ -1,6 +1,6 @@
-# `line_typed` at commit 6ca456ff323f3cb174a9f3c6c26d2b4024edd793: instructions by function, 521359 in all.
+# `line_typed` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 521420 in all.
 # A function's own code only: what it calls is counted at the called function.
-67776 __memcpy_avx_unaligned_erms
+67764 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -51,7 +51,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2250 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2154 __memcmp_avx2_movbe
+2157 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -73,10 +73,10 @@
 1020 <gogo_ui::blocks::SourceMap>::line_of
 980 <gogo_ui::blocks::Blocks>::push_run
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
+974 <gogo_ui::blocks::Blocks>::splice_lines
 942 <gogo_text::parley_parts::ParleyParts>::is_settled
 934 gogo_ui::draw::walk'2
 924 free
-904 <gogo_ui::blocks::Blocks>::splice_lines
 896 <harfrust::buffer::Buffer>::set_glyph_flags
 882 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 872 malloc

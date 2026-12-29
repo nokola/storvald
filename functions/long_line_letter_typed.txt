@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 6ca456ff323f3cb174a9f3c6c26d2b4024edd793: instructions by function, 198098132 in all.
+# `long_line_letter_typed` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 198440090 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -6,7 +6,7 @@
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 8415838 __memcpy_avx_unaligned_erms
-6390896 <gogo_ui::blocks::Blocks>::is_same_block
+6725360 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
 2497064 parley::shape::shape_text::<()>
 2298495 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -56,7 +56,7 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124084 __memcmp_avx2_movbe
+124087 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113018 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -73,10 +73,10 @@
 48084 harfrust::shape::zero_mark_widths_by_gdef
 48000 <icu_properties::enum_values::GeneralCategory as core::convert::TryFrom<u8>>::try_from
 47030 <parley::layout::line_break::LineBoxMetrics>::add_style
+42847 <gogo_ui::blocks::Blocks>::splice_lines
 40267 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<u16>>::{closure#0}
 36009 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 35532 <harfrust::ot::lookup::gsub::LigatureSubst1>::apply
-35356 <gogo_ui::blocks::Blocks>::splice_lines
 30207 <harfrust::buffer::Buffer>::enlarge
 23142 gogo_text::parley_parts::rich_keys
 23058 harfrust::ot::lookup::walk_single

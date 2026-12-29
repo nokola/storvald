@@ -1,4 +1,4 @@
-# `dock_drop` at commit 6ca456ff323f3cb174a9f3c6c26d2b4024edd793: instructions by function, 2106046 in all.
+# `dock_drop` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 2106047 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228046 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -95,7 +95,7 @@
 323 <gogo_ui::layout::Lay>::aspect_drive
 318 <gogo_ui::layout::Lay>::place_alone'2
 312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-307 <gogo_ui::input::Input>::drag_tab
+308 <gogo_ui::input::Input>::drag_tab
 306 gogo_ui::draw::walk::{closure#3}
 288 gogo_ui::input::is_out_of_sight
 286 <gogo_ui::runtime::Runtime>::light_tab

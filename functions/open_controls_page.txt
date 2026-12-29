@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 6ca456ff323f3cb174a9f3c6c26d2b4024edd793: instructions by function, 146634 in all.
+# `open_controls_page` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 146710 in all.
 # A function's own code only: what it calls is counted at the called function.
-72207 __memcpy_avx_unaligned_erms
+72271 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 7262 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
@@ -24,9 +24,9 @@
 668 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 616 <gogo_ui::runtime::Resolved>::gone_by_id
 599 <gogo_ui::input::Input>::touch_press
-592 __memcmp_avx2_movbe
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
+547 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
@@ -88,6 +88,7 @@
 58 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(gogo_ui::page::NodeId, usize), <[(gogo_ui::page::NodeId, usize)]>::sort_unstable_by_key<usize, gogo_ui::draw::drawn_rect::{closure#1}>::{closure#0}>
 58 gogo_ui::input::scroll_ancestor
 56 <gogo_ui::runtime::Runtime>::page_transition
+52 _dl_addr_inside_object
 50 <gogo_ui::runtime::Runtime>::page_shared_fly
 48 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 48 __cxa_thread_atexit_impl
@@ -97,11 +98,11 @@
 45 <gogo_ui::input::Input>::raise_double_click
 45 <turbodot::program::Program<storvald_perf::AppState>>::start_enter
 42 <gogo_ui::input::Input>::take_bar
+42 _dl_find_dso_for_object
 40 <turbodot::program::Program<storvald_perf::AppState>>::take_focus_from_the_rest
 38 <turbodot::program::Program<storvald_perf::AppState>>::pair_shared_items
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::pages::PagePlatform>::apply
-37 _dl_find_dso_for_object
 36 <gogo_ui::runtime::Resolved>::hidden_by_id
 36 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
 36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_children
