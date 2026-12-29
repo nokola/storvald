@@ -261,6 +261,9 @@ What changed in Storvald for the people who use it, newest first.
   the words on the Toolbar's own line did.
 - **Storvald comes back in front after an update on Windows.** It restarted behind the window
   of another program.
+- **Live run says why a save does not show yet**, on the line under its tools:
+  "Reading your app's source. Changes will show in a moment" right after a start. The words
+  lay over your app's lower edge before, and gave no reason.
 
 ## 0.7.3
 

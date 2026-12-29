@@ -40,6 +40,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 | LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
 | LP9: The list behind "…" takes the Toolbar's looks only from the words on its line | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | A Toolbar whose `background=` is in a style, or changes in a `when`: its row has the plate, its list has none or the old one |
 | LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:lightgreen'>DONE</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
+| LP10: "Changes will show in a moment" gives no reason, over the app's lower edge | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | A box over the running app says a change will show in a moment; nothing says what the moment is for |
 | LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
 | LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
 | LP6: "Debug keys": what Ctrl and Ctrl+P do over the app | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
@@ -185,6 +186,36 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     placement. Owed: an `anim` or a
     `transition` of the Toolbar's look does not reach its list; what a
     Toolbar does when code sets `overflow` was not tried.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **LP10: "Changes will show in a moment" gives no reason, over the app's lower edge.**
+  The user, 2026-12-28: "I see 'Changes will show in a moment' but I don't
+  understand why. when does this text appear?"
+  When: hot reload is on, the app runs, and Rinko is not ready to put the
+  next save into it (`News::ChangesWait(Some(step))`). Three cases: right
+  after a start from the build of last time, while Rinko reads the app's
+  source (`crates/rinko/src/session/reading.rs`, `read_project`); a change
+  that reaches a crate Rinko left out (`left_out.rs`, `wait_for_left_out`);
+  cargo asked again after a change of the project's crates (`ask_cargo`).
+  Rinko sends what it is at each time; Storvald showed one sentence for all
+  but two (`crates/storvald/src/live_words.rs`, `what_waits`), in a box over
+  the app's lower edge (`Label waits`).
+  USER SEES: the box over the app, with no word of what Storvald waits for.
+  PROPOSED: the sentence starts with Rinko's reason.
+  Check: `what_a_change_waits_for_says_why_and_stands_apart`.
+  DESIGN, confidence high.
+  - DECIDED 2026-12-28 (the user): "yes, and show it in status line on top
+    instead."
+  - SHIPPED (2026-12-28): "Reading your app's source. Changes will show in a
+    moment", and so for each step Rinko names; `Label waits` is the first
+    thing in the line under the tools (`Row infoLine`), no box over the app.
+    Claude's choices: "status line on top" read as that line; all five texts
+    of `what_waits` moved, "App not responding. Changes paused until app
+    responds" too; in `$ink` where the line's other words are dim; a program
+    with no window says it there too, no longer over its output. Checks: the
+    test above, and `a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys`
+    for the place (picture `target/pictures/live_waits.png`). Owed: the
+    website's picture `website/img/storvald-live.jpg` still shows the box
+    over the app.
 
 ## P3 — a check is owed
 

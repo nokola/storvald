@@ -1,6 +1,8 @@
 //! What the pane of a program that runs live says of it, and where: what the
-//! person has to know in a box in the middle, with how to run it, or
-//! over the program's lower edge while it runs. The rest stands beside the tools.
+//! person has to know in a box in the middle, with how to run it. While it
+//! runs: what a saved change waits for in the line under the tools, and a
+//! button to run it again over the program's lower edge. The rest stands
+//! beside the tools.
 
 use rinko_talk::{BUILDS_SCRIPTS, BUILDS_THE_CRATES};
 use turbodot::inside::{AnotherVersion, GuestPlace};
@@ -28,7 +30,8 @@ pub struct Words {
     pub note: &'static str,
     /// What Rinko is at while it gets the program ready.
     pub step: String,
-    /// The program runs without the last change: what that waits for.
+    /// The program runs without the last change: what that waits for, and why.
+    /// Stands in the line under the tools.
     pub waits: String,
     /// It runs without the last change until the person runs it again: what the
     /// button for that says.
@@ -65,7 +68,8 @@ impl Words {
             Stage::Runs if is_off => Words { again: if said.is_outdated { "Code changed. Run again to see your changes".to_string() } else { String::new() }, aside: how_it_runs(said, place), ..Words::default() },
             Stage::Runs => {
                 let waits: String = what_waits(said);
-                // Both stand over the program's lower edge.
+                // One at a time: together they would say that changes show in a
+                // moment, and that only a new run shows them.
                 let again: String = if waits.is_empty() { shows_when_run_again(said) } else { String::new() };
                 Words { waits, again, aside: how_it_runs(said, place), ..Words::default() }
             }
@@ -91,11 +95,12 @@ impl Words {
         Words { title: title.into(), note, ..Words::default() }
     }
 
-    /// All of it but `aside`, as one line: for a program with no window, whose
-    /// output takes the room where the box would be.
+    /// What the box in the middle would say, as one line: for a program with no
+    /// window, whose output takes the room where the box would be. Without
+    /// `waits` and `aside`: their places are there for such a program too.
     pub fn as_line(&self) -> String {
         match (self.title.as_str(), self.note) {
-            ("", _) => self.waits.clone(),
+            ("", _) => String::new(),
             (title, "") => title.to_string(),
             (title, note) => format!("{title}. {note}"),
         }
@@ -123,13 +128,25 @@ pub fn of_another_turbodot(version: AnotherVersion, of_storvald: &str, of_app: O
     }
 }
 
+/// Why a saved change is not in the running program yet. Empty: nothing waits.
+///
+/// Needed because the program runs on with its older code meanwhile: without
+/// the reason a person reads "Changes will show in a moment" and can't tell
+/// what the moment is for.
+///
+/// Rinko names what it is at (`Said::changes_wait`): "reading your app's
+/// source" right after a start from the build of last time, "reading more of
+/// the crates your app uses" for a change that reaches a crate Rinko left
+/// out, and cargo's steps after a change of the project's crates.
 fn what_waits(said: &Said) -> String {
+    const SHOWS_SOON: &str = "Changes will show in a moment";
     match &said.changes_wait {
         _ if said.is_behind => "App not responding. Changes paused until app responds".to_string(),
         Some(_) if let Some(crates) = listed(&said.goes_live) => format!("App will restart once. Afterwards changes in {crates} show without restart"),
         Some(step) if step == BUILDS_THE_CRATES => step_in_words(step),
-        Some(step) if step == BUILDS_SCRIPTS => "`build.rs` updated. Changes will show in a moment".to_string(),
-        Some(_) => "Changes will show in a moment".to_string(),
+        Some(step) if step == BUILDS_SCRIPTS => format!("`build.rs` updated. {SHOWS_SOON}"),
+        Some(step) if step.is_empty() => SHOWS_SOON.to_string(),
+        Some(step) => format!("{}. {SHOWS_SOON}", step_in_words(step).trim_end_matches('…')),
         None => String::new(),
     }
 }
@@ -219,16 +236,18 @@ mod tests {
         assert_eq!(titles, ["App ended", "App ended with code 3", "App crashed", "App couldn't start"]);
     }
 
-    /// Red when what a change waits for hides beside the tools again.
+    /// Red when what a change waits for hides beside the tools again, or no
+    /// longer says why it waits.
     #[test]
-    fn what_a_change_waits_for_stands_over_the_program() {
+    fn what_a_change_waits_for_says_why_and_stands_apart() {
         let waits = |said: Said| {
             let words = Words::of(&said, None, HotReload::On);
             assert_eq!((words.title.as_str(), words.aside.as_str()), ("", "App is running"));
             words.waits
         };
         let step = |step: &str| Said { changes_wait: Some(step.to_string()), ..at(Stage::Runs) };
-        assert_eq!([waits(at(Stage::Runs)), waits(step("reading your app's source")), waits(step(BUILDS_THE_CRATES))], ["", "Changes will show in a moment", "Building the crates your app uses…"]);
+        assert_eq!([waits(at(Stage::Runs)), waits(step("reading your app's source")), waits(step(BUILDS_THE_CRATES))], ["", "Reading your app's source. Changes will show in a moment", "Building the crates your app uses…"]);
+        assert_eq!([waits(step("reading more of the crates your app uses")), waits(step(""))], ["Reading more of the crates your app uses. Changes will show in a moment", "Changes will show in a moment"]);
         assert_eq!(waits(step(BUILDS_SCRIPTS)), "`build.rs` updated. Changes will show in a moment");
         assert_eq!(waits(Said { goes_live: vec!["gogo-ui".to_string()], ..step(BUILDS_THE_CRATES) }), "App will restart once. Afterwards changes in `gogo-ui` show without restart");
         assert_eq!(waits(Said { is_behind: true, ..step(BUILDS_THE_CRATES) }), "App not responding. Changes paused until app responds");
@@ -272,7 +291,7 @@ mod tests {
         assert_eq!(with(&["a", "b", "c", "d"], None).again, "`a`, `b`, `c` and 1 more changed. Run again to see your changes");
         assert_eq!(with(&[], None).again, "");
         let Words { waits, again, .. } = with(&["main"], Some("reading your app's source"));
-        assert_eq!((waits.as_str(), again.as_str()), ("Changes will show in a moment", ""), "one at a time");
+        assert_eq!((waits.as_str(), again.as_str()), ("Reading your app's source. Changes will show in a moment", ""), "one at a time");
     }
 
     /// Red when an app with a newer TurboDot is told to change its own
@@ -290,5 +309,7 @@ mod tests {
         assert_eq!(Words::of(&at(Stage::Ended(Some(3))), None, HotReload::On).as_line(), "App ended with code 3. Saving a change runs your app too.");
         assert_eq!(Words::of(&at(Stage::Over), None, HotReload::On).as_line(), "App couldn't start");
         assert_eq!(Words::of(&at(Stage::Runs), None, HotReload::On).as_line(), "");
+        // The line under the tools says it, for a program with no window too.
+        assert_eq!(Words::of(&Said { changes_wait: Some("reading your app's source".to_string()), ..at(Stage::Runs) }, None, HotReload::On).as_line(), "");
     }
 }

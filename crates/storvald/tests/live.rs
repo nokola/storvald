@@ -129,8 +129,8 @@ fn shows(program: &Program<AppState>, node: impl NodeName) -> bool {
 }
 
 /// What the pane says now, wherever it does: in the box in the middle, in the
-/// line over what a program with no window prints, over the program, or beside
-/// the tools.
+/// line over what a program with no window prints, in the line under the tools,
+/// or beside the tools.
 fn now(program: &Program<AppState>) -> String {
     let places: [NodeId; 5] = [LIVE.step, LIVE.message_title, LIVE.output_message, LIVE.waits, LIVE.now];
     let said = places.into_iter().find(|place| shows(program, *place));
@@ -539,7 +539,7 @@ fn the_pane_follows_the_run_and_ends_it() {
     assert!(!shows(&program, LIVE.message) && !shows(&program, LIVE.build_log) && tool(&program) == "Stop");
     // It runs with the code of last time, while Rinko reads what is new.
     rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
-    wait_for_now(&mut program, "Changes will show in a moment");
+    wait_for_now(&mut program, "Reading your app's source. Changes will show in a moment");
     rinko.say(r#"{"changes_wait":null}"#);
     wait_for_now(&mut program, "App is running");
 
@@ -1377,11 +1377,13 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
         drawn.program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
         drawn.once(is_at_rest)
     };
-    // What a change waits for stands over the program, which stays as it is and
-    // hears the press all the same.
+    // What a change waits for stands in the line under the tools, at its left.
+    // The program stays as it is and hears the press all the same.
     rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
-    drawn.save("waits", |program| now(program) == "Changes will show in a moment" && is_at_rest(program));
+    drawn.save("waits", |program| now(program) == "Reading your app's source. Changes will show in a moment" && is_at_rest(program));
     assert_eq!(live_rect(&drawn.program, LIVE.app), app);
+    let (waits, line): (RectEpx, RectEpx) = (live_rect(&drawn.program, LIVE.waits), live_rect(&drawn.program, LIVE.info_line));
+    assert!(waits.x == line.x && waits.y >= line.y && waits.bottom() <= line.bottom() && waits.bottom() <= app.y, "{waits:?} in {line:?}, over {app:?}");
     let before: Picture = drawn.once(is_at_rest);
     let pressed: Picture = press_in_app(&mut drawn, PointEpx { x: app.x + Epx(56.0), y: app.bottom() - Epx(85.0) });
     assert!(pressed != before, "the press opens a page of the program");
@@ -1588,7 +1590,7 @@ fn pick_opens_the_line_of_a_box() {
     app.once(|program| caret_in(program, "menu.gogo") == of_menu && outline(program, true) == button);
     let menu_pane: NodeId = content(&app.drawn.program).row_for_key(PROJECT.panes, &ItemKey::from("menu.gogo")).expect("the file has a pane");
     assert!(!content(&app.drawn.program).is_checked(PROJECT.open_files.at(menu_pane).preview_toggle.node()), "\"Preview\" is not lit");
-    // A message over the lower edge takes nothing from it.
+    // What a change waits for, in the line under the tools, takes nothing from it.
     app.rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
     app.once(|program| shows(program, LIVE.waits) && outline(program, true).is_some());
     app.drawn.save("picked", is_at_rest);

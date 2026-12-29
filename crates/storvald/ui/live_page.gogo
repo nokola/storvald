@@ -99,6 +99,11 @@ View livePage background=$back {
         // Always there, a line tall with no words in it: the program stays
         // where it is as they come and go.
         Row infoLine width=fill {
+            // What a saved change waits for while the program runs, with the
+            // reason (`live_words::what_waits`). Gone with nothing to wait for.
+            // In `$ink`, the other words of the line are dim: a save that does
+            // not show is explained here.
+            Label waits text="", padding=8, padding_left=16, padding_right=0, font_size=12, font_color=$ink, visibility=gone
             // Which saves show in the program, where the switch beside the
             // tools does not tell it: for a program in a window of its own,
             // and for one whose pages follow their files with the switch off
@@ -169,10 +174,6 @@ View livePage background=$back {
                     Label builtCount text="", halign=center, font_size=12, font_color=$dim
                 }
             }
-            // What a change waits for while the program runs.
-            Label waits text="", max_width=360, wrap=true, horizontal_alignment=center, halign=center, valign=bottom, margin_bottom=16,
-                padding=6, padding_left=12, padding_right=12, background=$side, border_color=$rule, border_thickness=1, corner_radius=8,
-                font_size=12, font_color=$ink, visibility=gone
             // The program runs without the last change: what a press here shows.
             Button runAgain .AgainButton, halign=center, valign=bottom, margin_bottom=16, visibility=gone, on:activate=RunAgainPressed {
                 Row spacing=8, valign=center {
