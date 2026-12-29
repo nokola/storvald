@@ -39,7 +39,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 | LP2: Pick for an app without hot reload whose pages follow their files | P2 | <span style='color:orange'>LATER</span> | DESIGN | Pick stays greyed out for every app that runs without hot reload |
 | LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
 | LP9: The list behind "…" takes the Toolbar's looks only from the words on its line | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | A Toolbar whose `background=` is in a style, or changes in a `when`: its row has the plate, its list has none or the old one |
-| LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:red'>TODO</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
+| LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:lightgreen'>DONE</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
 | LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
 | LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
 | LP6: "Debug keys": what Ctrl and Ctrl+P do over the app | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
@@ -82,6 +82,8 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     `an_app_runs_without_hot_reload_until_it_is_switched_on`
     (`crates/storvald/tests/live.rs`), which also presses Ctrl+P without hot
     reload. Owed: nothing; a tooltip on a greyed-out tool waits for gogo.
+  - DECIDED 2026-12-28 (the user), on "Debug keys" greyed out while hot
+    reload is off: "debug keys off with hot reload off - ok".
 
 ## P2 — narrower reach
 
@@ -181,7 +183,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 
 ## P3 — a check is owed
 
-- P3 · <span style='color:red'>TODO</span> · **LP3: Storvald in front after an update was not seen in a real update.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **LP3: Storvald in front after an update was not seen in a real update.**
   The user, 2026-12-28: "after I click the self update, storvald restarts
   but does not come to foreground".
   Built: the version that closes starts the new one with the environment
@@ -198,6 +200,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   version that has it. By hand: `$env:TURBODOT_RESTART_FOR_UPDATE = 1`, then
   start Storvald and click another window while it starts.
   DECLARED-NO-CHECK: the test covers the mark, not which window is in front.
+  - CHECKED 2026-12-28 (the user): "LP3 - works, I tried."
 
 ## P4 — decided, recorded
 
