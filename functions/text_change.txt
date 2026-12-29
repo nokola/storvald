@@ -1,4 +1,4 @@
-# `text_change` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 68423 in all.
+# `text_change` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 68415 in all.
 # A function's own code only: what it calls is counted at the called function.
 14584 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -20,8 +20,8 @@
 366 <gogo_ui::runtime::Runtime>::tick
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
-315 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 313 <gogo_ui::runtime::Resolved>::follow
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 291 <gogo_ui::layout::Lay>::size_at_flag
 280 <gogo_ui::layout::Lay>::text_extent
 270 gogo_text::parley_parts::layout_key
@@ -87,6 +87,7 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 49 gogo_ui::draw::walk::{closure#2}
 48 <alloc::raw_vec::RawVec<char>>::grow_one
+47 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::one_and_other_slots
 44 gogo_ui::draw::text_align
@@ -104,10 +105,8 @@
 30 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-28 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 28 floorf
 28 gogo_ui::font_style::split_style
-24 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter

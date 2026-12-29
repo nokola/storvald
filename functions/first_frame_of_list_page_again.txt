@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 8461039 in all.
+# `first_frame_of_list_page_again` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 8461029 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -109,7 +109,7 @@
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
-374 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+372 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 340 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 260 <gogo_ui::runtime::Runtime>::resolve_retained
@@ -129,7 +129,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-153 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
 148 gogo_ui::runtime::compose_anim::{closure#0}
@@ -181,11 +181,11 @@
 38 <gogo_ui::runtime::Runtime>::follow_layouts
 38 <gogo_ui::runtime::Runtime>::page_strip_draws
 38 <gogo_ui::runtime::Runtime>::show_windows
+36 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 35 <gogo_ui::input::Input>::follow_runtime
 33 gogo_ui::anim::ease_in
 32 <gogo_ui::anim::Player>::resolve_pending_percent
 30 <alloc::vec::Vec<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>)> as alloc::vec::spec_extend::SpecExtend<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>), core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>)>, <turbodot::pages::PageUi>::frame::{closure#0}>, <gogo_ui::runtime::Runtime>::set_picture_accessibility_names<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>)>, <turbodot::pages::PageUi>::frame::{closure#0}>>::{closure#0}>>>::spec_extend
-28 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 28 gogo_ui::layout::list_is_row
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 25 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
@@ -195,7 +195,6 @@
 20 <gogo_ui::page::Page>::kind_default
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 __memcmp_avx2_movbe
-13 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout

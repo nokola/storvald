@@ -1,9 +1,9 @@
-# `open_code_page` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 127438083 in all.
+# `open_code_page` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 127456889 in all.
 # A function's own code only: what it calls is counted at the called function.
 54612831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13623482 __memcmp_avx2_movbe
+13642334 __memcmp_avx2_movbe
 5517179 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
 3240408 core::slice::memchr::memchr_aligned
@@ -265,7 +265,7 @@
 327 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
 323 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 320 <parlance::script::Script as core::str::traits::FromStr>::from_str
-315 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 310 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 306 gogo_ui::runtime::declared_value
 300 sysmalloc_mmap
@@ -400,6 +400,7 @@
 128 core::ptr::drop_glue::<parley::style::TextStyle<()>>
 128 gogo_ui::runtime::resolve_into::{closure#47}
 127 <read_fonts::tables::gpos::PairPosFormat2>::coverage
+126 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 125 <parley::layout::line_break::BreakerState as core::default::Default>::default
 125 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 124 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gsub::SingleSubst1>
@@ -459,7 +460,6 @@
 85 harfrust::ot::gpos::position_finish_offsets
 84 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::maxp_extended
 84 <gogo_ui::layout::Lay>::content_min'2
-84 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 83 <read_fonts::tables::gpos::PairPos as read_fonts::read::FontRead>::read_with_args
 82 <read_fonts::tables::gsub::SingleSubst as read_fonts::read::FontRead>::read_with_args
 81 gogo_text::parley_parts::laid_out_letters
@@ -473,7 +473,6 @@
 77 <gogo_ui::document::Measure>::of
 75 <gogo_text::parley_parts::ParleyParts>::lay_out_places_rich
 75 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
-74 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 73 <gogo_ui::runtime::Runtime>::code_colors
 72 <alloc::raw_vec::RawVec<usize>>::grow_one
 72 <read_fonts::tables::layout::Feature>::lookup_list_indices
@@ -515,7 +514,6 @@
 57 <yoke::yoke::Yoke<read_fonts::model::font::cache::MetricsTable, alloc::rcs::arc::Arc<read_fonts::model::font::tables::Tables>>>::attach_to_cart::<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}::{closure#0}>
 56 <parley::resolve::ResolvedStyle<u16>>::apply
 56 gogo_ui::draw::walk::{closure#2}
-56 storvald_perf::counts::counted::<storvald_perf::scenarios::open_code_page::{closure#0}>::{closure#0}
 55 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::cmap
 55 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gdef
 55 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::post
@@ -552,6 +550,7 @@
 46 <gogo_ui::layout::LayoutCache>::run
 45 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::kern
 45 <smallvec::SmallVec<[harfrust::feature::Feature; 4]> as core::iter::traits::collect::Extend<harfrust::feature::Feature>>::extend::<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<harfrust::feature::Feature>>>
+45 storvald_perf::counts::counted::<storvald_perf::scenarios::open_code_page::{closure#0}>::{closure#0}
 44 <read_fonts::model::font::InstanceBuilder>::variations::<core::iter::adapters::chain::Chain<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<(parlance::tag::Tag, f32)>, 3>>, parley_engine::shape::shaper::variations_iter::{closure#0}>, core::iter::adapters::map::Map<core::slice::iter::Iter<parlance::tag::FontVariation>, parley_engine::shape::shaper::variations_iter::{closure#1}>>>
 43 <read_fonts::FontRef>::from_index
 43 <turbodot::pages::PageStack>::next_selects

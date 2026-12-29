@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 7256656 in all.
+# `field_letter_typed` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 7256639 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -219,8 +219,8 @@
 325 <gogo_ui::layout::Lay>::size_at_flag
 322 <gogo_ui::field::FieldView>::lay_out
 322 __libc_malloc2
-315 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 313 <gogo_ui::runtime::Resolved>::follow
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 282 <gogo_ui::input::Input>::key
 252 harfrust::plan::features_equivalent
 248 <gogo_ui::layout::Lay>::field_height
@@ -260,7 +260,7 @@
 146 <gogo_edit::edit::TextEdit>::replace_each
 144 _int_free_maybe_trim
 140 <gogo_ui::layout::Lay>::inner_inset
-138 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 132 gogo_ui::runtime::resolve_into::{closure#47}
@@ -286,6 +286,7 @@
 95 <gogo_text::TextEngine>::lay_out
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
+94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 92 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 90 gogo_ui::draw::shows_a_part
@@ -323,7 +324,6 @@
 59 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::caret_places
 58 <gogo_ui::runtime::Runtime>::root_pose
 57 <gogo_ui::frame::KeptFrame>::frame_retained
-56 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 55 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<usize, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_edit::edit::Replace>, <gogo_edit::edit::TextEdit>::replace_each::{closure#0}>>>::from_iter
 55 <turbodot::pages::PageStack>::get
 54 <alloc::vec::Vec<parley::layout::data::LineItemData> as core::clone::Clone>::clone
@@ -335,7 +335,6 @@
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 49 <turbodot::pages::PageStack>::key
-48 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 48 gogo_ui::draw::seen_in_depth
 46 <gogo_ui::runtime::Runtime>::set_screen
 45 <gogo_ui::input::Input>::publish

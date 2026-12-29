@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 8700000 in all.
+# `dock_bar_step` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 8699983 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -107,7 +107,7 @@
 358 <gogo_ui::input::Input>::drag_splitter
 317 <gogo_ui::layout::Lay>::place_alone
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
-315 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 280 parley::layout::alignment::align::<u16>
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
 238 <gogo_ui::runtime::Runtime>::frame_retained
@@ -127,8 +127,8 @@
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 145 gogo_ui::layout::scroll_axes_of
 142 <gogo_text::parley_parts::KeptParley>::breaks
-138 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 136 <gogo_ui::layout::Lay>::place_children
+134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 134 gogo_ui::placement::size_of
 132 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 125 gogo_ui::splitter::limits_of
@@ -145,6 +145,7 @@
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
+94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 90 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 89 <turbodot::pages::PageStack>::pointer_to
 88 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
@@ -172,13 +173,11 @@
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <gogo_ui::runtime::Runtime>::root_pose
 57 <gogo_ui::frame::KeptFrame>::frame_retained
-56 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 56 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 malloc
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
-48 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::get
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop

@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 4174787 in all.
+# `first_frame_of_controls_page` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 4174777 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -276,7 +276,7 @@
 496 gogo_ui::layout::free_axis
 404 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
-374 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+372 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 372 harfrust::plan::features_equivalent
 341 <read_fonts::model::font::SharedFont>::kind
 340 <gogo_ui::draw::DrawCache>::patch
@@ -316,7 +316,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 164 <core::option::Option<gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA>>::or_else::<gogo_ui::draw::walk::{closure#8}>
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-153 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
 130 <gogo_ui::runtime::Runtime>::compose_motion
@@ -370,12 +370,12 @@
 38 <gogo_ui::runtime::Runtime>::follow_layouts
 38 <gogo_ui::runtime::Runtime>::page_strip_draws
 38 <gogo_ui::runtime::Runtime>::show_windows
+36 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 35 <gogo_ui::input::Input>::follow_runtime
 33 gogo_ui::anim::ease_in
 32 <gogo_ui::anim::Player>::resolve_pending_percent
 30 <alloc::vec::Vec<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>)> as alloc::vec::spec_extend::SpecExtend<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>), core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>)>, <turbodot::pages::PageUi>::frame::{closure#0}>, <gogo_ui::runtime::Runtime>::set_picture_accessibility_names<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_ui::page::ImageKey, alloc::boxed::Box<str>)>, <turbodot::pages::PageUi>::frame::{closure#0}>>::{closure#0}>>>::spec_extend
 30 <harfrust::buffer::Buffer>::unsafe_to_concat
-28 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 25 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 25 sbrk
@@ -388,7 +388,6 @@
 20 <gogo_ui::page::Page>::kind_default
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 13 <gogo_ui::layout::Lay>::placement
-13 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 12 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout

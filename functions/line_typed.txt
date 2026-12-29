@@ -1,4 +1,4 @@
-# `line_typed` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 521360 in all.
+# `line_typed` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 521343 in all.
 # A function's own code only: what it calls is counted at the called function.
 67764 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -144,7 +144,7 @@
 282 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 277 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<u16>>::{closure#0}
 276 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
-274 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 270 <fontique::collection::query::QueryState>::clear
 261 <parley::layout::line_break::BreakLines<u16>>::reset_line
 260 <parlance::generic_family::GenericFamily>::parse
@@ -226,8 +226,8 @@
 138 <gogo_ui::input::Input>::key
 138 <parley::layout::line_break::BreakLines<()>>::new
 138 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
-138 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 135 <gogo_ui::runtime::Resolved>::color_by_id
+134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 fontique::matching::match_font
 130 <gogo_ui::gap::GapList<gogo_ui::blocks::Block>>::move_gap
@@ -286,6 +286,7 @@
 95 <gogo_ui::blocks::Blocks>::clear
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
+94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <harfrust::buffer::Buffer>::new
 92 __libc_malloc2
@@ -361,7 +362,6 @@
 57 <std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>
 56 <gogo_edit::caret::Carets>::new
 56 <gogo_ui::gap::GapList<u8>>::move_gap
-56 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 55 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<usize, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_edit::edit::Replace>, <gogo_edit::edit::TextEdit>::replace_each::{closure#0}>>>::from_iter
 55 <turbodot::pages::PageStack>::get
 54 <alloc::string::String as core::clone::Clone>::clone
@@ -387,7 +387,6 @@
 49 gogo_ui::draw::walk::{closure#2}
 48 <alloc::raw_vec::RawVec<char>>::grow_one
 48 <parley::builder::StyleRunBuilder<u16>>::push_style
-48 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 48 gogo_ui::draw::seen_in_depth
 47 gogo_text::parley_parts::laid_out_letters
 46 <gogo_ui::runtime::Runtime>::set_screen

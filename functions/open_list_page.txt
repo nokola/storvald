@@ -1,4 +1,4 @@
-# `open_list_page` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 1801303 in all.
+# `open_list_page` at commit 40d750bcebf0c605f362f7262037c876fb5a8a81: instructions by function, 1800100 in all.
 # A function's own code only: what it calls is counted at the called function.
 245031 _int_malloc
 182438 __memcpy_avx_unaligned_erms
@@ -12,7 +12,7 @@
 41687 free
 41300 alloc::fmt::format::format_inner
 39985 <gogo_ui::runtime::Runtime>::grow
-34772 __memcmp_avx2_movbe
+33603 __memcmp_avx2_movbe
 33600 core::fmt::write
 32886 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
@@ -113,7 +113,8 @@
 176 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 173 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
 170 0x0000000005268680
-162 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+157 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
+154 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 152 gogo_ui::input::is_out_of_sight
 150 <gogo_ui::runtime::Runtime>::start_player
 147 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
@@ -126,7 +127,6 @@
 120 <alloc::raw_vec::RawVec<gogo_ui::page::Node>>::grow_one
 120 <alloc::raw_vec::RawVec<u16>>::grow_one
 120 <turbodot::pages::PageUi>::covers
-118 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
 108 <gogo_ui::runtime::Runtime>::note_page_slot_lanes
 108 gogo_ui::draw::drawn_contains
 106 gogo_ui::input::bar_at
@@ -167,7 +167,6 @@
 38 <turbodot::program::Program<storvald_perf::AppState>>::pair_shared_items
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::pages::PagePlatform>::apply
-37 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 37 _dl_find_dso_for_object
 36 <gogo_ui::runtime::Resolved>::hidden_by_id
 36 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
@@ -178,7 +177,6 @@
 32 <turbodot::program::Program<storvald_perf::AppState>>::live_page_for
 31 <gogo_ui::page::Page>::names_no_handler
 30 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
-28 <alloc::vec::into_iter::IntoIter<turbodot::page::Request<storvald_perf::AppState>> as core::ops::drop::Drop>::drop
 28 <gogo_ui::input::Input>::release
 28 <gogo_ui::input::Input>::start_autorepeat
 28 pthread_mutex_unlock@@GLIBC_2.2.5
