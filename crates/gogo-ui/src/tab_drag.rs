@@ -267,6 +267,44 @@ impl Runtime {
         true
     }
 
+    /// Moves what the pointer drags out of the Dock `drag.holder` into a
+    /// pane window that the pointer holds. Called while the pointer is down,
+    /// with its place `at` in the page.
+    ///
+    /// Needed for a pane the person drags to another monitor: a host shows
+    /// the pane window in a window of its own, under the pointer
+    /// (`take_held_pane_window`).
+    ///
+    /// Gotcha: every pane the Dock itself shows stays in it, and every pane
+    /// a pane window shows stays in that window: such a drag goes on.
+    ///
+    /// It does so once `at` is farther than a hand shakes (`DRAG_OUT_EPX`)
+    /// from the Dock and from each of its pane windows.
+    ///
+    /// WARNING: call only for a Dock whose line says `pane_windows=true`.
+    ///
+    /// Returns the pane window; `None` when the drag goes on.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn pane_window_of_dragged_out(&mut self, page: &Page, rects: &[RectEpx], drag: &TabDrag, at: PointEpx) -> Option<PaneWindowId> {
+        let dock: &Dock = self.docks.iter().find(|dock| page.docks[dock.plan].dock == drag.holder)?;
+        if !is_dragged_out(rects[drag.holder], at) || dock.windows.iter().any(|window| !is_dragged_out(window.place, at)) {
+            return None;
+        }
+        let source: u32 = dock.group_dragged(page, drag.what)?;
+        if dock.is_all_of_its_root(source, drag.what) {
+            return None;
+        }
+        let group: RectEpx = rects[dock.find(&|part| part.id == source)?.node];
+        let held_at: PointEpx = match drag.what {
+            // Its tab is the window's first: the middle of that tab.
+            Dragged::Tab(tab) => PointEpx { x: rects[tab].w / 2.0, y: rects[tab].h / 2.0 },
+            // The strip comes whole: the point of it the pointer is at.
+            Dragged::Group(strip) => PointEpx { x: (at.x - group.x).max(Epx::ZERO).min(group.w), y: rects[strip].h / 2.0 },
+        };
+        self.move_to_pane_window(page, drag.holder, drag.what, group.size(), Some(held_at))
+    }
+
     /// Moves what was dragged in the Dock `holder` to where it was dropped,
     /// and picks it there.
     ///

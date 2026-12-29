@@ -192,7 +192,11 @@ pub fn differences(page: Page, same: Page, rows: usize, most: usize) -> Vec<Stri
             step(&mut roads, &format!("after a drag of {name}"), &|road| road.mouse(Phase::Up, node, (0.7, 0.5), (3.0, 0.0)));
         }
     }
-    for node in nodes_of(&roads[0].page, |kind| kind == Kind::Splitter).into_iter().take(most) {
+    // A bar that takes room: the one a Dock's bars are copied from has none,
+    // and a press at its place is a press on whatever lies at the page's
+    // corner.
+    let bars: Vec<NodeId> = nodes_of(&roads[0].page, |kind| kind == Kind::Splitter).into_iter().filter(|bar| roads[0].kept.rects()[bar.index()].w > Epx::ZERO).collect();
+    for node in bars.into_iter().take(most) {
         for far in [-400.0, 400.0] {
             step(&mut roads, &format!("with node {} dragged as far as it goes", node.index()), &|road| {
                 road.mouse(Phase::Down, node, (0.5, 0.5), (0.0, 0.0));

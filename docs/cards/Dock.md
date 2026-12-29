@@ -41,6 +41,10 @@ View page {
 - A pane dropped on a strip goes between two tabs, in the middle of a
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
+- `pane_windows=true` on the Dock's line lets a pane leave the window:
+  drag its tab 24 epx out of the Dock, and the pane opens in a window of
+  its own that you can move to another monitor. The window's close button
+  puts its panes back.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:

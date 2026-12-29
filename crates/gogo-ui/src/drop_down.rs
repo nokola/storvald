@@ -217,7 +217,8 @@ impl Runtime {
     pub(crate) fn open_drop_down(&mut self, page: &Page, info: DropDownInfo, rects: &[RectEpx]) {
         let picked: Option<NodeId> = self.picked_row(page, info.list);
         let (Some(whole), Some(own)) = (rects.first(), rects.get(info.node.index())) else { return };
-        let bounds: RectEpx = whole.inset(self.resolved.safe);
+        // In a pane window the list has that window's room.
+        let bounds: RectEpx = self.pane_window_place_at(own.center()).unwrap_or_else(|| whole.inset(self.resolved.safe));
         let [_, over, _, under]: [Epx; 4] = self.resolved.placement_of(info.list).padding;
         let room: Epx = (bounds.bottom() - own.bottom()).max(own.y - bounds.y) - over - under;
         // Written as a file writes them: the list shows them at its zoom.

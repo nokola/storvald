@@ -430,26 +430,35 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// Where on the screen a new window's outside is, so that its point `grab`
-    /// (epx from the top left of its inside) is under the pointer, as window
-    /// `opener` last heard of it. With the first window in turn.
+    /// (epx from the top left of its inside) is under the pointer. With the
+    /// first window in turn.
+    ///
+    /// The pointer's place is the system's: the window that holds the
+    /// pointer may be `opener` or a window that shows a pane window of one
+    /// of its pages.
     ///
     /// Returns `None` when `opener` has no real window, or the system does
-    /// not say where it is.
+    /// not say where the pointer is.
     #[cfg(target_os = "windows")]
     fn place_under_pointer(&self, opener: crate::WindowId, grab: gogo_ui::PointEpx) -> Option<winit::dpi::PhysicalPosition<i32>> {
         let of_opener: &LoopWindow = if opener == crate::WindowId::FIRST { &self.in_turn } else { &self.more_windows.iter().find(|more| more.id == opener)?.kept };
-        let window: &Arc<Window> = of_opener.window.as_ref()?;
-        let inside: winit::dpi::PhysicalPosition<i32> = window.inner_position().ok()?;
         // The opener's scale: the new window opens on its screen.
-        let px_per_epx: f64 = window.scale_factor();
+        let px_per_epx: f64 = of_opener.window.as_ref()?.scale_factor();
+        let pointer: winit::dpi::PhysicalPosition<i32> = crate::window_place::pointer_on_screen()?;
         let grab_px = |epx: gogo_ui::Epx| (f64::from(epx.0) * px_per_epx).round() as i32;
-        Some(winit::dpi::PhysicalPosition::new(inside.x + of_opener.cursor.x.0.round() as i32 - grab_px(grab.x), inside.y + of_opener.cursor.y.0.round() as i32 - grab_px(grab.y)))
+        Some(winit::dpi::PhysicalPosition::new(pointer.x - grab_px(grab.x), pointer.y - grab_px(grab.y)))
     }
 
     /// Lets go of what the mouse holds in window `window`, for the loop and
     /// for the window's pages. With the first window in turn.
+    ///
+    /// The mouse may hold it in a window that shows a pane window of one of
+    /// those pages: each such window forgets its buttons too.
     #[cfg(target_os = "windows")]
     fn cancel_mouse_press_in(&mut self, window: crate::WindowId) {
+        for more in self.more_windows.iter_mut().filter(|more| more.is_pane_window) {
+            more.kept.mouse_buttons = Buttons::NONE;
+        }
         if window == crate::WindowId::FIRST {
             self.in_turn.mouse_buttons = Buttons::NONE;
             self.ui.program.cancel_mouse_press();

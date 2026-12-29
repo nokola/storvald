@@ -143,8 +143,13 @@ fn align_of(page: &Page, look: &Resolved, popup: NodeId) -> PopupAlign {
 ///
 /// `menu`: the open `Menu`, or the open list of a DropDown, and where it
 /// goes.
-pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, MenuPlace)>, viewport: RectEpx, rects: &mut [RectEpx]) {
-    let bounds: RectEpx = viewport.inset(look.safe);
+///
+/// `docks`: the page's Docks. A Popup opened against a place in a pane
+/// window of one stays inside that window's rectangle: another window of
+/// the program shows it, and the page's own window would show a Popup that
+/// was moved into the page.
+pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, MenuPlace)>, viewport: RectEpx, docks: &[crate::dock::Dock], rects: &mut [RectEpx]) {
+    let in_page: RectEpx = viewport.inset(look.safe);
     for at in 0..page.popups.len() {
         let popup: NodeId = page.popups[at];
         let parent: NodeId = page.declared_parent(popup);
@@ -152,10 +157,17 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, Me
             continue;
         }
         let own: RectEpx = rects[popup.index()];
-        let corner: PointEpx = match menu.filter(|(menu, _)| *menu == popup) {
-            Some((_, MenuPlace::Beside(node))) => crate::drop_down::drop_corner(rects.get(node.index()).copied().unwrap_or(RectEpx::ZERO), own.size(), bounds),
-            Some((_, MenuPlace::At(at))) => crate::menu::menu_corner(at, own.size(), bounds),
-            None => popup_corner(opened_against(page, rects, popup, parent), own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds),
+        let place: Option<MenuPlace> = menu.filter(|(menu, _)| *menu == popup).map(|(_, place)| place);
+        let against: RectEpx = match place {
+            Some(MenuPlace::Beside(node)) => rects.get(node.index()).copied().unwrap_or(RectEpx::ZERO),
+            Some(MenuPlace::At(at)) => RectEpx { x: at.x, y: at.y, w: Epx::ZERO, h: Epx::ZERO },
+            None => opened_against(page, rects, popup, parent),
+        };
+        let bounds: RectEpx = if docks.is_empty() { in_page } else { crate::dock::pane_window_place_at(docks, against.center()).unwrap_or(in_page) };
+        let corner: PointEpx = match place {
+            Some(MenuPlace::Beside(_)) => crate::drop_down::drop_corner(against, own.size(), bounds),
+            Some(MenuPlace::At(at)) => crate::menu::menu_corner(at, own.size(), bounds),
+            None => popup_corner(against, own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds),
         };
         let step: PointEpx = corner - own.origin();
         if step == PointEpx::ZERO {

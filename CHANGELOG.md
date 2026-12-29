@@ -4,6 +4,11 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Drag a pane's tab out of a project and the pane gets a window of its own**, for another
+  monitor: a file, a terminal, a chat, the project's tree. The window follows the pointer
+  until you let go (Windows). Its close button puts the pane back among the project's panes.
+  The window shows while its project's tab is the picked one. The last pane of a project
+  stays in it. In a gogo page of your own: `pane_windows=true` on the `Dock`'s line.
 - **Drag a project's tab out of the strip and it gets a window of its own**, which follows
   the pointer until you let go (Windows). The project goes on as it is: its files, its
   terminals, its chats. Close that window and its tabs go back to Storvald's first window.

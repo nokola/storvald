@@ -7,7 +7,7 @@ theme {
 }
 
 View dockTestPage {
-    Dock work width=fill, height=fill {
+    Dock work pane_windows=true, width=fill, height=fill {
         template Tab $title="" {
             Label title text=$title, padding=6
         }

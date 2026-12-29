@@ -1272,3 +1272,110 @@ fn panes_are_arranged_in_a_pane_window() {
     assert!(fx.rt.pane_windows(&fx.page).is_empty());
     assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0));
 }
+
+/// `WORK` with a Dock that lets its panes go into windows of their own.
+fn work_with_pane_windows(paths: &[&str]) -> Fx {
+    let mut fx = Fx::new(&WORK.replace("Dock work width=fill", "Dock work pane_windows=true, width=fill"));
+    fx.open(paths);
+    fx.frame();
+    fx
+}
+
+/// A tab dragged out of a Dock that says `pane_windows=true` gets a pane
+/// window, as large as the group it left, with the middle of its tab under
+/// the pointer: a host opens a window there and moves it with the pointer.
+/// The one pane of a pane window stays in it, and a Dock without the word
+/// keeps its panes.
+///
+/// Red when a tab dragged off the program's window to another monitor does
+/// nothing, or when a pane leaves a Dock whose file never said it may.
+#[test]
+fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
+    let b: NodeId = fx.pane_of("b.rs");
+    let tab: RectEpx = fx.rect_of(fx.tab(b));
+    let from: (f32, f32) = tab_center(&fx, b);
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, from.0, -20.0);
+    assert!(fx.rt.pane_windows(&fx.page).is_empty(), "20 epx over the Dock: the hand shook");
+    fx.touch(Phase::Move, from.0, -30.0);
+    let windows = fx.rt.pane_windows(&fx.page);
+    assert_eq!(windows.len(), 1, "30 epx over it: the pane has a window");
+    assert_eq!((windows[0].pane, windows[0].place), (b, RectEpx::new(APART, 0.0, 500.0, 401.0)), "as large as the group of the open files");
+    assert_eq!(fx.mark(), None, "the drag is over");
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(tab.w.0 / 2.0, tab.h.0 / 2.0)), "the middle of its tab is under the pointer");
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), None, "said once");
+    assert!(fx.touch(Phase::Up, from.0, -30.0).is_empty());
+    assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
+
+    // All its window shows: it has no other window to go to.
+    let from: (f32, f32) = tab_center(&fx, b);
+    fx.drag(from, (from.0, 500.0));
+    assert_eq!(fx.rt.pane_windows(&fx.page), windows);
+
+    let mut plain = Fx::work(&["a.rs", "b.rs"]);
+    let from: (f32, f32) = tab_center(&plain, plain.pane_of("b.rs"));
+    plain.drag(from, (from.0, -60.0));
+    assert!(plain.rt.pane_windows(&plain.page).is_empty(), "a Dock that does not say `pane_windows=true` keeps its panes");
+}
+
+/// The list of a DropDown in a pane window opens inside that window's
+/// rectangle.
+///
+/// Red when a list opened in a pane's own window shows in the program's
+/// first window instead: gogo moved it into the page.
+#[test]
+fn a_list_opened_in_a_pane_window_stays_in_it() {
+    let mut fx = Fx::new(
+        "View v {
+    Dock work width=fill, height=fill {
+        template Tab $title=\"\" { Label title text=$title }
+        template Tabs height=30
+        layout Row {
+            Pane files title=\"Files\", width=200 { Label inFiles text=\"files\" }
+            Pane sizes title=\"Sizes\" {
+                Panel room width=fill, height=fill {
+                    DropDown size value=small, halign=right, valign=bottom, on:change=SizePicked { Radio small text=\"Small\"; Radio large text=\"Larger than all the others\" }
+                }
+            }
+        }
+    }
+}
+",
+    );
+    let place: RectEpx = RectEpx::new(APART, 0.0, 300.0, 200.0);
+    fx.rt.move_pane_to_window(&fx.page, fx.id("sizes"), place.size()).expect("a window");
+    fx.frame();
+    let at: PointEpx = fx.rect("size").center();
+    assert!(place.contains(at), "{at:?}");
+    // No `Fx::frame` from here: it compares with a layout that seats no list.
+    for phase in [Phase::Down, Phase::Up] {
+        fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at, t: fx.t, id: MOUSE_ID, tool: Tool::Mouse, buttons: Buttons::PRIMARY, ..Touch::PLAIN });
+        for _ in 0..2 {
+            fx.rt.tick(&mut fx.page, DT);
+            fx.kept.frame_retained(&mut fx.rt, &mut fx.page, fx.view, &FixedAdvance, &mut fx.draws, None);
+        }
+    }
+    assert!(fx.rt.is_menu_open());
+    let row: RectEpx = fx.rect("large");
+    assert!(row.w > gogo_ui::Epx(20.0) && row.x >= place.x && row.right() <= place.right() && row.y >= place.y && row.bottom() <= place.bottom(), "{row:?}");
+}
+
+/// In a page that shows twice as large, a pane window is still as large as
+/// its window: the host says that size in the page's epx.
+///
+/// Red when a pane in its own window is laid out twice as wide as the
+/// window, and half of it is cut off.
+#[test]
+fn a_pane_window_of_a_zoomed_page_is_as_large_as_its_window() {
+    let mut fx = Fx::loaded(WORK);
+    fx.rt.set_prop_instant(NodeId::new(0), gogo_ui::prop::ZOOM, 2.0);
+    fx.frame();
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let b: NodeId = fx.pane_of("b.rs");
+    fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
+    fx.frame();
+    let pane: RectEpx = fx.rect_of(b);
+    assert_eq!((pane.x.0, pane.w.0, pane.bottom().0), (APART, 600.0, 300.0), "{pane:?}");
+}

@@ -809,6 +809,53 @@ fn a_tabs_menu_moves_it_into_a_window_and_back() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A pane of a project that goes into a pane window gets a window of the
+/// program. That window is on the screen while its project's tab is the
+/// picked one, and closing it puts the pane back.
+///
+/// Red when a project's pane on another monitor stays there over another
+/// project, or when the pane is gone with its window.
+#[test]
+fn a_projects_pane_gets_a_window_that_sleeps_with_its_project() {
+    let folder: PathBuf = test_folder("pane_window");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    while program.take_windows_ask().is_some() {}
+    let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
+    let in_dock: RectEpx = side(&program);
+    // By code: a drag keeps the last pane a Dock shows, and a project with no
+    // file open shows this one alone.
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, in_dock.size()).is_some())));
+    frame(&mut program, 1.0 / 60.0);
+    let Some(WindowsAsk::OpenPaneWindow { id: window, of, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!(of, WindowId::FIRST, "of the first window's page");
+    frame(&mut program, 1.0 / 60.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(program.is_pane_window_shown(window));
+    assert!(side(&program).x >= Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX), "the pane lies in its pane window: {:?}", side(&program));
+
+    // Another project's tab: Rover sleeps, and its pane's window with it.
+    let landers_tab: NodeId = project_tab(&program, 0);
+    tap_tab(&mut program, landers_tab, 6.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!program.is_pane_window_shown(window) && program.pane_window_view(window).is_some(), "off the screen, and not closed");
+    let rovers_tab: NodeId = project_tab(&program, 1);
+    tap_tab(&mut program, rovers_tab, 7.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(program.is_pane_window_shown(window));
+
+    // The person closes the window.
+    program.close_pane_window(window);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }));
+    frame(&mut program, 1.0 / 60.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(side(&program), in_dock, "back where it was");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A window of tabs let go over another window's strip joins it: its tab
 /// goes into the strip where the pointer is, shows there with its page as it
 /// is, and the window closes. Let go anywhere else, it stays a window.

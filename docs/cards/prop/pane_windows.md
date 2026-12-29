@@ -1,0 +1,21 @@
+With `pane_windows=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
+
+```gogo
+View page {
+    Dock work pane_windows=true, width=fill, height=fill {
+        template Tab $title="" { Label title text=$title, padding=8 }
+        layout Row {
+            Pane files title="Files", width=260 { Label one text="The files" }
+            Pane notes title="Notes" { Label two text="The notes" }
+        }
+    }
+}
+```
+
+- The pane stays a pane of its page: its name, its events and its code work as before.
+- In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
+- The window's close button puts its panes back into the Dock.
+- The last pane that the Dock itself shows stays in the Dock.
+- A program that shows one window alone, as on a phone, keeps every pane in the Dock.
+
+Without the word, a tab let go outside the Dock goes back to where it was.

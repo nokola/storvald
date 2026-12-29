@@ -560,11 +560,55 @@ sub-line.
           the program's title (not the pane's); no screen reader in that
           window; a monitor of another scale draws the page's layout at
           the window's own scale.
-      - WN19.6.4 <span style='color:red'>TODO</span>: gogo: a tab dragged
+      - WN19.6.4 <span style='color:lightgreen'>DONE</span>: gogo: a tab dragged
         out of its Dock gets a pane window, by a word on the Dock's line;
         a menu in a pane window opens inside it; the cards.
+        - DONE 2026-12-29: the word is `pane_windows=true` (Claude's
+          pick, the user away). A tab, or a strip by its empty room,
+          dragged 24 epx out of the Dock and of each of its pane windows
+          gets a pane window as large as the group it left, with the
+          middle of its tab under the pointer
+          (`Runtime::pane_window_of_dragged_out`); TurboDot opens the
+          window at the system's pointer place and has it follow. A Popup,
+          a Menu and a DropDown's list opened in a pane window stay in its
+          rectangle (`popup::seat_popups`). A pane window of a zoomed page
+          is as large as its window. Card `prop/pane_windows.md`, the
+          Dock's card and its part of the reference.
+          Checks: `dock::a_tab_dragged_out_of_its_dock_gets_a_pane_window`,
+          `dock::a_list_opened_in_a_pane_window_stays_in_it` (both seen
+          red), `dock::a_pane_window_of_a_zoomed_page_is_as_large_as_its_window`
+          (red as `every_page_zooms` before the fix), TurboDot
+          `a_tab_dragged_out_asks_for_a_window_under_the_pointer`.
+        - Calls of Claude's: every pane the Dock itself shows cannot all
+          leave it (the last one stays), nor the one pane of a pane
+          window.
       - WN19.6.5 <span style='color:red'>TODO</span>: Storvald: the word on
         a project's Dock; pane windows kept between runs.
+        - landed 2026-12-29: `Dock panes pane_windows=true` in
+          `ui/project_page.gogo`; a pane's window is off the screen while
+          another project's tab is picked. Check:
+          `shell::a_projects_pane_gets_a_window_that_sleeps_with_its_project`
+          (seen red). Remaining: pane windows kept between runs
+          (`SavedLayout` has no part for them yet: a pane in a window is
+          back in the Dock at the next start).
+      - WN19.6.7 <span style='color:red'>TODO</span>: what a pane window
+        still lacks, found while building it. USER SEES each:
+        - a tab cannot be dragged from one window to another: a pane goes
+          back into the Dock only by its window's close button, and no
+          second pane joins a pane window by the mouse (the loop would
+          have to say where the pointer is in the other window's
+          rectangle of the page);
+        - the window's title is the program's, not the pane's, and the
+          system draws its title bar;
+        - a pane window on a monitor of another scale draws the page's
+          layout at its own scale: letters may sit a part of a pixel off;
+        - no screen reader hears a pane window;
+        - a Dock inside a zoomed box shows its pane windows at the zoom
+          of the page's first box, and a zoom of that box changed later
+          is not followed until the Dock's layout changes;
+        - macOS and Linux: the new window opens where the system puts it
+          and does not follow the pointer (`WindowOptions::held_at` is
+          Windows only).
       - WN19.6.6 <span style='color:red'>TODO</span>: FanRust's start and
         frames on the OnePlus, before and after.
     - WN19.7 <span style='color:lightgreen'>DONE</span> 2026-12-29: a right

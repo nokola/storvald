@@ -4042,6 +4042,24 @@ View page {
   The empty room of a strip drags all its tabs at once. Where there is no
   mark a drop does nothing, and Escape puts everything back. The dropped
   pane is picked; `on:change=` comes when it did not show before.
+- **`pane_windows=true` lets a pane leave the window.** Written on the
+  Dock's line. A tab dragged 24 epx out of the Dock, or the empty room of
+  a strip with all its tabs, opens in a window of its own: a pane window.
+  It opens under the pointer and follows it until the button lifts
+  (Windows; elsewhere it opens where the system puts it).
+  - The pane stays a pane of its page: its nodes, its name in the enum,
+    its events. A page shown in it (`ChildPage`) goes along.
+  - A pane window has the Dock's places: a tab dragged inside it joins a
+    group, splits one, or lies beside everything.
+  - The window's close button puts its panes back where a new pane of
+    their line opens.
+  - The last pane the Dock itself shows stays in it, and so does the one
+    pane of a pane window.
+  - A menu or a list opened in a pane window stays inside that window.
+  - Where the program shows one window alone (a phone, a program shown
+    inside another), every pane stays in the Dock.
+  - Code moves a pane the same way with no word on the line:
+    `host.ui.move_pane_to_window(NAMES.files, size)`.
 - **The bars are there by themselves**, one between each two boxes, and
   they are `Splitter`s: the same grab room, cursor, keys and looks
   (Properties § Splitter). A `Splitter` line in a Dock does not build.

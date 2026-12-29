@@ -10778,7 +10778,7 @@ impl Runtime {
             self.seat_pane_windows(rects);
         }
         if !page.popups.is_empty() {
-            crate::popup::seat_popups(page, &self.resolved, self.menu_place(), viewport, rects);
+            crate::popup::seat_popups(page, &self.resolved, self.menu_place(), viewport, &self.docks, rects);
         }
         // The places of the links before too: a Label written again without
         // its links would take presses where they were.

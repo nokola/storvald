@@ -72,6 +72,11 @@ pub(crate) struct PaneWindow {
     pub held_at: Option<PointEpx>,
 }
 
+/// The rectangle of the pane window of `docks` that `at` lies in.
+pub(crate) fn pane_window_place_at(docks: &[Dock], at: PointEpx) -> Option<RectEpx> {
+    docks.iter().flat_map(|dock| &dock.windows).find(|window| window.place.contains(at)).map(|window| window.place)
+}
+
 /// A pane window as a host reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaneWindowLook {
@@ -502,6 +507,27 @@ impl Dock {
 
     /// Where the pane whose tab is `tab` sits: its group and its place
     /// there.
+    /// The group that `what` is, or that its tab is in.
+    pub(crate) fn group_dragged(&self, page: &Page, what: crate::tab_drag::Dragged) -> Option<u32> {
+        match what {
+            crate::tab_drag::Dragged::Tab(tab) => Some(self.place_of(tab)?.0),
+            crate::tab_drag::Dragged::Group(strip) => Some(self.find(&|part| part.node == page.nodes[strip].parent && part.group().is_some())?.id),
+        }
+    }
+
+    /// Whether `what`, of the group `source`, is every pane that shows in
+    /// its root: the Dock itself, or one pane window.
+    pub(crate) fn is_all_of_its_root(&self, source: u32, what: crate::tab_drag::Dragged) -> bool {
+        let here = |group: &Group| group.tabs.iter().filter(|tab| tab.is_here()).count();
+        let mut panes: usize = 0;
+        self.root_at(self.root_of(source)).each(&mut |part| panes += part.group().map_or(0, here));
+        let moved: usize = match what {
+            crate::tab_drag::Dragged::Tab(_) => 1,
+            crate::tab_drag::Dragged::Group(_) => self.group(source).map_or(0, here),
+        };
+        moved >= panes
+    }
+
     pub(crate) fn place_of(&self, tab: NodeId) -> Option<(u32, usize)> {
         let part: &Part = self.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|of| of.tab == tab)))?;
         Some((part.id, part.group()?.tabs.iter().position(|of| of.tab == tab)?))
@@ -870,13 +896,17 @@ impl Dock {
         });
         // A pane window's first box is as large as its window, and lies on
         // the page's first box without making that one larger.
+        //
+        // Its window's size is in the page's epx. A written size shows at
+        // the zoom of the box it lies on, so it is written smaller by that.
+        let zoom: f32 = rt.resolved.zoom_of(NodeId::new(0));
         for window in &self.windows {
             let node: NodeId = window.root.node;
             if node == NO_NODE {
                 continue;
             }
-            write(rt, node, PropKey::Width, Sizing::Exact(window.place.w).into_value());
-            write(rt, node, PropKey::Height, Sizing::Exact(window.place.h).into_value());
+            write(rt, node, PropKey::Width, Sizing::Exact(window.place.w / zoom).into_value());
+            write(rt, node, PropKey::Height, Sizing::Exact(window.place.h / zoom).into_value());
             write(rt, node, PropKey::MinWidth, Value::VLen(Epx::ZERO));
             write(rt, node, PropKey::MinHeight, Value::VLen(Epx::ZERO));
             rt.clear_prop(node, PropKey::MaxWidth);
@@ -1464,22 +1494,9 @@ impl Runtime {
     /// window is the one it has.
     pub(crate) fn move_to_pane_window(&mut self, page: &Page, dock: NodeId, what: crate::tab_drag::Dragged, size: SizeEpx, held_at: Option<PointEpx>) -> Option<PaneWindowId> {
         let at: usize = self.dock_at(page, dock)?;
-        let source: u32 = match what {
-            crate::tab_drag::Dragged::Tab(tab) => self.docks[at].place_of(tab)?.0,
-            crate::tab_drag::Dragged::Group(strip) => self.docks[at].find(&|part| part.node == page.nodes[strip].parent && part.group().is_some())?.id,
-        };
         let dock_now: &Dock = &self.docks[at];
-        let root: usize = dock_now.root_of(source);
-        let is_all_of_window: bool = root > 0 && {
-            let mut panes: usize = 0;
-            dock_now.root_at(root).each(&mut |part| panes += part.group().map_or(0, |group| group.tabs.iter().filter(|tab| tab.is_here()).count()));
-            let moved: usize = match what {
-                crate::tab_drag::Dragged::Tab(_) => 1,
-                crate::tab_drag::Dragged::Group(_) => dock_now.group(source).map_or(0, |group| group.tabs.iter().filter(|tab| tab.is_here()).count()),
-            };
-            moved >= panes
-        };
-        if is_all_of_window {
+        let source: u32 = dock_now.group_dragged(page, what)?;
+        if dock_now.root_of(source) > 0 && dock_now.is_all_of_its_root(source, what) {
             return None;
         }
         self.next_pane_window += 1;
@@ -1555,6 +1572,12 @@ impl Runtime {
         }
         self.docks = docks;
         closed.is_some()
+    }
+
+    /// The rectangle of the pane window `at` lies in: a Popup opened there
+    /// stays inside it.
+    pub(crate) fn pane_window_place_at(&self, at: PointEpx) -> Option<RectEpx> {
+        pane_window_place_at(&self.docks, at)
     }
 
     /// The pane window whose boxes lie at `at` of the page's own epx.

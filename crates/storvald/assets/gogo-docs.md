@@ -205,6 +205,10 @@ View page {
 - A pane dropped on a strip goes between two tabs, in the middle of a
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
+- `pane_windows=true` on the Dock's line lets a pane leave the window:
+  drag its tab 24 epx out of the Dock, and the pane opens in a window of
+  its own that you can move to another monitor. The window's close button
+  puts its panes back.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:
@@ -1485,6 +1489,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
+- **Panes in windows of their own**: `pane_windows=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -4700,6 +4705,29 @@ View page page_transition=person {
 - Of several boxes with one label (each row of a list) the one in the item that was pressed flies. With no press on one of them, the one that flew last does, and else the first on screen: a tile that opens a list flies to the list's first row. Code names another with `host.ui.set_page_shared_item(node)`.
 - At Back the box flies to the box it came from: write the `each page_shared_item` line in `back_enter` of the page under.
 - No box of the label on screen: nothing flies.
+
+<!-- property pane_windows, step pane_windows -->
+With `pane_windows=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
+
+```gogo
+View page {
+    Dock work pane_windows=true, width=fill, height=fill {
+        template Tab $title="" { Label title text=$title, padding=8 }
+        layout Row {
+            Pane files title="Files", width=260 { Label one text="The files" }
+            Pane notes title="Notes" { Label two text="The notes" }
+        }
+    }
+}
+```
+
+- The pane stays a pane of its page: its name, its events and its code work as before.
+- In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
+- The window's close button puts its panes back into the Dock.
+- The last pane that the Dock itself shows stays in the Dock.
+- A program that shows one window alone, as on a phone, keeps every pane in the Dock.
+
+Without the word, a tab let go outside the Dock goes back to where it was.
 
 <!-- property pivot, step pivot -->
 The point of a box that stays in place while `scale=` and `rotate=` change it: `0x0` is its top left corner, `1x1` its bottom right, `0.5x0.5` its middle, which it is when not written.

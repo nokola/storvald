@@ -10,7 +10,7 @@ uses "file_menu.gogo"
 uses "needed_line.gogo"
 
 View projectPage background=$back {
-    Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
+    Dock panes pane_windows=true, width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
         // In italic: a file that was looked at. The next one opened in its
         // group of tabs takes its place, until a double click here or in the
         // tree keeps it.

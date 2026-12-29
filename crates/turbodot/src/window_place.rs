@@ -216,7 +216,7 @@ impl KeptWindowPlace {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use on_windows::{maximized_size, show_maximized, window_under_pointer};
+pub(crate) use on_windows::{maximized_size, pointer_on_screen, show_maximized, window_under_pointer};
 
 #[cfg(target_os = "windows")]
 mod on_windows {
@@ -229,6 +229,18 @@ mod on_windows {
     use super::WindowPlace;
     use crate::title_bar;
     use crate::window_color::hwnd_of;
+
+    /// Where the pointer is on the screen, in the screen's pixels.
+    ///
+    /// Needed for a window that opens under the pointer: the pointer may be
+    /// held by any window of the program, and outside every one of them.
+    ///
+    /// Returns `None` when the system does not say.
+    pub(crate) fn pointer_on_screen() -> Option<winit::dpi::PhysicalPosition<i32>> {
+        let mut on_screen: POINT = POINT { x: 0, y: 0 };
+        // SAFETY: `on_screen` is ours.
+        (unsafe { GetCursorPos(&mut on_screen) } != 0).then_some(winit::dpi::PhysicalPosition::new(on_screen.x, on_screen.y))
+    }
 
     /// Which of `windows` the pointer is over, of those that lie under
     /// window `over` on the screen: the one nearest to the person.

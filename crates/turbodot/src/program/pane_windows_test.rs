@@ -112,6 +112,29 @@ fn a_pane_window_gets_a_window_of_the_program() {
     assert_eq!(inside(&program), in_dock, "back where it was");
 }
 
+/// A tab dragged out of its Dock asks for a window that the pointer holds:
+/// the middle of the tab is the point of the new window under the pointer.
+///
+/// Red when a tab dragged off the program's window gets a window that opens
+/// somewhere else, and does not follow the pointer.
+#[test]
+fn a_tab_dragged_out_asks_for_a_window_under_the_pointer() {
+    let mut program: Program<()> = with_dock();
+    assert!(program.take_windows_ask().is_none());
+    // The tab "Shown": the first one that shows right of the pane "Files".
+    let (on_tab, over_the_dock): (PointEpx, PointEpx) = (PointEpx::new(215.0, 15.0), PointEpx::new(215.0, -40.0));
+    program.touch(Phase::Down, on_tab, 1.0);
+    program.touch(Phase::Move, over_the_dock, 1.1);
+    program.frame(VIEW, DT);
+    let Some(WindowsAsk::OpenPaneWindow { id, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    let held_at: PointEpx = options.held_at.expect("the pointer holds it");
+    assert!(held_at.x > Epx(8.0) && held_at.x < Epx(60.0) && held_at.y == Epx(15.0), "the middle of its tab: {held_at:?}");
+    assert_eq!(options.size, SizeEpx::new(599.0, 600.0), "as large as the group it left");
+    program.touch(Phase::Up, over_the_dock, 1.2);
+    program.frame(VIEW, DT);
+    assert!(program.pane_window_view(id).is_some() && program.take_windows_ask().is_none(), "the lift changes nothing");
+}
+
 /// What a window that shows a pane window draws: the pane's tab and the page
 /// in its box, moved so that the pane window's corner is the window's own.
 ///
