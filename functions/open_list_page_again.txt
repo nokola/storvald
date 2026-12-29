@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 6c04e92b40bc2cf085619f31cbfc2fbfaafc556e: instructions by function, 1783939 in all.
+# `open_list_page_again` at commit 6f2b8f512bde6dcb88830114fb814edb1d3e1c64: instructions by function, 1782753 in all.
 # A function's own code only: what it calls is counted at the called function.
 248982 _int_malloc
 159005 <gogo_ui::runtime::Watchers>::extend
@@ -12,11 +12,11 @@
 41300 alloc::fmt::format::format_inner
 41239 __libc_malloc2
 39985 <gogo_ui::runtime::Runtime>::grow
-33656 __memcmp_avx2_movbe
 33600 core::fmt::write
 32816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
+32470 __memcmp_avx2_movbe
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 27340 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -114,7 +114,7 @@
 173 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
 157 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 154 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
-152 0x0000000005268680
+152 0x0000000005267680
 152 gogo_ui::input::is_out_of_sight
 150 <gogo_ui::runtime::Runtime>::start_player
 147 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one

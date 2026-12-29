@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 6c04e92b40bc2cf085619f31cbfc2fbfaafc556e: instructions by function, 3373528341 in all.
+# `many_carets_down` at commit 6f2b8f512bde6dcb88830114fb814edb1d3e1c64: instructions by function, 3373528341 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -219,7 +219,7 @@
 3562 <gogo_ui::document::DocumentView>::mark
 3471 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 3347 <gogo_ui::page::Page>::kind_default::{closure#0}
-3326 0x0000000005268680
+3326 0x0000000005267680
 3292 __rustc::__rust_dealloc
 2782 <gogo_ui::page::Page>::prop_by_id
 2469 __rustc::__rust_alloc

@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 6c04e92b40bc2cf085619f31cbfc2fbfaafc556e: instructions by function, 146472 in all.
+# `open_controls_page` at commit 6f2b8f512bde6dcb88830114fb814edb1d3e1c64: instructions by function, 146478 in all.
 # A function's own code only: what it calls is counted at the called function.
-72271 __memcpy_avx_unaligned_erms
+72275 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 7262 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
@@ -26,7 +26,7 @@
 599 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
-548 __memcmp_avx2_movbe
+550 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
@@ -155,9 +155,9 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x0000000005268430
-2 0x00000000052684c0
-2 0x0000000005268680
+2 0x0000000005267430
+2 0x00000000052674c0
+2 0x0000000005267680
 2 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
 2 gogo_ui::draw::hit
