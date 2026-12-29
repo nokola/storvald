@@ -523,9 +523,25 @@ sub-line.
         its last pane out closes it. Checks:
         `dock::a_pane_moves_into_a_window_of_its_own` (seen red),
         `dock::panes_are_arranged_in_a_pane_window`.
-      - WN19.6.2 <span style='color:red'>TODO</span>: TurboDot's program:
+      - WN19.6.2 <span style='color:lightgreen'>DONE</span>: TurboDot's program:
         a window of the program for each pane window of a page it draws;
         points and pictures shifted; with no window, for a test.
+        - DONE 2026-12-29: after a layout that says a pane window came or
+          went, the program asks the loop for a window
+          (`WindowsAsk::OpenPaneWindow`) or to close one. Such a window has
+          no pages: `Program::pane_window_view` says which window's page
+          it shows and which rectangle, `pane_window_lists` gives that
+          page's draw commands moved to the rectangle's corner,
+          `set_pane_window_size` and `close_pane_window` are the loop's
+          calls, `is_pane_window_shown` says when to hide it. A page in a
+          pane's box is cut by no box of its parent there. A freed page
+          closes its windows. A host with one window alone puts the pane
+          back at once. Until WN19.6.3 the loop closes each at once.
+          Checks (`program/pane_windows_test.rs`):
+          `a_pane_window_gets_a_window_of_the_program` (seen red),
+          `a_pane_windows_draw_commands_start_at_its_corner`,
+          `a_freed_page_closes_its_pane_windows`, with a GPU
+          `a_pane_window_is_drawn`.
       - WN19.6.3 <span style='color:red'>TODO</span>: TurboDot's loop: the
         real window.
       - WN19.6.4 <span style='color:red'>TODO</span>: gogo: a tab dragged

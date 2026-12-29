@@ -107,7 +107,25 @@ impl Gpu {
     /// Returns why the GPU did not hand the pixels back, or that
     /// `program` has had no frame yet.
     pub fn draw_program<A: App>(&self, program: &mut Program<A>) -> Result<Picture, String> {
-        program.drawn_by(self, None)
+        program.drawn_by(self, None, None)
+    }
+
+    /// The picture of the window `id` of `program`, which shows a pane
+    /// window of a page (`Program::pane_window_view`): as large as that
+    /// window, at the scale of the window whose pages it shows.
+    ///
+    /// Needed by a test of panes in a window of their own: the numbers of a
+    /// layout do not say what another window draws of it.
+    ///
+    /// WARNING: as `draw_program`, builds a renderer on every call.
+    ///
+    /// Returns what `draw_program` returns, and that `id` shows no pane
+    /// window. The window whose pages it shows must have the turn.
+    pub fn draw_pane_window<A: App>(&self, program: &mut Program<A>, id: crate::WindowId) -> Result<Picture, String> {
+        if program.pane_window_view(id).is_none() {
+            return Err("that window shows no pane window".to_string());
+        }
+        program.drawn_by(self, None, Some(id))
     }
 
     /// `draw_program`, with the pages of `host_pages` drawn above the
@@ -119,15 +137,18 @@ impl Gpu {
     ///
     /// Returns what `draw_program` returns.
     pub fn draw_program_with_host_pages<A: App>(&self, program: &mut Program<A>, host_pages: &crate::pages::PageStack) -> Result<Picture, String> {
-        program.drawn_by(self, Some(host_pages))
+        program.drawn_by(self, Some(host_pages), None)
     }
 
-    fn draw_program_and<A: App>(&self, program: &mut Program<A>, host_pages: Option<&crate::pages::PageStack>) -> Result<Picture, String> {
+    /// `pane_window`: the window that shows a pane window, whose picture
+    /// this is; `None`: the picture of the window in turn.
+    fn draw_program_and<A: App>(&self, program: &mut Program<A>, host_pages: Option<&crate::pages::PageStack>, pane_window: Option<crate::WindowId>) -> Result<Picture, String> {
         if program.size() == SizeEpx::ZERO {
             return Err("the program has had no frame yet: call `Program::frame` first".to_string());
         }
         let px_per_epx: PxPerEpx = program.px_per_epx();
-        let size: WholeSizePx = (program.size() * px_per_epx).to_whole().at_least_one();
+        let shown: SizeEpx = pane_window.and_then(|id| program.pane_window_view(id)).map_or(program.size(), |view| view.place.size());
+        let size: WholeSizePx = (shown * px_per_epx).to_whole().at_least_one();
         // A format that stores colors as written: the renderer writes
         // sRGB-encoded values.
         let format: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -138,8 +159,13 @@ impl Gpu {
         // pages shows the lazy ones too.
         program.forget_uploads();
         program.gpu_draw_as(&mut renderer, self, crate::pictures::LazyPictures::Now, host_pages.map(|pages| pages as &dyn crate::pages::HostPages));
-        let lists: ProgramUnderHostPages<'_, A> = ProgramUnderHostPages { program: &*program, host_pages };
-        renderer.prepare_pages(&self.device, &self.queue, &lists, px_per_epx, size, &mut program.assets.text.borrow_mut(), None);
+        match pane_window.and_then(|id| program.pane_window_lists(id)) {
+            Some(lists) => renderer.prepare_pages(&self.device, &self.queue, &lists, px_per_epx, size, &mut program.assets.text.borrow_mut(), None),
+            None => {
+                let lists: ProgramUnderHostPages<'_, A> = ProgramUnderHostPages { program: &*program, host_pages };
+                renderer.prepare_pages(&self.device, &self.queue, &lists, px_per_epx, size, &mut program.assets.text.borrow_mut(), None);
+            }
+        }
         let texture: wgpu::Texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("a program's picture"),
             size: wgpu::Extent3d { width: size.w, height: size.h, depth_or_array_layers: 1 },
@@ -181,12 +207,12 @@ impl Gpu {
 
 impl<A: App> Program<A> {
     /// `Gpu::draw_program_and` of `gpu`.
-    fn drawn_by(&mut self, gpu: &Gpu, host_pages: Option<&PageStack>) -> Result<Picture, String> {
-        door!(self.drawn_by_body(gpu: &Gpu, host_pages: Option<&PageStack>) -> Result<Picture, String>)
+    fn drawn_by(&mut self, gpu: &Gpu, host_pages: Option<&PageStack>, pane_window: Option<crate::WindowId>) -> Result<Picture, String> {
+        door!(self.drawn_by_body(gpu: &Gpu, host_pages: Option<&PageStack>, pane_window: Option<crate::WindowId>) -> Result<Picture, String>)
     }
 
-    fn drawn_by_body(&mut self, gpu: &Gpu, host_pages: Option<&PageStack>) -> Result<Picture, String> {
-        gpu.draw_program_and(self, host_pages)
+    fn drawn_by_body(&mut self, gpu: &Gpu, host_pages: Option<&PageStack>, pane_window: Option<crate::WindowId>) -> Result<Picture, String> {
+        gpu.draw_program_and(self, host_pages, pane_window)
     }
 }
 

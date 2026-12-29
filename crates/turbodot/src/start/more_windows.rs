@@ -243,6 +243,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         while let Some(ask) = self.ui.program.take_windows_ask() {
             match ask {
                 WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener),
+                // No window for it yet: its panes go back into their Dock.
+                WindowsAsk::OpenPaneWindow { id, .. } => self.ui.program.close_pane_window(id),
                 WindowsAsk::BringToFront { id } => {
                     if let Some(window) = self.more_windows.iter().find(|more| more.id == id).and_then(|more| more.kept.window.as_ref()) {
                         window.set_minimized(false);

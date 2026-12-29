@@ -792,6 +792,21 @@ impl PageUi {
         self.runtime.move_pane_beside(&self.page, pane, beside, side)
     }
 
+    /// Moves `pane`, a pane of a Dock, into a pane window of its own, `size`
+    /// large: a window of the program shows it from the next frame on, and
+    /// the pane stays a pane of this page
+    /// (`gogo_ui::Runtime::move_pane_to_window`). The window that closes
+    /// gives the pane back to its Dock.
+    ///
+    /// Needed for a command that sends a pane to another monitor: a pointer
+    /// that drags its tab out of the Dock does the same.
+    ///
+    /// Returns `None`, with nothing moved, for a node that is no pane with
+    /// a tab in a Dock, and for the one pane of a pane window.
+    pub fn move_pane_to_window(&mut self, pane: impl NodeName, size: gogo_ui::SizeEpx) -> Option<gogo_ui::dock::PaneWindowId> {
+        self.runtime.move_pane_to_window(&self.page, pane, size)
+    }
+
     /// Keys of the rows of a Tree that are open, in the order they
     /// opened. A key whose row is not among the rows now is kept: its
     /// row is open when it comes back.

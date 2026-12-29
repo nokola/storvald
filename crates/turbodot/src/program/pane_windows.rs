@@ -1,0 +1,192 @@
+//! The windows that show pane windows of pages: panes of a `Dock` that lie
+//! in a rectangle beside their page (`gogo_ui::dock`).
+//!
+//! Needed so a pane goes to another monitor and stays a pane of its page.
+//! Such a window has no pages of its own: the loop draws the page's own
+//! draw commands there, moved so that the rectangle's corner is the
+//! window's, and sends the window's points to the page moved the other way.
+//! So the page's code, and the pages its panes show, know nothing of it.
+//!
+//! A program whose pages have no `Dock` pays one compare a layout
+//! (`PageUi::relayout`) and one at a page's end.
+
+use gogo_ui::dock::{PANE_WINDOWS_APART_EPX, PaneWindowId, PaneWindowLook};
+use gogo_ui::{Epx, PointEpx, RectEpx, SizeEpx};
+
+use super::Program;
+use crate::app::App;
+use crate::door::door;
+use crate::pages::{PageId, PageUi};
+use crate::windows::{PaneWindowView, StaysOver, WindowId, WindowOptions, WindowsAsk};
+
+/// A window that shows a pane window of a page.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PaneView {
+    /// The window's own id: no window with pages has it.
+    id: WindowId,
+    page: PageId,
+    /// The pane window in the page's runtime.
+    pane_window: PaneWindowId,
+    /// Where its boxes lie, as the page was told
+    /// (`gogo_ui::Runtime::set_pane_window_place`): a corner no other
+    /// window of this kind has, in any page.
+    place: RectEpx,
+}
+
+impl<A: App> Program<A> {
+    /// Opens a window for each pane window a page has since the last look,
+    /// and closes the window of each that is gone. Called after a layout
+    /// that said one came or went.
+    ///
+    /// Where the host shows one window alone, a new pane window closes at
+    /// once: its panes are back in their Dock.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn follow_pane_windows(&mut self) {
+        let mut found: Vec<(PageId, PaneWindowLook)> = Vec::new();
+        for (id, page) in self.stack.iter() {
+            found.extend(page.runtime.pane_windows(&page.page).into_iter().map(|look| (id, look)));
+        }
+        let views: &mut Vec<PaneView> = &mut self.windows.pane_views;
+        let asks: &mut Vec<WindowsAsk> = &mut self.windows.asks;
+        views.retain(|view| {
+            let is_there: bool = found.iter().any(|(page, look)| *page == view.page && look.id == view.pane_window);
+            if !is_there {
+                asks.push(WindowsAsk::Close { id: view.id });
+            }
+            is_there
+        });
+        for (page, look) in found {
+            if self.windows.pane_views.iter().any(|view| view.page == page && view.pane_window == look.id) {
+                continue;
+            }
+            let page_ui: &mut PageUi = self.stack.get_mut(page);
+            if self.windows.shows_one_window {
+                page_ui.runtime.close_pane_window(&page_ui.page, look.id);
+                continue;
+            }
+            // The first corner beside the pages that no such window has.
+            let corner = |slot: u32| Epx(PANE_WINDOWS_APART_EPX * (slot + 1) as f32);
+            let slot: u32 = (0..).find(|slot| !self.windows.pane_views.iter().any(|view| view.place.x == corner(*slot))).expect("a corner is free");
+            let place: RectEpx = RectEpx { x: corner(slot), y: Epx::ZERO, w: look.place.w, h: look.place.h };
+            page_ui.runtime.set_pane_window_place(look.id, place);
+            let held_at: Option<PointEpx> = page_ui.runtime.take_held_pane_window(look.id);
+            self.windows.opened_count += 1;
+            let id: WindowId = WindowId(self.windows.opened_count);
+            self.windows.pane_views.push(PaneView { id, page, pane_window: look.id, place });
+            let options: WindowOptions = WindowOptions { title: String::new(), size: place.size(), stays_over: StaysOver::Nothing, remembers_place: false, held_at };
+            self.windows.asks.push(WindowsAsk::OpenPaneWindow { id, of: self.facts.window_id_of(page), options });
+        }
+    }
+
+    /// Closes the windows that show pane windows of `page`, which is freed.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn close_pane_views_of(&mut self, page: PageId) {
+        let asks: &mut Vec<WindowsAsk> = &mut self.windows.asks;
+        self.windows.pane_views.retain(|view| {
+            if view.page == page {
+                asks.push(WindowsAsk::Close { id: view.id });
+            }
+            view.page != page
+        });
+    }
+
+    /// Whether a window shows a pane window of a page.
+    pub(super) fn has_pane_views(&self) -> bool {
+        !self.windows.pane_views.is_empty()
+    }
+
+    fn pane_view(&self, id: WindowId) -> Option<PaneView> {
+        self.windows.pane_views.iter().copied().find(|view| view.id == id)
+    }
+
+    /// The window `id`, when it shows a pane window of a page: which
+    /// window's pages it shows, and which rectangle of that window.
+    ///
+    /// Returns `None` for a window with pages of its own, and for one that
+    /// is not open.
+    pub fn pane_window_view(&self, id: WindowId) -> Option<PaneWindowView> {
+        let view: PaneView = self.pane_view(id)?;
+        Some(PaneWindowView { id, of: self.facts.window_id_of(view.page), place: view.place })
+    }
+
+    /// Every window that shows a pane window of a page, oldest first.
+    pub fn pane_window_views(&self) -> Vec<PaneWindowView> {
+        self.windows.pane_views.iter().filter_map(|view| self.pane_window_view(view.id)).collect()
+    }
+
+    /// Says how large the inside of window `id` is now, which shows a pane
+    /// window: the page lays its boxes out again for it.
+    pub fn set_pane_window_size(&mut self, id: WindowId, size: SizeEpx) {
+        door!(self.set_pane_window_size_body(id: WindowId, size: SizeEpx))
+    }
+
+    fn set_pane_window_size_body(&mut self, id: WindowId, size: SizeEpx) {
+        let Some(view) = self.windows.pane_views.iter_mut().find(|view| view.id == id) else { return };
+        if view.place.size() == size {
+            return;
+        }
+        (view.place.w, view.place.h) = (size.w, size.h);
+        let view: PaneView = *view;
+        self.stack.get_mut(view.page).runtime.set_pane_window_place(view.pane_window, view.place);
+    }
+
+    /// Closes window `id`, which shows a pane window: its panes go back
+    /// into their Dock, and the program asks the loop to close the window
+    /// (`WindowsAsk::Close`). Called when the person closes the window, and
+    /// by a loop that cannot show it.
+    pub fn close_pane_window(&mut self, id: WindowId) {
+        door!(self.close_pane_window_body(id: WindowId))
+    }
+
+    fn close_pane_window_body(&mut self, id: WindowId) {
+        let Some(view) = self.pane_view(id) else { return };
+        let page: &mut PageUi = self.stack.get_mut(view.page);
+        page.runtime.close_pane_window(&page.page, view.pane_window);
+        // Now, not at the page's next layout: the loop closes the window
+        // with this ask.
+        page.runtime.take_pane_windows_news();
+        self.follow_pane_windows();
+    }
+
+    /// Whether the page whose pane window the window `id` shows is drawn
+    /// in its own window this frame: the loop hides the window while it is
+    /// not, as behind another tab.
+    pub fn is_pane_window_shown(&self, id: WindowId) -> bool {
+        self.pane_view(id).is_some_and(|view| self.is_drawn_in(self.facts.window_id_of(view.page), view.page) && !self.is_in_hidden_box(view.page))
+    }
+
+    /// The draw commands of the window `id`, which shows a pane window: its
+    /// page's and those of the pages in the page's boxes, moved so that the
+    /// pane window's corner is the window's.
+    ///
+    /// Returns `None` for a window that shows no pane window.
+    #[cfg(feature = "gpu")]
+    pub fn pane_window_lists(&self, id: WindowId) -> Option<PaneWindowLists<'_, A>> {
+        let view: PaneView = self.pane_view(id)?;
+        Some(PaneWindowLists { program: self, page: view.page, corner: view.place.origin() })
+    }
+}
+
+/// What a window that shows a pane window draws
+/// (`Program::pane_window_lists`).
+#[cfg(feature = "gpu")]
+pub struct PaneWindowLists<'a, A> {
+    program: &'a Program<A>,
+    page: PageId,
+    corner: PointEpx,
+}
+
+#[cfg(feature = "gpu")]
+impl<A> gogo_wgpu::DrawLists for PaneWindowLists<'_, A> {
+    fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[gogo_ui::Draw], &'a gogo_ui::Page)) {
+        // One list at a time: each is handed on before the next is made.
+        let mut moved: Vec<gogo_ui::Draw> = Vec::new();
+        self.program.list_page_and_children(self.page, false, Some(self.page), &mut |draws, page| {
+            moved.clear();
+            moved.extend(draws.iter().map(|draw| draw.posed(-self.corner.x, -self.corner.y, 1.0)));
+            f(&moved, page);
+        });
+    }
+}

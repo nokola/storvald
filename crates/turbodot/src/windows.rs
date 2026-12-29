@@ -96,6 +96,21 @@ pub struct WindowOptions {
     pub held_at: Option<PointEpx>,
 }
 
+/// A window of the program that shows a pane window of a page: panes of a
+/// `Dock` that lie in a rectangle beside the page
+/// (`gogo_ui::Runtime::pane_windows`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneWindowView {
+    /// The window's own id. It has no pages.
+    pub id: WindowId,
+    /// The window the page is in: its pages are the ones drawn and pressed.
+    pub of: WindowId,
+    /// The rectangle of window `of` that this window shows, in epx: far to
+    /// the right of what `of` itself shows. A point of this window is a
+    /// point of `of` moved by `place`'s corner.
+    pub place: gogo_ui::RectEpx,
+}
+
 /// What a program asks of the loop that shows its windows
 /// (`Program::take_windows_ask`).
 ///
@@ -106,6 +121,13 @@ pub enum WindowsAsk {
     /// Open a window for `id`, whose first page is made and laid out for
     /// `options.size`. `opener`: the window of the page that asked.
     Open { id: WindowId, name: WindowName, options: WindowOptions, opener: WindowId },
+    /// Open a window for `id` that shows a pane window of a page of window
+    /// `of` (`Program::pane_window_view`): no pages of its own. Its inside
+    /// is `options.size` large.
+    ///
+    /// A loop that cannot show it says so (`Program::close_pane_window`):
+    /// the panes go back into their Dock.
+    OpenPaneWindow { id: WindowId, of: WindowId, options: WindowOptions },
     /// Bring the window to the front: a page asked to show one that is open.
     BringToFront { id: WindowId },
     /// Close the window: its pages are gone.

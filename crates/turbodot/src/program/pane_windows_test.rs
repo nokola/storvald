@@ -1,0 +1,170 @@
+//! Panes of a `Dock` in a window of their own, run with no real window.
+
+use gogo_ui::dock::PANE_WINDOWS_APART_EPX;
+use gogo_ui::{Draw, Epx, Phase, PointEpx, RectEpx};
+
+use crate::screen::SizeEpx;
+use crate::start::tests::ui;
+use crate::{Host, Page, PageEvent, PaneWindowView, Program, WindowId, WindowsAsk};
+
+const VIEW: SizeEpx = SizeEpx { w: Epx(800.0), h: Epx(600.0) };
+// High enough for all the page in the pane shows.
+const PANE_VIEW: SizeEpx = SizeEpx { w: Epx(400.0), h: Epx(500.0) };
+const DT: f32 = 0.016;
+const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
+
+/// The page in the pane's box, and the page that takes the place of the one
+/// with the Dock: words and a field.
+#[derive(Default)]
+struct InsidePage;
+
+impl Page<()> for InsidePage {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+}
+
+/// A page with a Dock, whose pane "Shown" holds a page of its own.
+#[derive(Default)]
+struct DockPage;
+
+impl Page<()> for DockPage {
+    const PAGE: &'static crate::BuiltPage = &ui::dock_test_page::PAGE;
+    type Handler = ui::dock_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        host.nav.show_child_page(DOCK.content, "inside", InsidePage::default);
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A program on `DockPage`, with "Shown" picked and its page laid out.
+fn with_dock() -> Program<()> {
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), DockPage).expect("the test page can be shown");
+    program.frame(VIEW, DT);
+    assert!(program.with_page::<DockPage>(|_, host| host.ui.set_visible(DOCK.notes, false)));
+    program.frame(VIEW, DT);
+    program.frame(VIEW, DT);
+    program
+}
+
+/// Where the page in the pane's box is laid out: its corner and its width.
+/// Its height is that of what it shows.
+fn inside(program: &Program<()>) -> (Epx, Epx, Epx) {
+    let rect: RectEpx = program.child_page_ui(DOCK.content).expect("the page in the pane").layout().expect("laid out").rect(gogo_ui::NodeId::new(0));
+    (rect.x, rect.y, rect.w)
+}
+
+/// Moves the pane "Shown" into a pane window, and frames until the program
+/// asked for its window.
+fn moved_out(program: &mut Program<()>) -> WindowId {
+    assert!(program.take_windows_ask().is_none());
+    assert!(program.with_page::<DockPage>(|_, host| assert!(host.ui.move_pane_to_window(DOCK.shown, PANE_VIEW).is_some())));
+    program.frame(VIEW, DT);
+    let Some(WindowsAsk::OpenPaneWindow { id, of, options }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!((of, options.size, options.held_at), (WindowId::FIRST, PANE_VIEW, None));
+    program.frame(VIEW, DT);
+    program.frame(VIEW, DT);
+    id
+}
+
+/// A pane moved into a pane window gets a window of the program: the page in
+/// its box is laid out for that window, in the rectangle beside the page that
+/// the window shows, and a press there reaches it. The window sized, the page
+/// follows; the window closed, the pane is back in its Dock.
+///
+/// Red when a pane dragged to another monitor shows an empty window, takes no
+/// press there, or is gone after its window closed.
+#[test]
+fn a_pane_window_gets_a_window_of_the_program() {
+    let mut program: Program<()> = with_dock();
+    let in_dock: (Epx, Epx, Epx) = inside(&program);
+    assert_eq!(in_dock, (Epx(201.0), Epx(30.0), Epx(599.0)), "right of the pane \"Files\" and the bar between them, under its tab");
+    let window: WindowId = moved_out(&mut program);
+    let place: RectEpx = RectEpx::new(PANE_WINDOWS_APART_EPX, 0.0, 400.0, 500.0);
+    assert_eq!(program.pane_window_view(window), Some(PaneWindowView { id: window, of: WindowId::FIRST, place }));
+    assert!(program.is_pane_window_shown(window));
+    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), Epx(400.0)), "under its tab, as wide as its window");
+
+    // A press in the window, as the loop sends it: moved by the corner.
+    let field: PointEpx = program.child_page_ui(DOCK.content).expect("the page in the pane").layout().expect("laid out").rect(ui::loop_test_page::NAMES.field).center();
+    assert!(place.contains(field), "{field:?}");
+    program.touch(Phase::Down, field, 1.0);
+    program.touch(Phase::Up, field, 1.05);
+    program.frame(VIEW, DT);
+    assert_eq!(program.child_page_ui(DOCK.content).expect("the page in the pane").input.focused(), Some(ui::loop_test_page::NAMES.field));
+    assert!(program.ui().covers(PointEpx::new(PANE_WINDOWS_APART_EPX + 20.0, 10.0)), "the pane's tab is the page's own");
+
+    program.set_pane_window_size(window, SizeEpx::new(600.0, 550.0));
+    program.frame(VIEW, DT);
+    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), Epx(600.0)));
+    assert_eq!(program.pane_window_view(window).expect("its view").place, RectEpx::new(PANE_WINDOWS_APART_EPX, 0.0, 600.0, 550.0));
+
+    program.close_pane_window(window);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }));
+    program.frame(VIEW, DT);
+    program.frame(VIEW, DT);
+    assert!(program.pane_window_views().is_empty());
+    assert_eq!(inside(&program), in_dock, "back where it was");
+}
+
+/// What a window that shows a pane window draws: the pane's tab and the page
+/// in its box, moved so that the pane window's corner is the window's own.
+///
+/// Red when the window shows the page's first window, or nothing.
+#[test]
+fn a_pane_windows_draw_commands_start_at_its_corner() {
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    let lists = program.pane_window_lists(window).expect("its lists");
+    let mut texts: Vec<RectEpx> = Vec::new();
+    gogo_wgpu::DrawLists::for_each_list(&lists, &mut |draws, _| texts.extend(draws.iter().filter_map(|draw| if let Draw::Text { rect, .. } = draw { Some(*rect) } else { None })));
+    let in_window: usize = texts.iter().filter(|rect| rect.x >= Epx::ZERO && rect.right() <= PANE_VIEW.w && rect.bottom() <= PANE_VIEW.h).count();
+    assert!(in_window >= 2, "the tab's title and the words of the page in the pane: {texts:?}");
+    // The page's first window draws them beside all it shows.
+    let far: usize = program.lists_for_renderer().iter().flatten().filter(|draw| matches!(draw, Draw::Text { rect, .. } if rect.x >= Epx(PANE_WINDOWS_APART_EPX))).count();
+    assert!(far >= 2);
+}
+
+/// A page that is freed takes the windows of its pane windows along.
+///
+/// Red when a project's tab closes and a window of one of its panes stays
+/// open with nothing in it.
+#[test]
+fn a_freed_page_closes_its_pane_windows() {
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    assert!(program.with_page::<DockPage>(|_, host| host.nav.replace(InsidePage)));
+    program.frame(VIEW, DT);
+    for _ in 0..120 {
+        program.frame(VIEW, DT);
+    }
+    assert!(program.page::<DockPage>().is_none(), "the page with the Dock is gone");
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }));
+    assert!(program.pane_window_views().is_empty());
+}
+
+/// The picture of a pane window's window: the page in the pane, drawn from
+/// the window's own corner.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_pane_window_is_drawn() {
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    let gpu: crate::Gpu = crate::Gpu::new().expect("this test needs a GPU adapter");
+    let picture: crate::Picture = gpu.draw_pane_window(&mut program, window).expect("a picture");
+    assert_eq!((picture.width, picture.height), (400, 500));
+    let mut inked: usize = 0;
+    for y in 0..picture.height {
+        for x in 0..picture.width {
+            inked += usize::from(picture.at(x, y)[3] > 0);
+        }
+    }
+    assert!(inked > 200, "the tab's title and the page in the pane leave pixels: {inked}");
+    let _ = std::fs::create_dir_all("../../target/pictures");
+    picture.save_png(std::path::Path::new("../../target/pictures/pane_window.png")).expect("the picture can be saved");
+}

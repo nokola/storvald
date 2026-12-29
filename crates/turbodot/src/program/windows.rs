@@ -30,12 +30,12 @@ pub(crate) struct Windows {
     /// The name of each open window but the first.
     names: Vec<(WindowId, WindowName)>,
     /// What the loop has not taken yet (`Program::take_windows_ask`).
-    asks: Vec<WindowsAsk>,
+    pub(super) asks: Vec<WindowsAsk>,
     /// How many windows were opened after the first. An id is used once: an
     /// ask about a closed window finds none.
-    opened_count: u32,
+    pub(super) opened_count: u32,
     /// True where the host shows one window alone (`Program::set_shows_one_window`).
-    shows_one_window: bool,
+    pub(super) shows_one_window: bool,
     /// Each page that stands in for a window, with that window's name:
     /// `Nav::show_window` opened it over the page that asked, where the host
     /// shows one window alone.
@@ -43,6 +43,9 @@ pub(crate) struct Windows {
     /// The name of the window whose page is being made to stand in for it.
     /// The first page made takes it (`note_window_of`).
     stand_in_due: Option<WindowName>,
+    /// Each window that shows a pane window of a page
+    /// (`program::pane_windows`).
+    pub(super) pane_views: Vec<super::pane_windows::PaneView>,
 }
 
 /// What the program keeps of a window while another has the turn.
@@ -86,6 +89,15 @@ impl<A: App> Program<A> {
     /// The open window a page named `name` (`Nav::show_window`).
     pub fn window_named(&self, name: &WindowName) -> Option<WindowId> {
         self.windows.names.iter().find(|(_, of)| of == name).map(|(id, _)| *id)
+    }
+
+    /// Whether the pages of window `id` that are drawn this frame include
+    /// `page` (`PageStack::order`), whichever window has the turn.
+    pub(super) fn is_drawn_in(&self, id: WindowId, page: PageId) -> bool {
+        if id == self.facts.window_in_turn {
+            return self.stack.is_ordered(page);
+        }
+        self.windows.waiting.iter().find(|waiting| waiting.id == id).is_some_and(|waiting| waiting.order.contains(&page))
     }
 
     /// Whether window `id` is open. The first window always is.

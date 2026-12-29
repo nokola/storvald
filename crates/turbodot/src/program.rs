@@ -45,6 +45,7 @@ mod move_page;
 #[cfg(feature = "live")]
 pub(crate) use live_change::BuildMarks;
 mod open_inside;
+mod pane_windows;
 mod window_pages;
 pub(crate) use window_pages::WindowPages;
 mod windows;
@@ -54,6 +55,8 @@ use crate::windows::WindowId;
 mod same_layout_test;
 #[cfg(all(test, feature = "window"))]
 mod windows_test;
+#[cfg(all(test, feature = "window"))]
+mod pane_windows_test;
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -1622,6 +1625,9 @@ impl<A: App> Program<A> {
         }
         if news & crate::pages::PICTURE_LET_GO != 0 {
             self.has_freed_a_page = true;
+        }
+        if news & crate::pages::PANE_WINDOW_NEWS != 0 {
+            self.follow_pane_windows();
         }
         is_moving
     }
@@ -4376,7 +4382,7 @@ impl<A: App> Program<A> {
                     // a child page is in the picture, after the box it
                     // is in.
                     let mut lists: Vec<(Vec<Draw>, &gogo_ui::Page)> = Vec::new();
-                    self.list_page_and_children(id, true, &mut |draws, page| lists.push((draws.to_vec(), page)));
+                    self.list_page_and_children(id, true, None, &mut |draws, page| lists.push((draws.to_vec(), page)));
                     let lists: Vec<(&[Draw], &gogo_ui::Page)> = lists.iter().map(|(draws, page)| (draws.as_slice(), *page)).collect();
                     let mut text = self.assets.text.borrow_mut();
                     // A `draw=gpu` Surface of these pages is in the
@@ -5253,6 +5259,9 @@ impl<A: App> Program<A> {
     }
 
     fn free_body(&mut self, id: PageId) {
+        if self.has_pane_views() {
+            self.close_pane_views_of(id);
+        }
         // Its child pages go with it.
         while let Some(child) = self.child_order.iter().copied().find(|child| self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id)) {
             self.free(child);
@@ -6215,15 +6224,19 @@ impl<A> Program<A> {
     /// a box) is not drawn, and neither is one that waits to enter.
     /// Allocates nothing.
     fn list_page_with_children<'a>(&'a self, id: PageId, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
-        self.list_page_and_children(id, false, f);
+        self.list_page_and_children(id, false, None, f);
     }
 
     /// `list_page_with_children`. `is_for_strips_picture`: the page's
     /// own commands and its child pages even while a slot shows the
     /// page as strips: what the strips' picture is made of.
-    fn list_page_and_children<'a>(&'a self, id: PageId, is_for_strips_picture: bool, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+    ///
+    /// `uncut`: a page whose box, and the boxes around that one, cut
+    /// nothing: the page a window of its pane window shows
+    /// (`pane_windows`), whose boxes lie beside every box it is in.
+    fn list_page_and_children<'a>(&'a self, id: PageId, is_for_strips_picture: bool, uncut: Option<PageId>, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let page: &'a PageUi = self.stack.get(id);
-        let cut: Option<RectEpx> = self.box_cut_of(id);
+        let cut: Option<RectEpx> = self.box_cut_under(id, uncut);
         // A slot shows the page as strips of its picture: they are drawn
         // in its place. Its child pages are in that picture.
         if page.is_drawn_as_strips && !is_for_strips_picture {
@@ -6255,7 +6268,7 @@ impl<A> Program<A> {
             let Some((place, child)) = next else { break };
             self.list_draws(page, &page.draws[listed_to..place.0], cut, f);
             listed_to = place.0;
-            self.list_page_with_children(child, f);
+            self.list_page_and_children(child, false, uncut, f);
             last = Some(place);
         }
         self.list_draws(page, &page.draws[listed_to..], cut, f);
@@ -6283,12 +6296,21 @@ impl<A> Program<A> {
     /// cuts a page that covers it; a box cuts only when its file says so,
     /// because a menu of its page may hang over the box's side.
     fn box_cut_of(&self, id: PageId) -> Option<RectEpx> {
+        self.box_cut_under(id, None)
+    }
+
+    /// `box_cut_of`, with no cut by the box of the page `uncut` and the
+    /// boxes around it (`list_page_and_children`).
+    fn box_cut_under(&self, id: PageId, uncut: Option<PageId>) -> Option<RectEpx> {
+        if uncut == Some(id) {
+            return None;
+        }
         let (parent, node): (PageId, NodeId) = self.parent_of.get(id.index()).copied().flatten()?;
         // Kept off screen: in no box.
         if node == NO_NODE {
             return None;
         }
-        let around: Option<RectEpx> = self.box_cut_of(parent);
+        let around: Option<RectEpx> = self.box_cut_under(parent, uncut);
         let box_page: &PageUi = self.stack.get(parent);
         let is_cut: bool = box_page.runtime.resolved().get(&box_page.page, node, prop::CLIP_CONTENTS).unwrap_or(false);
         // The box's rectangle is what the page lays out in. A page

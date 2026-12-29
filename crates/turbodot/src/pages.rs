@@ -496,6 +496,10 @@ pub(crate) const LAYOUT_RAN: u8 = 4;
 /// more, so the program frees what no page shows before its next draw, as
 /// after a page is freed.
 pub(crate) const PICTURE_LET_GO: u8 = 8;
+/// `UiAssets::layout_news`: a pane window of a page's Dock came or went
+/// (`gogo_ui::Runtime::take_pane_windows_news`): the program opens or closes
+/// the window that shows it.
+pub(crate) const PANE_WINDOW_NEWS: u8 = 16;
 
 impl UiAssets {
     pub fn new(text: TextEngine, images: ImageTable) -> UiAssets {
@@ -1291,7 +1295,8 @@ impl PageUi {
         self.is_layout_new = true;
         self.layouts = self.layouts.wrapping_add(1);
         let surface_asks: u8 = if self.runtime.has_surface_to_draw() { SURFACE_ASKS } else { 0 };
-        assets.layout_news.set(assets.layout_news.get() | LAYOUT_RAN | surface_asks);
+        let pane_window_news: u8 = if self.runtime.take_pane_windows_news() { PANE_WINDOW_NEWS } else { 0 };
+        assets.layout_news.set(assets.layout_news.get() | LAYOUT_RAN | surface_asks | pane_window_news);
         if self.runtime.mouse_capture() != self.mouse_capture_seen {
             self.mouse_capture_seen = self.runtime.mouse_capture();
             assets.note_mouse_capture_news();
@@ -1399,8 +1404,12 @@ impl PageUi {
 
     /// Whether anything of this page is under `at`, in epx. The
     /// page's root counts.
+    ///
+    /// The boxes of a pane window of its Docks count too
+    /// (`gogo_ui::Runtime::pane_window_at`): they lie beside the page, where
+    /// the window that shows them sends its points.
     pub fn covers(&self, at: PointEpx) -> bool {
-        self.is_shown() && self.screen.is_none_or(|screen| screen.contains(at)) && self.kept.rects()[0].contains(self.to_page(at))
+        self.is_shown() && self.screen.is_none_or(|screen| screen.contains(at)) && (self.kept.rects()[0].contains(self.to_page(at)) || self.runtime.pane_window_at(self.to_page(at)).is_some())
     }
 
     /// Gives the child page of box `node` a size of its own: it is laid

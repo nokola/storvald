@@ -471,7 +471,7 @@ pub use sound::{Music, Sound, SoundAsk};
 #[cfg(feature = "ui")]
 pub use title_bar::TitleBarPart;
 #[cfg(feature = "ui")]
-pub use windows::{StaysOver, WindowId, WindowName, WindowOptions, WindowsAsk};
+pub use windows::{PaneWindowView, StaysOver, WindowId, WindowName, WindowOptions, WindowsAsk};
 #[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]

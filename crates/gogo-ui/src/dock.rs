@@ -1505,7 +1505,11 @@ impl Runtime {
 
     /// Whether a pane window came or went since the last call: the host
     /// reads `pane_windows` again.
+    #[inline]
     pub fn take_pane_windows_news(&mut self) -> bool {
+        if self.docks.is_empty() {
+            return false;
+        }
         let mut has_news: bool = false;
         for dock in &mut self.docks {
             has_news |= std::mem::take(&mut dock.has_window_news);
