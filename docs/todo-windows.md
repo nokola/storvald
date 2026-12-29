@@ -622,8 +622,18 @@ sub-line.
         - macOS and Linux: the new window opens where the system puts it
           and does not follow the pointer (`WindowOptions::held_at` is
           Windows only).
-      - WN19.6.6 <span style='color:red'>TODO</span>: FanRust's start and
+      - WN19.6.6 <span style='color:lightgreen'>DONE</span>: FanRust's start and
         frames on the OnePlus, before and after.
+        - DONE 2026-12-29: FanRust pins `b2a6afe` with no change of its
+          own; its tests pass (3694 passed, 0 failed, 54 ignored). On the
+          OnePlus, the last build the phone had seen (Storvald `0069fa2`)
+          against this one, in turns: app up 730 ms and 730 ms (middle of
+          8 and 7 starts), first GPU frame 1010 and 1025 ms, a stroke's
+          frame 3.88 and 3.905 ms (middle of four takes each), a slide's
+          frame 4.19 and 4.10 ms, the picker's pan 4.55 and 4.67 ms,
+          allocations a frame the same. No number moved past what runs
+          of one build differ by. The library is 126 KB larger. The whole
+          record: FanRust `docs/DECISIONS.md`/D376.
     - WN19.7 <span style='color:lightgreen'>DONE</span> 2026-12-29: a right
       click on a project's tab opens a menu: "Move into new window", and
       in a window of tabs also "Move back to main window" (the tab goes
