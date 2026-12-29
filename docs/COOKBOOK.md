@@ -5270,7 +5270,7 @@ style WindowControl width=46, height=fill, background=#00000000, corner_radius=0
 
 View mainPage background=#17181C {
     Column width=fill, height=fill {
-        TitleBar titleBar width=fill, height=36, under_system_title_bar=stays {
+        TitleBar titleBar width=fill, height=36, show_under_system_title_bar_macos_linux=true {
             Label text="My game", padding_left=12, valign=center
             gap fill
             WindowButton minimize .WindowControl, action=minimize, text="–"
@@ -5295,9 +5295,15 @@ bar. Storvald's, named below, is built and tested.)
   Layouts) over the button that maximizes.
 - **On macOS and Linux** the window keeps the system's title bar, and the
   `WindowButton`s are gone, so there is one set of buttons.
-  `under_system_title_bar=` says what becomes of your row there: `stays` for a
-  row with tabs or tools, `gone` for one that holds a title and buttons alone,
-  as a dialog's.
+  `show_under_system_title_bar_macos_linux=` says whether your row shows
+  there: `true` for a row with tabs or tools, `false` for one that holds a
+  title and buttons alone, as a dialog's.
+
+  | | Windows | macOS and Linux, `true` | macOS and Linux, `false` |
+  |---|---|---|---|
+  | The system's title bar | none | drawn | drawn |
+  | Your `TitleBar` | the window's title bar | a row under the system's | takes no room |
+  | Your `WindowButton`s | shown | gone | gone |
 - **Another sign on the middle button** while the window is as large as its
   screen: a `when maximized` line in that button's block, as above.
 - **Code before a button's action**: write `on:activate=` on the button. Its
@@ -5346,7 +5352,7 @@ The window's page draws its title bar as the recipe above does:
 ```gogo
 View palettePage background=#17181C {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=hug, background=#2C2F38, under_system_title_bar=gone {
+        TitleBar bar width=fill, height=hug, background=#2C2F38, show_under_system_title_bar_macos_linux=false {
             Label barTitle text="Palette", width=fill, padding=8, padding_left=12, valign=center
             WindowButton closeWindow action=close, text="×"
         }

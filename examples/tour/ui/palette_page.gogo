@@ -7,7 +7,7 @@ View palettePage background=$back {
     Column width=fill, height=fill {
         // Gone where the system draws the title bar: that one shows the
         // window's title and closes it.
-        TitleBar bar width=fill, height=hug, background=$plate, under_system_title_bar=gone {
+        TitleBar bar width=fill, height=hug, background=$plate, show_under_system_title_bar_macos_linux=false {
             Label barTitle text="Palette", width=fill, font_color=$ink, padding=8, padding_left=12, valign=center
             WindowButton closeWindow .Plain, action=close, text="×"
         }

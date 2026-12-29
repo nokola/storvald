@@ -496,18 +496,6 @@ word_enum! {
 }
 
 word_enum! {
-    /// What a TitleBar does in a window whose title bar the system draws, as
-    /// macOS and Linux do (`under_system_title_bar=`).
-    UnderSystemTitleBar:
-        /// `stays`: it is a row under the system's title bar, with its
-        /// WindowButtons gone: for a bar that holds tabs or tools.
-        Stays = "stays",
-        /// `gone`: it takes no room: the system's bar shows the window's
-        /// title and its buttons already.
-        Gone = "gone"
-}
-
-word_enum! {
     /// Which way a stretched text is mirrored (`text_flip=`).
     TextFlip:
         /// `none`.
@@ -725,7 +713,6 @@ keys! {
     CLIP_TEXT: ClipText = ClipText;
     OVERFLOW: Overflow = Overflow;
     ACTION: WindowAction = Action;
-    UNDER_SYSTEM_TITLE_BAR: UnderSystemTitleBar = UnderSystemTitleBar;
     ALLOW: Allow = Allow;
     BARS: Bars = Bars;
     SCROLLBAR_SIDE: ScrollbarSide = ScrollbarSide;
@@ -785,9 +772,8 @@ mod tests {
     /// enum's own order must be that set's for each key it is written to.
     #[test]
     fn every_word_enum_has_its_keys_words_in_order() {
-        let cases: [(PropKey, &[&str]); 24] = [
+        let cases: [(PropKey, &[&str]); 23] = [
             (PropKey::Action, WindowAction::WORDS),
-            (PropKey::UnderSystemTitleBar, UnderSystemTitleBar::WORDS),
             (PropKey::Halign, Halign::WORDS),
             (PropKey::TextHalign, Halign::WORDS),
             (PropKey::Valign, Valign::WORDS),

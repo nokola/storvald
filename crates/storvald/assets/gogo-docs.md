@@ -891,7 +891,7 @@ The row of a page that is its window's title bar: a title, tabs or tools, and th
 ```gogo
 View page {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+        TitleBar bar width=fill, height=36, background=#20232B, show_under_system_title_bar_macos_linux=true {
             Label title text="Notes", width=fill, padding_left=12, valign=center
             WindowButton minimize action=minimize, text="–", width=46
             WindowButton maximize action=maximize, width=46 {
@@ -908,7 +908,7 @@ View page {
 - It lays what it holds out side by side, as a `Row` does, and takes a Row's words.
 - Its free room moves the window: a press where nothing in the bar takes one. A double click there makes the window as large as its screen. A `Label` takes no press, so a title moves the window too.
 - A page has one at most.
-- `under_system_title_bar=` says what the bar does where the system draws the window's title bar, as macOS and Linux do. Every TitleBar writes it. `stays`: the bar is a row under the system's, for tabs or tools. `gone`: it takes no room, for a bar that holds a title and buttons alone. Its `WindowButton`s are gone there with both words.
+- `show_under_system_title_bar_macos_linux=` says whether the bar shows on macOS and Linux, where the system draws the window's title bar. Every TitleBar writes it. `true`: the bar is a row under the system's, for tabs or tools. `false`: it takes no room, for a bar that holds a title and buttons alone. Its `WindowButton`s are gone there either way. On Windows the word does nothing.
 - gogo knows no window. The program that shows the page moves the window and takes the system's title bar away (TurboDot, on Windows).
 
 <!-- line Toggle -->
@@ -1019,7 +1019,7 @@ A button of a `TitleBar` that minimizes, maximizes or closes the window, with no
 ```gogo
 View page {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+        TitleBar bar width=fill, height=36, background=#20232B, show_under_system_title_bar_macos_linux=true {
             Label title text="Notes", width=fill, padding_left=12, valign=center
             WindowButton minimize action=minimize, text="–", width=46
             WindowButton maximize action=maximize, width=46 {
@@ -1483,7 +1483,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Parts of a text**, in a `text_theme`: `bullet=`, `header_background=`, `indent=`, and of `h1`, `code_block`, `link`, `quote`, `quote_bar`, `rule`, `list`, `picture`, `table`, `task`
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
-- **A window's title bar**: `action=`, `under_system_title_bar=`
+- **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -2393,7 +2393,7 @@ The arrow keys go the way the rows lie. In the block stands the `repeat` alone: 
 The state of a `WindowButton` while its window is as large as its screen. Written in the button's block: the place for the other sign of the button that maximizes.
 
 ```gogo
-TitleBar bar width=fill, height=36, under_system_title_bar=stays {
+TitleBar bar width=fill, height=36, show_under_system_title_bar_macos_linux=true {
     Label title text="Notes", width=fill
     WindowButton maximize action=maximize, width=46 {
         Label sign text="□", halign=center, valign=center
@@ -3049,7 +3049,7 @@ A box with words is called by them, and a control after a Label by that Label: t
 What a press of a `WindowButton` does to the window: `minimize`, `maximize` or `close`. Every WindowButton writes it, on its own line.
 
 ```gogo
-TitleBar bar width=fill, height=36, under_system_title_bar=gone {
+TitleBar bar width=fill, height=36, show_under_system_title_bar_macos_linux=false {
     Label title text="Settings", width=fill
     WindowButton close action=close, text="×"
 }
@@ -5032,6 +5032,26 @@ Input name text="Select me", width=200, selection_color=#5B8CFF66
 
 Give it an alpha: the words lie over it.
 
+<!-- property show_under_system_title_bar_macos_linux, step show_under_system_title_bar_macos_linux -->
+Whether a `TitleBar` shows on macOS and Linux, where the system draws the window's title bar. Every TitleBar writes it, on its own line.
+
+```gogo
+TitleBar bar width=fill, height=36, show_under_system_title_bar_macos_linux=false {
+    Label title text="Settings", width=fill
+    WindowButton close action=close, text="×"
+}
+```
+
+| | Windows | macOS and Linux, `true` | macOS and Linux, `false` |
+|---|---|---|---|
+| The system's title bar | none | drawn | drawn |
+| Your `TitleBar` | the window's title bar | a row under the system's | takes no room |
+| Your `WindowButton`s | shown | gone | gone |
+
+- `true`: for a bar that holds tabs or tools.
+- `false`: for a bar that holds a title and buttons alone: the system's bar shows both already.
+- On Windows the word does nothing.
+
 <!-- property side, step side -->
 The side of its box where a `Popup` opens: `top`, `bottom`, `left` or `right`. Each Popup needs it.
 
@@ -5329,19 +5349,14 @@ List shelf width=240, height=120 {
 The item says which one: the code gives each its `type`.
 
 <!-- property under_system_title_bar, step under_system_title_bar -->
-What a `TitleBar` does in a window whose title bar the system draws, as macOS and Linux do. Every TitleBar writes it, on its own line.
+`under_system_title_bar=` is no word of gogo. Whether a `TitleBar` shows on macOS and Linux is `show_under_system_title_bar_macos_linux=`: `true` where a file said `stays`, `false` where it said `gone`.
 
 ```gogo
-TitleBar bar width=fill, height=36, under_system_title_bar=gone {
+TitleBar bar width=fill, height=36, show_under_system_title_bar_macos_linux=false {
     Label title text="Settings", width=fill
     WindowButton close action=close, text="×"
 }
 ```
-
-- `stays`: the bar is a row under the system's title bar. For a bar that holds tabs or tools.
-- `gone`: the bar takes no room. For a bar that holds a title and buttons alone: the system's bar shows both already.
-
-Its `WindowButton`s are gone there with both words.
 
 <!-- property underline, step underline -->
 With `underline=true` a line is under the words, `false` takes it away from a link. For a `Run` and for the parts of a `text_theme`.
@@ -10489,7 +10504,7 @@ style WindowControl width=46, height=fill, background=#00000000, corner_radius=0
 
 View mainPage background=#17181C {
     Column width=fill, height=fill {
-        TitleBar titleBar width=fill, height=36, under_system_title_bar=stays {
+        TitleBar titleBar width=fill, height=36, show_under_system_title_bar_macos_linux=true {
             Label text="My game", padding_left=12, valign=center
             gap fill
             WindowButton minimize .WindowControl, action=minimize, text="–"
@@ -10514,9 +10529,15 @@ bar. Storvald's, named below, is built and tested.)
   Layouts) over the button that maximizes.
 - **On macOS and Linux** the window keeps the system's title bar, and the
   `WindowButton`s are gone, so there is one set of buttons.
-  `under_system_title_bar=` says what becomes of your row there: `stays` for a
-  row with tabs or tools, `gone` for one that holds a title and buttons alone,
-  as a dialog's.
+  `show_under_system_title_bar_macos_linux=` says whether your row shows
+  there: `true` for a row with tabs or tools, `false` for one that holds a
+  title and buttons alone, as a dialog's.
+
+  | | Windows | macOS and Linux, `true` | macOS and Linux, `false` |
+  |---|---|---|---|
+  | The system's title bar | none | drawn | drawn |
+  | Your `TitleBar` | the window's title bar | a row under the system's | takes no room |
+  | Your `WindowButton`s | shown | gone | gone |
 - **Another sign on the middle button** while the window is as large as its
   screen: a `when maximized` line in that button's block, as above.
 - **Code before a button's action**: write `on:activate=` on the button. Its
@@ -10564,7 +10585,7 @@ The window's page draws its title bar as the recipe above does:
 ```gogo
 View palettePage background=#17181C {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=hug, background=#2C2F38, under_system_title_bar=gone {
+        TitleBar bar width=fill, height=hug, background=#2C2F38, show_under_system_title_bar_macos_linux=false {
             Label barTitle text="Palette", width=fill, padding=8, padding_left=12, valign=center
             WindowButton closeWindow action=close, text="×"
         }

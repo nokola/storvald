@@ -5498,7 +5498,7 @@ pub(crate) mod tests {
         assert_eq!((program.depth(), heights(&program)), (2, [Epx(40.0), Epx::ZERO, Epx::ZERO, Epx::ZERO]));
     }
 
-    /// A title bar that says `under_system_title_bar=gone` takes no room
+    /// A title bar that says `show_under_system_title_bar_macos_linux=false` takes no room
     /// where the system draws the window's title bar.
     ///
     /// Red when a window shows its title twice: in the system's bar and in

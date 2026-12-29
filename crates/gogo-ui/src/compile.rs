@@ -3766,7 +3766,7 @@ impl<'a> Compiler<'a> {
         if let Some(p) = n.props.iter().find(|p| p.key == "overflow") {
             self.error_in(p.origin, "G7029", p.line, "`overflow=` in a style — it says which boxes the build makes for a Toolbar, so it stands on the Toolbar's own line: `Toolbar tools overflow=more`");
         }
-        if let Some(p) = n.props.iter().find(|p| matches!(p.key.as_str(), "action" | "under_system_title_bar")) {
+        if let Some(p) = n.props.iter().find(|p| matches!(p.key.as_str(), "action" | "show_under_system_title_bar_macos_linux")) {
             self.error_in(p.origin, "G7034", p.line, format!("`{}=` in a style — it says what one box does to the window, so it stands on that box's own line", p.key));
         }
         let def = self.style_def(&name, n);
@@ -7959,7 +7959,7 @@ impl Compiler<'_> {
             return None;
         }
         match p.key.as_str() {
-            "action" | "under_system_title_bar" if self.in_when > 0 => {
+            "action" | "show_under_system_title_bar_macos_linux" if self.in_when > 0 => {
                 self.error_in(p.origin, "G7034", p.line, format!("`{}=` in a `when` — what a box does to the window does not change with a state or a screen; write it once, on the box's own line", p.key));
                 return None;
             }

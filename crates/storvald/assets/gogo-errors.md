@@ -3682,8 +3682,8 @@ A `TitleBar` is the row of a page that is its window's title bar, and a
 `WindowButton` a button in it that minimizes, maximizes or closes the
 window. The program that shows the page finds both where the file writes
 them. So a page has one TitleBar, written outside every `repeat`; it
-says what it does where the system draws the window's title bar
-(`under_system_title_bar=stays` or `gone`); each WindowButton stands in
+says whether it shows on macOS and Linux, where the system draws the window's title bar
+(`show_under_system_title_bar_macos_linux=true` or `false`); each WindowButton stands in
 the TitleBar and says what it does (`action=minimize`, `maximize` or
 `close`). Both words stand on the box's own line: not in a style, not in
 a `when`.
@@ -3707,7 +3707,7 @@ button does.
 ```gogo
 View page {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=36, under_system_title_bar=gone {
+        TitleBar bar width=fill, height=36, show_under_system_title_bar_macos_linux=false {
             Label title text="Settings", width=fill
             WindowButton close action=close, text="×"
         }

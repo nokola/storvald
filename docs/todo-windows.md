@@ -260,6 +260,19 @@ sub-line.
        `under_system_title_bar=stays|gone` (G7034 without it). Required, as
        a Toolbar's `overflow=` is, so that an author on Windows meets the
        question. Its WindowButtons are gone there with both words.
+       - DECIDED 2026-12-29 (the user): the word is
+         `show_under_system_title_bar_macos_linux=true|false` ("I don't
+         understand the name and behavior"; of Claude's
+         `shows_under_system_title_bar`: "-> show_under_system_title_bar_macos_linux=true|false
+         also make sure to have a card entry and cookbook highlighting
+         the differences"). `true` is what `stays` was, `false` what
+         `gone` was. Built the same day by the session of the page
+         transitions: `PropKey::ShowUnderSystemTitleBarMacosLinux`, a
+         bool; `Page::is_title_bar_shown_under_system`; the word enum
+         `UnderSystemTitleBar` is deleted; a card of its own and a
+         table of the three cases in the cookbook and on the card.
+         `docs/cards/prop/under_system_title_bar.md` says where the
+         word is now: PENDING - the user deletes that file.
     2. Storvald's style `WindowButton` is named `WindowControl`.
     3. A WindowButton takes `on:activate=`: that handler runs first, and
        `event.prevent_default()` keeps the window as it is (what a `Run`'s

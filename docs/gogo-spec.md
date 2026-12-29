@@ -2373,9 +2373,9 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   words but `toggle=`, `selected=` and the `autorepeat_` ones, stands in
   a TitleBar (G7034), and its name is no handler. It has one state of its
   own, `maximized`, which a `when` in its block names and the host raises
-  (`Runtime::set_window_maximized`). `under_system_title_bar=stays|gone`,
-  required on the TitleBar's own line (G7034), says what the bar does in
-  a window whose title bar the system draws. gogo knows no window: the
+  (`Runtime::set_window_maximized`). `show_under_system_title_bar_macos_linux=true|false`,
+  required on the TitleBar's own line (G7034), says whether the bar shows
+  in a window whose title bar the system draws, as a row under it. gogo knows no window: the
   host moves the window by the bar's free room, does a WindowButton's
   action when it says `activate`, and takes the buttons away, and the
   bar when it says `gone`, where the system draws them.

@@ -8,7 +8,7 @@ theme {
 
 View dialogTestPage {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=40, under_system_title_bar=gone {
+        TitleBar bar width=fill, height=40, show_under_system_title_bar_macos_linux=false {
             Label title text="Dialog", width=fill
             WindowButton close action=close, width=40, height=40
         }

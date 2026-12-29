@@ -8,14 +8,14 @@
 //!
 //! Windows only. On every other system the window keeps the title bar the
 //! system draws: the page's `WindowButton`s are gone, and its `TitleBar` too
-//! when it says so (`under_system_title_bar=gone`).
+//! when it says so (`show_under_system_title_bar_macos_linux=false`).
 
 #[cfg(all(feature = "window", target_os = "windows"))]
 mod on_windows;
 #[cfg(all(feature = "window", target_os = "windows"))]
 pub(crate) use on_windows::{forget, frame_size, is_on, note_place, take_title_bar_off};
 
-use gogo_ui::prop::{UnderSystemTitleBar, WindowAction};
+use gogo_ui::prop::WindowAction;
 use gogo_ui::{Epx, NodeId, PointEpx, RectEpx};
 
 use crate::door::door;
@@ -42,7 +42,7 @@ fn title_bar_of(page: &PageUi) -> Option<ShownTitleBar> {
 
 /// Takes away from `page` what the system's own title bar has already: its
 /// `WindowButton`s, and its `TitleBar` when that says so
-/// (`under_system_title_bar=gone`).
+/// (`show_under_system_title_bar_macos_linux=false`).
 ///
 /// Needed in a window whose title bar the system draws: with the page's
 /// buttons left, the window had two rows of them.
@@ -51,7 +51,7 @@ fn title_bar_of(page: &PageUi) -> Option<ShownTitleBar> {
 pub(crate) fn leave_title_bar_to_system(page_ui: &mut PageUi) {
     let PageUi { page, runtime, .. } = page_ui;
     let Some(bar) = page.title_bar else { return };
-    if page.title_bar_under_system() == Some(UnderSystemTitleBar::Gone) {
+    if page.is_title_bar_shown_under_system() == Some(false) {
         runtime.set_visible(page, bar, false);
         return;
     }

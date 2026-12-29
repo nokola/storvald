@@ -3,7 +3,7 @@
 //! window.
 //!
 //! ```text
-//! TitleBar bar width=fill, height=hug, under_system_title_bar=gone {
+//! TitleBar bar width=fill, height=hug, show_under_system_title_bar_macos_linux=false {
 //!     Label text="Settings", width=fill
 //!     WindowButton close action=close, text="x"
 //! }
@@ -16,7 +16,8 @@
 //! window's title bar.
 
 use crate::page::{Kind, NodeId, Page, PropKey};
-use crate::prop::{PropValue, UnderSystemTitleBar, WindowAction};
+use crate::page::Value;
+use crate::prop::{PropValue, WindowAction};
 
 impl Page {
     /// What a press of the WindowButton `window_button` does to the window
@@ -33,12 +34,16 @@ impl Page {
         WindowAction::from_value(self.prop(window_button, PropKey::Action)?, self, PropKey::Action)
     }
 
-    /// What the page's `TitleBar` does in a window whose title bar the system
-    /// draws (`under_system_title_bar=`), as its line writes it.
+    /// Whether the page's `TitleBar` shows in a window whose title bar the
+    /// system draws, as a row under that bar
+    /// (`show_under_system_title_bar_macos_linux=`), as its line writes it.
     ///
     /// Returns `None` for a page with no title bar.
-    pub fn title_bar_under_system(&self) -> Option<UnderSystemTitleBar> {
-        UnderSystemTitleBar::from_value(self.prop(self.title_bar?, PropKey::UnderSystemTitleBar)?, self, PropKey::UnderSystemTitleBar)
+    pub fn is_title_bar_shown_under_system(&self) -> Option<bool> {
+        match self.prop(self.title_bar?, PropKey::ShowUnderSystemTitleBarMacosLinux)? {
+            Value::VBool(is_shown) => Some(is_shown),
+            _ => None,
+        }
     }
 
     /// The WindowButtons of the page's `TitleBar`, in the file's order. None

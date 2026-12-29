@@ -2599,7 +2599,7 @@ title bar would take a second row over them.
 ```gogo
 View page {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+        TitleBar bar width=fill, height=36, background=#20232B, show_under_system_title_bar_macos_linux=true {
             Label title text="Notes", width=fill, padding_left=12, valign=center
             WindowButton minimize action=minimize, text="–", width=46
             WindowButton maximize action=maximize, width=46 {
@@ -2634,16 +2634,17 @@ View page {
 - **`when maximized`** in a WindowButton's block holds while the window
   is as large as its screen: the place for the other sign of the button
   that maximizes.
-- **Every TitleBar says what it does where the system draws the window's
-  title bar** (macOS, Linux), on its own line (G7034 without it). Its
-  WindowButtons are gone there with both words: the system's bar has
-  them.
-  - `under_system_title_bar=stays`: the bar is a row under the
-    system's. For a bar that holds tabs or tools.
-  - `under_system_title_bar=gone`: the bar takes no room. For a bar that
-    holds a title and buttons alone, as a dialog's.
+- **Every TitleBar says whether it shows on macOS and Linux**, where the
+  system draws the window's title bar, on its own line (G7034 without
+  it). Its WindowButtons are gone there either way: the system's bar has
+  them. On Windows the word does nothing: the bar is the window's title
+  bar.
+  - `show_under_system_title_bar_macos_linux=true`: the bar is a row
+    under the system's. For a bar that holds tabs or tools.
+  - `show_under_system_title_bar_macos_linux=false`: the bar takes no
+    room. For a bar that holds a title and buttons alone, as a dialog's.
 - **Neither word changes with a state**: `action=` and
-  `under_system_title_bar=` stand on the box's own line, not in a style
+  `show_under_system_title_bar_macos_linux=` stand on the box's own line, not in a style
   and not in a `when` (G7034).
 - **gogo knows no window.** The program that shows the page does the
   rest: TurboDot makes the window with no title bar of the system's

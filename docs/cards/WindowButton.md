@@ -3,7 +3,7 @@ A button of a `TitleBar` that minimizes, maximizes or closes the window, with no
 ```gogo
 View page {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+        TitleBar bar width=fill, height=36, background=#20232B, show_under_system_title_bar_macos_linux=true {
             Label title text="Notes", width=fill, padding_left=12, valign=center
             WindowButton minimize action=minimize, text="–", width=46
             WindowButton maximize action=maximize, width=46 {

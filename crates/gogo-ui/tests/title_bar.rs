@@ -10,7 +10,7 @@ use gogo_ui::draw::Draw;
 use gogo_ui::input::{Buttons, Event, EventKind, EventList, Input, Phase, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, NodeId, Page};
-use gogo_ui::prop::{UnderSystemTitleBar, WindowAction};
+use gogo_ui::prop::WindowAction;
 use gogo_ui::runtime::Runtime;
 use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx};
 
@@ -21,7 +21,7 @@ const DT: f32 = 1.0 / 60.0;
 /// large as its screen. The button that closes names a handler.
 const WINDOW: &str = "View v {
     Column page width=fill, height=fill {
-        TitleBar bar width=fill, height=32, under_system_title_bar=stays {
+        TitleBar bar width=fill, height=32, show_under_system_title_bar_macos_linux=true {
             Label title text=\"Notes\", width=fill
             WindowButton minimize action=minimize, width=40, height=32, text=\"-\"
             WindowButton maximize action=maximize, width=40, height=32 {
@@ -120,7 +120,7 @@ fn the_page_says_where_its_title_bar_is_and_what_its_buttons_do() {
     assert_eq!(fx.page.nodes[fx.id("bar")].kind, Kind::TitleBar);
     let action = |name: &str| fx.page.window_action(fx.id(name));
     assert_eq!((action("minimize"), action("maximize"), action("close")), (Some(WindowAction::Minimize), Some(WindowAction::Maximize), Some(WindowAction::Close)));
-    assert_eq!(fx.page.title_bar_under_system(), Some(UnderSystemTitleBar::Stays));
+    assert_eq!(fx.page.is_title_bar_shown_under_system(), Some(true));
     assert_eq!(fx.page.window_buttons().collect::<Vec<NodeId>>(), [fx.id("minimize"), fx.id("maximize"), fx.id("close")]);
     assert_eq!(fx.page.window_action(fx.id("title")), None, "a Label does nothing to the window");
     assert_eq!(Fx::new("View v { Label only text=\"No bar\" }").page.title_bar, None);
@@ -189,14 +189,14 @@ fn a_window_buttons_text_takes_the_themes_looks() {
 #[test]
 fn a_title_bar_that_cannot_work_does_not_build() {
     let bar = |words: &str, inside: &str| format!("View v {{ Column c {{ TitleBar bar {words} {{ {inside} }} }} }}");
-    assert_eq!(errors(&bar("under_system_title_bar=gone", "WindowButton x action=close, text=\"x\"")), Vec::<String>::new(), "the plain one builds");
-    assert_eq!(errors(&bar("width=fill", "Label t text=\"t\"")), ["G7034"], "no `under_system_title_bar=`");
-    assert_eq!(errors(&bar("under_system_title_bar=gone", "WindowButton x text=\"x\"")), ["G7034"], "no `action=`");
+    assert_eq!(errors(&bar("show_under_system_title_bar_macos_linux=false", "WindowButton x action=close, text=\"x\"")), Vec::<String>::new(), "the plain one builds");
+    assert_eq!(errors(&bar("width=fill", "Label t text=\"t\"")), ["G7034"], "no `show_under_system_title_bar_macos_linux=`");
+    assert_eq!(errors(&bar("show_under_system_title_bar_macos_linux=false", "WindowButton x text=\"x\"")), ["G7034"], "no `action=`");
     assert_eq!(errors("View v { Column c { WindowButton x action=close, text=\"x\" } }"), ["G7034"], "a WindowButton out of a TitleBar");
-    assert_eq!(errors("View v { Column c { TitleBar a under_system_title_bar=gone { Label t text=\"t\" }\n TitleBar b under_system_title_bar=gone { Label u text=\"u\" } } }"), ["G7034"], "two title bars");
-    assert_eq!(errors("style Close action=close\nView v { Column c { TitleBar a under_system_title_bar=gone { WindowButton x .Close, action=close, text=\"x\" } } }"), ["G7034"], "`action=` in a style");
-    assert_eq!(errors(&bar("under_system_title_bar=gone", "WindowButton x action=close, text=\"x\" {\n when hovered action=minimize\n }")), ["G7034"], "`action=` in a `when`");
+    assert_eq!(errors("View v { Column c { TitleBar a show_under_system_title_bar_macos_linux=false { Label t text=\"t\" }\n TitleBar b show_under_system_title_bar_macos_linux=false { Label u text=\"u\" } } }"), ["G7034"], "two title bars");
+    assert_eq!(errors("style Close action=close\nView v { Column c { TitleBar a show_under_system_title_bar_macos_linux=false { WindowButton x .Close, action=close, text=\"x\" } } }"), ["G7034"], "`action=` in a style");
+    assert_eq!(errors(&bar("show_under_system_title_bar_macos_linux=false", "WindowButton x action=close, text=\"x\" {\n when hovered action=minimize\n }")), ["G7034"], "`action=` in a `when`");
     assert!(!errors("View v { Column c { Button b action=close, text=\"b\" } }").is_empty(), "`action=` is a WindowButton's word, not a Button's");
-    assert!(!errors(&bar("under_system_title_bar=gone", "WindowButton x action=close, toggle=true, text=\"x\"")).is_empty(), "a WindowButton is no switch");
-    assert!(!errors(&bar("under_system_title_bar=gone", "Button b text=\"b\" {\n when maximized background=#ffffff\n }")).is_empty(), "`maximized` is a WindowButton's state");
+    assert!(!errors(&bar("show_under_system_title_bar_macos_linux=false", "WindowButton x action=close, toggle=true, text=\"x\"")).is_empty(), "a WindowButton is no switch");
+    assert!(!errors(&bar("show_under_system_title_bar_macos_linux=false", "Button b text=\"b\" {\n when maximized background=#ffffff\n }")).is_empty(), "`maximized` is a WindowButton's state");
 }

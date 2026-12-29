@@ -1,13 +1,8 @@
-What a `TitleBar` does in a window whose title bar the system draws, as macOS and Linux do. Every TitleBar writes it, on its own line.
+`under_system_title_bar=` is no word of gogo. Whether a `TitleBar` shows on macOS and Linux is `show_under_system_title_bar_macos_linux=`: `true` where a file said `stays`, `false` where it said `gone`.
 
 ```gogo
-TitleBar bar width=fill, height=36, under_system_title_bar=gone {
+TitleBar bar width=fill, height=36, show_under_system_title_bar_macos_linux=false {
     Label title text="Settings", width=fill
     WindowButton close action=close, text="×"
 }
 ```
-
-- `stays`: the bar is a row under the system's title bar. For a bar that holds tabs or tools.
-- `gone`: the bar takes no room. For a bar that holds a title and buttons alone: the system's bar shows both already.
-
-Its `WindowButton`s are gone there with both words.

@@ -1578,11 +1578,11 @@ pub enum PropKey {
     /// does to the window its page is in (`crate::prop::WindowAction`). Every
     /// WindowButton writes it, on its own line.
     Action,
-    /// `under_system_title_bar=stays|gone` on a TitleBar: what it does in a
-    /// window whose title bar the system draws
-    /// (`crate::prop::UnderSystemTitleBar`). Every TitleBar writes it, on
-    /// its own line.
-    UnderSystemTitleBar,
+    /// `show_under_system_title_bar_macos_linux=true|false` on a TitleBar:
+    /// whether it shows in a window whose title bar the system draws, as
+    /// macOS and Linux do, as a row under that bar. Every TitleBar writes
+    /// it, on its own line.
+    ShowUnderSystemTitleBarMacosLinux,
     Other(StrId),
 }
 
@@ -1743,7 +1743,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("scrollbar_side", PropKey::ScrollbarSide),
     ("zoom", PropKey::Zoom),
     ("action", PropKey::Action),
-    ("under_system_title_bar", PropKey::UnderSystemTitleBar),
+    ("show_under_system_title_bar_macos_linux", PropKey::ShowUnderSystemTitleBarMacosLinux),
 ];
 
 impl PropKey {
@@ -1777,7 +1777,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1816,7 +1816,6 @@ impl PropKey {
             PropKey::MouseButtons => Some(&["primary", "any"]),
             PropKey::ScrollbarSide => Some(&["top", "bottom", "left", "right"]),
             PropKey::Action => Some(&["minimize", "maximize", "close"]),
-            PropKey::UnderSystemTitleBar => Some(&["stays", "gone"]),
             _ => None,
         }
     }
@@ -2062,7 +2061,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
         Kind::Panel | Kind::Layers | Kind::Custom | Kind::Dock | Kind::Pane => SHARED,
         Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
-        Kind::TitleBar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::UnderSystemTitleBar]],
+        Kind::TitleBar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::ShowUnderSystemTitleBarMacosLinux]],
         Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Overflow]],
         Kind::Flow => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Orientation]],
         Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars, PropKey::ScrollbarSide]],
@@ -3797,7 +3796,7 @@ pub const UNREAD_BY_DESIGN: &[(PropKey, &str)] = &[
     (PropKey::PageFile, "read at build: `emit` types the box's name by the file (`ChildPageBox`) and wires that page's signals; the engine sets the child page"),
     (PropKey::OpenPagesInside, "engine-read: only the engine opens pages; TurboDot reads it at each `Nav::go` (`program/open_inside.rs`)"),
     (PropKey::Action, "host-read: gogo knows no window; the program that shows the page does it when the WindowButton says `activate` (`Page::window_action`)"),
-    (PropKey::UnderSystemTitleBar, "host-read: only the program that shows the page knows who draws its window's title bar (`Page::title_bar_under_system`)"),
+    (PropKey::ShowUnderSystemTitleBarMacosLinux, "host-read: only the program that shows the page knows who draws its window's title bar (`Page::is_title_bar_shown_under_system`)"),
 ];
 
 /// The build-time shape: the same pools as `&'static` slices.

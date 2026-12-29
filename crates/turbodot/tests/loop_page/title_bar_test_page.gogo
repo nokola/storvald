@@ -9,7 +9,7 @@ theme {
 
 View titleBarTestPage {
     Column width=fill, height=fill {
-        TitleBar bar width=fill, height=40, under_system_title_bar=stays {
+        TitleBar bar width=fill, height=40, show_under_system_title_bar_macos_linux=true {
             Label title text="Title", width=fill
             WindowButton minimize action=minimize, width=40, height=40
             WindowButton maximize action=maximize, width=40, height=40 {

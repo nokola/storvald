@@ -2,7 +2,7 @@
 //! the page's note of where its title bar is (`Page::title_bar`).
 //!
 //! ```text
-//! TitleBar bar width=fill, height=hug, under_system_title_bar=gone {
+//! TitleBar bar width=fill, height=hug, show_under_system_title_bar_macos_linux=false {
 //!     Label text="Settings", width=fill
 //!     WindowButton close action=close, text="x"
 //! }
@@ -38,8 +38,8 @@ impl Compiler<'_> {
                         self.error_at(i, "G7034", line, "a `TitleBar` in a row of a `repeat` — a window has one title bar, and a `repeat` makes its rows again for each item; write the `TitleBar` outside the `repeat`");
                         continue;
                     }
-                    if self.page.prop(id, PropKey::UnderSystemTitleBar).is_none() {
-                        self.error_at(i, "G7034", line, "a `TitleBar` says what it does where the system draws the window's title bar (macOS, Linux), on its own line: `under_system_title_bar=stays` (it is a row under the system's: for tabs or tools) or `under_system_title_bar=gone` (the system's bar shows the title and the buttons already)");
+                    if self.page.prop(id, PropKey::ShowUnderSystemTitleBarMacosLinux).is_none() {
+                        self.error_at(i, "G7034", line, "a `TitleBar` says whether it shows on macOS and Linux, where the system draws the window's title bar, on its own line: `show_under_system_title_bar_macos_linux=true` (it is a row under the system's: for tabs or tools) or `show_under_system_title_bar_macos_linux=false` (the system's bar shows the title and the buttons already)");
                     }
                     title_bar = Some(id);
                 }
