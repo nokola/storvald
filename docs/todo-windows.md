@@ -503,6 +503,10 @@ sub-line.
         laid out, drawn and pressed in more than one window (a size and a
         scale a window, the child pages in a pane drawn there, menus
         there).
+      - DECIDED 2026-12-29 (the user): "Do 2. I'll be out for a bit. At
+        the end test fanrust startup perf and other perf on oneplus." gogo
+        and TurboDot do it: one `Dock` of one page shows a group of its
+        panes in another window.
     - WN19.7 <span style='color:lightgreen'>DONE</span> 2026-12-29: a right
       click on a project's tab opens a menu: "Move into new window", and
       in a window of tabs also "Move back to main window" (the tab goes
