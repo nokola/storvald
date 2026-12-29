@@ -128,6 +128,17 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     with one of the Toolbar. Owed, PROPOSED, the user has not ruled: gogo
     still builds a `Toolbar overflow=more` with no `background=`, whose list
     is see-through; a build warning that says so would make it "always".
+  - DECIDED 2026-12-28 (the user): asked "Should we have teh default gogo
+    Toolbar have a background?" and "from the idea 'toolbar is behavior
+    only' - does B make sense?" (B: a default plate under the list alone).
+    Neither default was taken: the Toolbar draws nothing no word asked for.
+    To a build error that requires the word: "yes".
+  - SHIPPED (2026-12-28): `Toolbar overflow=more` with no `background=` on
+    its own line is G7029 (`crates/gogo-ui/src/compile/toolbar.rs`,
+    `toolbar_lines`); a style's `background=` does not count, the list does
+    not take it. Check: `a_toolbar_says_what_it_does_with_tools_that_do_not_fit`
+    (`crates/gogo-ui/tests/toolbar.rs`). FanRust has no Toolbar. Not built: a
+    `template` line for a list whose plate is not the row's.
 
 ## P3 — a check is owed
 

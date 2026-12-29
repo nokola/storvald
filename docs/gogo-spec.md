@@ -2360,8 +2360,10 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   (`crate::toolbar`), or onto new lines as a `Flow` lays them out. With
   `more`, its body's `template More` line (required, G7029) is that
   button's look: a Button's words, styles and `when` lines, with no
-  `$params` and no `toggle=`. A tool takes a press up and down the whole
-  Toolbar.
+  `$params` and no `toggle=`. With `more` its own line writes
+  `background=` too (required, G7029): the list lies on it, over the
+  page, and a style's does not reach the list. A tool takes a press up
+  and down the whole Toolbar.
 - **`AdBanner`** — the box an ad banner sits on. The banner is a view
   the platform draws over the window, so gogo draws none of it: the host
   says how big a banner is for a width (`TextMeasure::ad_banner_size`)

@@ -3487,6 +3487,12 @@ another `template`, a `$param` on it, `toggle=` on it (the button turns on
 and off with its list by itself), and `template More` in a Toolbar that
 wraps (it has no button).
 
+A Toolbar with `overflow=more` says what its list lies on too, on its own
+line: `background=`. The list opens over the page and takes the Toolbar's
+`background=`; with none, what is under the list shows between its tools.
+A Toolbar that sits on its parent's plate writes that plate's color. A
+`background=` in a style does not reach the list.
+
 Wrong:
 
 ```gogo error=G7029
@@ -3502,7 +3508,7 @@ Fix: say where the tools go.
 
 ```gogo
 View page {
-    Toolbar tools width=fill, overflow=more {
+    Toolbar tools width=fill, background=#2C2F38, overflow=more {
         template More text="…"
         Button cut text="Cut"
         Button copy text="Copy"

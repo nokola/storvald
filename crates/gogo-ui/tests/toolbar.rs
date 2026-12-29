@@ -178,19 +178,23 @@ fn a_toolbar_takes_a_rows_words() {
 /// `when`, and a Toolbar with a list takes a width it is given.
 ///
 /// Red when a Toolbar without the word builds, or the word is taken from a
-/// style or a `when`, or `overflow=more` builds with `width=hug` or with no
-/// `template More`.
+/// style or a `when`, or `overflow=more` builds with `width=hug`, with no
+/// `template More`, or with no `background=` on its line for its list.
 #[test]
 fn a_toolbar_says_what_it_does_with_tools_that_do_not_fit() {
     let errors = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| diag.code).collect() };
     assert_eq!(errors("View v { Toolbar t { Button b text=\"b\" } }"), ["G7029"], "no word");
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More\n Button b text=\"b\"\n } }"), Vec::<String>::new());
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill { Button b text=\"b\" } }"), ["G7029"], "no template More");
+    assert_eq!(errors("View v { Toolbar t background=#202020, overflow=more, width=fill {\n template More\n Button b text=\"b\"\n } }"), Vec::<String>::new());
+    assert_eq!(errors("View v { Toolbar t background=#202020, overflow=more, width=fill { Button b text=\"b\" } }"), ["G7029"], "no template More");
     assert_eq!(errors("View v { Toolbar t overflow=wrap { Button b text=\"b\" } }"), Vec::<String>::new());
     assert_eq!(errors("View v { Toolbar t overflow=sideways { Button b text=\"b\" } }"), ["G0057"], "a word of its own");
     assert_eq!(errors("style Bar overflow=wrap\nView v { Toolbar t .Bar, overflow=wrap { Button b text=\"b\" } }"), ["G7029"], "in a style");
-    assert_eq!(errors("View v { Toolbar t overflow=more {\n template More\n Button b text=\"b\"\n when hovered overflow=wrap\n } }"), ["G7029"], "in a when");
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=hug {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "hugging its tools");
+    assert_eq!(errors("View v { Toolbar t background=#202020, overflow=more {\n template More\n Button b text=\"b\"\n when hovered overflow=wrap\n } }"), ["G7029"], "in a when");
+    assert_eq!(errors("View v { Toolbar t background=#202020, overflow=more, width=hug {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "hugging its tools");
+    // Its list lies over the page, on the Toolbar's own `background=`.
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "nothing for its list to lie on");
+    assert_eq!(errors("style Bar background=#202020\nView v { Toolbar t .Bar, overflow=more, width=fill {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "a style's does not reach the list");
+    assert_eq!(errors("View v { Toolbar t overflow=wrap { Button b text=\"b\" } }"), Vec::<String>::new(), "a Toolbar that wraps has no list");
     assert_eq!(errors("View v { Row r overflow=more { Button b text=\"b\" } }"), ["G2002"], "a Toolbar's word only");
 }
 
@@ -219,11 +223,11 @@ fn a_toolbars_more_button_looks_as_its_template_more_says() {
     let fx = Fx::new(&TOOLS.replace("template More .Dim, font_size=10 {", "template More .Dim, font_size=10, text=\"More\" {"));
     assert_eq!(text(&fx.page), "More", "a text it writes");
     let errors = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| diag.code).collect() };
-    let with = |line: &str| format!("View v {{ Toolbar t overflow=more, width=fill {{\n template More\n {line}\n Button b text=\"b\"\n }} }}");
+    let with = |line: &str| format!("View v {{ Toolbar t background=#202020, overflow=more, width=fill {{\n template More\n {line}\n Button b text=\"b\"\n }} }}");
     assert_eq!(errors(&with("template Less")), ["G7029"], "another template");
     assert_eq!(errors(&with("template More")), ["G7029"], "a second one");
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More $size=1\n Button b text=\"b\"\n } }"), ["G7029"], "a param");
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More toggle=false\n Button b text=\"b\"\n } }"), ["G7029"], "toggle=");
+    assert_eq!(errors("View v { Toolbar t background=#202020, overflow=more, width=fill {\n template More $size=1\n Button b text=\"b\"\n } }"), ["G7029"], "a param");
+    assert_eq!(errors("View v { Toolbar t background=#202020, overflow=more, width=fill {\n template More toggle=false\n Button b text=\"b\"\n } }"), ["G7029"], "toggle=");
     assert_eq!(errors("View v { Toolbar t overflow=wrap {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "a Toolbar that wraps");
 }
 

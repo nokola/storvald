@@ -445,7 +445,7 @@ fn each_row_of_a_repeat_has_a_list_and_a_pick_of_its_own() {
 /// before the lift, or when a pick leaves that one open.
 #[test]
 fn one_in_the_list_of_a_toolbar_picks_and_closes_both() {
-    let src = "View v { Toolbar tools width=120, height=30, overflow=more {
+    let src = "View v { Toolbar tools width=120, height=30, background=#202020, overflow=more {
         template More text=\"…\"
         Button one text=\"First tool\", on:activate=One
         DropDown size value=small, on:change=SizePicked { Radio small text=\"Small\"; Radio large text=\"Large\" }
@@ -472,7 +472,7 @@ fn one_in_the_list_of_a_toolbar_picks_and_closes_both() {
 /// or a press on one of its rows reaches the tool under it.
 #[test]
 fn one_in_the_list_of_a_toolbar_opens_over_it() {
-    let src = "View v { Toolbar tools width=120, height=30, overflow=more {
+    let src = "View v { Toolbar tools width=120, height=30, background=#202020, overflow=more {
         template More text=\"…\"
         Button one text=\"First\", on:activate=One
         DropDown size value=small, on:change=SizePicked { Radio small text=\"Small\"; Radio large text=\"Large\" }

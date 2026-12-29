@@ -90,7 +90,7 @@ fn a_divider_in_a_toolbar_or_a_repeat_runs_by_its_stack() {
 /// waits in the list as one.
 #[test]
 fn a_divider_in_a_full_toolbar_is_a_line_not_a_tool() {
-    let fx = Fx::new("View v {\n Column page width=120, halign=left, valign=top {\n  Toolbar tools width=fill, height=40, spacing=4, padding=4, overflow=more {\n   template More\n   Button cut text=\"Cut\", width=60, height=24\n   Divider line height=20\n   Button copy text=\"Copy\", width=60, height=24\n  }\n }\n}\n");
+    let fx = Fx::new("View v {\n Column page width=120, halign=left, valign=top {\n  Toolbar tools width=fill, height=40, spacing=4, padding=4, background=#202020, overflow=more {\n   template More\n   Button cut text=\"Cut\", width=60, height=24\n   Divider line height=20\n   Button copy text=\"Copy\", width=60, height=24\n  }\n }\n}\n");
     let parent = |name: &str| fx.kept.look().placed_parent(&fx.page, fx.page.find(name).unwrap_or_else(|| panic!("a node named {name}")));
     let (row, list) = (fx.page.find("tools").expect("the row"), fx.page.find("tools#tools").expect("the list's column"));
     assert_eq!((parent("cut"), parent("copy")), (row, list), "the first tool stays, the second waits in the list");

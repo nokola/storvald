@@ -22,6 +22,8 @@ View page {
 - `overflow=` says where the tools that do not fit its width go, on
   every Toolbar: `more` keeps them in a list a "…" button at its end
   opens, `wrap` puts them on a new line. With `more`, the line `template
-  More` in its body says how that button looks, as a Button's words.
+  More` in its body says how that button looks, as a Button's words,
+  and the Toolbar writes `background=`: its list lies on it, over the
+  page.
 - A tool takes a press up and down the whole Toolbar.
 - It draws nothing of its own: its looks are its words.

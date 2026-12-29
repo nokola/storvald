@@ -2449,7 +2449,9 @@ View page {
     pick, and their events are theirs. The list closes after a tool in it
     is used, at a press beside it, at back, and with its button. While
     every tool fits there is no button. Such a Toolbar takes the width it
-    is given: write `width=fill` or a number (`width=hug` is G7029).
+    is given: write `width=fill` or a number (`width=hug` is G7029). It
+    writes `background=` on its line too (G7029 without it): the list
+    lies on it, over the page.
     Its body says how the "…" button looks, in one line `template More`
     (G7029 without it): a Button's words, a style, its `when` lines, and
     what it shows if not "…" (`template More .Tool, text="More" { when
@@ -2545,7 +2547,7 @@ View page {
     Column width=fill, spacing=8 {
         Label title text="Brushes"
         Divider
-        Toolbar tools width=fill, height=32, spacing=4, overflow=more {
+        Toolbar tools width=fill, height=32, spacing=4, background=#2C2F38, overflow=more {
             template More text="…"
             Button pen text="Pen"
             Button pencil text="Pencil"

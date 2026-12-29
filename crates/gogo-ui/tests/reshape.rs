@@ -386,7 +386,7 @@ fn what_the_programs_code_would_not_hold_for_is_refused_with_its_reason() {
 #[test]
 fn boxes_in_one_seat_lie_in_the_files_order() {
     const TOOLS: &str = r#"View root {
-    Toolbar tools width=120, height=30, overflow=more {
+    Toolbar tools width=120, height=30, background=#202020, overflow=more {
         template More text="…"
         Button one text="First tool"/_, on:activate=One
         Button two text="Second tool"/_, on:activate=Two

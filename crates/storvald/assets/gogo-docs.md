@@ -940,7 +940,9 @@ View page {
 - `overflow=` says where the tools that do not fit its width go, on
   every Toolbar: `more` keeps them in a list a "…" button at its end
   opens, `wrap` puts them on a new line. With `more`, the line `template
-  More` in its body says how that button looks, as a Button's words.
+  More` in its body says how that button looks, as a Button's words,
+  and the Toolbar writes `background=`: its list lies on it, over the
+  page.
 - A tool takes a press up and down the whole Toolbar.
 - It draws nothing of its own: its looks are its words.
 
@@ -4492,7 +4494,7 @@ The line is drawn over what is in the box and takes no room: nothing in the box 
 Where the tools of a `Toolbar` go when they don't fit. `more`: into a list behind a "…" button at its end. `wrap`: into a second line.
 
 ```gogo
-Toolbar tools width=160, height=32, spacing=4, overflow=more {
+Toolbar tools width=160, height=32, spacing=4, background=#2C2F38, overflow=more {
     template More text="…"
     Button pen text="Pen"
     Button pencil text="Pencil"
@@ -4500,7 +4502,7 @@ Toolbar tools width=160, height=32, spacing=4, overflow=more {
 }
 ```
 
-With `more`, a `template More` says how the "…" button looks. The tools in the list are the same ones, with their state.
+With `more`, a `template More` says how the "…" button looks, and the Toolbar's `background=` is what the list lies on: both are required. The tools in the list are the same ones, with their state.
 
 <!-- property overlay, step overlay -->
 `overlay=true`: the box asks for no room, so what it lies on does not grow for it. For a badge at a corner, a mark under a finger.
