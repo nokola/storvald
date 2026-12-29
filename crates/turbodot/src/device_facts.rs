@@ -172,6 +172,16 @@ pub struct DeviceRef<'a> {
 }
 
 impl<'a> DeviceRef<'a> {
+    /// True where the host shows one window alone: a phone, a PC whose GPU
+    /// is refused, a program shown inside another one. `Nav::show_window`
+    /// then opens its page over the page that asks.
+    ///
+    /// Needed by a page that offers a window only where it gets one: a tab
+    /// dragged out of its strip stays in it there.
+    pub fn shows_one_window(&self) -> bool {
+        self.facts.shows_one_window
+    }
+
     /// Screen every page is laid out against: its size in device
     /// pixels, device pixels per epx, view's size in epx, which way a
     /// phone is held, cutout's insets.
@@ -333,6 +343,9 @@ pub(crate) struct ProgramFacts {
     /// By page's id: the window it is in. A page past the list's end is in
     /// the first window: a program with one window allocates none.
     pub(crate) window_of_page: Vec<WindowId>,
+    /// True where the host shows one window alone
+    /// (`Program::set_shows_one_window`).
+    pub(crate) shows_one_window: bool,
     /// Program's clock, in seconds (`Program::now_secs`).
     pub(crate) now_secs: f64,
     /// Clock at program's last input (`Program::last_input_secs`).
@@ -357,7 +370,7 @@ impl ProgramFacts {
     /// an empty screen at one device pixel per epx, clock at 0. `waker`:
     /// wakes loop that runs program, once one does.
     pub(crate) fn new(waker: Waker) -> ProgramFacts {
-        ProgramFacts { device: None, window: WindowFacts::new(), window_in_turn: WindowId::FIRST, windows_waiting: Vec::new(), window_of_page: Vec::new(), now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, os_motion: OsMotion::Full, waker }
+        ProgramFacts { device: None, window: WindowFacts::new(), window_in_turn: WindowId::FIRST, windows_waiting: Vec::new(), shows_one_window: false, window_of_page: Vec::new(), now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, os_motion: OsMotion::Full, waker }
     }
 
     /// The window page `page` is in; the first window for a page past

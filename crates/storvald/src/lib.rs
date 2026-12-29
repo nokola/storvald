@@ -810,6 +810,29 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Puts the tab of `folder` into a window of its own
+    /// (`OpenTabs::move_into_new_window`), and keeps that for the next start.
+    pub fn move_project_into_new_window(&mut self, folder: &Path) -> Option<open_tabs::TabsWindowId> {
+        let window: open_tabs::TabsWindowId = self.tabs.move_into_new_window(folder)?;
+        self.write_tabs();
+        Some(window)
+    }
+
+    /// Puts every tab of `window` into the first window
+    /// (`OpenTabs::give_back_to_first`), and keeps that for the next start.
+    pub fn give_projects_back(&mut self, window: open_tabs::TabsWindowId) -> Vec<PathBuf> {
+        let folders: Vec<PathBuf> = self.tabs.give_back_to_first(window);
+        self.write_tabs();
+        folders
+    }
+
+    /// Writes down which tab is picked in `window`, which is not the first
+    /// (`OpenTabs::note_picked_in`), for the next start.
+    pub fn note_picked_in(&mut self, window: open_tabs::TabsWindowId, folder: &Path) {
+        self.tabs.note_picked_in(window, folder);
+        self.write_tabs();
+    }
+
     /// Puts the tab of `folder` at `place` among the tabs of its window.
     pub fn move_project(&mut self, folder: &Path, place: usize) {
         if self.tabs.move_in_its_window(folder, place) {

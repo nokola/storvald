@@ -659,6 +659,73 @@ fn a_projects_tab_dragged_out_of_the_strip_gets_a_window() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A window that tabs were moved out into is open again at the next start,
+/// with its tab, when Storvald closed with it open.
+///
+/// Red when the tab is back in the first strip after a restart, or when
+/// closing Storvald's first window takes the tabs back as closing their own
+/// window does.
+#[test]
+fn a_window_of_tabs_opens_again_at_the_next_start() {
+    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+    let folder: PathBuf = test_folder("tab_window_kept");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        for _ in 0..60 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        program
+    };
+    let mut program: Program<AppState> = start();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { .. })));
+    frame(&mut program, 1.0 / 60.0);
+    // Storvald closes, as its loop closes it: every live page is asked.
+    assert!(program.may_close());
+    program.quitting();
+    drop(program);
+
+    let mut program: Program<AppState> = start();
+    let Some(WindowsAsk::Open { id: window, options, .. }) = program.take_windows_ask() else { panic!("the window of the last run opens again") };
+    assert!(options.remembers_place && options.held_at.is_none(), "where it was");
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    }
+    assert_eq!(tab_folders(&program), vec![lander]);
+    let in_window = program.in_window(window, |program| (program.ui().rows(TABS.projects).len(), program.child_page::<ProjectPage>(TABS.content).map(|page| page.folder().to_path_buf())));
+    assert_eq!(in_window, Some((1, Some(rover))));
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Where one window alone can show (a PC whose GPU is refused), a tab
+/// dragged out of the strip stays in it.
+///
+/// Red when the tab's window opens as a page over Storvald's own.
+#[test]
+fn where_one_window_shows_a_tab_stays_in_its_strip() {
+    let folder: PathBuf = test_folder("tab_one_window");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let mut program: Program<AppState> = shown();
+    program.set_shows_one_window(true);
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
+    for _ in 0..10 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(program.take_windows_ask().is_none());
+    assert_eq!((tab_folders(&program), shown_project(&program), program.depth()), (vec![lander, rover.clone()], Some(rover), 1));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The last tab of a window that tabs were moved out into closes: its
 /// project is no open one any more, and the window closes.
 ///

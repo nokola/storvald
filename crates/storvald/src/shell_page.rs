@@ -194,10 +194,12 @@ impl ShellPage {
     ///
     /// Does nothing for a project that has no tab in this window.
     pub fn move_project_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path, held_at: Option<PointEpx>) {
-        if host.app.tabs.project(folder).is_none_or(|project| project.window != TabsWindowId::FIRST) {
+        // Where one window alone shows, the tab stays: its window would open
+        // as a page over this one.
+        if host.device.shows_one_window() || host.app.tabs.project(folder).is_none_or(|project| project.window != TabsWindowId::FIRST) {
             return;
         }
-        let Some(window) = host.app.tabs.move_into_new_window(folder) else { return };
+        let Some(window) = host.app.move_project_into_new_window(folder) else { return };
         let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
         TabsWindowPage::open(host, window, own_box, folder, held_at);
         // The strip loses the tab and picks the one before it.
@@ -368,9 +370,19 @@ impl Page<AppState> for ShellPage {
             host.sound.play_music(MUSIC);
         }
         host.ui.set_visible(NAMES.crashed, host.app.crash_note.is_some());
+        // Where one window alone shows, every tab is in it.
+        if host.device.shows_one_window() {
+            for window in host.app.tabs.windows() {
+                host.app.give_projects_back(window);
+            }
+        }
         match host.app.tabs.picked.clone() {
-            Some(folder) if host.app.tabs.project(&folder).is_some() => self.show_project(host, &folder),
+            Some(folder) if host.app.tabs.project(&folder).is_some_and(|project| project.window == TabsWindowId::FIRST) => self.show_project(host, &folder),
             _ => self.show_tabs(host),
+        }
+        // The windows that tabs were moved out into, as the last run left them.
+        for window in host.app.tabs.windows() {
+            TabsWindowPage::open_kept(host, window);
         }
     }
 

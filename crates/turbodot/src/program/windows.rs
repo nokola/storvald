@@ -292,6 +292,7 @@ impl<A: App> Program<A> {
     /// the page that asked, as `Nav::go` opens one.
     pub fn set_shows_one_window(&mut self, shows_one_window: bool) {
         self.windows.shows_one_window = shows_one_window;
+        self.facts.shows_one_window = shows_one_window;
     }
 
     /// Carries out `Nav::show_window`: opens a window named `name` with the
@@ -400,8 +401,8 @@ impl<A: App> Program<A> {
         self.carry_out_requests();
     }
 
-    /// Closes window `id`: each of its pages hears `left` and is freed, and
-    /// the window is no more. Does nothing for the first window and for one
+    /// Closes window `id`: each of its pages hears `window_closing`, then
+    /// `left`, and is freed, and the window is no more. Does nothing for the first window and for one
     /// that is not open. No ask is left for the loop: it called.
     ///
     /// When `id` has the turn, the first window gets it.
@@ -417,6 +418,13 @@ impl<A: App> Program<A> {
         self.end_ways_now(None);
         // From the top: a page hears `left` before the one under it.
         let roots: Vec<PageId> = self.window.layers.iter().rev().chain(self.window.back_stack.iter().rev()).chain(self.window.backdrop.iter()).copied().collect();
+        // First each hears that its window closes, and what the pages ask
+        // then is carried out: a page that another window takes out here
+        // (`Nav::move_child_page_here`) is none of this window's below.
+        for page in &roots {
+            self.call_with_every_child(*page, |page, host| page.window_closing(host));
+        }
+        self.carry_out_requests();
         for page in &roots {
             self.call_with_every_child(*page, |page, host| page.left(host));
         }

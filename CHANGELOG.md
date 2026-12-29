@@ -7,6 +7,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Drag a project's tab out of the strip and it gets a window of its own**, which follows
   the pointer until you let go (Windows). The project goes on as it is: its files, its
   terminals, its chats. Close that window and its tabs go back to Storvald's first window.
+  A window that is open when you close Storvald opens again at the next start, where it was.
 - **A page moves, alive, into a box of another page, in any window**
   (`host.nav.move_child_page_here`): its scroll place, its text and its child pages come
   along. `on:drag_out=` on a `Tabs` hears a tab dragged out of its strip, and

@@ -1070,6 +1070,18 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// Called when the window this page is in closes, on each of its live
+    /// pages, before any of them hears `left`. Not for the program's first
+    /// window, which closes with the program (`quitting`).
+    ///
+    /// Needed by a page whose window holds what must outlive it: this is
+    /// the last call in which another window's page can take a page out of
+    /// this one (`Nav::move_child_page_here`), as a window of tabs gives its
+    /// tabs back.
+    fn window_closing(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// Called when program goes to background (a phone), on every live
     /// page, BEFORE program's state (`App::paused`).
     ///
@@ -1515,6 +1527,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::window_closing`.
+    fn window_closing(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// As `Page::paused`.
     fn paused(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
@@ -1740,6 +1757,7 @@ pub(crate) trait PageObject<A> {
     fn out_for_replay(&mut self, host: &mut Host<'_, A>);
     fn language_changed(&mut self, host: &mut Host<'_, A>);
     fn screen_changed(&mut self, host: &mut Host<'_, A>);
+    fn window_closing(&mut self, host: &mut Host<'_, A>);
     fn paused(&mut self, host: &mut Host<'_, A>);
     fn resumed(&mut self, host: &mut Host<'_, A>);
     fn may_close(&mut self, host: &mut Host<'_, A>) -> bool;
@@ -2087,6 +2105,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn screen_changed(&mut self, host: &mut Host<'_, A>) {
         self.0.screen_changed(host);
     }
+    fn window_closing(&mut self, host: &mut Host<'_, A>) {
+        self.0.window_closing(host);
+    }
     fn paused(&mut self, host: &mut Host<'_, A>) {
         self.0.paused(host);
     }
@@ -2286,6 +2307,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn screen_changed(&mut self, host: &mut Host<'_, A>) {
         self.0.screen_changed(host);
+    }
+    fn window_closing(&mut self, host: &mut Host<'_, A>) {
+        self.0.window_closing(host);
     }
     fn paused(&mut self, host: &mut Host<'_, A>) {
         self.0.paused(host);
@@ -2689,6 +2713,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn out_for_replay(&mut self, _host: &mut Host<'_, A>) {}
     fn language_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn screen_changed(&mut self, _host: &mut Host<'_, A>) {}
+    fn window_closing(&mut self, _host: &mut Host<'_, A>) {}
     fn paused(&mut self, _host: &mut Host<'_, A>) {}
     fn resumed(&mut self, _host: &mut Host<'_, A>) {}
     fn may_close(&mut self, _host: &mut Host<'_, A>) -> bool {

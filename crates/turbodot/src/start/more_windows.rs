@@ -276,16 +276,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let _ = (opener, StaysOver::Opener);
         #[cfg(not(target_os = "android"))]
         let mut place: Option<crate::window_place::KeptWindowPlace> = (options.remembers_place && self.options.hears_earlier_runs).then(|| crate::window_place::KeptWindowPlace::read_named(&self.device.data_dir(), name.as_str()));
-        #[cfg(not(target_os = "android"))]
-        if let Some(place) = &mut place {
-            attrs = place.apply(attrs, event_loop);
-        }
         // A window that opens in the person's hand (`WindowOptions::held_at`):
         // where on the screen its outside is, so that its point is under the
-        // pointer. Over a kept place.
+        // pointer. It takes no kept place: that one may be another screen's,
+        // or a maximized window's. Its own place is kept when it closes.
         #[cfg(target_os = "windows")]
         let held_at: Option<winit::dpi::PhysicalPosition<i32>> = options.held_at.and_then(|grab| self.place_under_pointer(opener, grab));
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "windows"))]
+        let held_at: Option<winit::dpi::PhysicalPosition<i32>> = None;
+        #[cfg(not(target_os = "android"))]
+        if let Some(place) = place.as_mut().filter(|_| held_at.is_none()) {
+            attrs = place.apply(attrs, event_loop);
+        }
         if let Some(at) = held_at {
             attrs = attrs.with_position(at);
         }
@@ -298,7 +300,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
         };
         #[cfg(not(target_os = "android"))]
-        if let Some(place) = &place {
+        if let Some(place) = place.as_ref().filter(|_| held_at.is_none()) {
             place.settle(&window);
         }
         let size: PhysicalSize<u32> = window.inner_size();

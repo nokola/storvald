@@ -444,8 +444,22 @@ sub-line.
         a mouse button down without input to the person's desktop.
     - WN19.4 <span style='color:red'>TODO</span>: a tab dropped on another
       window's strip.
-    - WN19.5 <span style='color:red'>TODO</span>: the windows and their tabs
-      kept between runs.
+    - WN19.5 <span style='color:lightgreen'>DONE</span> 2026-12-29: the
+      windows and their tabs kept between runs. `tabs.json` says each
+      tab's window (`OpenProject::window`) and each window's picked tab
+      (`OpenTabs::picked_elsewhere`); a window's number is used again, so
+      the places TurboDot keeps under `tabs-<number>` stay few. At a start
+      `ShellPage::loaded` opens each (`TabsWindowPage::open_kept`).
+      With it: `Page::window_closing`, a new call on each page of a window
+      that closes, before any hears `left`: there a window of tabs gives
+      its tabs back, also when the host could not make the window.
+      `may_close` was the wrong place: every live page is asked that when
+      the program itself closes. `DeviceRef::shows_one_window`: where one
+      window alone shows, a tab stays in its strip, and the kept windows'
+      tabs are in the first one. A window that opens under the pointer
+      takes no kept place.
+      Checks: `shell::a_window_of_tabs_opens_again_at_the_next_start` (seen
+      red), `shell::where_one_window_shows_a_tab_stays_in_its_strip`.
     - WN19.6 <span style='color:red'>TODO</span>: the panes of a `Dock`.
 
 ## P2
