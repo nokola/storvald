@@ -42,6 +42,7 @@ sub-line.
 | WN10: About covers the Settings window's title bar | P2 | <span style='color:red'>TODO</span> | DESIGN | with About open in the Settings window, no close button shows |
 | WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:red'>TODO</span> | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
 | WN12: No recipe and no tour page for a second window | DOC | <span style='color:red'>TODO</span> | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
+| WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:red'>TODO</span> parked for the perf pass | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 
 ## P1 — the design
 
@@ -243,6 +244,21 @@ sub-line.
   DESIGN, confidence low.
   - BUILT 2026-12-28 for Windows alone (`with_owner_window`). On macOS and
     Linux the window opens as any other window.
+
+- P2 · <span style='color:red'>TODO</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
+  GitHub's perf job at `47b59bf` (2026-12-29), against the run before:
+  `still_frame` 2,497 to 2,513 (+0.6 %), `slide_frame` 3,051 to 3,068
+  (+0.6 %), `leave_and_come_back` 113,260 to 113,598 (+0.3 %). No other
+  count moved, and no allocation.
+  Cause, from `functions/still_frame.txt` on the branch `perf-data`:
+  `Program::frame_pages` 147 to 158, which asks of each page whether it is
+  in the window whose turn it is (`ProgramFacts::is_in_turn`), and
+  `Program::frame_body` 302 to 307, the frame's two parts.
+  PROPOSED, not tried: ask once a frame whether the program has a second
+  window, and of each page only then.
+  USER SEES: nothing.
+  Check: `still_frame` on `perf-data` back at 2,497.
+  SILENT-DROP, confidence high.
 
 ## P3
 
