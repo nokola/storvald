@@ -31,12 +31,12 @@ sub-line.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | WN1: Settings in a window of its own, over Storvald's window | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-28 (the user) | DESIGN | Settings covers Home's tab: no setting can be watched as it changes another tab |
-| WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a TurboDot program has one window |
-| WN3: How code opens a window | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
-| WN4: A title bar written in gogo, with no code | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | each page that draws a title bar repeats three handlers and a const |
+| WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | a TurboDot program has one window |
+| WN3: How code opens a window | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | — |
+| WN4: A title bar written in gogo, with no code | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | each page that draws a title bar repeats three handlers and a const |
 | WN5: What a second window costs | P1 | <span style='color:red'>TODO</span> PROPOSED, nothing timed | DESIGN | two windows that both move could draw at half the speed |
 | WN6: macOS and Linux | P2 | <span style='color:red'>TODO</span> to read | DESIGN | the Settings window there may go behind Storvald's window |
-| WN7: The order to build it in | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
+| WN7: The order to build it in | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | — |
 
 ## P1 — the design
 
@@ -72,6 +72,9 @@ sub-line.
   Check: a `Program` with no window opens a second window, and a touch in it
   reaches its page only.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "yes, all looks good. build it". Asked were: the model, the
+    API, the gogo words, and a Settings window with a close button only,
+    that can be resized.
 
 - P1 · <span style='color:red'>TODO</span> · **WN3: How code opens a window.**
   PROPOSED, a sketch, no name exists:
@@ -93,6 +96,7 @@ sub-line.
     then closes all.
   Check: a second `show_window` makes no second page.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
 
 - P1 · <span style='color:red'>TODO</span> · **WN4: A title bar written in gogo, with no code.**
   Today a page that draws its title bar writes a `Row` and three `Button`s in
@@ -121,6 +125,7 @@ sub-line.
   Check: Storvald's shell with no `const TITLE_BAR` and no handler moves,
   minimizes, maximizes and closes its window.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
 
 - P1 · <span style='color:red'>TODO</span> · **WN5: What a second window costs.**
   PROPOSED, as goals; nothing timed:
@@ -142,6 +147,7 @@ sub-line.
   3. gogo's `TitleBar` and `WindowButton`; Storvald's shell moves to them.
   4. Settings in its window.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
 
 ## P2
 
