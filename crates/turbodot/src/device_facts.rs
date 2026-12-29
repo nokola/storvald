@@ -369,6 +369,17 @@ impl ProgramFacts {
         self.window_of_page.get(page.index()).copied().unwrap_or(WindowId::FIRST)
     }
 
+    /// Whether the program has had one window alone: no page was ever put
+    /// in another, so every page is in the window whose turn it is.
+    ///
+    /// Needed by a frame's loops over pages: they ask this once, where
+    /// `is_in_turn` of each page cost a program with one window 11
+    /// instructions a frame.
+    #[inline]
+    pub(crate) fn has_one_window(&self) -> bool {
+        self.window_of_page.is_empty()
+    }
+
     /// Whether page `page` is in the window whose turn it is: the window a
     /// frame lays out.
     #[inline]

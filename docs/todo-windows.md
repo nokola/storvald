@@ -272,6 +272,10 @@ sub-line.
   USER SEES: nothing.
   Check: `still_frame` on `perf-data` back at 2,497.
   SILENT-DROP, confidence high.
+  - BUILT 2026-12-29: a frame asks once whether the program ever had a
+    second window (`ProgramFacts::has_one_window`), and of each page only
+    then. Not looked for: the 5 instructions of `Program::frame_body`.
+    Remaining: read `still_frame` from GitHub's perf job.
 
 ## P3
 

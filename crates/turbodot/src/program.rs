@@ -2412,13 +2412,17 @@ impl<A: App> Program<A> {
         } else {
             let Program { stack, assets, platform, parent_of, window, facts, .. } = self;
             let px_per_epx: &PxPerEpx = &window.px_per_epx;
+            // Asked once, not of each page: a program with one window pays
+            // one compare a frame for the windows it does not have.
+            let has_one_window: bool = facts.has_one_window();
             for (id, page) in stack.iter_mut() {
-                if parent_of[id.index()].is_none() && facts.is_in_turn(id) {
+                if parent_of[id.index()].is_none() && (has_one_window || facts.is_in_turn(id)) {
                     is_moving |= page.frame(dt, size_px, *px_per_epx, platform, assets);
                     page.pose = page.root_pose();
                 }
             }
         }
+        let has_one_window: bool = self.facts.has_one_window();
         let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: self.window.size.w, h: self.window.size.h };
         // By place, not by a copy of the list: a page told that its box
         // shows or hides (`tell_box_shown`) may ask for a child page,
@@ -2426,7 +2430,7 @@ impl<A: App> Program<A> {
         for i in 0..self.child_order.len() {
             let id: PageId = self.child_order[i];
             let Some((parent, node)) = self.parent_of[id.index()] else { continue };
-            if (self.sleeper_count != 0 && self.is_asleep_or_under_one(id)) || !self.facts.is_in_turn(id) {
+            if (self.sleeper_count != 0 && self.is_asleep_or_under_one(id)) || !(has_one_window || self.facts.is_in_turn(id)) {
                 continue;
             }
             let parent_ui: &PageUi = self.stack.get(parent);
