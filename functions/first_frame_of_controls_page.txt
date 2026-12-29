@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit e9fce64b3f587049b21ff74e71b82bd2ac8b516d: instructions by function, 4176414 in all.
+# `first_frame_of_controls_page` at commit 1870eea0202fcf4e20f84a786b0793caddc37814: instructions by function, 4176414 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -337,7 +337,7 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005272680
+74 0x0000000005273680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 73 <gogo_ui::runtime::Runtime>::is_page_slot_playing
