@@ -229,6 +229,24 @@ impl<A: App> Program<A> {
         false
     }
 
+    /// A number that changes when the pages of the window whose turn it is
+    /// may draw another picture: one of them was laid out again, or they are
+    /// other pages, or in another order.
+    ///
+    /// Needed by the loop, which draws a window but the first only when its
+    /// picture may have changed.
+    ///
+    /// Gotcha: a page that moves with no new layout (its slide in) keeps its
+    /// number; `frame_window_pages` says that it moves.
+    pub fn picture_stamp_of_turn(&self) -> u64 {
+        let mut stamp: u64 = 0;
+        for id in &self.stack.order {
+            stamp = stamp.wrapping_mul(31).wrapping_add(id.index() as u64 + 1);
+            stamp = stamp.wrapping_mul(31).wrapping_add(u64::from(self.stack.get(*id).layouts));
+        }
+        stamp
+    }
+
     /// Says whether the host shows one window alone: a phone, a program
     /// drawn with no GPU, a program shown inside another one.
     ///

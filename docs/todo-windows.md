@@ -34,16 +34,16 @@ sub-line.
 | WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | a TurboDot program has one window |
 | WN3: How code opens a window | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | — |
 | WN4: A title bar written in gogo, with no code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | each page that draws a title bar repeats three handlers and a const |
-| WN5: What a second window costs | P1 | <span style='color:red'>TODO</span> built with no wait for the other windows; nothing timed | DESIGN | two windows that both move could draw at half the speed |
+| WN5: What a second window costs | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, timed | DESIGN | two windows that both move could draw at half the speed |
 | WN6: macOS and Linux | P2 | <span style='color:orange'>LATER</span> read 2026-12-29: winit has no call for it there | DESIGN | the Settings window there may go behind Storvald's window |
 | WN7: The order to build it in | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | — |
 | WN8: The gogo words for a title bar are not built | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29; three points are Claude's call, for the user to confirm | DESIGN | a page that draws a title bar still writes a const and handlers in Rust |
-| WN9: A window but the first is drawn again in every frame | P2 | <span style='color:red'>TODO</span> | SILENT-DROP | with Settings open, each frame of Storvald's window costs a second picture |
+| WN9: A window but the first is drawn again in every frame | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | with Settings open, each frame of Storvald's window costs a second picture |
 | WN10: About covers the Settings window's title bar | P2 | <span style='color:red'>TODO</span> | DESIGN | with About open in the Settings window, no close button shows |
 | WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:red'>TODO</span> | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
 | WN12: No recipe and no tour page for a second window | DOC | <span style='color:red'>TODO</span> | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
-| WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:red'>TODO</span> parked for the perf pass | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
+| WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 
 ## P1 — the design
 
@@ -154,7 +154,7 @@ sub-line.
   - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
   - SHIPPED (2026-12-29): see WN8.
 
-- P1 · <span style='color:red'>TODO</span> · **WN5: What a second window costs.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN5: What a second window costs.**
   PROPOSED, as goals; nothing timed:
   - A program that opens no second window pays nothing: no second surface,
     no list walked a frame.
@@ -171,6 +171,16 @@ sub-line.
     one wait a frame is left. Remaining: time it; and each other window is
     drawn again in every frame of the first, also when nothing in it
     changed.
+  - TIMED (2026-12-29, this PC, 120 frames each, a window of 480 by 360
+    and one of 400 by 500): a frame of the first window takes 16.66 ms
+    alone, 16.67 ms with a second window that rests (0 pictures of it, see
+    WN9) and 16.67 ms with one whose page changes in every frame (120
+    pictures of it); the same on Direct3D 12 (16.67, 16.67, 16.68). So two
+    windows that both move draw at the screen's own speed. The check:
+    `start::more_windows::tests::two_windows_draw_as_fast_as_one`
+    (ignored: it opens windows; it prints the three numbers).
+    Not timed: a GPU that offers no `PresentMode::Mailbox`, where a second
+    window waits for its screen too; the work of the CPU a frame.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **WN7: The order to build it in.**
   1. TurboDot: what belongs to a window, in a struct of its own. Nothing a
@@ -265,7 +275,7 @@ sub-line.
 
 ## P2
 
-- P2 · <span style='color:red'>TODO</span> · **WN9: A window but the first is drawn again in every frame.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN9: A window but the first is drawn again in every frame.**
   `start/more_windows.rs`, `redraw_more_windows`: each frame of the first
   window frames and draws every other window, also one in which nothing
   changed. A program that rests draws no frame at all.
@@ -274,6 +284,16 @@ sub-line.
   Check: a count of the pictures of a window that rests while the first one
   moves: none.
   SILENT-DROP, confidence high.
+  - SHIPPED (2026-12-29): a window but the first gets a picture only when
+    one is due (`start/more_windows.rs`, `is_picture_due_in_turn`): a page
+    of it was laid out again or its pages are others
+    (`Program::picture_stamp_of_turn`), something in it moves or just
+    stopped, an event came for it, or its surface is new. Its pages' frame
+    still runs in every frame of the program.
+    Check: `a_second_window_opens_gets_pictures_and_closes` counts no
+    picture of a resting window over frames of the first, and one after
+    its page's text changed; seen red with the rule off; passed on Vulkan
+    and Direct3D 12.
 
 - P2 · <span style='color:red'>TODO</span> · **WN10: About covers the Settings window's title bar.**
   `settings_page.rs`: `Handler::OpenAbout => host.nav.go(AboutPage)` opens
@@ -322,7 +342,7 @@ sub-line.
     its window, its own or by the window's name, is a step back from it;
     its `TitleBar` is no window's title bar. The check was seen red.
 
-- P2 · <span style='color:red'>TODO</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
+- P2 · <span style='color:orange'>LATER</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
   GitHub's perf job at `47b59bf` (2026-12-29), against the run before:
   `still_frame` 2,497 to 2,513 (+0.6 %), `slide_frame` 3,051 to 3,068
   (+0.6 %), `leave_and_come_back` 113,260 to 113,598 (+0.3 %). No other
@@ -340,6 +360,16 @@ sub-line.
     second window (`ProgramFacts::has_one_window`), and of each page only
     then. Not looked for: the 5 instructions of `Program::frame_body`.
     Remaining: read `still_frame` from GitHub's perf job.
+  - COUNTED (GitHub's perf job at `877be0c`, 2026-12-29, the job green):
+    `still_frame` 2,513 to 2,504, `slide_frame` 3,068 to 3,059,
+    `leave_and_come_back` 113,598 to 113,471. Of the 16, 9 are back.
+    The 7 left, from `functions/still_frame.txt`: `Program::frame_body`
+    +5 and `Program::frame_pages` +2. Read 2026-12-29: each call into a
+    page writes the page's id two times more than before, for what the
+    page reads of its own window and asks of it (`DeviceRef::page`,
+    `Platform::caller`), beside `Nav::caller`. LATER: one copy of the id
+    in a page's `Host` would win about 5; it changes every part of `Host`
+    that names its page. The user's call whether it is worth it.
 
 ## P3
 
