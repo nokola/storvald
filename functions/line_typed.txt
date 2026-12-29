@@ -1,4 +1,4 @@
-# `line_typed` at commit 5426ce8a8d61b702b5b20433f6c52daf5342f36e: instructions by function, 521602 in all.
+# `line_typed` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 521360 in all.
 # A function's own code only: what it calls is counted at the called function.
 67764 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -29,10 +29,10 @@
 4567 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 4272 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 4183 <fontique::charmap::Charmap>::map::<char>
-4045 <gogo_ui::page::Page>::kind_default::{closure#0}
 3922 <gogo_ui::blocks::Blocks>::push_words
 3854 gogo_ui::document::push_draws::{closure#4}
 3800 <gogo_ui::document::DocumentView>::mark
+3795 <gogo_ui::page::Page>::kind_default::{closure#0}
 3473 _int_malloc
 3418 <gogo_ui::document::edit::DocumentRows>::read_line
 3344 <parley::layout::run::Run<u16>>::line_slice
@@ -51,7 +51,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2250 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2142 __memcmp_avx2_movbe
+2150 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range

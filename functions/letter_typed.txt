@@ -1,4 +1,4 @@
-# `letter_typed` at commit 5426ce8a8d61b702b5b20433f6c52daf5342f36e: instructions by function, 653195 in all.
+# `letter_typed` at commit a9095d834972303b80da8c67f5200a2df39ac08e: instructions by function, 652953 in all.
 # A function's own code only: what it calls is counted at the called function.
 59720 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
@@ -32,9 +32,9 @@
 4940 fontique::collection::query::load_bucket
 4554 <harfrust::buffer::Buffer>::push
 4140 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
-4045 <gogo_ui::page::Page>::kind_default::{closure#0}
 3854 gogo_ui::document::push_draws::{closure#4}
 3806 <gogo_ui::document::DocumentView>::mark
+3795 <gogo_ui::page::Page>::kind_default::{closure#0}
 3726 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 3726 harfrust::ot::layout::substitute_start_with_digest
 3654 harfrust::normalize::normalize
@@ -84,7 +84,7 @@
 1109 parley::analysis::analyze_text::<u16>
 1081 gogo_ui::runtime::resolve_into
 1071 <gogo_text::parley_parts::ParleyParts>::places
-1062 __memcmp_avx2_movbe
+1070 __memcmp_avx2_movbe
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
 984 <harfrust::buffer::Buffer>::sync
