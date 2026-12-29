@@ -1,4 +1,4 @@
-# `open_list_page` at commit 472a2d43ac13617211adbfa09a9ad087d8d67f9c: instructions by function, 1798970 in all.
+# `open_list_page` at commit a97de339abed8f0c4ad6d4ea08523907c720b897: instructions by function, 1798873 in all.
 # A function's own code only: what it calls is counted at the called function.
 245031 _int_malloc
 182406 __memcpy_avx_unaligned_erms
@@ -16,7 +16,7 @@
 32886 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
-32337 __memcmp_avx2_movbe
+32297 __memcmp_avx2_movbe
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 27340 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -153,7 +153,6 @@
 58 gogo_ui::input::scroll_ancestor
 56 <gogo_ui::runtime::Runtime>::page_transition
 55 <gogo_ui::runtime::Runtime>::set_visibility_by_id
-52 _dl_addr_inside_object
 50 <gogo_ui::runtime::Runtime>::page_shared_fly
 50 sbrk
 49 <gogo_ui::runtime::Runtime>::show_empties
@@ -163,12 +162,12 @@
 45 <gogo_ui::input::Input>::raise_double_click
 45 <turbodot::program::Program<storvald_perf::AppState>>::start_enter
 42 <gogo_ui::input::Input>::take_bar
-42 _dl_find_dso_for_object
 40 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<u32>, <gogo_ui::page::Page>::children::{closure#0}>, gogo_ui::runtime::new_pool::{closure#0}>>>::from_iter
 40 <turbodot::program::Program<storvald_perf::AppState>>::take_focus_from_the_rest
 38 <turbodot::program::Program<storvald_perf::AppState>>::pair_shared_items
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::pages::PagePlatform>::apply
+37 _dl_find_dso_for_object
 36 <gogo_ui::runtime::Resolved>::hidden_by_id
 36 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
 36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_children
