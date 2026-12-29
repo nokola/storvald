@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 4739fd340f5eefff9ffbb764d465d20373085afa: instructions by function, 8478221 in all.
+# `first_frame_of_list_page_again` at commit a66c7c1fc9e629acc6da1063b1f0a5eb0b92392d: instructions by function, 8478225 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -65,7 +65,7 @@
 7592 _int_free_merge_chunk
 7528 realloc
 7490 __memset_avx2_unaligned_erms
-7169 <gogo_ui::runtime::Runtime>::frame_retained
+7173 <gogo_ui::runtime::Runtime>::frame_retained
 6978 _int_realloc
 6962 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 6902 <gogo_ui::layout::Lay>::aspect_drive
@@ -123,7 +123,7 @@
 198 gogo_ui::runtime::kind_visual_default
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
-178 0x0000000005271680
+178 0x0000000005272680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one

@@ -1,4 +1,4 @@
-# `start_program` at commit 4739fd340f5eefff9ffbb764d465d20373085afa: instructions by function, 812957 in all.
+# `start_program` at commit a66c7c1fc9e629acc6da1063b1f0a5eb0b92392d: instructions by function, 812953 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 103908 __memcpy_avx_unaligned_erms
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-697 __memcmp_avx2_movbe
+691 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -180,7 +180,7 @@
 384 gogo_ui::runtime::resolve_into::{closure#47}
 380 <fontique::family_name::FamilyNameMap>::get
 379 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-376 <gogo_ui::runtime::Runtime>::frame_retained
+378 <gogo_ui::runtime::Runtime>::frame_retained
 366 <turbodot::program::Program<storvald_perf::AppState>>::make
 360 <fontique::collection::query::QueryState>::clear
 360 <harfrust::ot::map::LookupCollector>::add
@@ -538,7 +538,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x0000000005271680
+34 0x0000000005272680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout

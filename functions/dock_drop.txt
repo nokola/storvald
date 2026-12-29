@@ -1,4 +1,4 @@
-# `dock_drop` at commit 4739fd340f5eefff9ffbb764d465d20373085afa: instructions by function, 2117508 in all.
+# `dock_drop` at commit a66c7c1fc9e629acc6da1063b1f0a5eb0b92392d: instructions by function, 2117517 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228814 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -49,7 +49,7 @@
 1428 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 1363 <turbodot::pages::PageUi>::relayout
 1328 gogo_ui::layout::free_axis
-1308 <gogo_ui::dock::Dock>::write_looks
+1312 <gogo_ui::dock::Dock>::write_looks
 1280 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 1276 <gogo_ui::runtime::Resolved>::font
 1234 <gogo_ui::runtime::Runtime>::write_prop_by_id
@@ -66,8 +66,8 @@
 872 <gogo_ui::layout::Lay>::stack_min
 840 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 740 gogo_text::parley_parts::laid_key
+730 <gogo_ui::runtime::Runtime>::frame_retained
 726 <gogo_ui::layout::Lay>::put_fitted
-724 <gogo_ui::runtime::Runtime>::frame_retained
 715 gogo_ui::runtime::ladder_node::<false>
 707 <gogo_ui::dock::Part>::is_folded
 690 gogo_ui::draw::shows_a_part
@@ -94,7 +94,7 @@
 323 <gogo_ui::layout::Lay>::aspect_drive
 318 <gogo_ui::layout::Lay>::place_alone'2
 312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-308 <gogo_ui::input::Input>::drag_tab
+307 <gogo_ui::input::Input>::drag_tab
 306 gogo_ui::draw::walk::{closure#3}
 288 gogo_ui::input::is_out_of_sight
 286 <gogo_ui::runtime::Runtime>::light_tab

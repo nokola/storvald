@@ -1,11 +1,11 @@
-# `long_line_letter_typed` at commit 4739fd340f5eefff9ffbb764d465d20373085afa: instructions by function, 198103606 in all.
+# `long_line_letter_typed` at commit a66c7c1fc9e629acc6da1063b1f0a5eb0b92392d: instructions by function, 198103597 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
 29355219 <gogo_ui::blocks::Blocks>::push_run
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-8414378 __memcpy_avx_unaligned_erms
+8414366 __memcpy_avx_unaligned_erms
 6390896 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
 2497064 parley::shape::shape_text::<()>
@@ -105,8 +105,8 @@
 2367 unlink_chunk.isra.0
 2248 <gogo_ui::document::DocumentView>::show_carets
 1598 gogo_ui::document::push_draws::{closure#4}
+1557 <gogo_ui::runtime::Runtime>::frame_retained
 1556 _int_free_maybe_trim
-1554 <gogo_ui::runtime::Runtime>::frame_retained
 1520 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 1512 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 1352 <gogo_ui::document::DocumentView>::put_lines::{closure#3}
@@ -350,7 +350,7 @@
 66 <turbodot::pages::PageStack>::one_and_other_slots
 66 clock_gettime@@GLIBC_2.17
 66 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
-64 0x0000000005271680
+64 0x0000000005272680
 64 <fontique::collection::Collection>::generic_families
 64 <gogo_ui::document::DocumentView>::set_looks
 64 core::ptr::drop_glue::<parley::style::TextStyle<()>>
