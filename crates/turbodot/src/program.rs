@@ -56,7 +56,7 @@ mod same_layout_test;
 #[cfg(all(test, feature = "window"))]
 mod windows_test;
 #[cfg(all(test, feature = "window"))]
-mod pane_windows_test;
+pub(crate) mod pane_windows_test;
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);

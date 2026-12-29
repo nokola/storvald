@@ -16,7 +16,7 @@ const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
 /// The page in the pane's box, and the page that takes the place of the one
 /// with the Dock: words and a field.
 #[derive(Default)]
-struct InsidePage;
+pub(crate) struct InsidePage;
 
 impl Page<()> for InsidePage {
     const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
@@ -27,7 +27,7 @@ impl Page<()> for InsidePage {
 
 /// A page with a Dock, whose pane "Shown" holds a page of its own.
 #[derive(Default)]
-struct DockPage;
+pub(crate) struct DockPage;
 
 impl Page<()> for DockPage {
     const PAGE: &'static crate::BuiltPage = &ui::dock_test_page::PAGE;

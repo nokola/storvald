@@ -9,6 +9,11 @@
 //! events. An input for another window gives that window the turn, runs the
 //! code the first window's input runs, and gives the turn back. A frame of the
 //! program draws the first window, then each of these.
+//!
+//! A window that shows a pane window of a page (`Program::pane_window_view`)
+//! has no pages of its own. In its turn the program's turn goes to the window
+//! of that page: the loop moves the mouse's place by the pane window's corner
+//! and draws that page's draw commands moved the other way.
 
 use super::*;
 use crate::windows::{StaysOver, WindowName, WindowOptions, WindowsAsk};
@@ -40,7 +45,17 @@ pub(super) struct MoreWindow {
     /// Whether something in it moved at its last picture. The frame after
     /// the last move still draws: it shows where the move ended.
     was_moving: bool,
+    /// True for a window that shows a pane window of a page
+    /// (`WindowsAsk::OpenPaneWindow`): the program has no window `id` with
+    /// pages.
+    is_pane_window: bool,
+    /// True while the loop keeps a pane window's window off the screen: its
+    /// page is not drawn (`Program::is_pane_window_shown`).
+    is_hidden: bool,
 }
+
+/// The name of every window that shows a pane window, for the log.
+const PANE_WINDOW: WindowName = WindowName::new("pane window");
 
 /// A window's surface, and what the loop knows of it.
 struct WindowSurface {
@@ -89,7 +104,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(gfx) = self.gfx.as_mut() {
             more.surface.swap_with(gfx);
         }
-        self.ui.program.turn_to(more.id);
+        // A pane window's pages are those of its page's window.
+        let pages_of: crate::WindowId = if more.is_pane_window { self.ui.program.pane_window_view(more.id).map_or(crate::WindowId::FIRST, |view| view.of) } else { more.id };
+        self.ui.program.turn_to(pages_of);
         self.more_in_turn = Some(at);
     }
 
@@ -124,7 +141,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             WindowEvent::RedrawRequested => self.ask_for_frame(),
             WindowEvent::CloseRequested => {
                 let id: crate::WindowId = self.more_windows[at].id;
-                self.ask_window_to_close(id);
+                if self.more_windows[at].is_pane_window {
+                    self.ui.program.close_pane_window(id);
+                } else {
+                    self.ask_window_to_close(id);
+                }
                 self.carry_out_asks();
                 self.ask_for_frame();
             }
@@ -134,6 +155,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 more.surface.config.height = size.height.max(1);
                 more.surface.needs_configure = true;
                 Self::note_place_of(more);
+                // Before the frame that draws it: its page lays the panes
+                // out for the new size in that frame.
+                if more.is_pane_window {
+                    self.tell_pane_window_size(at);
+                }
                 if draws_inside_resize_step(cfg!(target_os = "windows"), self.frames_drawn) {
                     self.redraw();
                 } else {
@@ -147,11 +173,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // let go, and this window's pages hear nothing of the lift.
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if self.held_window == Some(self.more_windows[at].id) => {
                 self.held_window = None;
-                self.held_window_let_go(at);
+                // A pane window stays where it was let go.
+                if !self.more_windows[at].is_pane_window {
+                    self.held_window_let_go(at);
+                }
                 self.carry_out_asks();
                 self.ask_for_frame();
             }
             event => {
+                let Some(event) = self.moved_for_pane_window(at, event) else { return };
                 // A press in a window that counts as held: the system never
                 // moved it, and the lift after this press is a click's.
                 if matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, .. }) && self.held_window == Some(self.more_windows[at].id) {
@@ -242,9 +272,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         while let Some(ask) = self.ui.program.take_windows_ask() {
             match ask {
-                WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener),
-                // No window for it yet: its panes go back into their Dock.
-                WindowsAsk::OpenPaneWindow { id, .. } => self.ui.program.close_pane_window(id),
+                WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener, false),
+                WindowsAsk::OpenPaneWindow { id, of, options } => self.open_more_window(event_loop, id, PANE_WINDOW, options, of, true),
                 WindowsAsk::BringToFront { id } => {
                     if let Some(window) = self.more_windows.iter().find(|more| more.id == id).and_then(|more| more.kept.window.as_ref()) {
                         window.set_minimized(false);
@@ -277,14 +306,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Makes the real window for the program's window `id` and shows it.
     /// Where none can be made (a phone, a program with no GPU), the program's
     /// window closes again.
-    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, options: WindowOptions, opener: crate::WindowId) {
+    ///
+    /// `is_pane_window`: the window shows a pane window of a page of window
+    /// `opener` (`WindowsAsk::OpenPaneWindow`). It keeps the system's title
+    /// bar, with the program's title, and has no screen reader.
+    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, options: WindowOptions, opener: crate::WindowId, is_pane_window: bool) {
+        let close = |app: &mut Self| if is_pane_window { app.ui.program.close_pane_window(id) } else { app.ui.program.close_window(id) };
         let Some(gfx) = self.gfx.as_ref().filter(|_| !cfg!(target_os = "android") && !self.is_inside()) else {
-            self.ui.program.close_window(id);
+            close(self);
             return;
         };
         let mut config: wgpu::SurfaceConfiguration = gfx.core.config.clone();
+        let title: &str = if is_pane_window { self.options.title.as_str() } else { options.title.as_str() };
         #[allow(unused_mut)]
-        let mut attrs = Window::default_attributes().with_title(options.title.as_str()).with_visible(false).with_inner_size(LogicalSize::new(f64::from(options.size.w.0), f64::from(options.size.h.0)));
+        let mut attrs = Window::default_attributes().with_title(title).with_visible(false).with_inner_size(LogicalSize::new(f64::from(options.size.w.0), f64::from(options.size.h.0)));
         #[cfg(target_os = "windows")]
         if options.stays_over == StaysOver::Opener {
             let opener_window: Option<&Arc<Window>> = if opener == crate::WindowId::FIRST { self.in_turn.window.as_ref() } else { self.more_windows.iter().find(|more| more.id == opener).and_then(|more| more.kept.window.as_ref()) };
@@ -315,7 +350,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             Ok(window) => Arc::new(window),
             Err(why) => {
                 log::warn!("TURBODOT_WINDOW window `{}` does not open: {why}", name.as_str());
-                self.ui.program.close_window(id);
+                close(self);
                 return;
             }
         };
@@ -350,10 +385,16 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             window_place: place,
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
-        self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false });
+        self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
-        self.set_up_new_window_in_turn(event_loop, &window);
+        if is_pane_window {
+            // Its page's window keeps what that one's pages chose: the title
+            // bar, and what a screen reader hears.
+            window_color::fill(&window, self.color_with_no_frame());
+        } else {
+            self.set_up_new_window_in_turn(event_loop, &window);
+        }
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.attach_surface(window.clone());
             // No wait for this window's screen: the first window's frames set
@@ -367,6 +408,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
         }
         self.turn_to_first();
+        // The system may have made it another size than asked: its page lays
+        // the panes out for the real one before the window's first picture.
+        if is_pane_window {
+            self.tell_pane_window_size(at);
+        }
         window.set_visible(true);
         window.set_ime_allowed(true);
         // The system moves the window with the pointer from here on, until
@@ -451,7 +497,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// frame, then its picture. `dt`: the frame's step, the first window's.
     pub(super) fn redraw_more_windows(&mut self, dt: f32) {
         self.is_more_window_moving = false;
+        let mut has_pane_window: bool = false;
         for at in 0..self.more_windows.len() {
+            if self.more_windows[at].is_pane_window {
+                has_pane_window = true;
+                continue;
+            }
             self.turn_to_more(at);
             let frame: Option<bool> = self.redraw_window_in_turn(dt);
             self.is_more_window_moving |= frame == Some(true);
@@ -459,6 +510,141 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.tell_where_letters_are_composed();
             self.turn_to_first();
         }
+        // After every window with pages: each pane window draws what its
+        // page laid out in this frame, whichever window that page is in.
+        if has_pane_window {
+            for at in 0..self.more_windows.len() {
+                if self.more_windows[at].is_pane_window {
+                    self.redraw_pane_window(at);
+                }
+            }
+        }
+    }
+
+    /// The mouse's place in an event of the other window at `at`, moved by
+    /// the corner of the pane window that window shows: its page hears the
+    /// place among its own boxes. Any other event, and any event of a window
+    /// with pages, as it came.
+    ///
+    /// Returns `None` for an event of a pane window that is closed in the
+    /// program already: nothing hears it.
+    fn moved_for_pane_window(&self, at: usize, event: WindowEvent) -> Option<WindowEvent> {
+        let more: &MoreWindow = &self.more_windows[at];
+        if !more.is_pane_window {
+            return Some(event);
+        }
+        let corner: PointPx = self.ui.program.pane_window_view(more.id)?.place.origin() * more.kept.screen_service.screen().px_per_epx;
+        Some(match event {
+            WindowEvent::CursorMoved { device_id, position } => WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(position.x + f64::from(corner.x.0), position.y + f64::from(corner.y.0)) },
+            event => event,
+        })
+    }
+
+    /// Measures the other window at `at`, which shows a pane window, and
+    /// tells the program its size (`Program::set_pane_window_size`). With
+    /// the first window in turn.
+    ///
+    /// Returns whether the window's measure changed.
+    fn tell_pane_window_size(&mut self, at: usize) -> bool {
+        let id: crate::WindowId = self.more_windows[at].id;
+        self.turn_to_more(at);
+        let is_changed: bool = self.measure_pane_window_in_turn(id);
+        self.turn_to_first();
+        is_changed
+    }
+
+    /// `tell_pane_window_size` for the window whose turn it is.
+    fn measure_pane_window_in_turn(&mut self, id: crate::WindowId) -> bool {
+        let Some(at) = self.more_in_turn else { return false };
+        // During its turn the window's surface is the one `gfx` draws to.
+        let config: &wgpu::SurfaceConfiguration = match self.gfx.as_ref() {
+            Some(gfx) => &gfx.core.config,
+            None => &self.more_windows[at].surface.config,
+        };
+        let screen: WholeSizePx = WholeSizePx::new(config.width, config.height);
+        let readings: ScreenReadings = self.screen_readings(screen);
+        self.in_turn.last_readings = Some(readings);
+        let is_changed: bool = self.in_turn.screen_service.recalculate_if_needed(&readings);
+        self.ui.program.set_pane_window_size(id, self.in_turn.screen_service.screen().view_epx);
+        is_changed
+    }
+
+    /// One frame of the other window at `at`, which shows a pane window:
+    /// it comes on the screen or leaves it with its page, and gets a picture
+    /// when that may differ from the one it shows. With the first window in
+    /// turn, after the frame of every window with pages.
+    fn redraw_pane_window(&mut self, at: usize) {
+        let id: crate::WindowId = self.more_windows[at].id;
+        // Closed in the program: the loop closes its window with the next
+        // asks.
+        let Some(view) = self.ui.program.pane_window_view(id) else { return };
+        let is_shown: bool = self.ui.program.is_pane_window_shown(id);
+        let more: &mut MoreWindow = &mut self.more_windows[at];
+        if more.is_hidden == is_shown {
+            more.is_hidden = !is_shown;
+            more.is_picture_due = true;
+            if let Some(window) = &more.kept.window {
+                window.set_visible(is_shown);
+            }
+        }
+        if !is_shown {
+            return;
+        }
+        let is_page_moving: bool = if view.of == crate::WindowId::FIRST { self.ui.is_program_busy() } else { self.more_windows.iter().any(|more| more.id == view.of && more.was_moving) };
+        self.turn_to_more(at);
+        self.draw_pane_window_in_turn(id, is_page_moving);
+        self.show_the_mouse_cursor();
+        self.tell_where_letters_are_composed_in_pane_window(view.place);
+        self.turn_to_first();
+    }
+
+    /// `tell_where_letters_are_composed` for the window whose turn it is,
+    /// which shows the pane window at `place`: the caret's place in that
+    /// window. A caret in a part of the page that another window shows is
+    /// not told.
+    fn tell_where_letters_are_composed_in_pane_window(&mut self, place: RectEpx) {
+        let caret: Option<RectEpx> = self.ui.program.caret_box().filter(|caret| place.contains(PointEpx { x: caret.x, y: caret.y }));
+        if caret == self.in_turn.caret_told {
+            return;
+        }
+        let (Some(window), Some(caret)) = (self.in_turn.window.as_ref(), caret) else { return };
+        let px_per_epx: PxPerEpx = self.in_turn.screen_service.screen().px_per_epx;
+        let corner: PointPx = PointEpx { x: caret.x - place.x, y: caret.y - place.y } * px_per_epx;
+        window.set_ime_cursor_area(winit::dpi::PhysicalPosition::new(corner.x.0, corner.y.0), PhysicalSize::new((caret.w * px_per_epx).0.max(1.0), (caret.h * px_per_epx).0));
+        self.in_turn.caret_told = Some(caret);
+    }
+
+    /// The picture of the window whose turn it is, which shows the pane
+    /// window `id`, when that may differ from the one it shows: its page was
+    /// laid out again or moves (`is_page_moving`), an event came for the
+    /// window, or its surface is new or of another size.
+    ///
+    /// It runs no frame of any page: the page's own window did in this
+    /// frame.
+    fn draw_pane_window_in_turn(&mut self, id: crate::WindowId, is_page_moving: bool) -> Option<()> {
+        if self.in_turn.window.as_ref().is_some_and(|window| window.is_minimized() == Some(true)) {
+            return None;
+        }
+        let is_screen_changed: bool = self.measure_pane_window_in_turn(id);
+        let gfx: &Gfx = self.gfx.as_ref()?;
+        let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
+        let px_per_epx: PxPerEpx = self.in_turn.screen_service.screen().px_per_epx;
+        let stamp: u64 = self.ui.program.picture_stamp_of_turn();
+        let more: &MoreWindow = &self.more_windows[self.more_in_turn?];
+        let is_surface_new: bool = gfx.needs_configure || gfx.core.surface.is_none() || !gfx.is_surface_colored;
+        if !(more.is_picture_due || more.frames_drawn == 0 || is_page_moving || more.was_moving || is_screen_changed || is_surface_new || more.picture_stamp != stamp) {
+            return Some(());
+        }
+        self.present_window_in_turn(px_per_epx, screen, Some(id))?;
+        let more: &mut MoreWindow = &mut self.more_windows[self.more_in_turn?];
+        if more.frames_drawn == 0 {
+            log::info!("TURBODOT_WINDOW window `{}`: first picture, {}x{} px", more.name.as_str(), screen.w, screen.h);
+        }
+        more.frames_drawn += 1;
+        more.picture_stamp = stamp;
+        more.is_picture_due = false;
+        more.was_moving = is_page_moving;
+        Some(())
     }
 
     /// The frame of the window whose turn it is, which is not the first, and
@@ -503,6 +689,31 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if !self.is_picture_due_in_turn(stamp, is_moving, is_screen_changed) {
             return Some(false);
         }
+        self.present_window_in_turn(px_per_epx, screen, None)?;
+        if let Some(at) = self.more_in_turn {
+            let more: &mut MoreWindow = &mut self.more_windows[at];
+            if more.frames_drawn == 0 {
+                log::info!("TURBODOT_WINDOW window `{}`: first picture, {}x{} px", more.name.as_str(), screen.w, screen.h);
+            }
+            more.frames_drawn += 1;
+            more.picture_stamp = stamp;
+            more.is_picture_due = false;
+            more.was_moving = is_moving;
+        }
+        Some(is_moving)
+    }
+
+    /// Draws the picture of the window whose turn it is, which is not the
+    /// first, and shows it: `screen` px, at `px_per_epx`.
+    ///
+    /// `pane_window`: the window shows that pane window. It draws its page's
+    /// draw commands from the pane window's corner
+    /// (`Program::pane_window_lists`), and runs none of a page's GPU work:
+    /// the page's own window did in this frame. `None`: a window with pages.
+    ///
+    /// Returns `None` when no picture was shown: the window's screen had no
+    /// room for one, or the pane window is closed.
+    fn present_window_in_turn(&mut self, px_per_epx: PxPerEpx, screen: WholeSizePx, pane_window: Option<crate::WindowId>) -> Option<()> {
         let frame: wgpu::SurfaceTexture = self.acquire_window_frame()?;
         if !self.gfx.as_ref().is_some_and(|gfx| gfx.is_surface_colored) {
             let color: [u8; 3] = self.color_with_no_frame();
@@ -516,8 +727,16 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let gfx: &mut Gfx = self.gfx.as_mut()?;
         let view: wgpu::TextureView = frame.texture.create_view(&Default::default());
         let target_size: WholeSizePx = WholeSizePx::new(frame.texture.width(), frame.texture.height());
-        self.ui.program.gpu_draw(&mut gfx.core.ui_renderer, &gfx.core.program_gpu);
-        gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &self.ui.program, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+        match pane_window {
+            Some(id) => {
+                let lists = self.ui.program.pane_window_lists(id)?;
+                gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &lists, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+            }
+            None => {
+                self.ui.program.gpu_draw(&mut gfx.core.ui_renderer, &gfx.core.program_gpu);
+                gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &self.ui.program, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+            }
+        }
         gfx.ready_depth(target_size);
         let mut encoder: wgpu::CommandEncoder = gfx.core.device.create_command_encoder(&Default::default());
         {
@@ -549,17 +768,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         gfx.core.queue.submit([encoder.finish()]);
         gfx.core.queue.present(frame);
-        if let Some(at) = self.more_in_turn {
-            let more: &mut MoreWindow = &mut self.more_windows[at];
-            if more.frames_drawn == 0 {
-                log::info!("TURBODOT_WINDOW window `{}`: first picture, {}x{} px", more.name.as_str(), screen.w, screen.h);
-            }
-            more.frames_drawn += 1;
-            more.picture_stamp = stamp;
-            more.is_picture_due = false;
-            more.was_moving = is_moving;
-        }
-        Some(is_moving)
+        Some(())
     }
 
     /// Whether the window whose turn it is, which is not the first, needs a
@@ -691,6 +900,72 @@ mod tests {
             let hwnd = |window: Option<&Arc<Window>>| window_color::hwnd_of(window.expect("a window")).expect("its handle");
             assert!(title_bar::is_on(hwnd(app.in_turn.window.as_ref())) && title_bar::is_on(hwnd(app.more_windows[0].kept.window.as_ref())));
         }
+    }
+
+    /// A pane moved into a pane window gets a real window: the loop draws the
+    /// pane there, a click in it reaches the page in the pane, the window
+    /// sized lays the pane out again, and the window closed puts the pane
+    /// back into its Dock. The program has one window with pages all along.
+    ///
+    /// Red when a pane dragged to another monitor shows no window, a click
+    /// in that window does nothing, or the pane is gone with its window.
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn a_pane_window_opens_takes_a_click_and_closes() {
+        use crate::program::pane_windows_test::{DockPage, InsidePage};
+        const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(640.0, 480.0)), ..StartOptions::default() };
+        let program: Program<()> = Program::new(&ui::BUILT, (), DockPage).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        #[cfg(target_os = "windows")]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        #[cfg(not(target_os = "windows"))]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        // Where the page in the pane "Shown" is laid out: its corner.
+        let inside = |app: &Loop<(), NoHooks>| -> PointEpx { app.ui.program.child_page_ui(DOCK.content).expect("the page in the pane").layout().expect("laid out").rect(gogo_ui::NodeId::new(0)).origin() };
+        assert!(app.ui.program.with_page::<DockPage>(|_, host| host.ui.set_visible(DOCK.notes, false)));
+        let first_before: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "the pane \"Shown\" in the Dock", |app| app.frames_drawn >= first_before + 3);
+        let in_dock: PointEpx = inside(&app);
+        assert!(in_dock.x < Epx(640.0), "{in_dock:?}");
+
+        assert!(app.ui.program.with_page::<DockPage>(|_, host| assert!(host.ui.move_pane_to_window(DOCK.shown, SizeEpx::new(400.0, 500.0)).is_some())));
+        pump(&mut event_loop, &mut app, "the pane window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
+        assert_eq!((app.more_windows.len(), app.ui.program.window_count(), app.more_in_turn), (1, 1, None));
+        let id: crate::WindowId = app.more_windows[0].id;
+        let view: crate::PaneWindowView = app.ui.program.pane_window_view(id).expect("the window shows a pane window");
+        let window: Arc<Window> = app.more_windows[0].kept.window.clone().expect("its window");
+        let scale: f32 = window.scale_factor() as f32;
+        let px = |epx: Epx| (epx.0 * scale).round();
+        assert_eq!((px(view.place.w), px(view.place.h)), (window.inner_size().width as f32, window.inner_size().height as f32), "the pane window is as large as the inside of its window");
+        assert!(view.place.x >= Epx(gogo_ui::dock::PANE_WINDOWS_APART_EPX) && inside(&app).x == view.place.x, "the page in the pane lies in the pane window: {:?}", inside(&app));
+
+        // A click on the field of the page in the pane, where the window
+        // shows it.
+        let field: PointEpx = app.ui.program.child_page_ui(DOCK.content).expect("the page in the pane").layout().expect("laid out").rect(ui::loop_test_page::NAMES.field).center();
+        let in_window = winit::dpi::PhysicalPosition::new(f64::from(px(field.x - view.place.x)), f64::from(px(field.y - view.place.y)));
+        let device_id: winit::event::DeviceId = winit::event::DeviceId::dummy();
+        app.more_window_event(0, WindowEvent::CursorMoved { device_id, position: in_window });
+        app.more_window_event(0, WindowEvent::MouseInput { device_id, state: ElementState::Pressed, button: MouseButton::Left });
+        app.more_window_event(0, WindowEvent::MouseInput { device_id, state: ElementState::Released, button: MouseButton::Left });
+        let first_before: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "the frame after the click", |app| app.frames_drawn >= first_before + 2);
+        assert_eq!(app.ui.program.child_page_ui(DOCK.content).expect("the page in the pane").input.focused(), Some(ui::loop_test_page::NAMES.field), "the click reached the field");
+        assert!(app.ui.program.page::<InsidePage>().is_none(), "the page in the pane is a child page, not one of a window");
+
+        // The window made larger: the pane window follows.
+        let _ = window.request_inner_size(PhysicalSize::new(window.inner_size().width + 120, window.inner_size().height));
+        let wide: Epx = view.place.w + Epx(100.0 / scale);
+        pump(&mut event_loop, &mut app, "the wider pane window", |app| app.ui.program.pane_window_view(id).is_some_and(|view| view.place.w > wide));
+
+        // The person closes the window: the pane is back in its Dock.
+        app.more_window_event(0, WindowEvent::CloseRequested);
+        pump(&mut event_loop, &mut app, "the pane window's window to close", |app| app.more_windows.is_empty());
+        let first_before: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "the Dock's layout", |app| app.frames_drawn >= first_before + 3);
+        assert!(app.ui.program.pane_window_views().is_empty());
+        assert_eq!(inside(&app), in_dock, "back where it was");
     }
 
     /// A page opens a second window: the loop makes a real one, draws the

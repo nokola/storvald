@@ -542,8 +542,24 @@ sub-line.
           `a_pane_windows_draw_commands_start_at_its_corner`,
           `a_freed_page_closes_its_pane_windows`, with a GPU
           `a_pane_window_is_drawn`.
-      - WN19.6.3 <span style='color:red'>TODO</span>: TurboDot's loop: the
+      - WN19.6.3 <span style='color:lightgreen'>DONE</span>: TurboDot's loop: the
         real window.
+        - DONE 2026-12-29: the loop opens a real window for
+          `WindowsAsk::OpenPaneWindow` (`start/more_windows.rs`). In that
+          window's turn the program's turn goes to the window of the page;
+          the mouse's place is moved by the pane window's corner
+          (`moved_for_pane_window`); the window's size goes to the page
+          before the frame that draws it (`tell_pane_window_size`); pane
+          windows draw after every window with pages, so none shows a
+          frame late; `present_window_in_turn` is the one draw code of
+          both kinds of window. The close button puts the panes back. The
+          window is off the screen while its page is not drawn.
+          Check: `a_pane_window_opens_takes_a_click_and_closes` (two real
+          windows, seen red with the mouse's place not moved).
+        - Limits, each a call of Claude's: the system's title bar, with
+          the program's title (not the pane's); no screen reader in that
+          window; a monitor of another scale draws the page's layout at
+          the window's own scale.
       - WN19.6.4 <span style='color:red'>TODO</span>: gogo: a tab dragged
         out of its Dock gets a pane window, by a word on the Dock's line;
         a menu in a pane window opens inside it; the cards.
