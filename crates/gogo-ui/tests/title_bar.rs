@@ -164,6 +164,24 @@ fn maximized_changes_what_a_window_button_shows() {
     assert_eq!((fx.rect("grow").w.0, fx.rect("back").w.0), (10.0, 0.0));
 }
 
+/// A WindowButton's text takes the theme's size and color, as a Button's
+/// does, with no row of its own in the theme's table of each kind's
+/// defaults.
+///
+/// Red when a title bar's "x" is drawn in another size than the page's
+/// other buttons. (A row of its own for the kind made every read of a
+/// default slower: GitHub's perf job, Storvald `d7278b9`.)
+#[test]
+fn a_window_buttons_text_takes_the_themes_looks() {
+    let fx = Fx::new(&format!("theme {{\n font_size = 22\n font_color = #112233\n}}\n{WINDOW}"));
+    let size = |name: &str| fx.kept.look().font_size(&fx.page, fx.id(name));
+    let color = |name: &str| fx.kept.look().font_color(&fx.page, fx.id(name));
+    assert_eq!(size("minimize"), Some(gogo_ui::Epx(22.0)));
+    assert_eq!(color("minimize").map(|color| color.0), Some([0x11, 0x22, 0x33, 0xFF]));
+    assert_eq!((size("minimize"), color("minimize")), (size("title"), color("title")), "as the Label beside it");
+    assert!(fx.page.kind_defaults.iter().all(|row| row.kind != Kind::WindowButton), "no row of its own");
+}
+
 /// What does not build, each with the code that teaches it.
 ///
 /// Red when one of them builds: the program would find no title bar, two

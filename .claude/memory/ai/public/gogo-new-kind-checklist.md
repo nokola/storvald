@@ -13,7 +13,7 @@ A new gogo kind (`TitleBar`, `WindowButton`, Storvald `d7278b9`, 2026-12-29) bui
 - `vscode_grammar`: a word the grammar colors as a state must be refused as a widget's name: add it to the parser's list of reserved words (`parser.rs`).
 - `docs_tables`: a `## G<code>` entry in `docs/gogo-errors.md` (then copy it to `crates/storvald/assets/gogo-errors.md`), and the kind-words block of `docs/gogo-design.md` (the test prints it).
 - Storvald `gogo_docs::tests::every_page_is_reached_from_home`: each new card under `docs/cards` is listed in `docs/cards/_home.md`; then write `assets/gogo-docs.md` again (`STORVALD_WRITE_DOCS=1`, test `the_carried_docs_are_the_cards_and_the_cookbook` in `--test suite`).
-- `perf/expected_counts.txt`: two more words made a page's compile allocate 2 more (`cargo run -p storvald-perf -- write-expected`).
+- `perf/expected_counts.txt`: a count that moves names a cost. Read it before writing the file again (`cargo run -p storvald-perf -- write-expected`): 2 more allocations in a page's compile were rows the new kind had been given in the theme's table of defaults, see below.
 - A new field of `Page` also goes into `StaticPage`, `from_static`, `emit.rs`, `reshape.rs` (when it holds a node), `tests/reload_kit/mod.rs`, and TurboDot's checked-in test pages (`TURBODOT_WRITE_LOOP_PAGE=1 cargo test --test loop_page` in `crates/turbodot`).
 
 How to keep it cheap:
@@ -23,5 +23,6 @@ How to keep it cheap:
 - A state that only a host raises on one kind is a declared state of that kind, as `ad_loaded` is an AdBanner's and `maximized` a WindowButton's (`Compiler::node` pushes it on `custom_state_stack`; the host calls `Runtime::set_custom`). It costs no state bit and none of the twenty places a built-in state is named.
 - What a host must find on a page without a search goes into a field the build writes (`Page::title_bar`): a search of every node at each page's make shows in the perf job.
 - New words go last in `PropKey` and `WORDS`, before `Other`.
+- Give a new kind no rows in the theme's table of each kind's text defaults (`compile.rs`, the list `[Kind::Label, Kind::Button, …]`). `Page::kind_default` scans every row at every read: `WindowButton` in that list cost 0.3 to 1.2 % in 17 counts of GitHub's perf job (Storvald `d7278b9`). A kind with no rows takes the Label's (`Resolved::kind_default_of`).
 
 Related: `gogo-kind-words-table.md`, `perf-regression-suite.md`.

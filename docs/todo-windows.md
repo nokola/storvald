@@ -43,6 +43,7 @@ sub-line.
 | WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
 | WN12: No recipe and no tour page for a second window | DOC | <span style='color:lightgreen'>DONE</span> 2026-12-29 | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
+| WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:red'>TODO</span> fixed 2026-12-29, the counts not read yet | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 
 ## P1 — the design
@@ -272,6 +273,9 @@ sub-line.
     makes 3,212 allocations, 2 more (`perf/expected_counts.txt`); the
     build of a page, not a frame. Cause not looked for; two more words in
     gogo's tables is the likely one.
+  - CORRECTED (2026-12-29): the 2 allocations were `WindowButton`'s rows in
+    the theme's table of defaults (WN15). With the rows out the count is
+    3,210 again.
 
 ## P2
 
@@ -386,6 +390,29 @@ sub-line.
     `Platform::caller`), beside `Nav::caller`. LATER: one copy of the id
     in a page's `Host` would win about 5; it changes every part of `Host`
     that names its page. The user's call whether it is worth it.
+
+- P2 · <span style='color:red'>TODO</span> · **WN15: The new kinds made nearly every count of the perf job rise.**
+  GitHub's perf job at `d7278b9` (2026-12-29), red, against `877be0c`: 17
+  counts rose by 0.2 to 1.2 % (`draw_list_of_list_page` 2,741,375 to
+  2,773,837, `scroll_step` 3,407,469 to 3,441,021, `splitter_drag_step`
+  +1.0 %, `first_frame_of_list_page` +0.6 %, `still_frame` 2,504 to 2,512);
+  `color_code` fell by 1.1 %. The pushes after it (`1bb4e37`, `5426ce8`)
+  moved none.
+  Cause, from `functions/` on `perf-data`: `Page::kind_default` +5.8 % in
+  every scenario that reads a kind's default (+32,460 of the +32,462 of
+  `draw_list_of_list_page`). Claude had given `WindowButton` rows of its
+  own in the theme's table of each kind's text defaults (`compile.rs`),
+  and a read scans every row. In a still frame: `carry_out_asked` and
+  `tell_arrival` were no longer inlined (+5) and `frame_body` +3.
+  USER SEES: nothing; a page that draws many texts takes 1 % longer.
+  Check: the counts of the next push on `perf-data`.
+  SILENT-DROP, confidence high for the first cause.
+  - BUILT 2026-12-29: `WindowButton` has no rows of its own. Its text takes
+    the theme's looks through the Label's rows, as every kind with none
+    does (`Resolved::kind_default_of`); check
+    `title_bar::a_window_buttons_text_takes_the_themes_looks`, seen red.
+    `carry_out_asked` and `tell_arrival` say `#[inline]`.
+    Remaining: read the counts of the push from GitHub's perf job.
 
 ## P3
 

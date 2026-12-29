@@ -3531,7 +3531,7 @@ impl<'a> Compiler<'a> {
                         }
                         if matches!(pk, PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::FontWeight) {
                             let v = self.value(value, *line, Some(pk));
-                            for kind in [Kind::Label, Kind::Button, Kind::WindowButton, Kind::Input, Kind::Check, Kind::Toggle, Kind::Radio, Kind::View, Kind::Panel] {
+                            for kind in [Kind::Label, Kind::Button, Kind::Input, Kind::Check, Kind::Toggle, Kind::Radio, Kind::View, Kind::Panel] {
                                 // A later default replaces an earlier one
                                 // (the page's over an included file's), so
                                 // the table keeps one row per kind and word.
