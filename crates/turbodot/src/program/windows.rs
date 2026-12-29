@@ -243,6 +243,25 @@ impl<A: App> Program<A> {
         may_close
     }
 
+    /// Tells the pages of the window whose turn it is that its screen changed
+    /// (`Page::screen_changed`): its size, or whether it is as large as its
+    /// screen.
+    ///
+    /// Needed apart from `screen_changed`, which tells the program's state and
+    /// every page: the screen of another window than the first is no news to
+    /// them.
+    pub fn window_screen_changed(&mut self) {
+        door!(self.window_screen_changed_body())
+    }
+
+    fn window_screen_changed_body(&mut self) {
+        let pages: Vec<PageId> = (0..self.objects.len()).map(PageId::from_index).filter(|page| self.objects[page.index()].is_some() && self.stack.contains(*page) && self.facts.is_in_turn(*page)).collect();
+        for page in pages {
+            self.call(page, |page, host| page.screen_changed(host));
+        }
+        self.carry_out_requests();
+    }
+
     /// Closes window `id`: each of its pages hears `left` and is freed, and
     /// the window is no more. Does nothing for the first window and for one
     /// that is not open. No ask is left for the loop: it called.

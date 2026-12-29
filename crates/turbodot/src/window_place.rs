@@ -126,7 +126,18 @@ impl KeptWindowPlace {
     /// Reads the place an earlier run left in `folder`. A file that is not
     /// there or is no place: the window opens as the program asks.
     pub(crate) fn read(folder: &Path) -> KeptWindowPlace {
-        let file: PathBuf = folder.join(FILE_NAME);
+        KeptWindowPlace::read_file(folder.join(FILE_NAME))
+    }
+
+    /// The place of the program's window named `name` (`Nav::show_window`),
+    /// as its last run left it in `folder`: in a file of its own.
+    pub(crate) fn read_named(folder: &Path, name: &str) -> KeptWindowPlace {
+        // A name may be a path or a title: only what every disk takes.
+        let in_file_name: String = name.chars().map(|letter| if letter.is_ascii_alphanumeric() || letter == '-' { letter } else { '_' }).collect();
+        KeptWindowPlace::read_file(folder.join(format!("window-{in_file_name}.json")))
+    }
+
+    fn read_file(file: PathBuf) -> KeptWindowPlace {
         let place: Option<WindowPlace> = std::fs::read_to_string(&file).ok().and_then(|json| serde_json::from_str(&json).ok());
         KeptWindowPlace { file, now: place, written: place }
     }

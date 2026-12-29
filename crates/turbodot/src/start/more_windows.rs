@@ -1,0 +1,412 @@
+//! A program's windows beside its first, as the loop shows them: each a real
+//! window with its own surface, opened when a page asks (`Nav::show_window`).
+//!
+//! Needed so a page shows beside the window the person works in, in the same
+//! program. Every window draws with the one GPU device and the one renderer:
+//! letters and pictures are uploaded once.
+//!
+//! The loop keeps one window in turn (`Loop::in_turn`), the first one between
+//! events. An input for another window gives that window the turn, runs the
+//! code the first window's input runs, and gives the turn back. A frame of the
+//! program draws the first window, then each of these.
+
+use super::*;
+use crate::windows::{StaysOver, WindowName, WindowOptions, WindowsAsk};
+
+/// One more window of the program.
+pub(super) struct MoreWindow {
+    /// The program's id for it.
+    id: crate::WindowId,
+    name: WindowName,
+    /// What the loop keeps of this window. While this window has the turn,
+    /// what the loop keeps of the first one is here instead.
+    kept: LoopWindow,
+    /// This window's surface. While this window has the turn, the first
+    /// one's is here instead.
+    surface: WindowSurface,
+    /// The id winit gives its events. Kept apart from `kept`, which holds the
+    /// first window during this one's turn.
+    winit_id: WindowId,
+}
+
+/// A window's surface, and what the loop knows of it.
+struct WindowSurface {
+    surface: Option<wgpu::Surface<'static>>,
+    config: wgpu::SurfaceConfiguration,
+    needs_configure: bool,
+    is_surface_colored: bool,
+    retry: DrawRetry,
+    depth: Option<(wgpu::TextureView, WholeSizePx)>,
+}
+
+impl MoreWindow {
+    /// The first window, which this one keeps during its own turn.
+    pub(super) fn first_window(&self) -> Option<&Arc<Window>> {
+        self.kept.window.as_ref()
+    }
+}
+
+impl WindowSurface {
+    /// Swaps this with the surface `gfx` draws to.
+    fn swap_with(&mut self, gfx: &mut Gfx) {
+        std::mem::swap(&mut self.surface, &mut gfx.core.surface);
+        std::mem::swap(&mut self.config, &mut gfx.core.config);
+        std::mem::swap(&mut self.needs_configure, &mut gfx.needs_configure);
+        std::mem::swap(&mut self.is_surface_colored, &mut gfx.is_surface_colored);
+        std::mem::swap(&mut self.retry, &mut gfx.retry);
+        std::mem::swap(&mut self.depth, &mut gfx.depth);
+    }
+}
+
+impl<A: App, H: Hooks<A>> Loop<A, H> {
+    /// Which of the program's other windows winit's `id` is.
+    pub(super) fn more_window_at(&self, id: WindowId) -> Option<usize> {
+        self.more_windows.iter().position(|more| more.winit_id == id)
+    }
+
+    /// Gives the turn to the other window at `at`: the loop's input and draw
+    /// code, and the program's, then work on that window.
+    ///
+    /// WARNING: the first window must have the turn, and `turn_to_first`
+    /// follows before the loop goes on.
+    fn turn_to_more(&mut self, at: usize) {
+        debug_assert!(self.more_in_turn.is_none(), "one window has the turn at a time");
+        let more: &mut MoreWindow = &mut self.more_windows[at];
+        std::mem::swap(&mut self.in_turn, &mut more.kept);
+        if let Some(gfx) = self.gfx.as_mut() {
+            more.surface.swap_with(gfx);
+        }
+        self.ui.program.turn_to(more.id);
+        self.more_in_turn = Some(at);
+    }
+
+    /// Gives the turn back to the first window.
+    fn turn_to_first(&mut self) {
+        let Some(at) = self.more_in_turn.take() else { return };
+        let more: &mut MoreWindow = &mut self.more_windows[at];
+        std::mem::swap(&mut self.in_turn, &mut more.kept);
+        if let Some(gfx) = self.gfx.as_mut() {
+            more.surface.swap_with(gfx);
+        }
+        self.ui.program.turn_to(crate::WindowId::FIRST);
+    }
+
+    /// An event of the other window at `at`. Its keys and its mouse go the
+    /// way the first window's do, in its turn.
+    pub(super) fn more_window_event(&mut self, at: usize, event: WindowEvent) {
+        self.stamp_clock();
+        // As for the first window: an event ends a wait, and the next frame
+        // draws what it changed.
+        if self.idle_wait && !matches!(event, WindowEvent::RedrawRequested) {
+            self.idle_piece_at = None;
+            self.ask_for_frame();
+        }
+        match event {
+            // A frame of the program draws every window.
+            WindowEvent::RedrawRequested => self.ask_for_frame(),
+            WindowEvent::CloseRequested => {
+                let id: crate::WindowId = self.more_windows[at].id;
+                self.ask_window_to_close(id);
+                self.carry_out_asks();
+                self.ask_for_frame();
+            }
+            WindowEvent::Resized(size) => {
+                let more: &mut MoreWindow = &mut self.more_windows[at];
+                more.surface.config.width = size.width.max(1);
+                more.surface.config.height = size.height.max(1);
+                more.surface.needs_configure = true;
+                Self::note_place_of(more);
+                if draws_inside_resize_step(cfg!(target_os = "windows"), self.frames_drawn) {
+                    self.redraw();
+                } else {
+                    self.ask_for_frame();
+                }
+            }
+            WindowEvent::Moved(_) => Self::note_place_of(&mut self.more_windows[at]),
+            event => {
+                self.turn_to_more(at);
+                match event {
+                    WindowEvent::Focused(is_focused) => self.set_focused(is_focused),
+                    WindowEvent::DroppedFile(file) => {
+                        self.in_turn.dropped_files.push(file);
+                        self.hand_dropped_files();
+                    }
+                    event => self.key_or_mouse_event(event),
+                }
+                self.turn_to_first();
+                self.ask_for_frame();
+            }
+        }
+    }
+
+    /// Writes down where the window is now, for its kept place.
+    fn note_place_of(more: &mut MoreWindow) {
+        #[cfg(not(target_os = "android"))]
+        if let (Some(place), Some(window)) = (&mut more.kept.window_place, &more.kept.window) {
+            place.note(window);
+        }
+        #[cfg(target_os = "android")]
+        let _ = more;
+    }
+
+    /// Keeps the place of every other window for the next start.
+    pub(super) fn keep_more_window_places(&mut self) {
+        #[cfg(not(target_os = "android"))]
+        for more in &mut self.more_windows {
+            if let (Some(place), Some(window)) = (&mut more.kept.window_place, &more.kept.window) {
+                place.write(window);
+            }
+        }
+    }
+
+    /// Closes the program's window `id` when its pages let it
+    /// (`Page::may_close`): at `carry_out_windows_asks`, not here, where one
+    /// of its pages may be running.
+    pub(super) fn ask_window_to_close(&mut self, id: crate::WindowId) {
+        if self.ui.program.may_close_window(id) {
+            self.ui.program.ask_to_close_window(id);
+        }
+    }
+
+    /// What a page asked of a window that is not the first
+    /// (`Platform::close_window`, `Platform::minimize_window`).
+    pub(super) fn carry_out_more_window_ask(&mut self, ask: WindowAsk, id: crate::WindowId) {
+        // During its own turn the window is in `in_turn`.
+        let window = |app: &Loop<A, H>| -> Option<Arc<Window>> {
+            let at: usize = app.more_windows.iter().position(|more| more.id == id)?;
+            if app.more_in_turn == Some(at) { app.in_turn.window.clone() } else { app.more_windows[at].kept.window.clone() }
+        };
+        match ask {
+            WindowAsk::Close => self.ui.program.ask_to_close_window(id),
+            WindowAsk::AskToClose => self.ask_window_to_close(id),
+            WindowAsk::Minimize => {
+                if let Some(window) = window(self) {
+                    window.set_minimized(true);
+                }
+            }
+            WindowAsk::MaximizeOrRestore => {
+                if let Some(window) = window(self) {
+                    window.set_maximized(!window.is_maximized());
+                }
+            }
+            // One clipboard and one voice for the program.
+            WindowAsk::Announce(_) | WindowAsk::Clipboard(_) => self.carry_out_window_ask(ask),
+        }
+    }
+
+    /// Opens, brings to the front and closes windows as the program asked
+    /// (`Program::take_windows_ask`).
+    ///
+    /// Needed apart from the other asks: a window is made with the event
+    /// loop, and closed only while no call for it runs.
+    pub(super) fn carry_out_windows_asks(&mut self, event_loop: &ActiveEventLoop) {
+        if self.more_in_turn.is_some() {
+            return;
+        }
+        // A window needs the GPU: what was asked waits for it.
+        if self.gfx.is_none() && !self.gpu_refused {
+            return;
+        }
+        while let Some(ask) = self.ui.program.take_windows_ask() {
+            match ask {
+                WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener),
+                WindowsAsk::BringToFront { id } => {
+                    if let Some(window) = self.more_windows.iter().find(|more| more.id == id).and_then(|more| more.kept.window.as_ref()) {
+                        window.set_minimized(false);
+                        window.focus_window();
+                    }
+                }
+                WindowsAsk::Close { id } => {
+                    if let Some(at) = self.more_windows.iter().position(|more| more.id == id) {
+                        let mut more: MoreWindow = self.more_windows.remove(at);
+                        #[cfg(not(target_os = "android"))]
+                        if let (Some(place), Some(window)) = (&mut more.kept.window_place, &more.kept.window) {
+                            place.write(window);
+                        }
+                        // The surface before its window.
+                        more.surface.surface = None;
+                        drop(more);
+                    }
+                }
+            }
+            self.ask_for_frame();
+        }
+    }
+
+    /// Makes the real window for the program's window `id` and shows it.
+    /// Where none can be made (a phone, a program with no GPU), the program's
+    /// window closes again.
+    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, options: WindowOptions, opener: crate::WindowId) {
+        let Some(gfx) = self.gfx.as_ref().filter(|_| !cfg!(target_os = "android") && !self.is_inside()) else {
+            self.ui.program.close_window(id);
+            return;
+        };
+        let mut config: wgpu::SurfaceConfiguration = gfx.core.config.clone();
+        #[allow(unused_mut)]
+        let mut attrs = Window::default_attributes().with_title(options.title.as_str()).with_visible(false).with_inner_size(LogicalSize::new(f64::from(options.size.w.0), f64::from(options.size.h.0)));
+        #[cfg(target_os = "windows")]
+        if options.stays_over == StaysOver::Opener {
+            let opener_window: Option<&Arc<Window>> = if opener == crate::WindowId::FIRST { self.in_turn.window.as_ref() } else { self.more_windows.iter().find(|more| more.id == opener).and_then(|more| more.kept.window.as_ref()) };
+            if let Some(owner) = opener_window.and_then(|window| window_color::hwnd_of(window)) {
+                attrs = winit::platform::windows::WindowAttributesExtWindows::with_owner_window(attrs, owner);
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = (opener, StaysOver::Opener);
+        #[cfg(not(target_os = "android"))]
+        let mut place: Option<crate::window_place::KeptWindowPlace> = (options.remembers_place && self.options.hears_earlier_runs).then(|| crate::window_place::KeptWindowPlace::read_named(&self.device.data_dir(), name.as_str()));
+        #[cfg(not(target_os = "android"))]
+        if let Some(place) = &mut place {
+            attrs = place.apply(attrs, event_loop);
+        }
+        let window: Arc<Window> = match event_loop.create_window(attrs) {
+            Ok(window) => Arc::new(window),
+            Err(why) => {
+                log::warn!("TURBODOT_WINDOW window `{}` does not open: {why}", name.as_str());
+                self.ui.program.close_window(id);
+                return;
+            }
+        };
+        #[cfg(not(target_os = "android"))]
+        if let Some(place) = &place {
+            place.settle(&window);
+        }
+        let size: PhysicalSize<u32> = window.inner_size();
+        config.width = size.width.max(1);
+        config.height = size.height.max(1);
+        let kept: LoopWindow = LoopWindow {
+            window: Some(window.clone()),
+            reader: None,
+            mouse_buttons: Buttons::NONE,
+            mods: self.in_turn.mods,
+            keys_from_elsewhere: KeysFromElsewhere::default(),
+            is_cursor_held: false,
+            cursor_shown: gogo_ui::MouseCursor::Arrow,
+            caret_told: None,
+            screen_service: ScreenService::new(self.device.is_touch_device(), self.options.ui_scale),
+            last_readings: None,
+            insets: None,
+            ime_field: None,
+            ime_seeded: (String::new(), 0, 0),
+            ime_barrier: false,
+            ime_barrier_drops: 0,
+            cursor: PointPx::ZERO,
+            dropped_files: Vec::new(),
+            #[cfg(not(target_os = "android"))]
+            window_place: place,
+        };
+        let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
+        self.more_windows.push(MoreWindow { id, name, kept, surface, winit_id: window.id() });
+        let at: usize = self.more_windows.len() - 1;
+        self.turn_to_more(at);
+        // The system draws this window's title bar: a page's own buttons for
+        // one are gone in it.
+        self.ui.program.keep_systems_title_bar();
+        // Before the window is shown: Windows erases it as it shows it.
+        window_color::fill(&window, self.color_with_no_frame());
+        if let Some(gfx) = self.gfx.as_mut() {
+            gfx.attach_surface(window.clone());
+            // No wait for this window's screen: the first window's frames set
+            // the pace, and two waits a frame would halve it.
+            if let Some(surface) = gfx.core.surface.as_ref() {
+                let offered: Vec<wgpu::PresentMode> = surface.get_capabilities(&gfx.core.adapter).present_modes;
+                if offered.contains(&wgpu::PresentMode::Mailbox) && gfx.core.config.present_mode != wgpu::PresentMode::Mailbox {
+                    gfx.core.config.present_mode = wgpu::PresentMode::Mailbox;
+                    gfx.needs_configure = true;
+                }
+            }
+        }
+        self.turn_to_first();
+        window.set_visible(true);
+        window.set_ime_allowed(true);
+        log::info!("TURBODOT_WINDOW window `{}` opened", self.more_windows[at].name.as_str());
+    }
+
+    /// One frame of each other window, after the first window's: its pages'
+    /// frame, then its picture. `dt`: the frame's step, the first window's.
+    pub(super) fn redraw_more_windows(&mut self, dt: f32) {
+        self.is_more_window_moving = false;
+        for at in 0..self.more_windows.len() {
+            self.turn_to_more(at);
+            let is_moving: bool = self.redraw_window_in_turn(dt);
+            self.is_more_window_moving |= is_moving;
+            self.show_the_mouse_cursor();
+            self.tell_where_letters_are_composed();
+            self.turn_to_first();
+        }
+    }
+
+    /// The frame and the picture of the window whose turn it is, which is
+    /// not the first.
+    ///
+    /// Returns true while its pages need another frame.
+    fn redraw_window_in_turn(&mut self, dt: f32) -> bool {
+        if self.in_turn.window.as_ref().is_some_and(|window| window.is_minimized() == Some(true)) {
+            return false;
+        }
+        self.sync_ime_focus();
+        let Some(frame) = self.acquire_window_frame() else { return false };
+        let Some(gfx) = self.gfx.as_ref() else { return false };
+        let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
+        let readings: ScreenReadings = self.screen_readings(screen);
+        self.in_turn.last_readings = Some(readings);
+        let is_screen_changed: bool = self.in_turn.screen_service.recalculate_if_needed(&readings);
+        let screen_now: Screen = *self.in_turn.screen_service.screen();
+        let px_per_epx: PxPerEpx = screen_now.px_per_epx;
+        let safe: EdgesEpx = screen_now.safe_with_ime_lift(self.in_turn.insets);
+        self.ui.program.set_screen(&screen_now, safe);
+        if is_screen_changed {
+            let is_maximized: bool = self.in_turn.window.as_ref().is_some_and(|window| window.is_maximized());
+            self.ui.program.set_window_maximized(is_maximized);
+            self.ui.program.window_screen_changed();
+        }
+        let is_moving: bool = self.ui.program.frame_window_pages(screen_now.view_epx, dt);
+        self.carry_out_asks();
+        if !self.gfx.as_ref().is_some_and(|gfx| gfx.is_surface_colored) {
+            let color: [u8; 3] = self.color_with_no_frame();
+            if let Some(gfx) = self.gfx.as_mut() {
+                if let Some(surface) = gfx.core.surface.as_ref() {
+                    window_color::color_behind_frames(surface, color);
+                }
+                gfx.is_surface_colored = true;
+            }
+        }
+        let Some(gfx) = self.gfx.as_mut() else { return false };
+        let view: wgpu::TextureView = frame.texture.create_view(&Default::default());
+        let target_size: WholeSizePx = WholeSizePx::new(frame.texture.width(), frame.texture.height());
+        self.ui.program.gpu_draw(&mut gfx.core.ui_renderer, &gfx.core.program_gpu);
+        gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &self.ui.program, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+        gfx.ready_depth(target_size);
+        let mut encoder: wgpu::CommandEncoder = gfx.core.device.create_command_encoder(&Default::default());
+        {
+            let program = &self.ui.program;
+            gfx.core.ui_renderer.render_surface_pictures(&gfx.core.device, &mut encoder, &mut |place, target| {
+                program.draw_gpu_surface(place, target);
+            });
+        }
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("present more window"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(self.options.background), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: gfx.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            let program = &self.ui.program;
+            gfx.core.ui_renderer.render_with(&mut pass, &mut |place, pass| {
+                program.draw_gpu_surface(place, pass);
+            });
+        }
+        gfx.core.queue.submit([encoder.finish()]);
+        gfx.core.queue.present(frame);
+        is_moving
+    }
+}

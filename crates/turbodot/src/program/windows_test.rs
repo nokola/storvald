@@ -114,8 +114,8 @@ fn a_touch_goes_to_the_window_it_is_in() {
     assert_eq!(focused(&program), None, "the first window's field was not touched");
     // The mouse of each window is its own.
     program.in_window(tools, |program| program.hover(PointEpx { x: Epx(10.0), y: Epx(20.0) }));
-    assert_eq!(program.with_page::<FileOnlyPage>(|_, host| assert_eq!(host.device.mouse_at(), None)), true);
-    assert_eq!(program.with_page::<ToolsPage>(|_, host| assert_eq!(host.device.mouse_at(), Some(PointEpx { x: Epx(10.0), y: Epx(20.0) }))), true);
+    assert!(program.with_page::<FileOnlyPage>(|_, host| assert_eq!(host.device.mouse_at(), None)));
+    assert!(program.with_page::<ToolsPage>(|_, host| assert_eq!(host.device.mouse_at(), Some(PointEpx { x: Epx(10.0), y: Epx(20.0) }))));
 }
 
 /// Back on a window's first page closes that window, and its pages are freed.

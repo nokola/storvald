@@ -457,7 +457,7 @@ pub struct Program<A = ()> {
     /// Device, screen and clock, as every call into a page and into
     /// state reads them (`host.device`: `DeviceRef::screen`,
     /// `DeviceRef::now_secs`).
-    facts: Own<ProgramFacts>,
+    pub(crate) facts: Own<ProgramFacts>,
     /// True once host set the clock (`set_now_secs`): `frame` then
     /// leaves it alone.
     is_clock_from_host: bool,

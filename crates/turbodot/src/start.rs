@@ -53,6 +53,8 @@ use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx, ZoomBy}
 
 mod loop_window;
 use loop_window::LoopWindow;
+mod more_windows;
+use more_windows::MoreWindow;
 mod when_inside;
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
@@ -898,6 +900,15 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// The window whose turn it is, as the loop keeps it: the window an
     /// input is handed to and a frame is drawn for (`LoopWindow`).
     in_turn: LoopWindow,
+    /// The program's windows beside the first (`Nav::show_window`).
+    more_windows: Vec<MoreWindow>,
+    /// Which of `more_windows` has the turn. `None`: the first window, as
+    /// between two events.
+    more_in_turn: Option<usize>,
+    /// True while a page of another window than the first needs frames.
+    is_more_window_moving: bool,
+    /// The step of the last frame, for the other windows' frames.
+    last_dt: f32,
     ui: Ui<A>,
     /// What `rinko ask` wants of the program.
     #[cfg(feature = "live")]
@@ -1023,6 +1034,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             touch_samples: 0,
             keyboard_shown: false,
             set_orientation: None,
+            more_windows: Vec::new(),
+            more_in_turn: None,
+            is_more_window_moving: false,
+            last_dt: 0.0,
             in_turn: LoopWindow {
                 window: None,
                 reader: None,
@@ -1956,8 +1971,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let dialog: DialogHost<'_> = DialogHost { window: self.in_turn.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
-        while let Some((ask, _window)) = self.device_asks.take_window_ask() {
-            self.carry_out_window_ask(ask);
+        while let Some((ask, window)) = self.device_asks.take_window_ask() {
+            if window == crate::WindowId::FIRST {
+                self.carry_out_window_ask(ask);
+            } else {
+                self.carry_out_more_window_ask(ask, window);
+            }
         }
     }
 
@@ -1981,12 +2000,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
             WindowAsk::Close | WindowAsk::AskToClose => {}
             WindowAsk::Minimize => {
-                if let Some(window) = &self.in_turn.window {
+                if let Some(window) = self.first_window() {
                     window.set_minimized(true);
                 }
             }
             WindowAsk::MaximizeOrRestore => {
-                if let Some(window) = &self.in_turn.window {
+                if let Some(window) = self.first_window() {
                     window.set_maximized(!window.is_maximized());
                 }
             }
@@ -2004,6 +2023,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.ui.program.quitting();
         self.save_pages();
         self.keep_window_place();
+        self.keep_more_window_places();
     }
 
     /// The person closed the window. Returns whether it closes: a page that
@@ -2599,6 +2619,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let px_per_epx: PxPerEpx = self.in_turn.screen_service.screen().px_per_epx;
         let safe: EdgesEpx = self.in_turn.screen_service.screen().safe_with_ime_lift(self.in_turn.insets);
         let dt: f32 = self.ui.frame_dt();
+        self.last_dt = dt;
         // The hooks' frame before the pages': the
         // clock, the screen, the insets, the keyboard state. The screen is
         // copied out for the call (the hooks borrow the loop).
@@ -3250,6 +3271,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         if self.gfx.is_some() {
             self.redraw_gpu();
+            if !self.more_windows.is_empty() {
+                self.redraw_more_windows(self.last_dt);
+            }
         } else if self.draws_on_cpu() && self.is_inside() {
             self.redraw_cpu_inside();
         } else if self.draws_on_cpu() {
@@ -3302,7 +3326,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // scripted run, a loop with no waker (`gpu_thread_wakes_loop`).
         let is_gpu_starting: bool = self.gfx_rx.is_some();
         let is_woken_for_gpu: bool = self.is_woken_by_gpu_thread();
-        let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due || (is_gpu_starting && !is_woken_for_gpu);
+        let is_program_busy: bool = self.ui.is_program_busy() || self.is_more_window_moving || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due || (is_gpu_starting && !is_woken_for_gpu);
         // The state and the pages are asked last, by a loop that would
         // sleep: their word now, after every page's frame, where one may
         // have started work of the state's or of another page's
@@ -3792,6 +3816,53 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 }
 
+impl<A: App, H: Hooks<A>> Loop<A, H> {
+    /// A key, the keyboard's text or the mouse of the window whose turn it
+    /// is: the same for every window of the program.
+    fn key_or_mouse_event(&mut self, event: WindowEvent) {
+        match event {
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+                if self.in_turn.keys_from_elsewhere.is_press_here(event.physical_key, event.state, is_synthetic, event.repeat) {
+                    self.key_raw(event.logical_key.clone());
+                }
+            }
+            WindowEvent::ModifiersChanged(m) => self.set_mods(Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() }),
+            WindowEvent::Ime(ime) => self.input_method(ime),
+            // A held cursor has no place: its moves come from the device
+            // (`device_event`).
+            WindowEvent::CursorMoved { .. } if self.in_turn.is_cursor_held => {}
+            WindowEvent::CursorMoved { position, .. } => self.mouse_moved_to(PointPx::new(position.x as f32, position.y as f32)),
+            WindowEvent::CursorLeft { .. } => self.mouse_left(),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (sideways, notches): (f32, f32) = wheel_notches(delta, self.px_per_epx());
+                self.wheel_turned(sideways, notches);
+            }
+            // Two fingers on a Mac's touchpad. Windows says it as Ctrl and the
+            // wheel.
+            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => self.pinched(1.0 + delta as f32),
+            WindowEvent::MouseInput { state, button: button @ (MouseButton::Left | MouseButton::Right | MouseButton::Middle), .. } => {
+                let button: Buttons = match button {
+                    MouseButton::Right => Buttons::SECONDARY,
+                    MouseButton::Middle => Buttons::MIDDLE,
+                    _ => Buttons::PRIMARY,
+                };
+                self.mouse_button_at(button, state == ElementState::Pressed, self.in_turn.cursor);
+            }
+            // The mouse's own back button: the back request, as Escape is.
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => self.back_key(),
+            _ => {}
+        }
+    }
+
+    /// The first window, also while another one has the turn.
+    fn first_window(&self) -> Option<&Arc<Window>> {
+        match self.more_in_turn {
+            Some(at) => self.more_windows[at].first_window(),
+            None => self.in_turn.window.as_ref(),
+        }
+    }
+}
+
 impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.is_inside() {
@@ -3878,6 +3949,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.draw_inside_if_due(event_loop);
+        self.carry_out_windows_asks(event_loop);
     }
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
@@ -3908,6 +3980,11 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let Some(at) = self.more_window_at(id) {
+            self.more_window_event(at, event);
+            self.carry_out_windows_asks(event_loop);
+            return;
+        }
         // The last words of a window that was closed as the program went back
         // inside another one.
         if self.in_turn.window.as_ref().is_some_and(|window| window.id() != id) || self.is_inside() {
@@ -3980,13 +4057,6 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 }
                 event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.wake_at()));
             }
-            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
-                if self.in_turn.keys_from_elsewhere.is_press_here(event.physical_key, event.state, is_synthetic, event.repeat) {
-                    self.key_raw(event.logical_key.clone());
-                }
-            }
-            WindowEvent::ModifiersChanged(m) => self.set_mods(Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() }),
-            WindowEvent::Ime(ime) => self.input_method(ime),
             // On Android the device's log has every sample of this
             // event and more (`hand_device_touch_samples`): winit's one
             // place per event is not read, or a page would get it twice.
@@ -3997,30 +4067,9 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 TouchPhase::Ended => self.touch_from_winit(Phase::Up, PointPx::new(touch.location.x as f32, touch.location.y as f32), touch.id),
                 TouchPhase::Cancelled => self.touch_from_winit(Phase::Cancel, PointPx::new(touch.location.x as f32, touch.location.y as f32), touch.id),
             },
-            // A held cursor has no place: its moves come from the device
-            // (`device_event`).
-            WindowEvent::CursorMoved { .. } if self.in_turn.is_cursor_held => {}
-            WindowEvent::CursorMoved { position, .. } => self.mouse_moved_to(PointPx::new(position.x as f32, position.y as f32)),
-            WindowEvent::CursorLeft { .. } => self.mouse_left(),
-            WindowEvent::MouseWheel { delta, .. } => {
-                let (sideways, notches): (f32, f32) = wheel_notches(delta, self.px_per_epx());
-                self.wheel_turned(sideways, notches);
-            }
-            // Two fingers on a Mac's touchpad. Windows says it as Ctrl and the
-            // wheel.
-            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => self.pinched(1.0 + delta as f32),
-            WindowEvent::MouseInput { state, button: button @ (MouseButton::Left | MouseButton::Right | MouseButton::Middle), .. } => {
-                let button: Buttons = match button {
-                    MouseButton::Right => Buttons::SECONDARY,
-                    MouseButton::Middle => Buttons::MIDDLE,
-                    _ => Buttons::PRIMARY,
-                };
-                self.mouse_button_at(button, state == ElementState::Pressed, self.in_turn.cursor);
-            }
-            // The mouse's own back button: the back request, as Escape is.
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => self.back_key(),
-            _ => {}
+            event => self.key_or_mouse_event(event),
         }
+        self.carry_out_windows_asks(event_loop);
     }
 
     /// What the mouse itself reported: its move in its own counts, before

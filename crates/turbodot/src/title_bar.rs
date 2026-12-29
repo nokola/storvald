@@ -107,13 +107,16 @@ impl<A: crate::App> Program<A> {
         self.objects.iter().flatten().any(|page| page.title_bar().is_some())
     }
 
-    /// The window keeps the title bar the system draws: the pages' own buttons
-    /// for it are gone, those of pages made later too.
+    /// The window whose turn it is keeps the title bar the system draws: its
+    /// pages' own buttons for it are gone, those of pages made later too.
     #[cfg(feature = "window")]
     pub(crate) fn keep_systems_title_bar(&mut self) {
         self.window.has_systems_title_bar = true;
         for index in 0..self.objects.len() {
             let Some(title_bar) = self.objects[index].as_ref().and_then(|page| page.title_bar()) else { continue };
+            if !self.facts.is_in_turn(PageId::from_index(index)) {
+                continue;
+            }
             let PageUi { page, runtime, .. } = self.stack.get_mut(PageId::from_index(index));
             runtime.set_visible(page, title_bar.buttons, false);
         }
