@@ -231,13 +231,17 @@ What changed in Storvald for the people who use it, newest first.
   "Debug keys" off and the app gets every key. A line under the tools says which keys are on.
 - **"Preview" over a `.gogo` file**, beside "Copy" and "Wrap": press it to hide the page beside
   the text, for that file. "Go to definition", the colors and the list of words keep working
-  while the page is hidden, and F1 shows the page again with its docs.
+  while the page is hidden, and F1 shows the page again with its docs. Each open file comes
+  back at the next start as you left it.
 - **Settings has "Gogo UI preview"**: whether a `.gogo` file opens with its preview. "On for
   file open, off for Run live pick" at first, so a box you pick in your running app opens its
   line with the text alone. "On" and "Off" are the other two.
 - **A `.gogo` file's preview says "Ctrl+click pick"** on a line under its tools: hold Ctrl and
   click a box of the page to go to the line that wrote it. Ctrl did that before, and nothing
   said so.
+- **Ctrl outlines the box under the mouse at once in Live run.** The outline came a fifth of
+  a second late whenever the mouse lay still over your app. Storvald now waits only right
+  after you typed with the mouse lying there, so that Ctrl+S outlines nothing.
 
 ## 0.7.3
 

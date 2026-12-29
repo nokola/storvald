@@ -85,6 +85,10 @@ pub struct OpenProject {
     /// were opened.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub temporary_files: Vec<String>,
+    /// The open `.gogo` files that show their text alone: "Preview" over each
+    /// is off. Every other open `.gogo` file shows its page beside its text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files_without_preview: Vec<String>,
     /// Its terminals. The pane of one is among `open_files`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub terminals: Vec<OpenTerminal>,

@@ -296,6 +296,11 @@ pub struct AppState {
     /// What those of them say that are `.gogo` files, for the pages made from
     /// them. Each file's page tells it.
     pub typed_gogo: TypedGogo,
+    /// Counts changes the person typed in a file's text, of any kind of file.
+    ///
+    /// Needed by Pick of a program that runs live (`LivePage::follow_ctrl`): Ctrl
+    /// held right after typing is for a key (Ctrl+S), so Pick waits a moment.
+    pub file_typing_count: u64,
     /// The tabs as their file holds them.
     written_tabs: OpenTabs,
     /// What builds Storvald and puts a new program in its place. `None`: this
@@ -1333,7 +1338,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     // constructor, and with it last run's project, its chats and its live run,
     // which each hand state's waker to a thread.
     let make_app = move |waker: Waker| {
-        let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note };
+        let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), file_typing_count: 0, own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note };
         app.bring_terminals_back();
         app
     };

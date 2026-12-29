@@ -19,8 +19,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MADE_CODE = ["rinko --lib", "rinko --test same_as_rustc", "rinko --test build"]
 RUNS_LIVE = ["rinko --lib", "rinko --test live"]
-# TurboDot's part of a program that runs live. Nothing else builds these tests:
-# they need the feature `live`, which no crate here turns on.
+# TurboDot's part of a program that runs live. scripts/test-all.py does not
+# build these tests: they need the feature `live`, which no crate here turns
+# on. GitHub runs them in a step of their own (.github/workflows/test.yml).
 LIVE_LOOP = "turbodot --features live --lib -- live::"
 
 # What a path starts with, and the tests for it: words after `cargo test -p`.

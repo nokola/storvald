@@ -1385,6 +1385,7 @@ impl Page<AppState> for FilePage {
                 }
             }
             Handler::CodeTyped => {
+                host.app.file_typing_count += 1;
                 self.text_changed(host);
                 self.note_typed();
             }

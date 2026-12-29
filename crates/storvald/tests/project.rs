@@ -1320,6 +1320,54 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
 }
 
+/// A `.gogo` file whose "Preview" was turned off comes back at the next start
+/// with its text alone, and one turned on again with its page.
+///
+/// Red when a start shows the page of every `.gogo` file again, or keeps one
+/// hidden that the person turned back on.
+#[test]
+fn a_gogo_file_comes_back_with_its_preview_as_it_was_left() {
+    let folder: PathBuf = project("preview_left");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Hello\"\n}\n").expect("written");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["ui/menu.gogo"]}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    // Starts Storvald. Returns whether "Preview" over the file is lit, and how
+    // wide its page is beside its text.
+    let start = || -> (Program<AppState>, bool, Epx) {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), longest_wait: LONG_WAIT, ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        read_file_to_the_end(&mut program, "ui/menu.gogo");
+        rest(&mut program);
+        let is_lit: bool = content(&program).is_checked(preview_button(&program, "ui/menu.gogo"));
+        let page_width: Epx = in_file(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, FILE.page_side).w);
+        (program, is_lit, page_width)
+    };
+    let press_preview_and_quit = |mut program: Program<AppState>| {
+        let at: PointEpx = content(&program).layout().expect("laid out").rect(preview_button(&program, "ui/menu.gogo")).center();
+        tap_at(&mut program, at, 2.0);
+        rest(&mut program);
+        program.quitting();
+    };
+    let (program, is_lit, page_width) = start();
+    assert!(is_lit && page_width > Epx(100.0), "a file from before \"Preview\" shows its page: {page_width:?}");
+    press_preview_and_quit(program);
+    let (program, is_lit, page_width) = start();
+    assert_eq!((is_lit, page_width), (false, Epx::ZERO), "left with its text alone");
+    press_preview_and_quit(program);
+    let (_, is_lit, page_width) = start();
+    assert!(is_lit && page_width > Epx(100.0), "turned on again: {page_width:?}");
+}
+
+/// "Preview" over the open `.gogo` file at `path`.
+fn preview_button(program: &Program<AppState>, path: &str) -> NodeId {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the file has a pane");
+    PROJECT.open_files.at(pane).preview_toggle.node()
+}
+
 /// Files left side by side are read at the same time, and the first frame
 /// waits for them: all show in it.
 ///

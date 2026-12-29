@@ -111,8 +111,8 @@ pub struct LivePage {
     pick: LivePick,
     /// Pick's cover lies over the program and takes the mouse.
     has_cover: bool,
-    /// Where the mouse was over the program in the last frame, for `follow_ctrl`.
-    mouse_before: Option<PointEpx>,
+    /// `AppState::file_typing_count` as of the last frame, for `follow_ctrl`.
+    file_typing_seen: u64,
     /// `TypedGogo::changes` as of the last frame.
     typed_seen: u64,
 }
@@ -128,7 +128,7 @@ impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, shown_programs: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, could_run: None, ran_at: None, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
+        LivePage { run, look: None, shown_programs: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, could_run: None, ran_at: None, pick: LivePick::default(), has_cover: false, file_typing_seen: 0, typed_seen: 0 }
     }
 
     /// Gives the program the keyboard: its pane was picked. Where nothing of it
@@ -312,9 +312,10 @@ impl LivePage {
     fn follow_ctrl(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         let has_debug_keys: bool = host.app.settings.live.has_debug_keys;
         let over_app: Option<PointEpx> = mouse_over_app(host).filter(|_| self.can_pick() && has_debug_keys);
-        // At rest the mouse may lie there while the person types: Ctrl can be
-        // held for a key.
-        if std::mem::replace(&mut self.mouse_before, over_app) == over_app {
+        // The person typed in a file with the mouse lying over the program: the
+        // next Ctrl may be held for a key, such as Ctrl+S.
+        let typing: u64 = host.app.file_typing_count;
+        if std::mem::replace(&mut self.file_typing_seen, typing) != typing {
             self.pick.tool.typed(over_app);
         }
         if let Some(picking) = self.pick.tool.follow_ctrl(host.device.mods().ctrl, over_app, dt_sec) {
@@ -672,7 +673,14 @@ impl Page<AppState> for LivePage {
                 EventKind::Key { key: Key::Char('p'), mods } if mods.ctrl && !mods.alt && host.app.settings.live.has_debug_keys => {
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to_beside_live(host));
                 }
-                kind => self.run.borrow_mut().app.handle(kind),
+                kind => {
+                    // A key typed in the program with the mouse lying over it:
+                    // the next Ctrl may be held for a key of the program.
+                    if matches!(kind, EventKind::Key { .. }) {
+                        self.pick.tool.typed(mouse_over_app(host));
+                    }
+                    self.run.borrow_mut().app.handle(kind)
+                }
             },
             Handler::DebugKeysToggled(is_on) => LivePage::keep_pick(host, |picks| picks.has_debug_keys = is_on),
             Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),

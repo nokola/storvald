@@ -2151,7 +2151,7 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep() });
     }
 
     /// What the next start shows in "Working on" until its own look: the
@@ -2231,9 +2231,9 @@ impl Page<AppState> for ProjectPage {
             // The tree comes back on the file it was left on: a press in
             // that file's pane leaves it there.
             self.file_in_use = left.selected.as_deref().map(left_key).and_then(|key| key.path().map(str::to_string));
-            for path in self.open_files.clone() {
-                self.decide_preview(host, &path);
-            }
+            // Each `.gogo` file as it was left, whatever the settings say of one
+            // that opens.
+            self.files_without_preview = left.files_without_preview.iter().filter(|path| self.open_files.contains(path)).cloned().collect();
             self.show_open_files(host);
             self.show_file_pages(host, true);
         }

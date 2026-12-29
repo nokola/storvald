@@ -1462,7 +1462,7 @@ fn has_outline(program: &Program<AppState>) -> bool {
 
 /// Pick as in a page's preview: an outline under the mouse, a click that opens
 /// the box's line, a click again for the box under it, and Ctrl in place of the
-/// button. The program hears nothing of the mouse meanwhile. The caret's line has
+/// button: at once, but after a moment for a person who just typed in the program. The program hears nothing of the mouse meanwhile. The caret's line has
 /// its boxes outlined, also as the program changes its size.
 #[test]
 #[ignore = "needs a GPU adapter, and the notes example built: run with --include-ignored on a machine that has both"]
@@ -1557,16 +1557,30 @@ fn pick_opens_the_line_of_a_box() {
     assert!((0..20).any(|_| !is_asked()), "a program at rest is asked for ever");
     assert_eq!(last_asked(&app.rinko).map(|(_, asked)| asked).as_deref(), Some("menu.gogo:6"));
 
-    // Two clicks at one place: the box there, and the one under it.
+    // Two clicks at one place: the box there, and the one under it. Ctrl has
+    // Pick on in the next frame, though the mouse lay still for a while.
     app.move_mouse(60.0, 70.0);
+    app.wait();
     app.drawn.program.set_mods(Mods::CTRL);
-    app.once(|program| shows(program, LIVE.picker));
+    frame(&mut app.drawn.program);
+    assert!(shows(&app.drawn.program, LIVE.picker), "at once, with the mouse at rest");
     app.click_with_ctrl(60.0, 70.0);
     app.once(|program| caret_in(program, "menu.gogo") == of_menu);
     app.click_with_ctrl(60.0, 70.0);
     app.once(|program| caret_in(program, "look.gogo") == Some(SourceByte("widget Play {\n    ".len())));
     app.drawn.program.set_mods(Mods::NONE);
     app.once(|program| !has_outline(program) && !shows(program, LIVE.picker));
+    // A letter typed in the file with the mouse still over the program: Ctrl may
+    // be held for Ctrl+S next, so Pick waits a moment.
+    app.drawn.program.key(Key::Char(' '), Mods::NONE);
+    frame(&mut app.drawn.program);
+    app.drawn.program.set_mods(Mods::CTRL);
+    for _ in 0..6 {
+        frame(&mut app.drawn.program);
+        assert!(!shows(&app.drawn.program, LIVE.picker), "Ctrl may be for Ctrl+S");
+    }
+    app.drawn.program.set_mods(Mods::NONE);
+    frame(&mut app.drawn.program);
 
     // Who uses the program sees no outline.
     app.drawn.program.key(Key::Down, Mods::NONE);
@@ -1574,6 +1588,23 @@ fn pick_opens_the_line_of_a_box() {
     let at: PointEpx = app.spot(200.0, 250.0);
     tap_at(&mut app.drawn.program, at);
     app.once(|program| !has_outline(program));
+
+    // A key typed in the program with the mouse lying over it: Ctrl may be held
+    // for a key of the program next, so Pick waits a moment.
+    app.move_mouse(200.0, 250.0);
+    frame(&mut app.drawn.program);
+    app.drawn.program.key(Key::Char('a'), Mods::NONE);
+    frame(&mut app.drawn.program);
+    app.drawn.program.set_mods(Mods::CTRL);
+    for _ in 0..6 {
+        frame(&mut app.drawn.program);
+        assert!(!shows(&app.drawn.program, LIVE.picker), "Ctrl may be for a key");
+    }
+    for _ in 0..14 {
+        frame(&mut app.drawn.program);
+    }
+    assert!(shows(&app.drawn.program, LIVE.picker), "held for a moment");
+    app.drawn.program.set_mods(Mods::NONE);
 }
 
 /// The pane of a program with no window, and of one that cannot start, for a

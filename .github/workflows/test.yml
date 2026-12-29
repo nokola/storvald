@@ -43,6 +43,19 @@ jobs:
           set -o pipefail
           mkdir -p target
           cargo test --workspace --exclude rinko --no-default-features --features gogo-ui/default,turbodot/default --no-fail-fast 2>&1 | tee target/test-output.txt
+      # TurboDot's part of a program that runs live: what Pick is told of a
+      # place, and pages that follow their files with nobody asking.
+      #
+      # Needed as a step of its own: these tests need TurboDot's feature
+      # `live`, which Rinko alone turns on, and the step above leaves Rinko
+      # out. Run also after a test above failed; the output goes to the same
+      # file, for the notes of the next step.
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target
+          cargo test -p turbodot --features live --lib --no-fail-fast -- live:: 2>&1 | tee -a target/test-output.txt
       # Writes each failing test as an error note on the run. Needed
       # because only the repository's admins can read a run's log, while
       # anyone can read its notes.
