@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 21d05c9a369d241146a432be72340d048e4a2bcf: instructions by function, 7256781 in all.
+# `field_letter_typed` at commit 6b34e7126cc01a32b3fd1598451329462ff1917e: instructions by function, 7256781 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text

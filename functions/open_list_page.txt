@@ -1,4 +1,4 @@
-# `open_list_page` at commit 21d05c9a369d241146a432be72340d048e4a2bcf: instructions by function, 1797997 in all.
+# `open_list_page` at commit 6b34e7126cc01a32b3fd1598451329462ff1917e: instructions by function, 1797997 in all.
 # A function's own code only: what it calls is counted at the called function.
 245031 _int_malloc
 182366 __memcpy_avx_unaligned_erms
