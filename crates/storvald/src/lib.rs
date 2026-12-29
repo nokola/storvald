@@ -826,6 +826,16 @@ impl AppState {
         folders
     }
 
+    /// Puts every tab of window `from` into window `to`, at `place` in its
+    /// strip (`OpenTabs::move_all_into`), and keeps that for the next start.
+    pub fn move_projects_into(&mut self, from: open_tabs::TabsWindowId, to: open_tabs::TabsWindowId, place: usize) -> Vec<PathBuf> {
+        let folders: Vec<PathBuf> = self.tabs.move_all_into(from, to, place);
+        if !folders.is_empty() {
+            self.write_tabs();
+        }
+        folders
+    }
+
     /// Puts the tab of `folder` into the first window
     /// (`OpenTabs::give_one_back_to_first`), and keeps that for the next
     /// start.

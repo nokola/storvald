@@ -216,19 +216,57 @@ impl KeptWindowPlace {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use on_windows::{maximized_size, show_maximized};
+pub(crate) use on_windows::{maximized_size, show_maximized, window_under_pointer};
 
 #[cfg(target_os = "windows")]
 mod on_windows {
-    use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, SW_SHOWMAXIMIZED, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED};
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetClientRect, GetCursorPos, GetWindow, GetWindowPlacement, IsIconic, SW_SHOWMAXIMIZED, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED};
     use winit::dpi::{LogicalSize, PhysicalSize};
     use winit::window::Window;
 
     use super::WindowPlace;
     use crate::title_bar;
     use crate::window_color::hwnd_of;
+
+    /// Which of `windows` the pointer is over, of those that lie under
+    /// window `over` on the screen: the one nearest to the person.
+    ///
+    /// Needed when the person lets go of a window the pointer held: `over`
+    /// is that window, and the pointer is in it.
+    ///
+    /// Gotcha: another program's window between `over` and a window of
+    /// `windows` does not count: the window behind it is found.
+    ///
+    /// Returns the window's place in `windows`, and where the pointer is in
+    /// it, in pixels from the top left corner of its inside. `None` when
+    /// the pointer is over none, or the system does not say.
+    pub(crate) fn window_under_pointer(over: &Window, windows: &[&Window]) -> Option<(usize, gogo_ui::PointPx)> {
+        let mut on_screen: POINT = POINT { x: 0, y: 0 };
+        // SAFETY: `on_screen` is ours.
+        if unsafe { GetCursorPos(&mut on_screen) } == 0 {
+            return None;
+        }
+        let handles: Vec<Option<isize>> = windows.iter().map(|window| hwnd_of(window)).collect();
+        // SAFETY: `over` is this process's live window.
+        let mut hwnd: isize = unsafe { GetWindow(hwnd_of(over)?, GW_HWNDNEXT) };
+        while hwnd != 0 {
+            if let Some(at) = handles.iter().position(|of| *of == Some(hwnd)) {
+                let mut inside: POINT = on_screen;
+                let mut room: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                // SAFETY: `hwnd` is this process's live window; `inside` and
+                // `room` are ours.
+                let is_under: bool = unsafe { IsIconic(hwnd) == 0 && ScreenToClient(hwnd, &mut inside) != 0 && GetClientRect(hwnd, &mut room) != 0 };
+                if is_under && (0..room.right).contains(&inside.x) && (0..room.bottom).contains(&inside.y) {
+                    return Some((at, gogo_ui::PointPx::new(inside.x as f32, inside.y as f32)));
+                }
+            }
+            // SAFETY: `hwnd` is a window the system just named.
+            hwnd = unsafe { GetWindow(hwnd, GW_HWNDNEXT) };
+        }
+        None
+    }
 
     /// The screen `hwnd` is on, whole, and what of it the taskbar leaves.
     fn screen_of(hwnd: isize) -> Option<(RECT, RECT)> {

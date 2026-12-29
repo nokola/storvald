@@ -141,7 +141,22 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 }
             }
             WindowEvent::Moved(_) => Self::note_place_of(&mut self.more_windows[at]),
+            // The system's move of a window that the pointer held is over:
+            // winit says so with a lift of the button that no press came
+            // before. The pages under the pointer hear where the window was
+            // let go, and this window's pages hear nothing of the lift.
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if self.held_window == Some(self.more_windows[at].id) => {
+                self.held_window = None;
+                self.held_window_let_go(at);
+                self.carry_out_asks();
+                self.ask_for_frame();
+            }
             event => {
+                // A press in a window that counts as held: the system never
+                // moved it, and the lift after this press is a click's.
+                if matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, .. }) && self.held_window == Some(self.more_windows[at].id) {
+                    self.held_window = None;
+                }
                 self.turn_to_more(at);
                 match event {
                     WindowEvent::Focused(is_focused) => self.set_focused(is_focused),
@@ -235,6 +250,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     }
                 }
                 WindowsAsk::Close { id } => {
+                    if self.held_window == Some(id) {
+                        self.held_window = None;
+                    }
                     if let Some(at) = self.more_windows.iter().position(|more| more.id == id) {
                         let mut more: MoreWindow = self.more_windows.remove(at);
                         #[cfg(not(target_os = "android"))]
@@ -355,8 +373,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         #[cfg(target_os = "windows")]
         if held_at.is_some() {
             self.cancel_mouse_press_in(opener);
-            if let Err(why) = window.drag_window() {
-                log::warn!("TURBODOT_WINDOW window `{}` does not follow the pointer: {why}", self.more_windows[at].name.as_str());
+            match window.drag_window() {
+                Ok(()) => self.held_window = Some(id),
+                Err(why) => log::warn!("TURBODOT_WINDOW window `{}` does not follow the pointer: {why}", self.more_windows[at].name.as_str()),
             }
         }
         log::info!("TURBODOT_WINDOW window `{}` opened", self.more_windows[at].name.as_str());
@@ -391,6 +410,40 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.ui.program.in_window(window, |program| program.cancel_mouse_press());
         }
     }
+
+    /// Tells the pages of the window under the pointer that the person let
+    /// go of the other window at `at`, which the system moved with the
+    /// pointer (`Program::window_dropped_here`). With the first window in
+    /// turn.
+    ///
+    /// Needed for a window dropped on a part of another window that takes
+    /// it, as a strip of tabs takes a tab's window.
+    #[cfg(target_os = "windows")]
+    fn held_window_let_go(&mut self, at: usize) {
+        let Some(let_go) = self.more_windows[at].kept.window.clone() else { return };
+        let id: crate::WindowId = self.more_windows[at].id;
+        // The first window, then each other one: with its place among
+        // `more_windows`, `None` for the first.
+        let first = self.in_turn.window.iter().map(|window| (None, window.clone()));
+        let more = self.more_windows.iter().enumerate().filter(|(other, _)| *other != at).filter_map(|(other, more)| Some((Some(other), more.kept.window.clone()?)));
+        let others: Vec<(Option<usize>, Arc<Window>)> = first.chain(more).collect();
+        let windows: Vec<&Window> = others.iter().map(|(_, window)| &**window).collect();
+        let Some((under, pointer)) = crate::window_place::window_under_pointer(&let_go, &windows) else { return };
+        let under: Option<usize> = others[under].0;
+        if let Some(under) = under {
+            self.turn_to_more(under);
+        }
+        let pointer: PointEpx = pointer / self.px_per_epx();
+        self.ui.program.window_dropped_here(id, pointer);
+        if under.is_some() {
+            self.turn_to_first();
+        }
+    }
+
+    /// No other system moves a window with the pointer
+    /// (`WindowOptions::held_at`).
+    #[cfg(not(target_os = "windows"))]
+    fn held_window_let_go(&mut self, _at: usize) {}
 
     /// One frame of each other window, after the first window's: its pages'
     /// frame, then its picture. `dt`: the frame's step, the first window's.

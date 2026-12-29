@@ -243,11 +243,27 @@ impl OpenTabs {
     ///
     /// Returns the folders of those projects, in their strip's order.
     pub fn give_back_to_first(&mut self, window: TabsWindowId) -> Vec<PathBuf> {
-        let (mut back, stay): (Vec<OpenProject>, Vec<OpenProject>) = std::mem::take(&mut self.projects).into_iter().partition(|project| project.window == window && window != TabsWindowId::FIRST);
-        let folders: Vec<PathBuf> = back.iter().map(|project| project.folder.clone()).collect();
-        back.iter_mut().for_each(|project| project.window = TabsWindowId::FIRST);
+        self.move_all_into(window, TabsWindowId::FIRST, usize::MAX)
+    }
+
+    /// Puts every tab of window `from` into window `to`, before the tab that
+    /// is at `place` in `to`'s strip, or after `to`'s tabs when it has none
+    /// there. None of them is written down as its window's picked tab after
+    /// it: the page that takes them says which one is.
+    ///
+    /// Returns the folders of those projects, in their strip's order: none
+    /// when `from` is `to`, or the first window, whose tabs stay.
+    pub fn move_all_into(&mut self, from: TabsWindowId, to: TabsWindowId, place: usize) -> Vec<PathBuf> {
+        if from == to || from == TabsWindowId::FIRST {
+            return Vec::new();
+        }
+        let (mut moved, mut stay): (Vec<OpenProject>, Vec<OpenProject>) = std::mem::take(&mut self.projects).into_iter().partition(|project| project.window == from);
+        let folders: Vec<PathBuf> = moved.iter().map(|project| project.folder.clone()).collect();
+        moved.iter_mut().for_each(|project| project.window = to);
+        let at: usize = stay.iter().enumerate().filter(|(_, open)| open.window == to).map(|(at, _)| at).nth(place).unwrap_or(stay.len());
+        stay.splice(at..at, moved);
         self.projects = stay;
-        self.projects.append(&mut back);
+        self.picked_elsewhere.retain(|picked| !folders.contains(picked));
         folders
     }
 

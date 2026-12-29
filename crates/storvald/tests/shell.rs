@@ -809,6 +809,75 @@ fn a_tabs_menu_moves_it_into_a_window_and_back() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A window of tabs let go over another window's strip joins it: its tab
+/// goes into the strip where the pointer is, shows there with its page as it
+/// is, and the window closes. Let go anywhere else, it stays a window.
+///
+/// Red when a tab's window dropped on a strip stays a window, when its tab
+/// lands at the strip's end, or when its project's page is made again.
+#[test]
+fn a_window_of_tabs_dropped_on_a_strip_joins_it() {
+    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+    let folder: PathBuf = test_folder("tab_window_dropped");
+    let (lander, rover, probe): (PathBuf, PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"), project_in(&folder, "Probe"));
+    let mut program: Program<AppState> = shown();
+    let mut pages: Vec<*const ProjectPage> = Vec::new();
+    for (project, t) in [(&lander, 2.0), (&rover, 4.0), (&probe, 6.0)] {
+        tap_tab(&mut program, SHELL.home, t - 1.0);
+        open(&mut program, project, t);
+        pages.push(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page"));
+    }
+    // Rover's tab and Probe's tab each get a window.
+    let mut windows: Vec<WindowId> = Vec::new();
+    for project in [&rover, &probe] {
+        assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, project, None)));
+        let Some(WindowsAsk::Open { id, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+        windows.push(id);
+    }
+    let (rovers, probes): (WindowId, WindowId) = (windows[0], windows[1]);
+    let frames = |program: &mut Program<AppState>| {
+        for _ in 0..30 {
+            frame(program, 1.0 / 60.0);
+            for window in [rovers, probes] {
+                program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+            }
+        }
+    };
+    // What the loop does with a window the pages asked to close.
+    let close_asked = |program: &mut Program<AppState>| -> Option<WindowId> {
+        let Some(WindowsAsk::Close { id }) = program.take_windows_ask() else { return None };
+        program.close_window(id);
+        Some(id)
+    };
+    frames(&mut program);
+    let shown_in = |program: &mut Program<AppState>, window: WindowId| program.in_window(window, |program| program.child_page::<ProjectPage>(TABS.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page)))).flatten();
+    let tabs_in = |program: &mut Program<AppState>, window: WindowId| program.in_window(window, |program| program.ui().rows(TABS.projects).len());
+
+    // Probe's window, let go under the strip of Rover's window, stays.
+    program.in_window(rovers, |program| program.window_dropped_here(probes, PointEpx { x: Epx(200.0), y: Epx(300.0) }));
+    assert_eq!((close_asked(&mut program), tabs_in(&mut program, rovers), tabs_in(&mut program, probes)), (None, Some(1), Some(1)));
+
+    // Let go on that strip, left of Rover's tab: Probe's tab is the first there, and shows.
+    program.in_window(rovers, |program| {
+        let tab: RectEpx = program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.projects)[0]);
+        program.window_dropped_here(probes, PointEpx { x: tab.x + Epx(4.0), y: tab.center().y });
+    });
+    assert_eq!(close_asked(&mut program), Some(probes), "the window whose tab left closes");
+    frames(&mut program);
+    let in_rovers: Vec<PathBuf> = program.app().tabs.projects.iter().filter(|project| project.folder != lander).map(|project| project.folder.clone()).collect();
+    assert_eq!((in_rovers, tabs_in(&mut program, rovers), shown_in(&mut program, rovers)), (vec![probe.clone(), rover.clone()], Some(2), Some((probe.clone(), pages[2]))));
+    assert_eq!(tab_folders(&program), vec![lander.clone()], "the first window's strip is as it was");
+
+    // That window, let go on the first window's strip right of its tab: both tabs follow Moon Lander's.
+    let landers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
+    program.window_dropped_here(rovers, PointEpx { x: landers_tab.right() - Epx(4.0), y: landers_tab.center().y });
+    assert_eq!(close_asked(&mut program), Some(rovers));
+    frames(&mut program);
+    assert_eq!((program.window_count(), tab_folders(&program)), (1, vec![lander, probe.clone(), rover]));
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page))), Some((probe, pages[2])), "the tab that showed in its window shows here, with its page as it was");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The last tab of a window that tabs were moved out into closes: its
 /// project is no open one any more, and the window closes.
 ///

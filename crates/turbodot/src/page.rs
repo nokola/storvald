@@ -1082,6 +1082,25 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// Called when the person lets go of a window the pointer held
+    /// (`WindowOptions::held_at`) with the pointer over the window this
+    /// page is in: on each page drawn there. `window`: the window let go,
+    /// by the name a page opened it with. `at`: where the pointer is in
+    /// this page's window.
+    ///
+    /// Needed by a page that takes what a window holds when the window is
+    /// dropped on it, as a strip of tabs takes the tabs of a window
+    /// dropped on it. The page asks for what follows: the pages it takes
+    /// (`Nav::move_child_page_here`), the window to close
+    /// (`Nav::close_window`).
+    ///
+    /// Gotcha: called wherever in the window the pointer is. A page that
+    /// takes a drop on one part of it compares `at` with that part's
+    /// rectangle. Windows only: no other system moves a held window.
+    fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx) {
+        let _ = (host, window, at);
+    }
+
     /// Called when program goes to background (a phone), on every live
     /// page, BEFORE program's state (`App::paused`).
     ///
@@ -1532,6 +1551,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::window_dropped_here`.
+    fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx) {
+        let _ = (host, window, at);
+    }
+
     /// As `Page::paused`.
     fn paused(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
@@ -1758,6 +1782,7 @@ pub(crate) trait PageObject<A> {
     fn language_changed(&mut self, host: &mut Host<'_, A>);
     fn screen_changed(&mut self, host: &mut Host<'_, A>);
     fn window_closing(&mut self, host: &mut Host<'_, A>);
+    fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx);
     fn paused(&mut self, host: &mut Host<'_, A>);
     fn resumed(&mut self, host: &mut Host<'_, A>);
     fn may_close(&mut self, host: &mut Host<'_, A>) -> bool;
@@ -2108,6 +2133,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn window_closing(&mut self, host: &mut Host<'_, A>) {
         self.0.window_closing(host);
     }
+    fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx) {
+        self.0.window_dropped_here(host, window, at);
+    }
     fn paused(&mut self, host: &mut Host<'_, A>) {
         self.0.paused(host);
     }
@@ -2310,6 +2338,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn window_closing(&mut self, host: &mut Host<'_, A>) {
         self.0.window_closing(host);
+    }
+    fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx) {
+        self.0.window_dropped_here(host, window, at);
     }
     fn paused(&mut self, host: &mut Host<'_, A>) {
         self.0.paused(host);
@@ -2714,6 +2745,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn language_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn screen_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn window_closing(&mut self, _host: &mut Host<'_, A>) {}
+    fn window_dropped_here(&mut self, _host: &mut Host<'_, A>, _window: &WindowName, _at: gogo_ui::PointEpx) {}
     fn paused(&mut self, _host: &mut Host<'_, A>) {}
     fn resumed(&mut self, _host: &mut Host<'_, A>) {}
     fn may_close(&mut self, _host: &mut Host<'_, A>) -> bool {

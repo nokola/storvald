@@ -19,7 +19,7 @@ use crate::device_facts::{ProgramFacts, WindowFacts};
 use crate::door::door;
 use crate::page::{MakePage, Request};
 use crate::pages::{PageId, PagePlatform};
-use crate::screen::{EdgesEpx, SizeEpx};
+use crate::screen::{EdgesEpx, PointEpx, SizeEpx};
 use crate::windows::{WindowId, WindowName, WindowOptions, WindowsAsk};
 
 /// A program's windows but the one whose turn it is.
@@ -397,6 +397,34 @@ impl<A: App> Program<A> {
         let pages: Vec<PageId> = (0..self.objects.len()).map(PageId::from_index).filter(|page| self.objects[page.index()].is_some() && self.stack.contains(*page) && self.facts.is_in_turn(*page)).collect();
         for page in pages {
             self.call(page, |page, host| page.screen_changed(host));
+        }
+        self.carry_out_requests();
+    }
+
+    /// Tells the pages drawn in the window whose turn it is that the person
+    /// let go of window `window` with the pointer at `at` of the window in
+    /// turn (`Page::window_dropped_here`), then carries out what they ask.
+    /// Called by the loop, for a window the pointer held
+    /// (`WindowOptions::held_at`), and by a test.
+    ///
+    /// Does nothing when `window` is the one in turn, or no page named it.
+    pub fn window_dropped_here(&mut self, window: WindowId, at: PointEpx) {
+        door!(self.window_dropped_here_body(window: WindowId, at: PointEpx))
+    }
+
+    fn window_dropped_here_body(&mut self, window: WindowId, at: PointEpx) {
+        if window == self.facts.window_in_turn {
+            return;
+        }
+        let Some(name) = self.windows.names.iter().find(|(id, _)| *id == window).map(|(_, name)| name.clone()) else { return };
+        // The pages that a frame calls. What they ask is carried out after
+        // the last one: the list stays as it is until then.
+        for i in 0..self.stack.order.len() {
+            let page: PageId = self.stack.order[i];
+            if self.sleeper_count != 0 && self.is_in_hidden_box(page) {
+                continue;
+            }
+            self.call(page, |page, host| page.window_dropped_here(host, &name, at));
         }
         self.carry_out_requests();
     }

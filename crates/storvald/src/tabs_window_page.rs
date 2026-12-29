@@ -18,7 +18,7 @@ use crate::AppState;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TabsWindowId};
 use crate::project_page::ProjectPage;
-use crate::shell_page::{ShellPage, close_project_tab};
+use crate::shell_page::{ShellPage, close_project_tab, place_of_drop};
 use crate::ui::tabs_window_page::{Handler, NAMES, PAGE, Tab};
 use crate::zoom_parts;
 
@@ -62,6 +62,20 @@ impl TabsWindowPage {
     /// The window this page is in.
     pub fn window(&self) -> TabsWindowId {
         self.window
+    }
+
+    /// The box that keeps the pages of the tabs of window `window`. Asked by
+    /// a page of another window that takes those tabs.
+    ///
+    /// Returns `None` when that window is not open.
+    pub fn page_box_of(host: &mut Host<AppState>, window: TabsWindowId) -> Option<ChildPageBoxId> {
+        let mut page_box: Option<ChildPageBoxId> = None;
+        host.with_every_page(|tabs: &mut TabsWindowPage, host| {
+            if tabs.window == window {
+                page_box = Some(host.child_page_box_id(NAMES.content));
+            }
+        });
+        page_box
     }
 
     /// Hands the strip a tab for each project of this window, then shows the
@@ -151,6 +165,26 @@ impl Page<AppState> for TabsWindowPage {
         let from: ChildPageBoxId = host.child_page_box_id(NAMES.content);
         let folders: Vec<PathBuf> = host.app.give_projects_back(self.window);
         host.with_every_page(|shell: &mut ShellPage, host| shell.take_back(host, from, &folders));
+    }
+
+    /// Another window of tabs let go over this window's strip: its tabs go
+    /// into the strip where the pointer is, with their pages, the tab that
+    /// showed there shows here, and that window closes. Let go anywhere
+    /// else, it stays a window.
+    fn window_dropped_here(&mut self, host: &mut Host<AppState>, window: &turbodot::WindowName, at: PointEpx) {
+        let Some(from) = host.app.tabs.windows().into_iter().find(|of| of.name() == *window) else { return };
+        let Some(place) = place_of_drop(host.ui, NAMES.title_bar, &host.ui.rows(NAMES.projects), at) else { return };
+        let Some(from_box) = TabsWindowPage::page_box_of(host, from) else { return };
+        let picked: Option<PathBuf> = host.app.tabs.picked_in(from).map(Path::to_path_buf);
+        let folders: Vec<PathBuf> = host.app.move_projects_into(from, self.window, place);
+        for folder in &folders {
+            host.nav.move_child_page_here(NAMES.content, from_box, folder.display().to_string());
+        }
+        if let Some(shown) = picked.as_ref().or(folders.first()) {
+            host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(shown.display().to_string())));
+        }
+        self.show_tabs(host);
+        host.nav.close_window(window);
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {

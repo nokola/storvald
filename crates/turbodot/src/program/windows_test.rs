@@ -383,3 +383,47 @@ fn a_mouse_press_that_is_cancelled_is_over() {
     program.frame(FIRST_VIEW, DT);
     assert_eq!(program.page::<HearsPresses>().expect("the page").phases, [Phase::Down, Phase::Cancel]);
 }
+
+/// A page that writes down each window dropped on its own, and closes it.
+#[derive(Default)]
+struct HearsDrops {
+    drops: Vec<(WindowName, PointEpx)>,
+}
+
+impl Page<()> for HearsDrops {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn window_dropped_here(&mut self, host: &mut Host<'_, ()>, window: &WindowName, at: PointEpx) {
+        self.drops.push((window.clone(), at));
+        host.nav.close_window(window);
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+}
+
+/// A window let go over another one is told to the pages of the window
+/// under it, with its name and where the pointer is there, and what they
+/// ask then is carried out. The pages of the window let go hear nothing.
+///
+/// Needed for a tab's window dropped on another window's strip of tabs
+/// (`Page::window_dropped_here`).
+///
+/// Red when a window dropped on a strip of tabs stays a window.
+#[test]
+fn a_window_let_go_over_another_is_told_to_the_pages_under_it() {
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HearsDrops::default()).expect("the test page can be shown");
+    program.frame(FIRST_VIEW, DT);
+    assert!(program.with_page::<HearsDrops>(|_, host| host.nav.show_window(TOOLS, tools_options(), HearsDrops::default)));
+    let Some(WindowsAsk::Open { id: tools, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    frame_both(&mut program, tools);
+    let at: PointEpx = PointEpx::new(30.0, 12.0);
+    let heard_in_tools: Option<usize> = program.in_window(tools, |program| {
+        program.window_dropped_here(tools, at);
+        program.page::<HearsDrops>().expect("the tools window's page").drops.len()
+    });
+    assert_eq!(heard_in_tools, Some(0), "a window is not dropped on itself");
+    program.window_dropped_here(tools, at);
+    assert_eq!(program.page::<HearsDrops>().expect("the page").drops, [(TOOLS, at)]);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: tools }), "what the page asked is carried out");
+}

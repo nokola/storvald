@@ -444,6 +444,28 @@ sub-line.
         a mouse button down without input to the person's desktop.
     - WN19.4 <span style='color:red'>TODO</span>: a tab dropped on another
       window's strip.
+      - BUILT 2026-12-29; remaining: the user's try with a real mouse.
+        The window that follows the pointer since it opened (WN19.3), let
+        go over another window's strip, joins it: its tabs go into the
+        strip where the pointer is, the tab that showed in it shows there,
+        and it closes. Let go anywhere else, it stays a window.
+        TurboDot: `Page::window_dropped_here(host, window, at)`, a new call
+        on each page drawn in the window under the pointer
+        (`Program::window_dropped_here`; check
+        `windows_test::a_window_let_go_over_another_is_told_to_the_pages_under_it`,
+        seen red). The loop knows the system's move is over by the lift of
+        the button winit posts after `drag_window`, and finds the window
+        under the pointer (`window_place::window_under_pointer`): the first
+        of the program's windows under the one let go.
+        Storvald: `ShellPage` and `TabsWindowPage` take the tabs
+        (`OpenTabs::move_all_into`; check
+        `shell::a_window_of_tabs_dropped_on_a_strip_joins_it`, seen red).
+        Not built: a window that was let go once joins a strip by the
+        tab's menu alone ("Move back to main window"). A drag of its title
+        bar is the system's own move, which must not merge windows that
+        only overlap. To come: the one tab of such a window, dragged, takes
+        the window along as held.
+        Not run: the loop's part, which needs a real pointer.
     - WN19.5 <span style='color:lightgreen'>DONE</span> 2026-12-29: the
       windows and their tabs kept between runs. `tabs.json` says each
       tab's window (`OpenProject::window`) and each window's picked tab

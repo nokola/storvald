@@ -907,6 +907,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     more_in_turn: Option<usize>,
     /// True while a page of another window than the first needs frames.
     is_more_window_moving: bool,
+    /// The window that the system moves with the pointer since the window
+    /// opened (`WindowOptions::held_at`), until the pointer lets go of it.
+    held_window: Option<crate::WindowId>,
     /// The step of the last frame, for the other windows' frames.
     last_dt: f32,
     ui: Ui<A>,
@@ -1037,6 +1040,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             more_windows: Vec::new(),
             more_in_turn: None,
             is_more_window_moving: false,
+            held_window: None,
             last_dt: 0.0,
             in_turn: LoopWindow {
                 window: None,

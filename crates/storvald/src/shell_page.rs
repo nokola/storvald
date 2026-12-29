@@ -206,6 +206,25 @@ impl ShellPage {
         self.show_tabs(host);
     }
 
+    /// Takes the tabs of window `from`, which the person let go at `at` of
+    /// this window: over the strip, the tabs go into it where the pointer
+    /// is, with their pages, the tab that showed there shows here, and
+    /// window `from` closes. Anywhere else, nothing happens.
+    fn take_dropped_window(&mut self, host: &mut Host<AppState>, from: TabsWindowId, at: PointEpx) {
+        let Some(place) = place_of_drop(host.ui, NAMES.title_bar, &host.ui.rows(NAMES.projects), at) else { return };
+        let Some(from_box) = TabsWindowPage::page_box_of(host, from) else { return };
+        let picked: Option<PathBuf> = host.app.tabs.picked_in(from).map(Path::to_path_buf);
+        let folders: Vec<PathBuf> = host.app.move_projects_into(from, TabsWindowId::FIRST, place);
+        for folder in &folders {
+            host.nav.move_child_page_here(NAMES.content, from_box, folder.display().to_string());
+        }
+        if let Some(shown) = picked.as_ref().or(folders.first()) {
+            host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(shown.display().to_string())));
+        }
+        self.show_tabs(host);
+        host.nav.close_window(&from.name());
+    }
+
     /// Takes the tabs of the projects in `folders` back from a window that
     /// closes, with their pages, which box `from` keeps. The tab picked here
     /// stays picked.
@@ -218,6 +237,17 @@ impl ShellPage {
         }
         self.show_tabs(host);
     }
+}
+
+/// Where in a strip the tabs of a window dropped at `at` go: before the
+/// first of `tabs`, the strip's tabs of projects, whose middle is right of
+/// `at`. `bar`: the title bar the strip is in.
+///
+/// Returns `None` when `at` is not over `bar`: a window let go anywhere else
+/// stays a window.
+pub(crate) fn place_of_drop(ui: &PageUi, bar: NodeId, tabs: &[NodeId], at: PointEpx) -> Option<usize> {
+    let layout = ui.layout()?;
+    layout.rect(bar).contains(at).then(|| tabs.iter().filter(|tab| layout.rect(**tab).center().x < at.x).count())
 }
 
 /// Closes the tab of the project in `path`, whose page box `content` of the
@@ -418,6 +448,13 @@ impl Page<AppState> for ShellPage {
         host.ui.set_text(NAMES.close_anyway, if self.is_update_asked { "Update anyway" } else { "Close anyway" });
         host.ui.set_visible(NAMES.closing, true);
         false
+    }
+
+    /// A window of tabs let go over this window (`take_dropped_window`).
+    fn window_dropped_here(&mut self, host: &mut Host<AppState>, window: &turbodot::WindowName, at: PointEpx) {
+        if let Some(from) = host.app.tabs.windows().into_iter().find(|of| of.name() == *window) {
+            self.take_dropped_window(host, from, at);
+        }
     }
 
     /// Follows Storvald's own sources once they are found among the open
