@@ -1,11 +1,11 @@
-# `dock_drop` at commit 0973b8edc29912046b0bc899dfb0c6ac38292fa5: instructions by function, 2105978 in all.
+# `dock_drop` at commit 10a4d1244fbce7c958d9f4285861ecaf9491453b: instructions by function, 2106043 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228046 <gogo_ui::page::Page>::kind_default::{closure#0}
 169844 <gogo_ui::runtime::Resolved>::override_of_by_id
 168472 gogo_ui::runtime::resolve_into
 157113 <gogo_ui::runtime::Resolved>::prop_as_written
-124810 __memcpy_avx_unaligned_erms
+124844 __memcpy_avx_unaligned_erms
 121549 <gogo_ui::page::Page>::prop_by_id
 48242 gogo_ui::draw::walk'2
 44412 <gogo_ui::tree::PlacedTree>::build
@@ -52,7 +52,7 @@
 1280 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 1276 <gogo_ui::runtime::Resolved>::font
 1242 <gogo_ui::dock::Dock>::write_looks
-1228 <gogo_ui::runtime::Runtime>::write_prop_by_id
+1234 <gogo_ui::runtime::Runtime>::write_prop_by_id
 1223 <gogo_ui::layout::Lay>::main_min
 1194 gogo_ui::runtime::shown_for_key
 1170 gogo_ui::layout::rows_box
@@ -67,7 +67,7 @@
 780 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 740 gogo_text::parley_parts::laid_key
 726 <gogo_ui::layout::Lay>::put_fitted
-722 <gogo_ui::runtime::Runtime>::frame_retained
+717 <gogo_ui::runtime::Runtime>::frame_retained
 715 gogo_ui::runtime::ladder_node::<false>
 690 gogo_ui::draw::shows_a_part
 672 <gogo_ui::layout::Lay>::shown_text
@@ -137,24 +137,24 @@
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 120 <alloc::raw_vec::RawVecInner>::finish_grow
+120 <gogo_ui::runtime::Runtime>::clear_prop_by_id
 115 <turbodot::pages::PageStack>::pointer_to
 109 <gogo_ui::input::Input>::follow_runtime
 108 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 106 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 105 <gogo_ui::dock::Part>::is_folded'2
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-101 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>>::extend_trusted::<core::iter::adapters::copied::Copied<core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>>>>
+98 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>>::extend_trusted::<core::iter::adapters::copied::Copied<core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>>>>
 98 <gogo_ui::runtime::Runtime>::scroll_into_view_along
+98 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 98 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-96 <gogo_ui::runtime::Runtime>::clear_prop_by_id
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 93 <gogo_ui::dock::Dock>::give_nodes
 90 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>'2
 90 <gogo_ui::runtime::Resolved>::letter_spacing
-89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 88 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 87 gogo_ui::runtime::compose_anim
 80 <gogo_ui::draw::DrawCache>::run

@@ -1,8 +1,8 @@
-# `open_controls_page` at commit 0973b8edc29912046b0bc899dfb0c6ac38292fa5: instructions by function, 146518 in all.
+# `open_controls_page` at commit 10a4d1244fbce7c958d9f4285861ecaf9491453b: instructions by function, 146660 in all.
 # A function's own code only: what it calls is counted at the called function.
-72123 __memcpy_avx_unaligned_erms
+72263 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
-7259 <gogo_ui::runtime::Runtime>::new
+7261 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
 5206 <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>> as alloc::vec::spec_extend::SpecExtend<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}>>>::spec_extend
 4553 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -156,9 +156,9 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x0000000005262430
-2 0x00000000052624c0
-2 0x0000000005262680
+2 0x0000000005263430
+2 0x00000000052634c0
+2 0x0000000005263680
 2 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
 2 gogo_ui::draw::hit

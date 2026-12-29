@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 0973b8edc29912046b0bc899dfb0c6ac38292fa5: instructions by function, 7256781 in all.
+# `field_letter_typed` at commit 10a4d1244fbce7c958d9f4285861ecaf9491453b: instructions by function, 7256783 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -208,8 +208,8 @@
 404 __rustc::__rust_dealloc
 400 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 379 _int_realloc
-366 <gogo_ui::runtime::Runtime>::frame_retained
 366 <gogo_ui::runtime::Runtime>::tick
+365 <gogo_ui::runtime::Runtime>::frame_retained
 365 realloc
 336 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
 336 <parley::layout::data::LineData>::style_baseline
@@ -299,11 +299,11 @@
 78 gogo_ui::draw::clips
 77 <gogo_ui::runtime::Runtime>::set_text
 75 <alloc::vec::Vec<gogo_edit::caret::Caret> as alloc::vec::spec_from_iter::SpecFromIter<gogo_edit::caret::Caret, core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<gogo_edit::caret::Caret>>, <gogo_edit::caret::Carets>::each<<gogo_edit::edit::TextEdit>::replace_each::{closure#1}>::{closure#0}>>>::from_iter
+75 <gogo_ui::runtime::Runtime>::write_prop_by_id
 74 <gogo_ui::draw::DrawCache>::run
 72 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 72 <gogo_edit::edit::TextEdit>::put_carets
 72 <gogo_ui::layout::LayoutCache>::remember_part
-72 <gogo_ui::runtime::Runtime>::write_prop_by_id
 72 <hashbrown::map::HashMap<u64, gogo_text::parley_parts::KeptCut, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
 71 <hashbrown::map::HashMap<u64, gogo_text::parley_parts::KeptLayout, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
 70 <alloc::vec::Vec<gogo_edit::caret::Caret> as alloc::vec::spec_from_iter::SpecFromIter<gogo_edit::caret::Caret, core::iter::adapters::map::Map<core::array::iter::IntoIter<gogo_edit::caret::Caret, 1>, <gogo_edit::edit::TextEdit>::set_carets<[gogo_edit::caret::Caret; 1]>::{closure#1}>>>::from_iter

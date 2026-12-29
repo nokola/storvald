@@ -1,4 +1,4 @@
-# `scroll_step` at commit 0973b8edc29912046b0bc899dfb0c6ac38292fa5: instructions by function, 3407467 in all.
+# `scroll_step` at commit 10a4d1244fbce7c958d9f4285861ecaf9491453b: instructions by function, 3407400 in all.
 # A function's own code only: what it calls is counted at the called function.
 721463 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 75760 <gogo_ui::layout::LookCopy>::diff
-68864 __memcpy_avx_unaligned_erms
+68798 __memcpy_avx_unaligned_erms
 43713 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
@@ -53,7 +53,7 @@
 389 <gogo_ui::input::Input>::tell_kept
 366 <gogo_ui::runtime::Runtime>::tick
 308 <gogo_ui::input::Input>::touch_press
-277 <gogo_ui::runtime::Runtime>::frame_retained
+276 <gogo_ui::runtime::Runtime>::frame_retained
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 234 <gogo_ui::input::Input>::tick
 218 gogo_ui::scroll_bar::bars_of

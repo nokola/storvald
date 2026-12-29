@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 0973b8edc29912046b0bc899dfb0c6ac38292fa5: instructions by function, 62586 in all.
+# `slider_drag_step` at commit 10a4d1244fbce7c958d9f4285861ecaf9491453b: instructions by function, 62588 in all.
 # A function's own code only: what it calls is counted at the called function.
 14609 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -22,7 +22,7 @@
 309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 240 <gogo_ui::runtime::Resolved>::snap_slider
-238 <gogo_ui::runtime::Runtime>::frame_retained
+237 <gogo_ui::runtime::Runtime>::frame_retained
 231 <gogo_ui::runtime::Resolved>::color_by_id
 223 __memcmp_avx2_movbe
 213 gogo_ui::runtime::resolve_into::{closure#47}
@@ -54,8 +54,8 @@
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 104 gogo_ui::runtime::ladder_motion_and_seat
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+100 <gogo_ui::runtime::Runtime>::write_prop_by_id
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-97 <gogo_ui::runtime::Runtime>::write_prop_by_id
 96 gogo_ui::draw::push_shown
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
