@@ -1,4 +1,4 @@
-# `scroll_step` at commit 2d86afc21d7550a099e33d50cad965780c16ff55: instructions by function, 3404577 in all.
+# `scroll_step` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 3407448 in all.
 # A function's own code only: what it calls is counted at the called function.
 721465 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,16 +6,16 @@
 416009 <gogo_ui::page::Page>::prop_by_id
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
-72968 <gogo_ui::layout::LookCopy>::diff
-68850 __memcpy_avx_unaligned_erms
-43709 gogo_ui::runtime::resolve_into
+75760 <gogo_ui::layout::LookCopy>::diff
+68830 __memcpy_avx_unaligned_erms
+43713 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
 23469 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
-22298 <gogo_ui::draw::DrawCache>::patch
+22294 <gogo_ui::draw::DrawCache>::patch
 22109 <gogo_ui::runtime::Resolved>::gone_by_id
-14677 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+14701 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 13838 gogo_ui::draw::own_opacity
 13737 <gogo_ui::runtime::Resolved>::follow
 13266 <gogo_ui::runtime::Resolved>::push_override
@@ -39,7 +39,7 @@
 4140 roundf
 4098 <gogo_ui::layout::LookCopy>::follow
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
-3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 3015 <gogo_ui::runtime::Resolved>::letter_spacing
 1749 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
@@ -49,13 +49,13 @@
 1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-452 <gogo_ui::layout::LayoutCache>::patch
+457 <gogo_ui::layout::LayoutCache>::patch
 389 <gogo_ui::input::Input>::tell_kept
 366 <gogo_ui::runtime::Runtime>::tick
-308 <gogo_ui::input::Input>::touch_press
+304 <gogo_ui::input::Input>::touch_press
+284 <gogo_ui::runtime::Runtime>::frame_retained
 271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-263 <gogo_ui::runtime::Runtime>::frame_retained
-234 <gogo_ui::input::Input>::tick
+236 <gogo_ui::input::Input>::tick
 218 gogo_ui::scroll_bar::bars_of
 208 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
@@ -68,7 +68,7 @@
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
-136 __memcmp_avx2_movbe
+140 __memcmp_avx2_movbe
 124 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -84,7 +84,7 @@
 89 <gogo_ui::layout::LayoutCache>::remember_part
 89 <turbodot::pages::PageStack>::pointer_to
 86 __memset_avx2_unaligned_erms
-81 <gogo_ui::runtime::Runtime>::compose_motion
+76 <gogo_ui::runtime::Runtime>::compose_motion
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 69 <turbodot::pages::PageStack>::next_autorepeats

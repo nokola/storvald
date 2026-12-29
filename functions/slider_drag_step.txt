@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 2d86afc21d7550a099e33d50cad965780c16ff55: instructions by function, 62579 in all.
+# `slider_drag_step` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 62633 in all.
 # A function's own code only: what it calls is counted at the called function.
 14609 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,27 +6,27 @@
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4599 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3327 __memcpy_avx_unaligned_erms
-2436 gogo_ui::runtime::resolve_into
-1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1040 <gogo_ui::layout::LookCopy>::diff
-906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-752 <gogo_ui::draw::DrawCache>::patch
+3339 __memcpy_avx_unaligned_erms
+2440 gogo_ui::runtime::resolve_into
+1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1031 <gogo_ui::layout::LookCopy>::diff
+920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+749 <gogo_ui::draw::DrawCache>::patch
 749 gogo_ui::draw::walk
 736 gogo_ui::input::event_action
 466 gogo_ui::runtime::settle_seats
 451 <gogo_ui::runtime::Runtime>::tick
 353 <gogo_ui::input::Input>::tell_kept
-336 <gogo_ui::input::Input>::touch_press
+330 <gogo_ui::input::Input>::touch_press
 313 <gogo_ui::runtime::Resolved>::follow
 312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 308 <gogo_ui::runtime::Resolved>::gone_by_id
+251 __memcmp_avx2_movbe
+245 <gogo_ui::runtime::Runtime>::frame_retained
 240 <gogo_ui::runtime::Resolved>::snap_slider
 231 <gogo_ui::runtime::Resolved>::color_by_id
-230 __memcmp_avx2_movbe
-226 <gogo_ui::runtime::Runtime>::frame_retained
+213 <gogo_ui::input::Input>::tick
 213 gogo_ui::runtime::resolve_into::{closure#47}
-211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
 204 gogo_ui::draw::own_opacity
 199 <turbodot::pages::PageUi>::relayout
@@ -54,7 +54,7 @@
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 104 gogo_ui::runtime::ladder_motion_and_seat
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-101 <gogo_ui::runtime::Runtime>::write_prop_by_id
+100 <gogo_ui::runtime::Runtime>::write_prop_by_id
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 96 gogo_ui::draw::push_shown
 95 <gogo_ui::runtime::Runtime>::root_pose
@@ -62,11 +62,11 @@
 89 <turbodot::pages::PageStack>::pointer_to
 86 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 83 gogo_ui::runtime::ladder_node::<false>
-81 <gogo_ui::runtime::Runtime>::compose_motion
 78 <gogo_ui::runtime::Runtime>::is_moving
 78 gogo_ui::draw::clips
 77 gogo_ui::input::slider_value
 77 gogo_ui::layout::keys_differ::<gogo_ui::layout::inherits>
+76 <gogo_ui::runtime::Runtime>::compose_motion
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::layout::LayoutCache>::remember_part
