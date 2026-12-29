@@ -389,7 +389,7 @@ impl Platform<'_> {
     /// Needed by a page that kept the window open to ask first, once the
     /// answer is yes, and by a button that says "Quit".
     pub fn close_window(&mut self) {
-        self.asks.ask(PlatformAsk::CloseWindow);
+        self.asks.ask_of_window(self.caller, PlatformAsk::CloseWindow);
     }
 
     /// Does what the window's X does: every page is asked (`Page::may_close`),
@@ -399,7 +399,7 @@ impl Platform<'_> {
     /// Needed by the X of a page that draws the window's title bar
     /// (`Page::TITLE_BAR`).
     pub fn ask_to_close_window(&mut self) {
-        self.asks.ask(PlatformAsk::AskToCloseWindow);
+        self.asks.ask_of_window(self.caller, PlatformAsk::AskToCloseWindow);
     }
 
     /// Puts the window away, into the taskbar. On a phone the app goes to the
@@ -408,7 +408,7 @@ impl Platform<'_> {
     /// Needed by a page that draws the window's title bar
     /// (`Page::TITLE_BAR`).
     pub fn minimize_window(&mut self) {
-        self.asks.ask(PlatformAsk::MinimizeWindow);
+        self.asks.ask_of_window(self.caller, PlatformAsk::MinimizeWindow);
     }
 
     /// Makes the window as large as its screen, or gives it back the size it
@@ -417,7 +417,7 @@ impl Platform<'_> {
     /// Needed by a page that draws the window's title bar
     /// (`Page::TITLE_BAR`).
     pub fn maximize_or_restore_window(&mut self) {
-        self.asks.ask(PlatformAsk::MaximizeOrRestoreWindow);
+        self.asks.ask_of_window(self.caller, PlatformAsk::MaximizeOrRestoreWindow);
     }
 
     /// Holds the screen in the rotation it shows now (`is_locked`), or
@@ -446,6 +446,9 @@ pub(crate) struct PlatformAsks {
     /// Asks the host has not taken yet, oldest first. Grows at the first
     /// ask: a program that never asks allocates nothing.
     pub(crate) to_take: Vec<PlatformAsk>,
+    /// For each ask in `to_take` that is about a window: its place there, and
+    /// the page that asked. Empty unless such an ask waits.
+    window_askers: Vec<(usize, PageId)>,
     /// Page that waits for a photo. A second ask takes the place of the
     /// first: the device shows one gallery or camera at a time.
     pub(crate) waiting_photo: Option<PageId>,
@@ -468,6 +471,35 @@ impl PlatformAsks {
     pub(crate) fn ask(&mut self, ask: PlatformAsk) {
         self.to_take.push(ask);
         self.is_unchecked = true;
+    }
+
+    /// An ask about the window page `asker` is in: to close it, to minimize it.
+    ///
+    /// Needed because a program may have more than one window, and a page's
+    /// ask means its own.
+    pub(crate) fn ask_of_window(&mut self, asker: PageId, ask: PlatformAsk) {
+        self.window_askers.push((self.to_take.len(), asker));
+        self.ask(ask);
+    }
+
+    /// Takes the oldest ask, with the page that asked it of its window
+    /// (`ask_of_window`); `PageId::NONE` for any other ask.
+    pub(crate) fn take(&mut self) -> Option<(PlatformAsk, PageId)> {
+        if self.to_take.is_empty() {
+            return None;
+        }
+        let ask: PlatformAsk = self.to_take.remove(0);
+        let mut asker: PageId = PageId::NONE;
+        // Each place is of an ask still to take: one less from here on.
+        self.window_askers.retain_mut(|(place, page)| {
+            if *place == 0 {
+                asker = *page;
+                return false;
+            }
+            *place -= 1;
+            true
+        });
+        Some((ask, asker))
     }
 
     /// Forgets a page that is gone: an answer for it must not reach a

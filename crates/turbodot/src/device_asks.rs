@@ -13,6 +13,7 @@ use crate::{mime_type_of, ClipboardAct, PickedImage, PlatformAsk, SaveFailure, S
 use crate::android::{PlatformEvent, SaveResult};
 use crate::device::{Device, DialogHost};
 use crate::Program;
+use crate::windows::WindowId;
 
 /// An answer the device kept on disk until the app takes it
 /// (`Device::pending_completion`), as the device would send it.
@@ -84,7 +85,7 @@ pub(crate) struct DeviceAsks {
     kept_twin: Option<KeptAnswer>,
     /// What the pages asked of the window, oldest first, until the loop takes
     /// it. Grows at the first ask.
-    window_asks: Vec<WindowAsk>,
+    window_asks: Vec<(WindowAsk, WindowId)>,
 }
 
 /// What a page asks of the window, which the loop does and not the device.
@@ -138,7 +139,7 @@ impl DeviceAsks {
     /// dialog the device opens. An ask for a folder or a file that the
     /// device opens no dialog for is answered "none" here, at once.
     pub(crate) fn carry_out<A: App>(&mut self, device: &dyn Device, program: &mut Program<A>, dialog: &DialogHost<'_>) {
-        while let Some(ask) = program.take_platform_ask() {
+        while let Some((ask, window)) = program.take_platform_ask_of_window() {
             if matches!(ask, PlatformAsk::SelectImage | PlatformAsk::CaptureCamera | PlatformAsk::SaveImage { .. }) {
                 self.kept_twin = None;
             }
@@ -169,29 +170,30 @@ impl DeviceAsks {
                 PlatformAsk::ShareImage { path, subject, body } => device.share_image(&path, mime_type_of(&path), &subject, &body),
                 PlatformAsk::MailLog { to, subject, body } => device.mail_log(&to, &subject, &body),
                 PlatformAsk::OpenUrl { url } => device.open_url(&url),
-                PlatformAsk::Announce { words } => self.window_asks.push(WindowAsk::Announce(words)),
+                PlatformAsk::Announce { words } => self.window_asks.push((WindowAsk::Announce(words), window)),
                 PlatformAsk::CopyText { text } => device.clipboard_set(&text),
-                PlatformAsk::Clipboard(act) => self.window_asks.push(WindowAsk::Clipboard(act)),
+                PlatformAsk::Clipboard(act) => self.window_asks.push((WindowAsk::Clipboard(act), window)),
                 PlatformAsk::PasteText => {
                     program.text_pasted(device.clipboard_get());
                 }
                 PlatformAsk::OpenStorePage { app_id } => device.open_store_page(&app_id),
                 PlatformAsk::MoveToBackground => device.move_to_background(),
                 PlatformAsk::CloseWindow | PlatformAsk::AskToCloseWindow | PlatformAsk::MinimizeWindow if cfg!(target_os = "android") => device.move_to_background(),
-                PlatformAsk::CloseWindow => self.window_asks.push(WindowAsk::Close),
-                PlatformAsk::AskToCloseWindow => self.window_asks.push(WindowAsk::AskToClose),
-                PlatformAsk::MinimizeWindow => self.window_asks.push(WindowAsk::Minimize),
-                PlatformAsk::MaximizeOrRestoreWindow => self.window_asks.push(WindowAsk::MaximizeOrRestore),
+                PlatformAsk::CloseWindow => self.window_asks.push((WindowAsk::Close, window)),
+                PlatformAsk::AskToCloseWindow => self.window_asks.push((WindowAsk::AskToClose, window)),
+                PlatformAsk::MinimizeWindow => self.window_asks.push((WindowAsk::Minimize, window)),
+                PlatformAsk::MaximizeOrRestoreWindow => self.window_asks.push((WindowAsk::MaximizeOrRestore, window)),
                 PlatformAsk::LockOrientation { is_locked } => device.lock_orientation(is_locked),
                 PlatformAsk::SetRotationCrossfade { is_on } => device.set_rotation_crossfade(is_on),
             }
         }
     }
 
-    /// The oldest thing a page asked of the window that the loop has not taken.
+    /// The oldest thing a page asked of a window that the loop has not taken,
+    /// and which window: the asking page's.
     ///
-    /// Needed because the loop has the window, not the device.
-    pub(crate) fn take_window_ask(&mut self) -> Option<WindowAsk> {
+    /// Needed because the loop has the windows, not the device.
+    pub(crate) fn take_window_ask(&mut self) -> Option<(WindowAsk, WindowId)> {
         (!self.window_asks.is_empty()).then(|| self.window_asks.remove(0))
     }
 

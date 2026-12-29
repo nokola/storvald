@@ -1,0 +1,147 @@
+//! A program with two windows, run with no real window.
+
+use gogo_ui::{Epx, PointEpx};
+
+use crate::screen::SizeEpx;
+use crate::start::tests::{test_program, ui};
+use crate::{FileOnlyPage, Host, Page, PageEvent, PlatformAsk, Program, StaysOver, WindowId, WindowName, WindowOptions, WindowsAsk};
+
+const TOOLS: WindowName = WindowName::new("tools");
+const FIRST_VIEW: SizeEpx = SizeEpx { w: Epx(800.0), h: Epx(600.0) };
+const TOOLS_VIEW: SizeEpx = SizeEpx { w: Epx(500.0), h: Epx(450.0) };
+const DT: f32 = 0.016;
+
+fn tools_options() -> WindowOptions {
+    WindowOptions { title: "Tools".to_string(), size: TOOLS_VIEW, stays_over: StaysOver::Opener, remembers_place: false }
+}
+
+/// The page of the tools window. Asked whether its window may close, it
+/// keeps the size of the screen it read: a test sees what a page reads while
+/// another window has the turn.
+#[derive(Default)]
+struct ToolsPage {
+    view_read: Option<SizeEpx>,
+}
+
+impl Page<()> for ToolsPage {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+
+    fn may_close(&mut self, host: &mut Host<'_, ()>) -> bool {
+        self.view_read = Some(host.device.screen().view_epx);
+        true
+    }
+}
+
+/// A program whose first page opened the tools window, both framed once.
+fn with_tools() -> (Program<()>, WindowId) {
+    let mut program: Program<()> = test_program();
+    program.frame(FIRST_VIEW, DT);
+    assert!(program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools_options(), ToolsPage::default)));
+    let Some(WindowsAsk::Open { id, name, options, opener }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!((name, options, opener), (TOOLS, tools_options(), WindowId::FIRST));
+    frame_both(&mut program, id);
+    (program, id)
+}
+
+/// One frame of the program, as a loop with two windows does it.
+fn frame_both(program: &mut Program<()>, tools: WindowId) {
+    program.frame(FIRST_VIEW, DT);
+    program.in_window(tools, |program| program.frame_window_pages(TOOLS_VIEW, DT));
+}
+
+fn laid_out_size(program: &Program<()>) -> SizeEpx {
+    let root = program.ui().layout().expect("laid out").rect(gogo_ui::NodeId::new(0));
+    SizeEpx { w: root.w, h: root.h }
+}
+
+/// Red when a second window's page is laid out for the first window, or
+/// comes onto the first window's back stack.
+#[test]
+fn a_window_has_its_own_pages_and_its_own_size() {
+    let (mut program, tools) = with_tools();
+    assert_eq!(program.window_count(), 2);
+    assert_eq!(program.window_named(&TOOLS), Some(tools));
+    assert_eq!((program.depth(), laid_out_size(&program)), (1, FIRST_VIEW), "the first window is as it was");
+    assert!(program.page::<ToolsPage>().is_none(), "the page on screen in the first window is its own");
+    let in_tools = program.in_window(tools, |program| (program.depth(), laid_out_size(program), program.page::<ToolsPage>().is_some()));
+    assert_eq!(in_tools, Some((1, TOOLS_VIEW, true)));
+    assert_eq!(program.window_in_turn(), WindowId::FIRST, "the turn goes back");
+}
+
+/// Red when a second ask makes a second page or a second window.
+#[test]
+fn showing_an_open_window_again_brings_it_to_the_front() {
+    let (mut program, tools) = with_tools();
+    let pages_before: usize = program.live_page_count();
+    program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools_options(), ToolsPage::default));
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { id: tools }));
+    assert_eq!((program.window_count(), program.live_page_count()), (2, pages_before));
+}
+
+/// A page called while another window has the turn reads its own window,
+/// and what it asks of `Nav` happens in its own window.
+///
+/// Red when a page's host follows the turn and not the page.
+#[test]
+fn a_pages_calls_mean_its_own_window() {
+    let (mut program, tools) = with_tools();
+    assert_eq!(program.window_in_turn(), WindowId::FIRST);
+    assert!(program.may_close_window(tools));
+    assert_eq!(program.in_window(tools, |program| program.page::<ToolsPage>().expect("its page").view_read), Some(Some(TOOLS_VIEW)));
+    // Opened from the first window's turn, by the tools window's page.
+    assert!(program.with_page::<ToolsPage>(|_, host| host.nav.go(FileOnlyPage::new(&ui::loop_test_page::PAGE))));
+    assert_eq!(program.depth(), 1, "nothing opened in the first window");
+    assert_eq!(program.in_window(tools, |program| program.depth()), Some(2));
+    // Its ask to close a window is about its own.
+    program.with_page::<ToolsPage>(|_, host| host.platform.close_window());
+    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, tools)));
+    program.with_page::<FileOnlyPage>(|_, host| host.platform.close_window());
+    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, WindowId::FIRST)));
+}
+
+/// Red when a touch in one window reaches a page of the other.
+#[test]
+fn a_touch_goes_to_the_window_it_is_in() {
+    let (mut program, tools) = with_tools();
+    let field = ui::loop_test_page::NAMES.field;
+    let focused = |program: &Program<()>| program.ui().input.focused();
+    program.in_window(tools, |program| program.tap(field, 1.0));
+    frame_both(&mut program, tools);
+    assert_eq!(program.in_window(tools, |program| focused(program)), Some(Some(field)));
+    assert_eq!(focused(&program), None, "the first window's field was not touched");
+    // The mouse of each window is its own.
+    program.in_window(tools, |program| program.hover(PointEpx { x: Epx(10.0), y: Epx(20.0) }));
+    assert_eq!(program.with_page::<FileOnlyPage>(|_, host| assert_eq!(host.device.mouse_at(), None)), true);
+    assert_eq!(program.with_page::<ToolsPage>(|_, host| assert_eq!(host.device.mouse_at(), Some(PointEpx { x: Epx(10.0), y: Epx(20.0) }))), true);
+}
+
+/// Back on a window's first page closes that window, and its pages are freed.
+///
+/// Red when back there does nothing, or when the window's pages stay alive.
+#[test]
+fn back_on_a_windows_first_page_closes_the_window() {
+    let (mut program, tools) = with_tools();
+    let pages_with_tools: usize = program.live_page_count();
+    assert_eq!(program.in_window(tools, |program| program.back()), Some(true));
+    assert_eq!(program.window_count(), 2, "open until the loop takes the ask");
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: tools }));
+    assert_eq!((program.window_count(), program.live_page_count()), (1, pages_with_tools - 1));
+    assert_eq!((program.window_named(&TOOLS), program.in_window(tools, |_| ())), (None, None));
+    // The first window goes on as before, and the name opens a new window.
+    program.frame(FIRST_VIEW, DT);
+    assert_eq!((program.depth(), laid_out_size(&program)), (1, FIRST_VIEW));
+    program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools_options(), ToolsPage::default));
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { id, .. }) if id != tools));
+}
+
+/// Red when a page asks to close a window by its name and nothing happens.
+#[test]
+fn a_page_closes_a_window_by_its_name() {
+    let (mut program, tools) = with_tools();
+    program.with_page::<FileOnlyPage>(|_, host| host.nav.close_window(&TOOLS));
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: tools }));
+    assert_eq!(program.window_count(), 1);
+}

@@ -2007,7 +2007,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
-        while let Some(ask) = self.device_asks.take_window_ask() {
+        while let Some((ask, _window)) = self.device_asks.take_window_ask() {
             self.carry_out_window_ask(ask);
         }
     }

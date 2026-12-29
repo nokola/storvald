@@ -1,0 +1,286 @@
+//! A program's windows beside its first: the list of them, whose turn it is,
+//! and how one opens and closes.
+//!
+//! Needed so every window's pages are in the one program. `Program::window`
+//! holds the pages, size and mouse of one window at a time, the window whose
+//! turn it is; the others wait here. A call that is for another window gives
+//! it the turn first (`Program::in_window`), so the code that lays out, draws
+//! and touches pages is the same for every window.
+//!
+//! A page's own calls need no turn: its host reads its own window
+//! (`DeviceRef::page`), and what it asks of `Nav` is carried out in its window
+//! (`Program::turn_to_asker`).
+
+use gogo_ui::{EpxPerDp, Orientation, ScreenClass};
+
+use super::{Arrival, Program, WindowPages};
+use crate::app::App;
+use crate::device_facts::WindowFacts;
+use crate::door::door;
+use crate::page::MakePage;
+use crate::pages::{PageId, PagePlatform};
+use crate::screen::{EdgesEpx, SizeEpx};
+use crate::windows::{WindowId, WindowName, WindowOptions, WindowsAsk};
+
+/// A program's windows but the one whose turn it is.
+#[derive(Default)]
+pub(crate) struct Windows {
+    /// Each window whose turn it is not. Empty in a program with one window.
+    waiting: Vec<WaitingWindow>,
+    /// The name of each open window but the first.
+    names: Vec<(WindowId, WindowName)>,
+    /// What the loop has not taken yet (`Program::take_windows_ask`).
+    asks: Vec<WindowsAsk>,
+    /// How many windows were opened after the first. An id is used once: an
+    /// ask about a closed window finds none.
+    opened_count: u32,
+}
+
+/// What the program keeps of a window while another has the turn.
+struct WaitingWindow {
+    id: WindowId,
+    pages: WindowPages,
+    /// `PageStack::order` of its pages.
+    order: Vec<PageId>,
+    screen: ScreenOfWindow,
+}
+
+/// What a page's layout reads of its window's screen (`PagePlatform`).
+#[derive(Clone, Copy)]
+struct ScreenOfWindow {
+    safe: EdgesEpx,
+    orientation: Orientation,
+    class: ScreenClass,
+    epx_per_dp: EpxPerDp,
+}
+
+impl ScreenOfWindow {
+    fn of_size(size: SizeEpx) -> ScreenOfWindow {
+        ScreenOfWindow { safe: EdgesEpx::ZERO, orientation: Orientation::from_view(size), class: ScreenClass::from_view(size), epx_per_dp: EpxPerDp::ONE }
+    }
+
+    /// Swaps this with what `platform` has.
+    fn swap_with(&mut self, platform: &mut PagePlatform) {
+        std::mem::swap(&mut self.safe, &mut platform.safe);
+        std::mem::swap(&mut self.orientation, &mut platform.orientation);
+        std::mem::swap(&mut self.class, &mut platform.class);
+        std::mem::swap(&mut self.epx_per_dp, &mut platform.epx_per_dp);
+    }
+}
+
+impl<A: App> Program<A> {
+    /// The window whose turn it is: the one `frame`, a touch and a key are for.
+    pub fn window_in_turn(&self) -> WindowId {
+        self.facts.window_in_turn
+    }
+
+    /// The open window a page named `name` (`Nav::show_window`).
+    pub fn window_named(&self, name: &WindowName) -> Option<WindowId> {
+        self.windows.names.iter().find(|(_, of)| of == name).map(|(id, _)| *id)
+    }
+
+    /// Whether window `id` is open. The first window always is.
+    pub fn has_window(&self, id: WindowId) -> bool {
+        id == self.facts.window_in_turn || self.windows.waiting.iter().any(|waiting| waiting.id == id)
+    }
+
+    /// How many windows the program has, the first one counted.
+    pub fn window_count(&self) -> usize {
+        self.windows.waiting.len() + 1
+    }
+
+    /// Calls `call` with window `id` in turn: `frame_window_pages`, a touch,
+    /// a key and `ui` in it are that window's. The turn goes back after.
+    ///
+    /// Needed by a test and by the loop: each hands a window its input and
+    /// reads its pages, with the calls it has for the first window.
+    ///
+    /// WARNING: `call` must not close window `id` (`close_window`).
+    ///
+    /// Returns `None`, with `call` not run, when no such window is open.
+    pub fn in_window<R>(&mut self, id: WindowId, call: impl FnOnce(&mut Program<A>) -> R) -> Option<R> {
+        if !self.has_window(id) {
+            return None;
+        }
+        let before: WindowId = self.turn_to(id);
+        let result: R = call(self);
+        self.turn_to(before);
+        Some(result)
+    }
+
+    /// Gives window `id` the turn. Does nothing for a window that is not
+    /// open, or whose turn it is.
+    ///
+    /// Returns the window whose turn it was: the caller gives it back.
+    pub(crate) fn turn_to(&mut self, id: WindowId) -> WindowId {
+        door!(self.turn_to_body(id: WindowId) -> WindowId)
+    }
+
+    fn turn_to_body(&mut self, id: WindowId) -> WindowId {
+        let before: WindowId = self.facts.window_in_turn;
+        if id == before {
+            return before;
+        }
+        let Some(waiting) = self.windows.waiting.iter_mut().find(|waiting| waiting.id == id) else { return before };
+        std::mem::swap(&mut self.window, &mut waiting.pages);
+        std::mem::swap(&mut self.stack.order, &mut waiting.order);
+        waiting.screen.swap_with(&mut self.platform);
+        waiting.id = before;
+        if let Some((of, facts)) = self.facts.windows_waiting.iter_mut().find(|(of, _)| *of == id) {
+            std::mem::swap(&mut self.facts.window, facts);
+            *of = before;
+        }
+        self.facts.window_in_turn = id;
+        before
+    }
+
+    /// Gives the turn to the window page `asker` is in, for what it asked of
+    /// `Nav`. One compare in a program with one window.
+    ///
+    /// Returns the window to give the turn back to; `None` when the turn
+    /// did not change.
+    #[inline]
+    pub(super) fn turn_to_asker(&mut self, asker: Option<PageId>) -> Option<WindowId> {
+        if self.windows.waiting.is_empty() {
+            return None;
+        }
+        let of_asker: WindowId = self.facts.window_id_of(asker?);
+        (of_asker != self.facts.window_in_turn).then(|| self.turn_to(of_asker))
+    }
+
+    /// Writes down that new page `id` is in the window whose turn it is.
+    ///
+    /// A program that never opened a second window keeps no list.
+    #[inline]
+    pub(super) fn note_window_of(&mut self, id: PageId) {
+        let in_turn: WindowId = self.facts.window_in_turn;
+        let of_page: &mut Vec<WindowId> = &mut self.facts.window_of_page;
+        if of_page.len() <= id.index() {
+            if in_turn == WindowId::FIRST {
+                return;
+            }
+            of_page.resize(id.index() + 1, WindowId::FIRST);
+        }
+        of_page[id.index()] = in_turn;
+    }
+
+    /// Carries out `Nav::show_window`: opens a window named `name` with the
+    /// page `make` gives, laid out for `options.size` until the loop says the
+    /// window's own. A window of that name that is open comes to the front,
+    /// and `make` does not run.
+    pub(super) fn show_window(&mut self, asker: Option<PageId>, name: WindowName, options: WindowOptions, make: MakePage<A>) {
+        if let Some(id) = self.window_named(&name) {
+            self.windows.asks.push(WindowsAsk::BringToFront { id });
+            return;
+        }
+        let opener: WindowId = asker.map_or(self.facts.window_in_turn, |page| self.facts.window_id_of(page));
+        self.windows.opened_count += 1;
+        let id: WindowId = WindowId(self.windows.opened_count);
+        let mut pages: WindowPages = WindowPages::new();
+        // The opener's, until the loop says the scale of the screen it opens on.
+        pages.px_per_epx = self.window.px_per_epx;
+        self.windows.waiting.push(WaitingWindow { id, pages, order: Vec::new(), screen: ScreenOfWindow::of_size(options.size) });
+        self.facts.windows_waiting.push((id, WindowFacts::new()));
+        self.windows.names.push((id, name.clone()));
+        let before: WindowId = self.turn_to(id);
+        self.set_size(options.size);
+        // What the page asks while it is made is carried out after this ask,
+        // in its window (`turn_to_asker`).
+        self.open(make(), Arrival::Plays, None, None);
+        self.turn_to(before);
+        self.windows.asks.push(WindowsAsk::Open { id, name, options, opener });
+    }
+
+    /// Asks the loop to close window `id`: `take_windows_ask` frees its pages
+    /// and hands the ask on. The first window closes with the program
+    /// (`Platform::close_window`).
+    ///
+    /// Needed apart from `close_window`: a page asks while its own function
+    /// runs, in its window's turn.
+    pub(crate) fn ask_to_close_window(&mut self, id: WindowId) {
+        let ask: WindowsAsk = WindowsAsk::Close { id };
+        if id != WindowId::FIRST && self.has_window(id) && !self.windows.asks.contains(&ask) {
+            self.windows.asks.push(ask);
+        }
+    }
+
+    /// Carries out `Nav::close_window`.
+    pub(super) fn ask_to_close_window_named(&mut self, name: &WindowName) {
+        if let Some(id) = self.window_named(name) {
+            self.ask_to_close_window(id);
+        }
+    }
+
+    /// The oldest thing the program asks of the loop about its windows.
+    /// For `WindowsAsk::Close` the window's pages are freed before it is
+    /// handed out.
+    ///
+    /// WARNING: not inside `in_window`: a close ends that window's turn.
+    pub fn take_windows_ask(&mut self) -> Option<WindowsAsk> {
+        if self.windows.asks.is_empty() {
+            return None;
+        }
+        let ask: WindowsAsk = self.windows.asks.remove(0);
+        if let WindowsAsk::Close { id } = ask {
+            self.close_window(id);
+        }
+        Some(ask)
+    }
+
+    /// Whether the pages of window `id` let it close (`Page::may_close`).
+    /// True for a window that is not open.
+    pub fn may_close_window(&mut self, id: WindowId) -> bool {
+        door!(self.may_close_window_body(id: WindowId) -> bool)
+    }
+
+    fn may_close_window_body(&mut self, id: WindowId) -> bool {
+        let pages: Vec<PageId> = (0..self.objects.len()).map(PageId::from_index).filter(|page| self.objects[page.index()].is_some() && self.stack.contains(*page) && self.facts.window_id_of(*page) == id).collect();
+        let may_close: bool = pages.into_iter().all(|page| self.call(page, |page, host| page.may_close(host)));
+        self.carry_out_requests();
+        may_close
+    }
+
+    /// Closes window `id`: each of its pages hears `left` and is freed, and
+    /// the window is no more. Does nothing for the first window and for one
+    /// that is not open. No ask is left for the loop: it called.
+    ///
+    /// When `id` has the turn, the first window gets it.
+    pub fn close_window(&mut self, id: WindowId) {
+        door!(self.close_window_body(id: WindowId))
+    }
+
+    fn close_window_body(&mut self, id: WindowId) {
+        if id == WindowId::FIRST || !self.has_window(id) {
+            return;
+        }
+        let before: WindowId = self.turn_to(id);
+        self.end_ways_now(None);
+        // From the top: a page hears `left` before the one under it.
+        let roots: Vec<PageId> = self.window.layers.iter().rev().chain(self.window.back_stack.iter().rev()).chain(self.window.backdrop.iter()).copied().collect();
+        for page in &roots {
+            self.call_with_every_child(*page, |page, host| page.left(host));
+        }
+        // What a page asked while it left is carried out while its window is
+        // there.
+        self.carry_out_requests();
+        for page in roots {
+            if self.stack.contains(page) {
+                self.free(page);
+            }
+        }
+        // A cached page made in this window is in none now.
+        for index in 0..self.facts.window_of_page.len() {
+            if self.facts.window_of_page[index] == id {
+                self.facts.window_of_page[index] = WindowId::FIRST;
+            }
+        }
+        self.turn_to(WindowId::FIRST);
+        self.windows.waiting.retain(|waiting| waiting.id != id);
+        self.facts.windows_waiting.retain(|(of, _)| *of != id);
+        self.windows.names.retain(|(of, _)| *of != id);
+        self.windows.asks.retain(|ask| !matches!(ask, WindowsAsk::BringToFront { id: of } | WindowsAsk::Close { id: of } if *of == id));
+        if before != id {
+            self.turn_to(before);
+        }
+    }
+}

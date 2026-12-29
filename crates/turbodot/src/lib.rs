@@ -381,6 +381,8 @@ mod window_color;
 mod window_place;
 #[cfg(feature = "ui")]
 mod door;
+#[cfg(feature = "ui")]
+mod windows;
 #[cfg(feature = "window")]
 mod dropped;
 #[cfg(all(feature = "gpu", not(target_os = "android")))]
@@ -468,6 +470,8 @@ pub use new_version::{NewVersion, Release, Updates, UpdatesAsk};
 pub use sound::{Music, Sound, SoundAsk};
 #[cfg(feature = "ui")]
 pub use title_bar::{TitleBar, TitleBarPart};
+#[cfg(feature = "ui")]
+pub use windows::{StaysOver, WindowId, WindowName, WindowOptions, WindowsAsk};
 #[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]

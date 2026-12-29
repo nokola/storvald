@@ -46,8 +46,13 @@ pub(crate) use live_change::BuildMarks;
 mod open_inside;
 mod window_pages;
 pub(crate) use window_pages::WindowPages;
+mod windows;
+use windows::Windows;
+use crate::windows::WindowId;
 #[cfg(test)]
 mod same_layout_test;
+#[cfg(all(test, feature = "window"))]
+mod windows_test;
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -320,6 +325,8 @@ pub struct Program<A = ()> {
     /// Pages, size and mouse of the window whose turn it is: the one a call
     /// into the program is for.
     pub(crate) window: WindowPages,
+    /// The program's other windows: each waits here for its turn.
+    windows: Windows,
     /// Cached pages: alive, not drawn, waiting for next open.
     cached: Vec<PageId>,
     /// True once page's `KIND` was checked against its picture, by page's
@@ -546,7 +553,7 @@ impl<A: App> Program<A> {
         images.leave_room();
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
-        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), window: WindowPages::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), nav: own(Nav::new()), reload: own(Reloader::off()),
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), window: WindowPages::new(), windows: Windows::default(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), nav: own(Nav::new()), reload: own(Reloader::off()),
             #[cfg(feature = "live")]
             built,
             tables: built.tables, built_folder: built.folder, page_folder: None, page_file_wake: None, has_symbol_font: false,
@@ -979,7 +986,7 @@ impl<A: App> Program<A> {
     /// Adds `page` as a layer above every page, as `Nav::add_layer` from
     /// a page does.
     pub fn add_layer<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.carry_out(Request::Layer(page.into_page_object().0));
+        self.carry_out(Request::Layer { page: page.into_page_object().0, asker: None });
     }
 
     /// Layer whose struct is a `P`: its nodes, texts, rectangles.
@@ -999,7 +1006,7 @@ impl<A: App> Program<A> {
     /// Makes `page` the program's backdrop page, as `Nav::set_backdrop`
     /// from a page does.
     pub fn set_backdrop<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.carry_out(Request::Backdrop(page.into_page_object().0));
+        self.carry_out(Request::Backdrop { page: page.into_page_object().0, asker: None });
     }
 
     /// Backdrop page when its struct is a `P`: its nodes, texts,
@@ -1345,8 +1352,8 @@ impl<A: App> Program<A> {
             return;
         }
         let safe: EdgesEpx = self.platform.safe;
-        self.facts.screen = Screen::of_view(self.window.size, self.window.px_per_epx, safe);
-        self.facts.safe = safe;
+        self.facts.window.screen = Screen::of_view(self.window.size, self.window.px_per_epx, safe);
+        self.facts.window.safe = safe;
     }
 
     /// State's part of a frame (`App::frame`), after the clock's step.
@@ -1411,6 +1418,33 @@ impl<A: App> Program<A> {
     /// size before state's call, compares it once.
     #[inline]
     fn frame_after_size(&mut self, dt: f32) -> bool {
+        self.frame_program_wide();
+        self.frame_pages_of_turn(dt, true)
+    }
+
+    /// One frame of the pages of the window whose turn it is, laid out for
+    /// `view`: for each window but the one `frame` is called for, after it.
+    ///
+    /// Needed apart from `frame`: that one also steps what the whole program
+    /// has once a frame (state's `frame`, the clock, pages kept off screen),
+    /// and a second window must not step it again.
+    ///
+    /// Returns true while the window needs another frame.
+    pub fn frame_window_pages(&mut self, view: SizeEpx, dt: f32) -> bool {
+        door!(self.frame_window_pages_body(view: SizeEpx, dt: f32) -> bool)
+    }
+
+    fn frame_window_pages_body(&mut self, view: SizeEpx, dt: f32) -> bool {
+        if view != self.window.size {
+            self.set_size(view);
+        }
+        self.frame_pages_of_turn(dt, false) || self.pages_need_frames()
+    }
+
+    /// What a frame does once for the whole program, before any window's
+    /// pages: the language, and each page's saved file.
+    #[inline]
+    fn frame_program_wide(&mut self) {
         if self.languages.is_stale {
             self.follow_language();
         }
@@ -1443,6 +1477,14 @@ impl<A: App> Program<A> {
         if !self.group_asks.is_empty() || self.assets.images.groups.has_to_tell() {
             self.tell_load_groups();
         }
+    }
+
+    /// The frame of the pages of the window whose turn it is.
+    /// `is_first_of_frame`: no window had this call yet in this frame of the
+    /// program, so what is stepped once a frame is stepped here: pages kept
+    /// off screen, pictures of texts that landed.
+    #[inline]
+    fn frame_pages_of_turn(&mut self, dt: f32, is_first_of_frame: bool) -> bool {
         // Each drawn page's own frame call. What a page asks of `Nav`
         // there is carried out before pages are laid out.
         for i in 0..self.stack.order.len() {
@@ -1453,12 +1495,12 @@ impl<A: App> Program<A> {
             self.call(id, |page, host| page.frame(host, dt));
         }
         let mut is_moving: bool = false;
-        if !self.kept_off_screen.is_empty() {
+        if is_first_of_frame && !self.kept_off_screen.is_empty() {
             is_moving = self.frame_pages_off_screen(dt);
         }
         self.carry_out_requests();
         self.place_code_pictures();
-        if self.assets.text_pictures.is_loading() {
+        if is_first_of_frame && self.assets.text_pictures.is_loading() {
             self.take_landed_pictures();
         }
         #[cfg(feature = "ads")]
@@ -1831,7 +1873,7 @@ impl<A: App> Program<A> {
     /// pressed is cancelled, and nothing is hovered.
     fn update_mouse_capture(&mut self) {
         let top: PageId = self.top();
-        let wanted: Option<NodeId> = if self.facts.is_window_focused { self.stack.get(top).runtime.mouse_capture() } else { None };
+        let wanted: Option<NodeId> = if self.facts.window.is_window_focused { self.stack.get(top).runtime.mouse_capture() } else { None };
         if wanted.map(|surface| (top, surface)) == self.window.captured.map(|by| (by.page, by.surface)) {
             return;
         }
@@ -1914,7 +1956,7 @@ impl<A: App> Program<A> {
     /// Host says it before `screen_changed`: a page that draws the window's
     /// title bar reads it there.
     pub fn set_window_maximized(&mut self, is_maximized: bool) {
-        self.facts.is_window_maximized = is_maximized;
+        self.facts.window.is_window_maximized = is_maximized;
     }
 
     /// Says whether program's window has the keyboard. A window that
@@ -1928,8 +1970,8 @@ impl<A: App> Program<A> {
     }
 
     fn set_window_focused_body(&mut self, is_focused: bool) {
-        if self.facts.is_window_focused != is_focused {
-            self.facts.is_window_focused = is_focused;
+        if self.facts.window.is_window_focused != is_focused {
+            self.facts.window.is_window_focused = is_focused;
             self.assets.note_mouse_capture_news();
         }
         if !is_focused {
@@ -2021,8 +2063,8 @@ impl<A: App> Program<A> {
     pub fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) {
         self.window.is_screen_measured = true;
         self.window.is_screen_from_host = true;
-        self.facts.screen = *screen;
-        self.facts.safe = safe;
+        self.facts.window.screen = *screen;
+        self.facts.window.safe = safe;
         self.window.px_per_epx = screen.px_per_epx;
         let view: SizeEpx = screen.view_epx;
         self.platform.set_screen_and_insets(safe, Orientation::from_view(view), ScreenClass::from_view(view));
@@ -2032,12 +2074,12 @@ impl<A: App> Program<A> {
     /// Screen every page is laid out against, as state and pages read
     /// it (`DeviceRef::screen`).
     pub fn screen(&self) -> &Screen {
-        &self.facts.screen
+        &self.facts.window.screen
     }
 
     /// Safe edges every page is laid out against (`DeviceRef::safe`).
     pub fn safe(&self) -> EdgesEpx {
-        self.facts.safe
+        self.facts.window.safe
     }
 
     /// Language of every page. `locale`: translated texts (`text=/key`),
@@ -2368,10 +2410,10 @@ impl<A: App> Program<A> {
         if self.window.backdrop_box.is_some() {
             is_moving = self.frame_pages_around_backdrop_box(dt, size_px);
         } else {
-            let Program { stack, assets, platform, parent_of, window, .. } = self;
+            let Program { stack, assets, platform, parent_of, window, facts, .. } = self;
             let px_per_epx: &PxPerEpx = &window.px_per_epx;
             for (id, page) in stack.iter_mut() {
-                if parent_of[id.index()].is_none() {
+                if parent_of[id.index()].is_none() && facts.is_in_turn(id) {
                     is_moving |= page.frame(dt, size_px, *px_per_epx, platform, assets);
                     page.pose = page.root_pose();
                 }
@@ -2384,7 +2426,7 @@ impl<A: App> Program<A> {
         for i in 0..self.child_order.len() {
             let id: PageId = self.child_order[i];
             let Some((parent, node)) = self.parent_of[id.index()] else { continue };
-            if self.sleeper_count != 0 && self.is_asleep_or_under_one(id) {
+            if (self.sleeper_count != 0 && self.is_asleep_or_under_one(id)) || !self.facts.is_in_turn(id) {
                 continue;
             }
             let parent_ui: &PageUi = self.stack.get(parent);
@@ -2541,11 +2583,11 @@ impl<A: App> Program<A> {
     #[inline(never)]
     fn frame_pages_around_backdrop_box(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
         let backdrop: Option<PageId> = self.window.backdrop;
-        let Program { stack, assets, platform, parent_of, window, .. } = self;
+        let Program { stack, assets, platform, parent_of, window, facts, .. } = self;
         let px_per_epx: &PxPerEpx = &window.px_per_epx;
         let mut is_moving: bool = false;
         for (id, page) in stack.iter_mut() {
-            if parent_of[id.index()].is_none() && Some(id) != backdrop {
+            if parent_of[id.index()].is_none() && Some(id) != backdrop && facts.is_in_turn(id) {
                 is_moving |= page.frame(dt, size_px, *px_per_epx, platform, assets);
                 page.pose = page.root_pose();
             }
@@ -2821,7 +2863,7 @@ impl<A: App> Program<A> {
             let saved: Option<SavedAsleep> = self.objects[id.index()].as_ref().and_then(|object| {
                 let page_type: TypeId = object.page_type();
                 let restorer: &Restorer<A> = self.restorers.iter().find(|restorer| restorer.page_type == page_type)?;
-                let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts } };
+                let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts, page: id } };
                 Some(SavedAsleep { parent, node, key: key.clone(), page_type, saved: call_project(None, || (restorer.save)(object.page(), &host))? })
             });
             self.saved_asleep.retain(|saved| !((saved.parent, saved.node) == (parent, node) && saved.key == key));
@@ -3128,7 +3170,7 @@ impl<A: App> Program<A> {
     /// Keeps where the mouse is, as a sample of it said.
     fn note_mouse(&mut self, at: PointEpx) {
         self.window.mouse_at = at;
-        self.facts.mouse_at = Some(at);
+        self.facts.window.mouse_at = Some(at);
     }
 
     /// Mouse left the window: nothing is hovered. A box with `on:hover=`
@@ -3138,7 +3180,7 @@ impl<A: App> Program<A> {
     }
 
     fn unhover_body(&mut self) {
-        self.facts.mouse_at = None;
+        self.facts.window.mouse_at = None;
         let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.window.hover_events);
         self.stack.unhover(&mut heard);
         self.hand_hover_events(heard);
@@ -3170,7 +3212,7 @@ impl<A: App> Program<A> {
         }
         // Before a shortcut and a Surface: what is under the mouse goes back to
         // its size as written.
-        if key == Key::Char('0') && mods == Mods::CTRL && self.facts.mouse_at.is_some_and(|at| self.zoom(at, ZoomBy::Reset)) {
+        if key == Key::Char('0') && mods == Mods::CTRL && self.facts.window.mouse_at.is_some_and(|at| self.zoom(at, ZoomBy::Reset)) {
             return;
         }
         // A Surface with `on:key=` hears it, but for the way to another tab.
@@ -3467,7 +3509,7 @@ impl<A: App> Program<A> {
                 eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: it is not listed (`Program::restorable`)", object.page_type_name());
                 break;
             };
-            let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts } };
+            let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts, page: id } };
             let Some(saved) = call_project(None, || (restorer.save)(object.page(), &host)) else {
                 #[cfg(debug_assertions)]
                 eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: what it keeps (`Restorable::Saved`) cannot be written as JSON", object.page_type_name());
@@ -3539,10 +3581,18 @@ impl<A: App> Program<A> {
     /// Needed by the host that runs the program: a page reaches no
     /// device. A test answers asks in the same way, with no device.
     pub fn take_platform_ask(&mut self) -> Option<PlatformAsk> {
-        if self.platform_asks.to_take.is_empty() {
-            return None;
-        }
-        Some(self.platform_asks.to_take.remove(0))
+        self.platform_asks.take().map(|(ask, _)| ask)
+    }
+
+    /// `take_platform_ask`, with the window an ask is about: the window of
+    /// the page that asked to close, minimize or maximize its window. The
+    /// first window for any other ask.
+    ///
+    /// Needed by a host that shows more than one window.
+    pub fn take_platform_ask_of_window(&mut self) -> Option<(PlatformAsk, WindowId)> {
+        let (ask, asker): (PlatformAsk, PageId) = self.platform_asks.take()?;
+        let window: WindowId = if asker == PageId::NONE { WindowId::FIRST } else { self.facts.window_id_of(asker) };
+        Some((ask, window))
     }
 
     /// The oldest thing a page asked to hear that the host has not
@@ -4230,7 +4280,7 @@ impl<A: App> Program<A> {
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.window.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
                 let languages: &mut Languages = &mut self.languages;
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut languages.pick }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts, page: id }, language: Language { pick: &mut languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 call_project((), || object.before_draw(&mut host, &mut page_gpu));
             }
@@ -4677,7 +4727,7 @@ impl<A: App> Program<A> {
             files: &mut self.files_asks,
             updates: Updates { state: &mut self.updates },
             assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: None },
-            device: DeviceRef { facts: &self.facts },
+            device: DeviceRef { facts: &self.facts, page: PageId::NONE },
             language: Language { pick: &mut languages.pick },
             others,
         };
@@ -4720,6 +4770,22 @@ impl<A: App> Program<A> {
         was_used
     }
 
+    /// Back on the first page of a window that is not the program's first:
+    /// the window closes. The first window's first page leaves back to the
+    /// host.
+    ///
+    /// Returns true when it asked for the close.
+    #[cold]
+    #[inline(never)]
+    fn close_window_on_back(&mut self) -> bool {
+        let in_turn: WindowId = self.facts.window_in_turn;
+        if in_turn == WindowId::FIRST {
+            return false;
+        }
+        self.ask_to_close_window(in_turn);
+        true
+    }
+
     /// Page on screen: last one of back stack.
     pub(crate) fn top(&self) -> PageId {
         *self.window.back_stack.last().expect("a program has a first page")
@@ -4733,7 +4799,7 @@ impl<A: App> Program<A> {
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.window.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.window.backdrop, backdrop_hearer: self.window.backdrop_hearer };
         let languages: &mut Languages = &mut self.languages;
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut languages.pick }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts, page: id }, language: Language { pick: &mut languages.pick }, others };
         let result: R = call_project(R::default(), || f(object.as_mut(), &mut host));
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -4932,6 +4998,8 @@ impl<A: App> Program<A> {
     }
 
     fn carry_out_one(&mut self, request: Request<A>) {
+        // In the window of the page that asked, which may not have the turn.
+        let turn_before: Option<WindowId> = self.turn_to_asker(request.asker());
         match request {
             Request::Go { page, asker } => match self.box_for_pages_of(asker).filter(|_| !page.is_overlay()) {
                 Some((parent, node)) => self.open_inside(parent, node, page),
@@ -4944,12 +5012,12 @@ impl<A: App> Program<A> {
             Request::OpenInside { parent, node, page } => self.open_inside(parent, node, page),
             Request::BackToFirst { parent, node } => self.back_to_first(parent, node),
             Request::ReplayPageTransition { asker, node, direction } => self.replay_page_transition(asker, node, direction),
-            Request::Back => {
+            Request::Back { .. } => {
                 self.back_once();
             }
             Request::Preload(page) => self.preload(page),
-            Request::Layer(page) => self.add_layer_object(page),
-            Request::Backdrop(page) => self.set_backdrop_object(page),
+            Request::Layer { page, .. } => self.add_layer_object(page),
+            Request::Backdrop { page, .. } => self.set_backdrop_object(page),
             #[cfg(feature = "ads")]
             Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
             Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
@@ -4960,6 +5028,11 @@ impl<A: App> Program<A> {
             Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
             Request::CloseChildPage { parent, node, key } => self.close_child_page(parent, node, key),
             Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
+            Request::ShowWindow { asker, name, options, make } => self.show_window(asker, name, options, make),
+            Request::CloseWindow { name } => self.ask_to_close_window_named(&name),
+        }
+        if let Some(before) = turn_before {
+            self.turn_to(before);
         }
     }
 
@@ -5034,6 +5107,7 @@ impl<A: App> Program<A> {
             self.parent_of.resize(id.index() + 1, None);
         }
         self.parent_of[id.index()] = parent;
+        self.note_window_of(id);
         // A page before it in this slot may have been warmed.
         #[cfg(feature = "gpu")]
         if let Some(warming) = self.warming.get_mut(id.index()) {
@@ -5637,7 +5711,7 @@ impl<A: App> Program<A> {
         }
         match self.call(top, |page, host| page.back(host)) {
             Back::Stay => true,
-            Back::Leave => self.leave(),
+            Back::Leave => self.leave() || self.close_window_on_back(),
         }
     }
 

@@ -11,6 +11,7 @@ use crate::pages::{PageId, PageUi};
 use gogo_ui::reload::Reloader;
 use crate::page_ui::Layout;
 use crate::device_facts::DeviceRef;
+use crate::windows::{WindowName, WindowOptions};
 use crate::language::Language;
 use crate::script_fonts::{ScriptFont, ScriptFonts};
 use std::path::PathBuf;
@@ -516,7 +517,9 @@ pub(crate) fn call_live_page<A: 'static>(
         files: Files { asks: &mut *files_asks, caller: id },
         updates: Updates { state: &mut *updates },
         assets: Assets { images: assets.images, asks: &mut *assets.asks, asker: Some(id) },
-        device,
+        // The called page reads its own window, which may be another than the
+        // calling page's.
+        device: DeviceRef { facts: device.facts, page: id },
         language: Language { pick: &mut *language.pick },
         others: OtherLivePages {
             objects: &mut *others.objects,
@@ -2695,7 +2698,8 @@ pub(crate) enum Request<A> {
     /// Page to open in place of page on screen, or of the page the box
     /// `asker` is in shows.
     Replace { page: Box<dyn PageObject<A>>, asker: Option<PageId> },
-    Back,
+    /// One step back in the window `asker` is in.
+    Back { asker: Option<PageId> },
     /// Page to open in box `node` of page `parent`, over the page it shows.
     OpenInside { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Box `node` of page `parent` to go back to its own page.
@@ -2705,9 +2709,9 @@ pub(crate) enum Request<A> {
     ReplayPageTransition { asker: PageId, node: Option<NodeId>, direction: PageDirection },
     Preload(Box<dyn PageObject<A>>),
     /// Page to add as a layer above every page.
-    Layer(Box<dyn PageObject<A>>),
+    Layer { page: Box<dyn PageObject<A>>, asker: Option<PageId> },
     /// Page to make the program's backdrop page.
-    Backdrop(Box<dyn PageObject<A>>),
+    Backdrop { page: Box<dyn PageObject<A>>, asker: Option<PageId> },
     /// Page to make a child page of page `parent`, in its box `node`.
     SetChildPage { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Child page to take out of box `node` of page `parent`.
@@ -2729,6 +2733,28 @@ pub(crate) enum Request<A> {
     /// What a tool turns on top of the blocks' numbers
     /// (`Nav::set_page_transition_tuning`).
     PageTransitionTuning(crate::PageTransitionTuning),
+    /// Window `name` to open with the page `make` gives, or to come to the
+    /// front when it is open (`Nav::show_window`).
+    ShowWindow { asker: Option<PageId>, name: WindowName, options: WindowOptions, make: MakePage<A> },
+    /// Window `name` to close (`Nav::close_window`).
+    CloseWindow { name: WindowName },
+}
+
+impl<A> Request<A> {
+    /// The page whose window the request is carried out in. `None`: the
+    /// window whose turn it is.
+    ///
+    /// Needed because a page may ask while another window has the turn: a
+    /// page told that files changed, a page another window's page called.
+    pub(crate) fn asker(&self) -> Option<PageId> {
+        match self {
+            Request::Go { asker, .. } | Request::Replace { asker, .. } | Request::Back { asker } | Request::Layer { asker, .. } | Request::Backdrop { asker, .. } | Request::ShowWindow { asker, .. } => *asker,
+            Request::OpenInside { parent, .. } | Request::BackToFirst { parent, .. } | Request::SetChildPage { parent, .. } | Request::RemoveChildPage { parent, .. } | Request::ShowChildPage { parent, .. } | Request::CloseChildPage { parent, .. } => Some(*parent),
+            Request::ReplayPageTransition { asker, .. } => Some(*asker),
+            Request::KeepOffScreen { keeper, .. } => Some(*keeper),
+            _ => None,
+        }
+    }
 }
 
 /// Opens another page, asks for back.
@@ -2824,7 +2850,7 @@ impl<A: 'static> Nav<A> {
     /// caret, takes that caret (a dialog's dark sheet): the field commits,
     /// as when a page opens over its page.
     pub fn add_layer<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.requests.push(Request::Layer(page.into_page_object().0));
+        self.requests.push(Request::Layer { page: page.into_page_object().0, asker: self.caller });
     }
 
     /// Makes `page` the program's backdrop page: what is behind every
@@ -2841,7 +2867,7 @@ impl<A: 'static> Nav<A> {
     /// Back is not asked of it. Another page reaches it with `Host::with_page`. A
     /// second call frees the backdrop page before and takes `page`.
     pub fn set_backdrop<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.requests.push(Request::Backdrop(page.into_page_object().0));
+        self.requests.push(Request::Backdrop { page: page.into_page_object().0, asker: self.caller });
     }
 
     /// Makes `page` a child page of the page that asks, in its box
@@ -3065,7 +3091,31 @@ impl<A: 'static> Nav<A> {
     /// key's (`Page::back_closed_popup`). Page that must leave closes
     /// its Popups first.
     pub fn back(&mut self) {
-        self.requests.push(Request::Back);
+        self.requests.push(Request::Back { asker: self.caller });
+    }
+
+    /// Shows the window named `name`: opens it with the page `make` gives,
+    /// or brings it to the front when it is open. `make` then does not run.
+    ///
+    /// Needed for a page beside the window the person works in: settings
+    /// whose changes show in that window at once, a tool's own window.
+    ///
+    /// The window's pages are in the same program: they have the same
+    /// `host.app`, and `Host::with_page` reaches them. A page's calls mean
+    /// its own window: `Nav::go` and `Nav::back` in the new window leave the
+    /// first one's pages alone, `Platform::close_window` closes the new one.
+    /// Back on the window's first page closes it.
+    ///
+    /// `make` runs once this function has returned.
+    pub fn show_window<P: IntoPage<A, Kind>, Kind>(&mut self, name: WindowName, options: WindowOptions, make: impl FnOnce() -> P + 'static) {
+        self.requests.push(Request::ShowWindow { asker: self.caller, name, options, make: Box::new(move || make().into_page_object().0) });
+    }
+
+    /// Closes the window named `name`, as its own close button does, without
+    /// asking its pages (`Page::may_close`). Each of its pages hears `left`.
+    /// Does nothing when no such window is open.
+    pub fn close_window(&mut self, name: &WindowName) {
+        self.requests.push(Request::CloseWindow { name: name.clone() });
     }
 
     /// Shows every page in the theme variant `variant`, as
