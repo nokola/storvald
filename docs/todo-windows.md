@@ -211,6 +211,19 @@ sub-line.
   minimizes, maximizes and closes its window.
   Before it is pushed: FanRust's build against the new kinds.
   DESIGN, confidence medium.
+  - Read 2026-12-29, while explaining it to the user. Two more points, both
+    OPEN:
+    1. Storvald's `look.gogo` has a style named `WindowButton`. With the
+       kind, a line reads `WindowButton minimize .WindowButton`. The style
+       needs another name. Not checked: whether a style and a kind of one
+       name build.
+    2. The shell's close button runs code before it asks to close
+       (`shell_page.rs`, `Handler::WindowClosed`: `is_update_asked = false`).
+       USER SEES today: with "Update anyway?" in view, the title bar's X
+       closes Storvald with no update, and Alt+F4 updates. A
+       `WindowButton action=close` with no code does what Alt+F4 does.
+       PROPOSED: a `WindowButton` may also write `on:activate=`; the page's
+       handler runs first, then the action.
 
 ## P2
 
