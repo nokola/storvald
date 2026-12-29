@@ -44,6 +44,8 @@ mod live_change;
 #[cfg(feature = "live")]
 pub(crate) use live_change::BuildMarks;
 mod open_inside;
+mod window_pages;
+pub(crate) use window_pages::WindowPages;
 #[cfg(test)]
 mod same_layout_test;
 
@@ -315,8 +317,9 @@ pub struct Program<A = ()> {
     pub(crate) stack: Own<PageStack>,
     /// Every live page's struct, by its id in `stack`.
     pub(crate) objects: Own<Vec<Option<Box<dyn PageObject<A>>>>>,
-    /// Pages user went through, oldest first. Last one is on screen.
-    back_stack: Vec<PageId>,
+    /// Pages, size and mouse of the window whose turn it is: the one a call
+    /// into the program is for.
+    pub(crate) window: WindowPages,
     /// Cached pages: alive, not drawn, waiting for next open.
     cached: Vec<PageId>,
     /// True once page's `KIND` was checked against its picture, by page's
@@ -327,18 +330,6 @@ pub struct Program<A = ()> {
     /// show, by page's id in `stack`. False for page made ahead of its
     /// first open, until that open.
     has_played_entrances: Vec<bool>,
-    /// Pages whose `page_transition` plays their way in or out.
-    on_their_way: Vec<PageOnItsWay>,
-    /// Pages that come onto screen once another page's exit is over.
-    waiting_to_enter: Vec<WaitingEnter>,
-    /// Pairs of pages whose shared items are held or fly.
-    shared_flights: Vec<SharedFlight>,
-    /// Where the person pressed last, in the window: a finger or the
-    /// mouse. `None` once a key was pressed after it.
-    ///
-    /// Needed for `order=from_tap` of a `page_transition`: the items
-    /// of both pages start from where the press was.
-    pressed_at: Option<PointEpx>,
     nav: Own<Nav<A>>,
     reload: Own<Reloader>,
     /// What the program was started with. A change of the project's code writes
@@ -357,56 +348,10 @@ pub struct Program<A = ()> {
     page_file_wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The font of arrows and signs was added (`add_symbol_font`).
     has_symbol_font: bool,
-    /// True once host said the screen's facts
-    /// (`set_screen_and_insets`): `frame` then leaves them alone.
-    is_screen_from_host: bool,
-    /// Device pixels per epx.
-    px_per_epx: PxPerEpx,
-    /// Mouse buttons down, as the last sample of the mouse said
-    /// (`mouse_button`, or one a host handed to `pointer`).
-    mouse_buttons: Buttons,
-    /// Where the mouse is, as its last sample said, in epx. It stays when
-    /// the mouse leaves the window (`ProgramFacts::mouse_at` does not).
-    mouse_at: PointEpx,
-    /// Surface that has the mouse (`is_mouse_captured`).
-    captured: Option<CapturedBy>,
-    /// What the mouse's middle button drags while it is down.
-    middle_drag: Option<MiddleDrag>,
-    /// The window has the title bar its system draws: the pages' own buttons
-    /// for it are gone (`keep_systems_title_bar`).
-    pub(crate) has_systems_title_bar: bool,
-    /// `on:hover=` events of one mouse move, each with its page. Kept
-    /// between moves: a move allocates nothing.
-    hover_events: Vec<(PageId, Event)>,
-    /// Width and height of last frame, in epx.
-    size: SizeEpx,
     /// Keys of freed pages' textures (`PageUi::set_picture_texture`):
     /// renderer lets go of them at next GPU frame.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     pictures_to_release: Vec<ImageKey>,
-    /// Page on screen that got its `arrived` call. `None` from an open
-    /// or a back until no page is on its way.
-    arrived: Option<PageId>,
-    /// Layers above every page, in the order added (`Nav::add_layer`).
-    pub(crate) layers: Vec<PageId>,
-    /// Backdrop page (`Nav::set_backdrop`): drawn at the bottom while a
-    /// drawn page's file says `backdrop`. Not on the back stack.
-    backdrop: Option<PageId>,
-    /// Page whose file says `backdrop in=<box>`, and that box, while
-    /// that page says where backdrop page shows: topmost page on the
-    /// backdrop that is not leaving (`order_drawn_pages`). `None`:
-    /// backdrop page shows in the whole window.
-    backdrop_box: Option<(PageId, NodeId)>,
-    /// Page on top of the backdrop, and its root: last page of the back
-    /// stack whose file says `backdrop` (`order_drawn_pages`). It gets
-    /// the backdrop page's signals (`Host::emit`). A closed page is off
-    /// the back stack while it slides away, so the page under it gets
-    /// them at once. `None`: no page on the back stack says `backdrop`.
-    backdrop_hearer: Option<(PageId, NodeId)>,
-    /// True while a drawn page is on backdrop page and none covers it:
-    /// backdrop page is drawn, when the box it shows in is
-    /// (`frame_backdrop_in_its_box`).
-    is_backdrop_shown: bool,
     /// By page's id in `stack`: page it is a child page of and that page's
     /// node (`Nav::set_child_page`). `None`: page of the back stack, or cached.
     /// For page kept off screen: its keeping page and `NO_NODE`, so
@@ -509,9 +454,6 @@ pub struct Program<A = ()> {
     /// True once host set the clock (`set_now_secs`): `frame` then
     /// leaves it alone.
     is_clock_from_host: bool,
-    /// True once host set a measured screen (`set_screen`): `frame`
-    /// then makes none of its size.
-    is_screen_measured: bool,
 }
 
 /// Takes off `renderer` the pictures `page_ui`'s code took off their
@@ -604,18 +546,12 @@ impl<A: App> Program<A> {
         images.leave_room();
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
-        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), waiting_to_enter: Vec::new(), shared_flights: Vec::new(), pressed_at: None, nav: own(Nav::new()), reload: own(Reloader::off()),
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), window: WindowPages::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), nav: own(Nav::new()), reload: own(Reloader::off()),
             #[cfg(feature = "live")]
             built,
-            tables: built.tables, built_folder: built.folder, page_folder: None, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+            tables: built.tables, built_folder: built.folder, page_folder: None, page_file_wake: None, has_symbol_font: false,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
-            arrived: None,
-            layers: Vec::new(),
-            backdrop: None,
-            backdrop_box: None,
-            backdrop_hearer: None,
-            is_backdrop_shown: false,
             parent_of: Vec::new(),
             child_order: Vec::new(),
             kept_key: Vec::new(),
@@ -648,7 +584,6 @@ impl<A: App> Program<A> {
             group_asks: own(GroupAsks::default()),
             facts: own(ProgramFacts::new(waker)),
             is_clock_from_host: false,
-            is_screen_measured: false,
         };
         program.open(first, Arrival::Plays, None, None);
         program.carry_out_requests();
@@ -1015,7 +950,7 @@ impl<A: App> Program<A> {
     /// Returns false when `call` did not run: the program has no
     /// backdrop page, or one that is not a `P`.
     pub fn with_backdrop<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        let Some(id) = self.backdrop else { return false };
+        let Some(id) = self.window.backdrop else { return false };
         self.call_page_as(id, call)
     }
 
@@ -1058,7 +993,7 @@ impl<A: App> Program<A> {
     }
 
     fn layer_of<P: 'static>(&self) -> Option<PageId> {
-        self.layers.iter().copied().find(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
+        self.window.layers.iter().copied().find(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
     }
 
     /// Makes `page` the program's backdrop page, as `Nav::set_backdrop`
@@ -1079,7 +1014,7 @@ impl<A: App> Program<A> {
     }
 
     fn backdrop_of<P: 'static>(&self) -> Option<PageId> {
-        self.backdrop.filter(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
+        self.window.backdrop.filter(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
     }
 
     /// Child page in box `node` of page on screen (`Nav::set_child_page`): its
@@ -1134,7 +1069,7 @@ impl<A: App> Program<A> {
 
     /// Count of pages on back stack. 1 = first page alone.
     pub fn depth(&self) -> usize {
-        self.back_stack.len()
+        self.window.back_stack.len()
     }
 
     /// Count of cached pages waiting for next open.
@@ -1146,13 +1081,13 @@ impl<A: App> Program<A> {
     /// or the page under one on its way. Child page counts
     /// with it, not on its own. Layers and backdrop page do not count.
     pub fn drawn_page_count(&self) -> usize {
-        self.stack.order.iter().filter(|id| self.parent_of[id.index()].is_none() && !self.layers.contains(id) && self.backdrop != Some(**id)).count()
+        self.stack.order.iter().filter(|id| self.parent_of[id.index()].is_none() && !self.window.layers.contains(id) && self.window.backdrop != Some(**id)).count()
     }
 
     /// True while a page is on its way in or out: a slot of its
     /// `page_transition` plays, or waits for another page's exit.
     pub fn is_page_arriving_or_leaving(&self) -> bool {
-        !self.on_their_way.is_empty() || !self.waiting_to_enter.is_empty()
+        !self.window.on_their_way.is_empty() || !self.window.waiting_to_enter.is_empty()
     }
 
     /// True while a fullscreen page hides what is under the program's
@@ -1262,20 +1197,20 @@ impl<A: App> Program<A> {
     /// has more pixels, and measured at 100 % it comes out soft and a
     /// little off its place.
     pub fn set_px_per_epx(&mut self, px_per_epx: PxPerEpx) {
-        if px_per_epx != self.px_per_epx {
-            self.px_per_epx = px_per_epx;
+        if px_per_epx != self.window.px_per_epx {
+            self.window.px_per_epx = px_per_epx;
             self.make_screen_of_size();
         }
     }
 
     /// Device pixels per epx, as last set.
     pub fn px_per_epx(&self) -> PxPerEpx {
-        self.px_per_epx
+        self.window.px_per_epx
     }
 
     /// Width and height of last frame in epx. (0, 0) before first frame.
     pub fn size(&self) -> SizeEpx {
-        self.size
+        self.window.size
     }
 
     /// Calls `wake` when a page's file was saved. `wake` runs on another
@@ -1379,7 +1314,7 @@ impl<A: App> Program<A> {
     fn frame_body(&mut self, view: SizeEpx, dt: f32) -> bool {
         // Before state's call: its `frame` reads the screen this frame
         // is laid out for (`DeviceRef::screen`).
-        if view != self.size {
+        if view != self.window.size {
             self.set_size(view);
         }
         self.app_frame(dt);
@@ -1395,8 +1330,8 @@ impl<A: App> Program<A> {
     #[cold]
     #[inline(never)]
     fn set_size(&mut self, view: SizeEpx) {
-        self.size = view;
-        if !self.is_screen_from_host {
+        self.window.size = view;
+        if !self.window.is_screen_from_host {
             self.platform.set_screen_and_insets(EdgesEpx::ZERO, Orientation::from_view(view), ScreenClass::from_view(view));
         }
         self.make_screen_of_size();
@@ -1406,11 +1341,11 @@ impl<A: App> Program<A> {
     /// and state read (`DeviceRef::screen`) of frame's size, device pixels
     /// per epx and insets as last set.
     fn make_screen_of_size(&mut self) {
-        if self.is_screen_measured {
+        if self.window.is_screen_measured {
             return;
         }
         let safe: EdgesEpx = self.platform.safe;
-        self.facts.screen = Screen::of_view(self.size, self.px_per_epx, safe);
+        self.facts.screen = Screen::of_view(self.window.size, self.window.px_per_epx, safe);
         self.facts.safe = safe;
     }
 
@@ -1464,7 +1399,7 @@ impl<A: App> Program<A> {
     /// loop's, which times state's part and pages' part apart.
     #[cfg(feature = "window")]
     pub(crate) fn frame_after_app(&mut self, view: SizeEpx, dt: f32) -> bool {
-        if view != self.size {
+        if view != self.window.size {
             self.set_size(view);
         }
         self.frame_after_size(dt)
@@ -1528,7 +1463,7 @@ impl<A: App> Program<A> {
         }
         #[cfg(feature = "ads")]
         self.tell_ad_boxes_whether_loaded();
-        let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
+        let size_px: WholeSizePx = (self.window.size * self.window.px_per_epx).to_whole().at_least_one();
         is_moving |= self.frame_pages(dt, size_px);
         // Repeats of Buttons held down that fell due in this frame: their
         // code runs now, and what it writes is laid out in this frame.
@@ -1560,7 +1495,7 @@ impl<A: App> Program<A> {
         }
         // Shared items that fly between two pages: the page that
         // leaves starts its own once the page that comes has started.
-        if !self.shared_flights.is_empty() {
+        if !self.window.shared_flights.is_empty() {
             self.follow_shared_flights();
             is_moving = true;
         }
@@ -1664,7 +1599,7 @@ impl<A: App> Program<A> {
     /// Returns true when it took the caret: next frame draws field with
     /// none.
     fn take_caret_from_under_layers(&mut self) -> bool {
-        if self.layers.is_empty() {
+        if self.window.layers.is_empty() {
             return false;
         }
         let Some((id, field)) = self.caret_holder() else { return false };
@@ -1672,7 +1607,7 @@ impl<A: App> Program<A> {
         let Some(at) = self.stack.order.iter().position(|page| *page == id) else { return false };
         let is_under_a_layer: bool = self.stack.order[at + 1..].iter().any(|above| {
             let page_ui: &PageUi = self.stack.get(*above);
-            self.layers.contains(above) && page_ui.covers(middle) && page_ui.hit(middle).is_some()
+            self.window.layers.contains(above) && page_ui.covers(middle) && page_ui.hit(middle).is_some()
         });
         if !is_under_a_layer {
             return false;
@@ -1803,10 +1738,10 @@ impl<A: App> Program<A> {
                     continue;
                 }
                 was_a_page_told = true;
-                if self.tell_page_laid_out(id, size_px, self.px_per_epx) {
+                if self.tell_page_laid_out(id, size_px, self.window.px_per_epx) {
                     is_moving |= self.stack.get(id).runtime.is_moving();
                     is_moving |= self.frame_child_pages_of(id, size_px);
-                    has_backdrop_box_moved |= self.backdrop_box.is_some_and(|(on_it, _)| on_it == id) && self.has_backdrop_box_moved();
+                    has_backdrop_box_moved |= self.window.backdrop_box.is_some_and(|(on_it, _)| on_it == id) && self.has_backdrop_box_moved();
                 }
             }
             for i in 0..self.kept_off_screen.len() {
@@ -1841,9 +1776,9 @@ impl<A: App> Program<A> {
     #[cold]
     #[inline(never)]
     fn has_backdrop_box_moved(&self) -> bool {
-        let Some(backdrop) = self.backdrop else { return false };
+        let Some(backdrop) = self.window.backdrop else { return false };
         let in_box: Option<RectEpx> = self.backdrop_box_rect();
-        let is_wanted_drawn: bool = self.is_backdrop_shown && in_box.is_some();
+        let is_wanted_drawn: bool = self.window.is_backdrop_shown && in_box.is_some();
         is_wanted_drawn != self.stack.is_ordered(backdrop) || in_box.is_some_and(|rect| self.stack.get(backdrop).viewport != Some(rect))
     }
 
@@ -1854,13 +1789,13 @@ impl<A: App> Program<A> {
     /// drawn: gone, hidden, or under such a box, or its page not laid out
     /// yet.
     fn backdrop_box_rect(&self) -> Option<RectEpx> {
-        let (on_it, node) = self.backdrop_box?;
+        let (on_it, node) = self.window.backdrop_box?;
         if !self.stack.contains(on_it) {
             return None;
         }
         let on_it_ui: &PageUi = self.stack.get(on_it);
         let is_drawn: bool = on_it_ui.kept.is_laid_out() && on_it_ui.runtime.draw_run(&on_it_ui.page, node).is_some();
-        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect_at_last_layout(node), self.px_per_epx))
+        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect_at_last_layout(node), self.window.px_per_epx))
     }
 
     /// Lays out again each child page of page `parent`, in
@@ -1873,7 +1808,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns true while something of those pages moves.
     fn frame_child_pages_of(&mut self, parent: PageId, size_px: WholeSizePx) -> bool {
-        let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.size);
+        let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.window.size);
         let mut is_moving: bool = false;
         for i in 0..self.child_order.len() {
             let id: PageId = self.child_order[i];
@@ -1881,7 +1816,7 @@ impl<A: App> Program<A> {
             if in_page != parent || is_set(&self.is_asleep, id) {
                 continue;
             }
-            let rect: RectEpx = crate::pages::whole_px(self.stack.get(parent).rect_at_last_layout(node), self.px_per_epx);
+            let rect: RectEpx = crate::pages::whole_px(self.stack.get(parent).rect_at_last_layout(node), self.window.px_per_epx);
             is_moving |= self.frame_child_page(id, parent, node, rect, window, 0.0, size_px);
             is_moving |= self.frame_child_pages_of(id, size_px);
         }
@@ -1897,21 +1832,21 @@ impl<A: App> Program<A> {
     fn update_mouse_capture(&mut self) {
         let top: PageId = self.top();
         let wanted: Option<NodeId> = if self.facts.is_window_focused { self.stack.get(top).runtime.mouse_capture() } else { None };
-        if wanted.map(|surface| (top, surface)) == self.captured.map(|by| (by.page, by.surface)) {
+        if wanted.map(|surface| (top, surface)) == self.window.captured.map(|by| (by.page, by.surface)) {
             return;
         }
-        if let Some(old) = self.captured {
-            if !self.mouse_buttons.is_none() && self.stack.contains(old.page) {
+        if let Some(old) = self.window.captured {
+            if !self.window.mouse_buttons.is_none() && self.stack.contains(old.page) {
                 self.hand_to_captured(CapturedMouse::Press(Phase::Cancel), 0.0, Mods::NONE);
             }
-            self.captured = None;
+            self.window.captured = None;
         }
         let Some(surface) = wanted else { return };
         if self.stack.touched_by(MOUSE_ID).is_some() {
-            self.pointer(Touch::mouse(Phase::Cancel, self.mouse_at, 0.0, self.mouse_buttons));
+            self.pointer(Touch::mouse(Phase::Cancel, self.window.mouse_at, 0.0, self.window.mouse_buttons));
         }
         self.unhover();
-        self.captured = Some(CapturedBy { page: top, surface, at: self.mouse_at });
+        self.window.captured = Some(CapturedBy { page: top, surface, at: self.window.mouse_at });
         #[cfg(debug_assertions)]
         if self.stack.get(top).runtime.has_two_mouse_captures() {
             eprintln!("two Surfaces of one page say `capture_mouse=true`: the first in the file has the mouse (`{}`)", self.stack.get(top).page.str(self.stack.get(top).page.nodes[surface.index()].name));
@@ -1921,8 +1856,8 @@ impl<A: App> Program<A> {
     /// Hands the Surface that has the mouse what the mouse did.
     fn hand_to_captured(&mut self, what: CapturedMouse, t: f64, mods: Mods) {
         self.facts.last_input_secs = self.facts.now_secs;
-        let Some(by) = self.captured else { return };
-        let buttons: Buttons = self.mouse_buttons;
+        let Some(by) = self.window.captured else { return };
+        let buttons: Buttons = self.window.mouse_buttons;
         let page: &mut PageUi = self.stack.get_mut(by.page);
         let events: EventList = page.input.captured_mouse(&page.page, &mut page.runtime, page.kept.frame(), by.surface, by.at, what, buttons, t, mods);
         self.hand_events(by.page, &events);
@@ -1938,7 +1873,7 @@ impl<A: App> Program<A> {
     /// hands moves to `mouse_moved` again. `start`'s window does both.
     /// Buttons and the wheel go to `mouse_button` and `wheel` as ever.
     pub fn is_mouse_captured(&self) -> bool {
-        self.captured.is_some()
+        self.window.captured.is_some()
     }
 
     /// A captured mouse moved by (`dx`, `dy`), in the mouse's own
@@ -1955,7 +1890,7 @@ impl<A: App> Program<A> {
     }
 
     fn captured_mouse_moved_body(&mut self, dx: f32, dy: f32, t: f64, mods: Mods) -> bool {
-        if self.captured.is_none() {
+        if self.window.captured.is_none() {
             return false;
         }
         self.hand_to_captured(CapturedMouse::Move { dx, dy }, t, mods);
@@ -2064,7 +1999,7 @@ impl<A: App> Program<A> {
     /// From first call on, `frame` leaves the three alone: host calls
     /// again when one changes. Every page has them from next frame.
     pub fn set_screen_and_insets(&mut self, safe: EdgesEpx, orientation: Orientation, class: ScreenClass) {
-        self.is_screen_from_host = true;
+        self.window.is_screen_from_host = true;
         self.platform.set_screen_and_insets(safe, orientation, class);
         self.make_screen_of_size();
     }
@@ -2084,11 +2019,11 @@ impl<A: App> Program<A> {
     /// calls again when a fact changed, before `frame`, and then tells
     /// state and pages (`screen_changed`).
     pub fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) {
-        self.is_screen_measured = true;
-        self.is_screen_from_host = true;
+        self.window.is_screen_measured = true;
+        self.window.is_screen_from_host = true;
         self.facts.screen = *screen;
         self.facts.safe = safe;
-        self.px_per_epx = screen.px_per_epx;
+        self.window.px_per_epx = screen.px_per_epx;
         let view: SizeEpx = screen.view_epx;
         self.platform.set_screen_and_insets(safe, Orientation::from_view(view), ScreenClass::from_view(view));
         self.platform.epx_per_dp = EpxPerDp(screen.at_least_scale);
@@ -2237,11 +2172,11 @@ impl<A: App> Program<A> {
         // captured mouse reads them (`mouse_button` after a press that
         // began uncaptured, the `Cancel` when a Surface takes the mouse).
         if touch.phase == Phase::Down {
-            self.pressed_at = Some(touch.at);
+            self.window.pressed_at = Some(touch.at);
         }
         if touch.id == MOUSE_ID {
-            self.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
-            self.facts.is_mouse_held = !self.mouse_buttons.is_none();
+            self.window.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
+            self.facts.is_mouse_held = !self.window.mouse_buttons.is_none();
             self.note_mouse(touch.at);
         }
         if !self.stack.get(self.top()).kept.is_laid_out() {
@@ -2261,7 +2196,7 @@ impl<A: App> Program<A> {
             self.stack.get_mut(id).input.set_double_click_time(time);
         }
         let had: Option<NodeId> = self.stack.get(id).input.focused();
-        let events: EventList = self.stack.pointer_to(id, touch, self.px_per_epx, &self.assets);
+        let events: EventList = self.stack.pointer_to(id, touch, self.window.px_per_epx, &self.assets);
         let has: Option<NodeId> = self.stack.get(id).input.focused();
         if has.is_some() && has != had {
             self.take_focus_from_the_rest(id);
@@ -2308,7 +2243,7 @@ impl<A: App> Program<A> {
     /// Returns false when no page took the sample. A sample allocates
     /// nothing.
     pub fn pointer_px(&mut self, window_px: PointPx, touch: Touch) -> bool {
-        self.pointer(Touch { at: window_px / self.px_per_epx, window_px: Some(window_px), ..touch })
+        self.pointer(Touch { at: window_px / self.window.px_per_epx, window_px: Some(window_px), ..touch })
     }
 
     /// Mouse moved to `at`, with `mods` held, at time `t`.
@@ -2325,17 +2260,17 @@ impl<A: App> Program<A> {
     fn mouse_moved_body(&mut self, at: PointEpx, t: f64, mods: Mods) -> bool {
         // A captured mouse has no place: its moves come through
         // `captured_mouse_moved`.
-        if self.captured.is_some() {
+        if self.window.captured.is_some() {
             return true;
         }
         self.note_mouse(at);
-        if let Some(MiddleDrag { page, node, at: before }) = self.middle_drag.take_if(|drag| self.stack.is_ordered(drag.page)) {
+        if let Some(MiddleDrag { page, node, at: before }) = self.window.middle_drag.take_if(|drag| self.stack.is_ordered(drag.page)) {
             self.stack.get_mut(page).drag_scroll(node, at - before);
-            self.middle_drag = Some(MiddleDrag { page, node, at });
+            self.window.middle_drag = Some(MiddleDrag { page, node, at });
             return true;
         }
-        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, at, t, self.mouse_buttons) };
-        if self.mouse_buttons.is_none() { self.hover_sample(sample) } else { self.pointer(sample) }
+        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, at, t, self.window.mouse_buttons) };
+        if self.window.mouse_buttons.is_none() { self.hover_sample(sample) } else { self.pointer(sample) }
     }
 
     /// One mouse button went down or lifted at `at`. `button`: one
@@ -2355,26 +2290,26 @@ impl<A: App> Program<A> {
     }
 
     fn mouse_button_body(&mut self, button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool {
-        let before: Buttons = self.mouse_buttons;
-        self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
-        self.facts.is_mouse_held = !self.mouse_buttons.is_none();
-        if button == Buttons::MIDDLE && self.captured.is_none() {
-            let had: Option<MiddleDrag> = self.middle_drag.take();
+        let before: Buttons = self.window.mouse_buttons;
+        self.window.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
+        self.facts.is_mouse_held = !self.window.mouse_buttons.is_none();
+        if button == Buttons::MIDDLE && self.window.captured.is_none() {
+            let had: Option<MiddleDrag> = self.window.middle_drag.take();
             if is_down && before.is_none() {
-                self.middle_drag = self.dragged_by_middle(at);
+                self.window.middle_drag = self.dragged_by_middle(at);
             }
-            if had.is_some() || self.middle_drag.is_some() {
+            if had.is_some() || self.window.middle_drag.is_some() {
                 self.note_mouse(at);
                 return true;
             }
         }
-        let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return false };
-        if self.captured.is_some() {
+        let Some(phase) = Phase::of_mouse_buttons(before, self.window.mouse_buttons) else { return false };
+        if self.window.captured.is_some() {
             self.hand_to_captured(CapturedMouse::Press(phase), t, mods);
             return true;
         }
         self.note_mouse(at);
-        self.pointer(Touch { mods, ..Touch::mouse(phase, at, t, self.mouse_buttons) })
+        self.pointer(Touch { mods, ..Touch::mouse(phase, at, t, self.window.mouse_buttons) })
     }
 
     /// What the middle button drags from `at` on: a scroller of the topmost
@@ -2407,7 +2342,7 @@ impl<A: App> Program<A> {
     pub(crate) fn is_leaving(&self, id: PageId) -> bool {
         let mut page: PageId = id;
         loop {
-            if self.on_their_way.iter().any(|moving| moving.page == page && moving.way == Way::Leaves) {
+            if self.window.on_their_way.iter().any(|moving| moving.page == page && moving.way == Way::Leaves) {
                 return true;
             }
             match self.parent_of[page.index()] {
@@ -2430,10 +2365,11 @@ impl<A: App> Program<A> {
     /// Returns true while something still moves.
     fn frame_pages(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
         let mut is_moving: bool = false;
-        if self.backdrop_box.is_some() {
+        if self.window.backdrop_box.is_some() {
             is_moving = self.frame_pages_around_backdrop_box(dt, size_px);
         } else {
-            let Program { stack, assets, platform, parent_of, px_per_epx, .. } = self;
+            let Program { stack, assets, platform, parent_of, window, .. } = self;
+            let px_per_epx: &PxPerEpx = &window.px_per_epx;
             for (id, page) in stack.iter_mut() {
                 if parent_of[id.index()].is_none() {
                     is_moving |= page.frame(dt, size_px, *px_per_epx, platform, assets);
@@ -2441,7 +2377,7 @@ impl<A: App> Program<A> {
                 }
             }
         }
-        let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: self.size.w, h: self.size.h };
+        let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: self.window.size.w, h: self.window.size.h };
         // By place, not by a copy of the list: a page told that its box
         // shows or hides (`tell_box_shown`) may ask for a child page,
         // which is set after this loop.
@@ -2453,7 +2389,7 @@ impl<A: App> Program<A> {
             }
             let parent_ui: &PageUi = self.stack.get(parent);
             let is_parent_laid_out: bool = parent_ui.kept.is_laid_out();
-            let rect: RectEpx = if is_parent_laid_out { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
+            let rect: RectEpx = if is_parent_laid_out { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.window.px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
             // Whether the box is drawn, by the test drawing uses
             // (`list_page_with_children`). Known only for a box of a page
             // that is drawn itself; else it is as it was.
@@ -2493,7 +2429,7 @@ impl<A: App> Program<A> {
                 page.viewport = Some(rect);
                 page.fit = None;
                 page.screen = None;
-                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect).in_class(class), &self.assets);
+                let moves: bool = page.frame(dt, size_px, self.window.px_per_epx, &self.platform.residual(window, rect).in_class(class), &self.assets);
                 page.pose = PagePose::both(node_pose, page.root_pose());
                 moves
             }
@@ -2510,7 +2446,7 @@ impl<A: App> Program<A> {
                 let (dx, dy): (Epx, Epx) = node_pose.map_or((Epx::ZERO, Epx::ZERO), |pose| (pose.offset_x, pose.offset_y));
                 let screen: RectEpx = RectEpx { x: corner.x + dx, y: corner.y + dy, w: size.w * fit.scale, h: size.h * fit.scale };
                 page.screen = Some(clip.map_or(screen, |clip| clip.intersect(&screen)));
-                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size).in_class(class), &self.assets);
+                let moves: bool = page.frame(dt, size_px, self.window.px_per_epx, &self.platform.on_device(size).in_class(class), &self.assets);
                 // The root's own slide is in the page's size: smaller with it.
                 let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, ..pose });
                 page.pose = PagePose::both(node_pose, root_pose);
@@ -2604,8 +2540,9 @@ impl<A: App> Program<A> {
     #[cold]
     #[inline(never)]
     fn frame_pages_around_backdrop_box(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
-        let backdrop: Option<PageId> = self.backdrop;
-        let Program { stack, assets, platform, parent_of, px_per_epx, .. } = self;
+        let backdrop: Option<PageId> = self.window.backdrop;
+        let Program { stack, assets, platform, parent_of, window, .. } = self;
+        let px_per_epx: &PxPerEpx = &window.px_per_epx;
         let mut is_moving: bool = false;
         for (id, page) in stack.iter_mut() {
             if parent_of[id.index()].is_none() && Some(id) != backdrop {
@@ -2628,9 +2565,9 @@ impl<A: App> Program<A> {
     ///
     /// Returns true while something of backdrop page moves.
     fn frame_backdrop_in_its_box(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
-        let Some(backdrop) = self.backdrop else { return false };
+        let Some(backdrop) = self.window.backdrop else { return false };
         let box_rect: Option<RectEpx> = self.backdrop_box_rect();
-        let is_wanted_drawn: bool = self.is_backdrop_shown && box_rect.is_some();
+        let is_wanted_drawn: bool = self.window.is_backdrop_shown && box_rect.is_some();
         if is_wanted_drawn != self.stack.is_ordered(backdrop) {
             if is_wanted_drawn {
                 self.order_bottom_with_children(backdrop);
@@ -2642,10 +2579,10 @@ impl<A: App> Program<A> {
             self.assets.note_layout_ran();
         }
         let Some(rect) = box_rect else { return false };
-        let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.size);
+        let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.window.size);
         let page: &mut PageUi = self.stack.get_mut(backdrop);
         page.viewport = Some(rect);
-        let is_moving: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
+        let is_moving: bool = page.frame(dt, size_px, self.window.px_per_epx, &self.platform.residual(window, rect), &self.assets);
         page.pose = page.root_pose();
         is_moving
     }
@@ -2674,12 +2611,12 @@ impl<A: App> Program<A> {
 
     /// Makes `page` the backdrop page, in place of one set before.
     fn set_backdrop_object(&mut self, page: Box<dyn PageObject<A>>) {
-        if let Some(before) = self.backdrop.take() {
+        if let Some(before) = self.window.backdrop.take() {
             self.order_remove_with_children(before);
             self.free(before);
         }
         let id: PageId = self.make(page, true, None, None);
-        self.backdrop = Some(id);
+        self.window.backdrop = Some(id);
         self.order_drawn_pages();
         self.call(id, |page, host| page.show(host));
     }
@@ -2690,7 +2627,7 @@ impl<A: App> Program<A> {
         // A layer never keeps a touch beside its nodes: one that did
         // would leave every page under it dead.
         self.stack.get_mut(id).is_modal = false;
-        self.layers.push(id);
+        self.window.layers.push(id);
         self.order_drawn_pages();
         self.call(id, |page, host| page.show(host));
     }
@@ -3171,7 +3108,7 @@ impl<A: App> Program<A> {
         }
         // Nothing beside an open Menu is lit, on any page.
         let under_mouse: Option<PageId> = self.page_with_menu().or_else(|| self.page_that_takes(sample.at));
-        let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.hover_events);
+        let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.window.hover_events);
         self.stack.hover(under_mouse, sample, &mut heard);
         self.hand_hover_events(heard);
         under_mouse.is_some()
@@ -3190,7 +3127,7 @@ impl<A: App> Program<A> {
 
     /// Keeps where the mouse is, as a sample of it said.
     fn note_mouse(&mut self, at: PointEpx) {
-        self.mouse_at = at;
+        self.window.mouse_at = at;
         self.facts.mouse_at = Some(at);
     }
 
@@ -3202,7 +3139,7 @@ impl<A: App> Program<A> {
 
     fn unhover_body(&mut self) {
         self.facts.mouse_at = None;
-        let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.hover_events);
+        let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.window.hover_events);
         self.stack.unhover(&mut heard);
         self.hand_hover_events(heard);
     }
@@ -3213,7 +3150,7 @@ impl<A: App> Program<A> {
         for (id, event) in heard.drain(..) {
             self.hand_events(id, &[event]);
         }
-        self.hover_events = heard;
+        self.window.hover_events = heard;
     }
 
     /// One key press, for control that has the keyboard.
@@ -3223,7 +3160,7 @@ impl<A: App> Program<A> {
 
     fn key_body(&mut self, key: Key, mods: Mods) {
         self.facts.last_input_secs = self.facts.now_secs;
-        self.pressed_at = None;
+        self.window.pressed_at = None;
         let top: PageId = self.top();
         if !self.stack.get(top).kept.is_laid_out() {
             return;
@@ -3344,7 +3281,7 @@ impl<A: App> Program<A> {
     fn tabs_key(&mut self, key: Key, mods: Mods) -> Option<(PageId, EventList)> {
         for place in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[place];
-            let is_on_back_stack: bool = self.parent_of[id.index()].is_none() && !self.layers.contains(&id);
+            let is_on_back_stack: bool = self.parent_of[id.index()].is_none() && !self.window.layers.contains(&id);
             let page: &mut PageUi = self.stack.get_mut(id);
             if page.kept.is_laid_out() && let Some(events) = page.input.tabs_key(&page.page, &mut page.runtime, key, mods) {
                 return Some((id, events));
@@ -3381,7 +3318,7 @@ impl<A: App> Program<A> {
 
     fn wheel_body(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
-        if self.captured.is_some() {
+        if self.window.captured.is_some() {
             self.hand_to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
             return true;
         }
@@ -3407,7 +3344,7 @@ impl<A: App> Program<A> {
 
     fn scroll_sideways_body(&mut self, at: PointEpx, notches: f32) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
-        if self.captured.is_some() || self.page_with_menu().is_some() {
+        if self.window.captured.is_some() || self.page_with_menu().is_some() {
             return true;
         }
         self.turn_pages(at, |page_ui| page_ui.scroll_sideways(at, notches).then(EventList::new))
@@ -3522,7 +3459,7 @@ impl<A: App> Program<A> {
 
     fn save_pages_body(&self) -> SavedPages {
         let mut pages: Vec<SavedPage> = Vec::new();
-        for &id in self.back_stack.iter().skip(1) {
+        for &id in self.window.back_stack.iter().skip(1) {
             let Some(object) = self.objects[id.index()].as_ref() else { break };
             let page_type: TypeId = object.page_type();
             let Some(restorer) = self.restorers.iter().find(|restorer| restorer.page_type == page_type) else {
@@ -3539,7 +3476,7 @@ impl<A: App> Program<A> {
             pages.push(SavedPage { page: restorer.name.to_string(), saved });
         }
         let waiting_at = |waiting: Option<PageId>| -> Option<WaitingAsk> {
-            let place: usize = self.back_stack.iter().position(|on_stack| Some(*on_stack) == waiting)?;
+            let place: usize = self.window.back_stack.iter().position(|on_stack| Some(*on_stack) == waiting)?;
             (place <= pages.len()).then_some(WaitingAsk { place })
         };
         let (waiting, waiting_save) = (waiting_at(self.platform_asks.waiting_photo), waiting_at(self.platform_asks.waiting_save));
@@ -3570,7 +3507,7 @@ impl<A: App> Program<A> {
 
     fn restore_pages_body(&mut self, saved: &SavedPages) -> usize {
         let Ok(file) = serde_json::from_str::<SavedFile>(saved.as_json()) else { return 0 };
-        let first_place: usize = self.back_stack.len() - 1;
+        let first_place: usize = self.window.back_stack.len() - 1;
         let mut count: usize = 0;
         for page in file.pages {
             let Some(restore) = self.restorers.iter().find(|restorer| restorer.name == page.page).map(|restorer| restorer.restore) else { break };
@@ -3584,7 +3521,7 @@ impl<A: App> Program<A> {
         }
         let page_at = |waiting: Option<WaitingAsk>| -> Option<PageId> {
             let waiting: WaitingAsk = waiting.filter(|waiting| waiting.place <= count)?;
-            Some(self.back_stack[if waiting.place == 0 { 0 } else { first_place + waiting.place }])
+            Some(self.window.back_stack[if waiting.place == 0 { 0 } else { first_place + waiting.place }])
         };
         let (photo, save) = (page_at(file.waiting), page_at(file.waiting_save));
         self.platform_asks.waiting_photo = photo.or(self.platform_asks.waiting_photo);
@@ -3849,7 +3786,7 @@ impl<A: App> Program<A> {
     /// Returns None when first page's root has no opaque `background=`.
     #[cfg(feature = "window")]
     pub(crate) fn first_page_background(&self) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
-        self.back_stack.first().and_then(|&id| self.stack.get(id).root_background())
+        self.window.back_stack.first().and_then(|&id| self.stack.get(id).root_background())
     }
 
     /// Page and field that hold the text caret: where an on-screen
@@ -4291,7 +4228,7 @@ impl<A: App> Program<A> {
                 page_ui.depth_format = renderer.depth_format();
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
-                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
+                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.window.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
                 let languages: &mut Languages = &mut self.languages;
                 let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
@@ -4334,18 +4271,18 @@ impl<A: App> Program<A> {
             // drawn. Needed because a Surface names its first texture
             // here, after the pages were laid out: without this the user
             // sees an empty place for one frame.
-            if page_ui.runtime.dirty && self.size != SizeEpx::ZERO {
-                let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
-                page_ui.relayout(size_px, self.px_per_epx, &self.assets);
+            if page_ui.runtime.dirty && self.window.size != SizeEpx::ZERO {
+                let size_px: WholeSizePx = (self.window.size * self.window.px_per_epx).to_whole().at_least_one();
+                page_ui.relayout(size_px, self.window.px_per_epx, &self.assets);
             }
             // A slot shows the page as strips of its picture
             // (`each page_strip`): the picture, drawn once, of the page
             // as it is at rest. Made here, before the frame is drawn, so
             // no frame shows the page whole in between.
-            let wants_picture: bool = page_ui.runtime.page_strips_want_picture() && page_ui.kept.is_laid_out() && self.size != SizeEpx::ZERO;
+            let wants_picture: bool = page_ui.runtime.page_strips_want_picture() && page_ui.kept.is_laid_out() && self.window.size != SizeEpx::ZERO;
             if wants_picture {
                 let px_per_epx: PxPerEpx = page_ui.laid_out_px_per_epx();
-                let place: RectEpx = page_ui.viewport.unwrap_or(RectEpx { x: gogo_ui::Epx::ZERO, y: gogo_ui::Epx::ZERO, w: self.size.w, h: self.size.h });
+                let place: RectEpx = page_ui.viewport.unwrap_or(RectEpx { x: gogo_ui::Epx::ZERO, y: gogo_ui::Epx::ZERO, w: self.window.size.w, h: self.window.size.h });
                 let picture_px: WholeSizePx = (SizeEpx { w: place.w, h: place.h } * px_per_epx).to_whole().at_least_one();
                 // Named by page: the next page in this place takes the
                 // key over.
@@ -4374,8 +4311,8 @@ impl<A: App> Program<A> {
                 let page_ui: &mut PageUi = self.stack.get_mut(id);
                 page_ui.strip_picture = Some(key);
                 page_ui.runtime.set_page_strip_picture(key, picture_px);
-                let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
-                page_ui.relayout(size_px, self.px_per_epx, &self.assets);
+                let size_px: WholeSizePx = (self.window.size * self.window.px_per_epx).to_whole().at_least_one();
+                page_ui.relayout(size_px, self.window.px_per_epx, &self.assets);
             } else if let Some(key) = page_ui.strip_picture.filter(|_| !page_ui.runtime.has_page_strips()) {
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
                 renderer.release_external_image(&gpu.device, external);
@@ -4418,7 +4355,8 @@ impl<A: App> Program<A> {
     #[cfg(feature = "gpu")]
     fn warm_piece_body(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu) -> bool {
         let until: std::time::Instant = std::time::Instant::now() + WARM_PIECE_TIME;
-        let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, px_per_epx, .. } = self;
+        let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, window, .. } = self;
+        let px_per_epx: &PxPerEpx = &window.px_per_epx;
         let mut is_more_left: bool = false;
         let mut has_shaped: bool = false;
         let mut has_written: bool = pictures.upload_decoded(&mut assets.images, renderer, &gpu.device, &gpu.queue, until) != 0;
@@ -4728,7 +4666,7 @@ impl<A: App> Program<A> {
     fn call_app<R>(&mut self, f: impl FnOnce(&mut AppHost<'_, A>) -> R) -> R {
         let slots: &mut [Option<PageUi>] = self.stack.slots_mut();
         let split_at: usize = slots.len();
-        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before: slots, after: &mut [], split_at, own: PageId::NONE, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before: slots, after: &mut [], split_at, own: PageId::NONE, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.window.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.window.backdrop, backdrop_hearer: self.window.backdrop_hearer };
         let languages: &mut Languages = &mut self.languages;
         let mut host: AppHost<'_, A> = AppHost {
             app: &mut self.app,
@@ -4758,7 +4696,7 @@ impl<A: App> Program<A> {
     fn back_body(&mut self) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         // The back key, Esc or a swipe: no press to start from.
-        self.pressed_at = None;
+        self.window.pressed_at = None;
         // A tab or a bar the mouse drags goes back to its place, and the
         // page stays.
         if self.stack.cancel_drag() || self.close_menu() {
@@ -4784,7 +4722,7 @@ impl<A: App> Program<A> {
 
     /// Page on screen: last one of back stack.
     pub(crate) fn top(&self) -> PageId {
-        *self.back_stack.last().expect("a program has a first page")
+        *self.window.back_stack.last().expect("a program has a first page")
     }
 
     /// Calls a function of page `id` with what a page gets. `R`'s default is
@@ -4793,7 +4731,7 @@ impl<A: App> Program<A> {
         let mut object: Box<dyn PageObject<A>> = self.objects[id.index()].take().expect("a live page has its struct");
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
-        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.window.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.window.backdrop, backdrop_hearer: self.window.backdrop_hearer };
         let languages: &mut Languages = &mut self.languages;
         let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut languages.pick }, others };
         let result: R = call_project(R::default(), || f(object.as_mut(), &mut host));
@@ -4926,10 +4864,10 @@ impl<A: App> Program<A> {
             self.call_with_children(opened, |page, host| page.arrived(host));
             return true;
         }
-        if self.arrived == Some(top) {
+        if self.window.arrived == Some(top) {
             return false;
         }
-        self.arrived = Some(top);
+        self.window.arrived = Some(top);
         self.call_with_children(top, |page, host| page.arrived(host));
         true
     }
@@ -4948,11 +4886,11 @@ impl<A: App> Program<A> {
         for (waiting, asked) in [(self.platform_asks.waiting_photo, "asked for a photo"), (self.platform_asks.waiting_save, "asked to save a picture")] {
             if let Some(id) = waiting
                 && !self.restorers.is_empty()
-                && self.back_stack.first() != Some(&id)
+                && self.window.back_stack.first() != Some(&id)
                 && let Some(object) = self.objects[id.index()].as_ref()
             {
                 let page_type: TypeId = object.page_type();
-                let is_on_stack: bool = self.back_stack.contains(&id);
+                let is_on_stack: bool = self.window.back_stack.contains(&id);
                 let is_listed: bool = self.restorers.iter().any(|restorer| restorer.page_type == page_type);
                 assert!(is_on_stack && is_listed, "page `{}` {asked}, and would not hear the answer after the OS ends the program meanwhile: {}", object.page_type_name(), if is_on_stack { "list it among the pages that come back (`Program::restorable`)" } else { "only a page of the back stack comes back; ask from it" });
             }
@@ -5073,7 +5011,7 @@ impl<A: App> Program<A> {
     /// was leaving, and the page on screen showed none.
     fn page_of_type(&self, page_type: TypeId) -> Option<PageId> {
         let is_that_type = |id: &PageId| self.page_type(*id) == Some(page_type);
-        self.back_stack.iter().rev().copied().find(is_that_type).or_else(|| self.stack.iter().map(|(id, _)| id).find(is_that_type))
+        self.window.back_stack.iter().rev().copied().find(is_that_type).or_else(|| self.stack.iter().map(|(id, _)| id).find(is_that_type))
     }
 
     /// Type of client's struct of page `id`.
@@ -5153,7 +5091,7 @@ impl<A: App> Program<A> {
             }
         }
         page.read_handler_names(&page_ui);
-        if let Some(title_bar) = page.title_bar().filter(|_| self.has_systems_title_bar) {
+        if let Some(title_bar) = page.title_bar().filter(|_| self.window.has_systems_title_bar) {
             page_ui.runtime.set_visible(&mut page_ui.page, title_bar.buttons, false);
         }
         // Root's slide moves the page's finished picture (`PageUi::pose`):
@@ -5210,10 +5148,10 @@ impl<A: App> Program<A> {
             self.free(kept);
         }
         self.kept_off_screen.retain(|kept| kept.page != id);
-        self.on_their_way.retain(|moving| moving.page != id);
+        self.window.on_their_way.retain(|moving| moving.page != id);
         // What waits for its exit starts at the next `end_ways`.
-        self.waiting_to_enter.retain(|waiting| waiting.page != id);
-        self.shared_flights.retain(|flight| flight.entering != id && flight.exiting != id);
+        self.window.waiting_to_enter.retain(|waiting| waiting.page != id);
+        self.window.shared_flights.retain(|flight| flight.entering != id && flight.exiting != id);
         self.release_pictures_of(id);
         self.stack.remove(id);
         let object: Option<Box<dyn PageObject<A>>> = self.objects[id.index()].take();
@@ -5244,7 +5182,7 @@ impl<A: App> Program<A> {
     /// Page on screen leaves unasked, `fresh` opens in its place.
     fn replace(&mut self, fresh: Box<dyn PageObject<A>>) {
         self.end_ways_now(None);
-        let leaving: PageId = self.back_stack.pop().expect("a program has a first page");
+        let leaving: PageId = self.window.back_stack.pop().expect("a program has a first page");
         self.assets.note_mouse_capture_news();
         let exiting: Option<PageId> = self.start_replaced_leave(leaving).then_some(leaving);
         let id: PageId = self.open(fresh, Arrival::Plays, None, exiting);
@@ -5281,12 +5219,12 @@ impl<A: App> Program<A> {
         let page_ui: &mut PageUi = self.stack.get_mut(id);
         // On Back: the press that opened the page that leaves
         // (`PageUi::back_press`), not the press on a back button.
-        let in_window: Option<PointEpx> = if matches!(slot, PageSlot::BackExit | PageSlot::BackEnter) { page_ui.back_press } else { self.pressed_at };
+        let in_window: Option<PointEpx> = if matches!(slot, PageSlot::BackExit | PageSlot::BackEnter) { page_ui.back_press } else { self.window.pressed_at };
         let pressed_at: Option<PointEpx> = in_window.map(|at| page_ui.to_page(at));
         let is_playing: bool = page_ui.runtime.play_page_slot(&page_ui.page, slot, pressed_at);
-        self.on_their_way.retain(|moving| moving.page != id);
+        self.window.on_their_way.retain(|moving| moving.page != id);
         if is_playing {
-            self.on_their_way.push(PageOnItsWay { page: id, way, slot, stays_under: None });
+            self.window.on_their_way.push(PageOnItsWay { page: id, way, slot, stays_under: None });
         }
         is_playing
     }
@@ -5301,7 +5239,7 @@ impl<A: App> Program<A> {
         self.drop_focus_with_children(id, FocusToDrop::Any);
         let is_playing: bool = self.start_way(id, Way::Leaves, PageSlot::ForwardExit);
         if !is_playing {
-            self.on_their_way.push(PageOnItsWay { page: id, way: Way::Leaves, slot: PageSlot::ForwardExit, stays_under: None });
+            self.window.on_their_way.push(PageOnItsWay { page: id, way: Way::Leaves, slot: PageSlot::ForwardExit, stays_under: None });
         }
         is_playing
     }
@@ -5310,7 +5248,7 @@ impl<A: App> Program<A> {
     /// drawn under page `fresh` until that one is in place. Nothing for
     /// a cached page that `fresh` took over: it is the same page.
     fn stay_under(&mut self, leaving: PageId, fresh: PageId) {
-        if let Some(moving) = self.on_their_way.iter_mut().find(|moving| moving.page == leaving && moving.way == Way::Leaves) {
+        if let Some(moving) = self.window.on_their_way.iter_mut().find(|moving| moving.page == leaving && moving.way == Way::Leaves) {
             moving.stays_under = Some(fresh);
         }
     }
@@ -5321,14 +5259,14 @@ impl<A: App> Program<A> {
     fn is_way_over(&self, moving: &PageOnItsWay) -> bool {
         // A page whose shared item is held, or flies to the page that
         // comes, stays until that flight is over: the item is its box.
-        if self.shared_flights.iter().any(|flight| flight.exiting == moving.page) {
+        if self.window.shared_flights.iter().any(|flight| flight.exiting == moving.page) {
             return false;
         }
         let is_playing: bool = self.is_way_playing(moving.page, moving.slot);
         match moving.stays_under {
             None => !is_playing,
             Some(over) => {
-                let is_over_arriving: bool = self.on_their_way.iter().any(|other| other.page == over && other.way == Way::ComesIn) || self.is_waiting_to_enter(over, None);
+                let is_over_arriving: bool = self.window.on_their_way.iter().any(|other| other.page == over && other.way == Way::ComesIn) || self.is_waiting_to_enter(over, None);
                 !is_over_arriving && (!is_playing || self.page_covers_screen(over) || !self.has_page_transition(over))
             }
         }
@@ -5341,16 +5279,16 @@ impl<A: App> Program<A> {
     /// Returns true when page is on its way, or waits to be.
     fn start_enter(&mut self, id: PageId, way: Way, slot: PageSlot, exiting: Option<PageId>) -> bool {
         let waits_for: Option<PageId> = exiting.filter(|_| self.has_page_transition(id)).filter(|exiting| {
-            self.on_their_way.iter().any(|moving| {
+            self.window.on_their_way.iter().any(|moving| {
                 let page_ui: &PageUi = self.stack.get(moving.page);
                 moving.page == *exiting && moving.slot.is_exit() && page_ui.runtime.must_page_slot_complete_first(&page_ui.page, moving.slot)
             })
         });
-        self.waiting_to_enter.retain(|waiting| waiting.page != id);
+        self.window.waiting_to_enter.retain(|waiting| waiting.page != id);
         match waits_for {
             Some(exiting) => {
-                self.on_their_way.retain(|moving| moving.page != id);
-                self.waiting_to_enter.push(WaitingEnter { page: id, way, slot, exiting });
+                self.window.on_their_way.retain(|moving| moving.page != id);
+                self.window.waiting_to_enter.push(WaitingEnter { page: id, way, slot, exiting });
                 true
             }
             None => self.start_way(id, way, slot),
@@ -5360,7 +5298,7 @@ impl<A: App> Program<A> {
     /// True for page that comes onto screen once another page's exit is
     /// over. `way`: only when it waits to come that way.
     fn is_waiting_to_enter(&self, id: PageId, way: Option<Way>) -> bool {
-        self.waiting_to_enter.iter().any(|waiting| waiting.page == id && way.is_none_or(|way| waiting.way == way))
+        self.window.waiting_to_enter.iter().any(|waiting| waiting.page == id && way.is_none_or(|way| waiting.way == way))
     }
 
     /// Page on its way out that `fresh` shows again, in place of a new
@@ -5370,7 +5308,7 @@ impl<A: App> Program<A> {
             return None;
         }
         let page_type: TypeId = fresh.page_type();
-        self.on_their_way.iter().filter(|moving| moving.way == Way::Leaves).map(|moving| moving.page).find(|id| self.page_type(*id) == Some(page_type))
+        self.window.on_their_way.iter().filter(|moving| moving.way == Way::Leaves).map(|moving| moving.page).find(|id| self.page_type(*id) == Some(page_type))
     }
 
     /// Takes every page that is on its way to the end of that way, in
@@ -5390,20 +5328,20 @@ impl<A: App> Program<A> {
         // No flight holds a page back: each page is at its end, and an
         // item that was held is a box of its page again when that page
         // next comes onto screen.
-        self.shared_flights.clear();
+        self.window.shared_flights.clear();
         // A page that waited for the exit of `keep` comes in now: that
         // exit ends as its page opens again.
-        while let Some(at) = self.waiting_to_enter.iter().position(|waiting| Some(waiting.exiting) == keep) {
-            let WaitingEnter { page, way, slot, .. } = self.waiting_to_enter.remove(at);
+        while let Some(at) = self.window.waiting_to_enter.iter().position(|waiting| Some(waiting.exiting) == keep) {
+            let WaitingEnter { page, way, slot, .. } = self.window.waiting_to_enter.remove(at);
             if !self.start_way(page, way, slot) {
                 self.end_way(PageOnItsWay { page, way, slot, stays_under: None });
             }
         }
         // A page that waited starts as its exit ends, and is ended in
         // the next round.
-        while self.on_their_way.iter().any(|moving| Some(moving.page) != keep) || !self.waiting_to_enter.is_empty() {
-            for at in 0..self.on_their_way.len() {
-                let id: PageId = self.on_their_way[at].page;
+        while self.window.on_their_way.iter().any(|moving| Some(moving.page) != keep) || !self.window.waiting_to_enter.is_empty() {
+            for at in 0..self.window.on_their_way.len() {
+                let id: PageId = self.window.on_their_way[at].page;
                 if Some(id) == keep {
                     continue;
                 }
@@ -5445,7 +5383,7 @@ impl<A: App> Program<A> {
         }
         labels.clear();
         labels.extend(pairs.iter().map(|(label, _)| *label));
-        let pressed_at: Option<PointEpx> = self.pressed_at.map(|at| leaves.to_page(at));
+        let pressed_at: Option<PointEpx> = self.window.pressed_at.map(|at| leaves.to_page(at));
         let mut held: Vec<(StrId, RectEpx)> = Vec::new();
         let leaves: &mut PageUi = self.stack.get_mut(exiting);
         // Where a Label's text and an Image's picture are drawn in its
@@ -5461,8 +5399,8 @@ impl<A: App> Program<A> {
         let comes: &mut PageUi = self.stack.get_mut(entering);
         let from: Vec<(StrId, RectEpx)> = in_window.iter().filter_map(|(label, rect)| pairs.iter().find(|(own, _)| own == label).map(|(_, their)| (*their, rect_between(*rect, |at| comes.to_page(at))))).collect();
         comes.runtime.set_page_shared_boxes(&from);
-        self.shared_flights.retain(|flight| flight.entering != entering && flight.exiting != exiting);
-        self.shared_flights.push(SharedFlight { entering, slot, exiting, is_out_started: false });
+        self.window.shared_flights.retain(|flight| flight.entering != entering && flight.exiting != exiting);
+        self.window.shared_flights.push(SharedFlight { entering, slot, exiting, is_out_started: false });
     }
 
     /// Carries each pair of pages on: once the page that comes has
@@ -5471,13 +5409,13 @@ impl<A: App> Program<A> {
     /// is, or when the page that comes plays no slot after all.
     fn follow_shared_flights(&mut self) {
         let mut at: usize = 0;
-        while at < self.shared_flights.len() {
-            let SharedFlight { entering, slot, exiting, is_out_started } = self.shared_flights[at];
+        while at < self.window.shared_flights.len() {
+            let SharedFlight { entering, slot, exiting, is_out_started } = self.window.shared_flights[at];
             if is_out_started {
                 if self.stack.get(exiting).runtime.is_page_shared_flight_playing() {
                     at += 1;
                 } else {
-                    self.shared_flights.remove(at);
+                    self.window.shared_flights.remove(at);
                 }
                 continue;
             }
@@ -5487,13 +5425,13 @@ impl<A: App> Program<A> {
                 // Not started yet: it waits for an exit, or for its
                 // first layout. A page that is on no way any more
                 // never starts: the held items are let go.
-                let is_still_coming: bool = self.on_their_way.iter().any(|moving| moving.page == entering) || self.is_waiting_to_enter(entering, None);
+                let is_still_coming: bool = self.window.on_their_way.iter().any(|moving| moving.page == entering) || self.is_waiting_to_enter(entering, None);
                 if is_still_coming {
                     at += 1;
                 } else {
                     let leaves: &mut PageUi = self.stack.get_mut(exiting);
                     leaves.runtime.fly_page_shared_items_out(&leaves.page, &[], 0.0, 0.0, gogo_ui::Easing::LINEAR);
-                    self.shared_flights.remove(at);
+                    self.window.shared_flights.remove(at);
                 }
                 continue;
             }
@@ -5508,7 +5446,7 @@ impl<A: App> Program<A> {
             let to: Vec<(StrId, RectEpx)> = in_window.iter().filter_map(|(name, rect)| labels.iter().find(|label| leaves.page.str(**label) == *name).map(|label| (*label, rect_between(*rect, |at| leaves.to_page(at))))).collect();
             let leaves: &mut PageUi = self.stack.get_mut(exiting);
             leaves.runtime.fly_page_shared_items_out(&leaves.page, &to, starts_in, seconds, easing);
-            self.shared_flights[at].is_out_started = true;
+            self.window.shared_flights[at].is_out_started = true;
             at += 1;
         }
     }
@@ -5587,7 +5525,7 @@ impl<A: App> Program<A> {
     fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
         let shown_again: Option<PageId> = self.leaving_page_for(&*fresh);
         self.end_ways_now(shown_again);
-        let under: Option<PageId> = self.back_stack.last().copied();
+        let under: Option<PageId> = self.window.back_stack.last().copied();
         if let Some(under) = under {
             self.close_menu();
             self.drop_focus_with_children(under, FocusToDrop::Caret);
@@ -5605,13 +5543,13 @@ impl<A: App> Program<A> {
     /// Returns the page's id.
     fn open(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival, covered: Option<PageId>, exiting: Option<PageId>) -> PageId {
         let id: PageId = self.live_page_for(fresh, arrival, None);
-        self.back_stack.push(id);
+        self.window.back_stack.push(id);
         self.assets.note_mouse_capture_news();
-        self.arrived = None;
+        self.window.arrived = None;
         if arrival == Arrival::Plays {
             // Before either page plays a slot: a shared item that is
             // held takes no part in its page's exit.
-            self.stack.get_mut(id).opened_at = self.pressed_at;
+            self.stack.get_mut(id).opened_at = self.window.pressed_at;
             if let Some(other) = covered.or(exiting) {
                 self.pair_shared_items(id, PageSlot::ForwardEnter, other);
             }
@@ -5632,7 +5570,7 @@ impl<A: App> Program<A> {
     fn live_page_for(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival, parent: Option<(PageId, NodeId)>) -> PageId {
         let cached: Option<PageId> = if fresh.is_cached_page() {
             let page_type: TypeId = fresh.page_type();
-            let leaving = self.on_their_way.iter().filter(|moving| moving.way == Way::Leaves).map(|moving| moving.page);
+            let leaving = self.window.on_their_way.iter().filter(|moving| moving.way == Way::Leaves).map(|moving| moving.page);
             self.cached.iter().copied().chain(leaving).find(|id| self.page_type(*id) == Some(page_type))
         } else {
             None
@@ -5640,7 +5578,7 @@ impl<A: App> Program<A> {
         match cached {
             Some(id) => {
                 self.cached.retain(|other| *other != id);
-                self.on_their_way.retain(|moving| moving.page != id);
+                self.window.on_their_way.retain(|moving| moving.page != id);
                 self.take_out_of_box(id);
                 self.parent_of[id.index()] = parent;
                 let object: &mut Box<dyn PageObject<A>> = self.objects[id.index()].as_mut().expect("a live page has its struct");
@@ -5762,11 +5700,11 @@ impl<A: App> Program<A> {
     ///
     /// Returns false for first page: none before it.
     fn leave(&mut self) -> bool {
-        if self.back_stack.len() < 2 {
+        if self.window.back_stack.len() < 2 {
             return false;
         }
         self.end_ways_now(None);
-        let leaving: PageId = self.back_stack.pop().expect("two pages");
+        let leaving: PageId = self.window.back_stack.pop().expect("two pages");
         self.assets.note_mouse_capture_news();
         let revealed: PageId = self.top();
         // Read before the page leaves: one gone at once is freed.
@@ -5861,19 +5799,19 @@ impl<A: App> Program<A> {
     /// Returns true when a way ended, or a page that waited started.
     fn end_ways(&mut self) -> bool {
         // Every frame asks: most have no page on its way.
-        if self.on_their_way.is_empty() && self.waiting_to_enter.is_empty() {
+        if self.window.on_their_way.is_empty() && self.window.waiting_to_enter.is_empty() {
             return false;
         }
         let mut has_ended: bool = false;
-        while let Some(at) = (0..self.on_their_way.len()).find(|i| self.is_way_over(&self.on_their_way[*i])) {
-            let ended: PageOnItsWay = self.on_their_way.remove(at);
+        while let Some(at) = (0..self.window.on_their_way.len()).find(|i| self.is_way_over(&self.window.on_their_way[*i])) {
+            let ended: PageOnItsWay = self.window.on_their_way.remove(at);
             has_ended = true;
             self.end_way(ended);
         }
         // The exit is over, or its page is gone. A page that stays
         // under the one that waits is still on its way: its slot says.
-        while let Some(at) = self.waiting_to_enter.iter().position(|waiting| !self.on_their_way.iter().any(|moving| moving.page == waiting.exiting && self.is_way_playing(moving.page, moving.slot))) {
-            let WaitingEnter { page, way, slot, .. } = self.waiting_to_enter.remove(at);
+        while let Some(at) = self.window.waiting_to_enter.iter().position(|waiting| !self.window.on_their_way.iter().any(|moving| moving.page == waiting.exiting && self.is_way_playing(moving.page, moving.slot))) {
+            let WaitingEnter { page, way, slot, .. } = self.window.waiting_to_enter.remove(at);
             has_ended = true;
             if !self.start_way(page, way, slot) {
                 self.end_way(PageOnItsWay { page, way, slot, stays_under: None });
@@ -5905,7 +5843,7 @@ impl<A: App> Program<A> {
     /// A page drawn on the backdrop counts too: it hides the pages under
     /// it, and `topmost_on_backdrop` says the backdrop page still shows.
     fn page_covers_screen(&self, id: PageId) -> bool {
-        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id && !matches!(moving.way, Way::IsCovered | Way::ComesBack | Way::PlaysAgain)) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
+        self.is_fullscreen(id) && !self.window.on_their_way.iter().any(|moving| moving.page == id && !matches!(moving.way, Way::IsCovered | Way::ComesBack | Way::PlaysAgain)) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
     }
 
     /// True when page's file says `backdrop`.
@@ -5915,7 +5853,7 @@ impl<A: App> Program<A> {
 
     /// Place on back stack of topmost page that covers the screen.
     fn topmost_covering(&self) -> Option<usize> {
-        (0..self.back_stack.len()).rev().find(|i| self.page_covers_screen(self.back_stack[*i]))
+        (0..self.window.back_stack.len()).rev().find(|i| self.page_covers_screen(self.window.back_stack[*i]))
     }
 
     /// Place on back stack of topmost page that hides the backdrop page,
@@ -5928,10 +5866,10 @@ impl<A: App> Program<A> {
     /// fades in over it. Hidden at once, the leaving page slid out over
     /// the window's own color.
     fn topmost_hiding_backdrop(&self) -> Option<usize> {
-        let is_page_on_backdrop_leaving: bool = self.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
-        (0..self.back_stack.len()).rev().find(|i| {
-            let id: PageId = self.back_stack[*i];
-            let is_coming_back: bool = is_page_on_backdrop_leaving && self.on_their_way.iter().any(|moving| moving.page == id && moving.way == Way::ComesBack);
+        let is_page_on_backdrop_leaving: bool = self.window.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
+        (0..self.window.back_stack.len()).rev().find(|i| {
+            let id: PageId = self.window.back_stack[*i];
+            let is_coming_back: bool = is_page_on_backdrop_leaving && self.window.on_their_way.iter().any(|moving| moving.page == id && moving.way == Way::ComesBack);
             self.page_covers_screen(id) && !is_coming_back
         })
     }
@@ -5943,7 +5881,7 @@ impl<A: App> Program<A> {
     /// pages under it would lie between the two, so from its first
     /// frame they are not drawn.
     fn topmost_on_backdrop(&self) -> Option<usize> {
-        (0..self.back_stack.len()).rev().find(|i| self.is_on_backdrop(self.back_stack[*i]))
+        (0..self.window.back_stack.len()).rev().find(|i| self.is_on_backdrop(self.window.back_stack[*i]))
     }
 
     /// Puts into draw order what shows: backdrop page while a drawn page
@@ -5961,14 +5899,14 @@ impl<A: App> Program<A> {
         let topmost_covering: Option<usize> = self.topmost_covering();
         let topmost_on_backdrop: Option<usize> = self.topmost_on_backdrop();
         let lowest_drawn: usize = topmost_covering.max(topmost_on_backdrop).unwrap_or(0);
-        self.backdrop_hearer = topmost_on_backdrop.map(|place| (self.back_stack[place], ROOT));
-        if let Some(backdrop) = self.backdrop {
+        self.window.backdrop_hearer = topmost_on_backdrop.map(|place| (self.window.back_stack[place], ROOT));
+        if let Some(backdrop) = self.window.backdrop {
             // A page on the backdrop that leaves keeps it drawn until
             // it is off screen: page that comes back shows over it.
-            let is_page_on_backdrop_leaving: bool = self.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
+            let is_page_on_backdrop_leaving: bool = self.window.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
             let is_backdrop_covered: bool = self.topmost_hiding_backdrop() > topmost_on_backdrop;
-            self.is_backdrop_shown = !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving);
-            if self.is_backdrop_shown {
+            self.window.is_backdrop_shown = !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving);
+            if self.window.is_backdrop_shown {
                 // First of this pass: every page ordered after it lands above.
                 self.order_top_with_children(backdrop);
             } else {
@@ -5978,21 +5916,21 @@ impl<A: App> Program<A> {
             // (`backdrop in=<box>`), else the whole window. A page that
             // leaves is off the back stack, so it no longer says.
             let in_box: Option<(PageId, NodeId)> = topmost_on_backdrop.and_then(|place| {
-                let on_it: PageId = self.back_stack[place];
+                let on_it: PageId = self.window.back_stack[place];
                 self.stack.get(on_it).page.backdrop_in.map(|node| (on_it, node))
             });
-            if in_box.is_none() && self.backdrop_box.is_some() {
+            if in_box.is_none() && self.window.backdrop_box.is_some() {
                 self.stack.get_mut(backdrop).viewport = None;
             }
-            self.backdrop_box = in_box;
+            self.window.backdrop_box = in_box;
         }
-        for i in 0..self.back_stack.len() {
-            let id: PageId = self.back_stack[i];
+        for i in 0..self.window.back_stack.len() {
+            let id: PageId = self.window.back_stack[i];
             // A page that waits for another's exit shows once it starts.
             // The page it took the place of, under it.
-            for at in 0..self.on_their_way.len() {
-                if self.on_their_way[at].stays_under == Some(id) {
-                    let replaced: PageId = self.on_their_way[at].page;
+            for at in 0..self.window.on_their_way.len() {
+                if self.window.on_their_way[at].stays_under == Some(id) {
+                    let replaced: PageId = self.window.on_their_way[at].page;
                     self.order_top_with_children(replaced);
                 }
             }
@@ -6002,14 +5940,14 @@ impl<A: App> Program<A> {
                 self.order_top_with_children(id);
             }
         }
-        for i in 0..self.on_their_way.len() {
-            if self.on_their_way[i].way == Way::Leaves && self.on_their_way[i].stays_under.is_none() {
-                let leaving: PageId = self.on_their_way[i].page;
+        for i in 0..self.window.on_their_way.len() {
+            if self.window.on_their_way[i].way == Way::Leaves && self.window.on_their_way[i].stays_under.is_none() {
+                let leaving: PageId = self.window.on_their_way[i].page;
                 self.order_top_with_children(leaving);
             }
         }
-        for i in 0..self.layers.len() {
-            let layer: PageId = self.layers[i];
+        for i in 0..self.window.layers.len() {
+            let layer: PageId = self.window.layers[i];
             self.order_top_with_children(layer);
         }
     }
@@ -6033,10 +5971,10 @@ impl<A: App> Program<A> {
     fn check_page_kinds(&mut self) {
         // The pages opened in a box too: each hides what is under it there.
         let opened: usize = self.opened_over.iter().filter(|under| under.is_some()).count();
-        for i in 0..self.back_stack.len() + opened {
-            let id: PageId = match self.back_stack.get(i) {
+        for i in 0..self.window.back_stack.len() + opened {
+            let id: PageId = match self.window.back_stack.get(i) {
                 Some(id) => *id,
-                None => self.opened_over.iter().enumerate().filter(|(_, under)| under.is_some()).nth(i - self.back_stack.len()).map(|(index, _)| PageId::from_index(index)).expect("counted above"),
+                None => self.opened_over.iter().enumerate().filter(|(_, under)| under.is_some()).nth(i - self.window.back_stack.len()).map(|(index, _)| PageId::from_index(index)).expect("counted above"),
             };
             if is_set(&self.is_asleep, id) {
                 continue;
@@ -6052,7 +5990,7 @@ impl<A: App> Program<A> {
             let root = &page.page.nodes[0];
             let name: &str = if root.name == gogo_ui::NO_STR { "(no name)" } else { page.page.str(root.name) };
             let is_on_backdrop: bool = page.page.has_backdrop;
-            if is_on_backdrop && self.backdrop.is_none() {
+            if is_on_backdrop && self.window.backdrop.is_none() {
                 panic!("page `{name}` says `backdrop` in its file, but the program has no backdrop page: nothing is drawn under it. Call `host.nav.set_backdrop(..)` in the first page's `loaded`, or `Program::set_backdrop(..)` before the first frame");
             }
             if is_on_backdrop && kind == PageKind::Overlay {
@@ -6176,7 +6114,7 @@ impl<A> Program<A> {
                     // A page that waits for the exit of the one it opens
                     // over shows once it starts: drawn before, it stood
                     // in place over the page that turns away.
-                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) || self.waiting_to_enter.iter().any(|waiting| waiting.page == *child) {
+                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) || self.window.waiting_to_enter.iter().any(|waiting| waiting.page == *child) {
                         return None;
                     }
                     let box_end: usize = page.runtime.draw_run(&page.page, node)?.end.min(page.draws.len());

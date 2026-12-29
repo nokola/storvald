@@ -38,7 +38,7 @@ impl<A: App> Program<A> {
             if page.is_shown() {
                 roots.push(id);
             }
-            if page.is_modal && !self.layers.contains(&id) {
+            if page.is_modal && !self.window.layers.contains(&id) {
                 break;
             }
         }

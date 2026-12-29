@@ -111,7 +111,7 @@ impl<A: crate::App> Program<A> {
     /// for it are gone, those of pages made later too.
     #[cfg(feature = "window")]
     pub(crate) fn keep_systems_title_bar(&mut self) {
-        self.has_systems_title_bar = true;
+        self.window.has_systems_title_bar = true;
         for index in 0..self.objects.len() {
             let Some(title_bar) = self.objects[index].as_ref().and_then(|page| page.title_bar()) else { continue };
             let PageUi { page, runtime, .. } = self.stack.get_mut(PageId::from_index(index));

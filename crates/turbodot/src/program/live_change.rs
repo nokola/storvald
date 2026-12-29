@@ -242,7 +242,7 @@ impl Program<LiveApp> {
             let id: PageId = PageId::from_index(index);
             let Some(object) = self.objects[index].as_ref().filter(|_| self.stack.contains(id)) else { continue };
             let page_ui: &mut PageUi = self.stack.get_mut(id);
-            page_ui.is_modal = object.takes_every_touch() && !self.layers.contains(&id);
+            page_ui.is_modal = object.takes_every_touch() && !self.window.layers.contains(&id);
             page_ui.runtime.dirty = true;
             draw_surfaces_again(page_ui);
         }
@@ -319,12 +319,12 @@ impl Program<LiveApp> {
         for saved in self.saved_asleep.iter_mut().filter(|saved| saved.parent == id) {
             saved.node = numbers.of(saved.node).unwrap_or(saved.node);
         }
-        if self.captured.is_some_and(|by| by.page == id) {
+        if self.window.captured.is_some_and(|by| by.page == id) {
             // The next frame captures it for the Surface that asks.
-            self.captured = None;
+            self.window.captured = None;
             self.assets.note_mouse_capture_news();
         }
-        self.middle_drag = self.middle_drag.filter(|drag| drag.page != id);
+        self.window.middle_drag = self.window.middle_drag.filter(|drag| drag.page != id);
     }
 
     /// Calls `Page::show` of each page in view: the pages of the back stack that
@@ -332,12 +332,12 @@ impl Program<LiveApp> {
     /// their boxes show.
     fn show_pages_in_view(&mut self) {
         let top: PageId = self.top();
-        for id in self.back_stack.clone() {
+        for id in self.window.back_stack.clone() {
             if self.stack.is_ordered(id) {
                 self.show_in_view(id, id != top);
             }
         }
-        let others: Vec<PageId> = self.backdrop.into_iter().chain(self.layers.iter().copied()).chain(self.kept_off_screen.iter().map(|kept| kept.page)).collect();
+        let others: Vec<PageId> = self.window.backdrop.into_iter().chain(self.window.layers.iter().copied()).chain(self.kept_off_screen.iter().map(|kept| kept.page)).collect();
         for id in others {
             self.show_in_view(id, false);
         }
@@ -418,7 +418,7 @@ impl Program<LiveApp> {
 
     /// The layer of the box, once a panic made it.
     pub(crate) fn panic_layer(&self) -> Option<PageId> {
-        self.layers.iter().copied().find(|id| self.page_type(*id) == Some(TypeId::of::<FileOnlyPage>()) && self.stack.get(*id).page.find(panic_box::ROOT).is_some())
+        self.window.layers.iter().copied().find(|id| self.page_type(*id) == Some(TypeId::of::<FileOnlyPage>()) && self.stack.get(*id).page.find(panic_box::ROOT).is_some())
     }
 }
 

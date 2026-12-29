@@ -127,7 +127,7 @@ impl<A: App> Program<A> {
     fn comes_into_box(&mut self, id: PageId, parent: PageId, covered: Option<PageId>) {
         self.put_last(id);
         self.assets.note_mouse_capture_news();
-        self.stack.get_mut(id).opened_at = self.pressed_at;
+        self.stack.get_mut(id).opened_at = self.window.pressed_at;
         if let Some(covered) = covered {
             // Before either page plays a slot: a shared item that is
             // held takes no part in its page's exit.
@@ -234,14 +234,14 @@ impl<A: App> Program<A> {
     /// the same for the window's pages).
     pub(super) fn end_ways_in(&mut self, parent: PageId, node: NodeId) {
         let is_in_box = |program: &Program<A>, id: PageId| -> bool { program.parent_of[id.index()] == Some((parent, node)) };
-        let mut flights: Vec<SharedFlight> = std::mem::take(&mut self.shared_flights);
+        let mut flights: Vec<SharedFlight> = std::mem::take(&mut self.window.shared_flights);
         flights.retain(|flight| !is_in_box(self, flight.entering) && !is_in_box(self, flight.exiting));
-        self.shared_flights = flights;
+        self.window.shared_flights = flights;
         // A page that waited starts as its exit ends, and is ended in the
         // next round.
         loop {
-            let moving: Vec<PageId> = self.on_their_way.iter().map(|moving| moving.page).filter(|id| is_in_box(self, *id)).collect();
-            let is_any_waiting: bool = self.waiting_to_enter.iter().any(|waiting| is_in_box(self, waiting.page));
+            let moving: Vec<PageId> = self.window.on_their_way.iter().map(|moving| moving.page).filter(|id| is_in_box(self, *id)).collect();
+            let is_any_waiting: bool = self.window.waiting_to_enter.iter().any(|waiting| is_in_box(self, waiting.page));
             if moving.is_empty() && !is_any_waiting {
                 break;
             }
@@ -254,8 +254,8 @@ impl<A: App> Program<A> {
             }
         }
         // What stayed on a way with nothing left to play.
-        while let Some(at) = self.on_their_way.iter().position(|moving| is_in_box(self, moving.page)) {
-            let ended: PageOnItsWay = self.on_their_way.remove(at);
+        while let Some(at) = self.window.on_their_way.iter().position(|moving| is_in_box(self, moving.page)) {
+            let ended: PageOnItsWay = self.window.on_their_way.remove(at);
             self.end_way(ended);
         }
     }

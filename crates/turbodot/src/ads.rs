@@ -215,7 +215,7 @@ impl<A: App> Program<A> {
             while let Some((parent, _)) = self.parent_of[holder.index()] {
                 holder = parent;
             }
-            if holder != top && !self.layers.contains(&holder) {
+            if holder != top && !self.window.layers.contains(&holder) {
                 continue;
             }
             for node in page_ui.ad_banners.iter() {

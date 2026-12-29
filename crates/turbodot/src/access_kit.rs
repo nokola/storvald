@@ -186,7 +186,7 @@ impl<A: App> Program<A> {
     fn is_dialog(&self, id: PageId) -> bool {
         let page: &PageUi = self.stack.get(id);
         let is_over_another = || self.stack.order.first() != Some(&id);
-        page.is_modal && self.parent_of[id.index()].is_none() && !self.layers.contains(&id) && is_over_another() && self.objects[id.index()].as_ref().is_some_and(|object| object.kind(page) == PageKind::Overlay)
+        page.is_modal && self.parent_of[id.index()].is_none() && !self.window.layers.contains(&id) && is_over_another() && self.objects[id.index()].as_ref().is_some_and(|object| object.kind(page) == PageKind::Overlay)
     }
 
     /// Where a reader is (`gogo_ui::Input::read_at`), and on which page.
