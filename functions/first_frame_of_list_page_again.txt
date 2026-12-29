@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit d7278b97880463521222e7886416eccc6ec4b1be: instructions by function, 8545484 in all.
+# `first_frame_of_list_page_again` at commit 1bb4e37e7f3f60be87bfaca1e762f0b7086dcede: instructions by function, 8545484 in all.
 # A function's own code only: what it calls is counted at the called function.
 1570149 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
