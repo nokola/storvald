@@ -208,15 +208,16 @@ fn the_list_lies_on_the_toolbars_plate() {
     let page = |words: &str, more: &str| format!("style Bar background=#303030, padding=6 {{\n when disabled background=#606060\n}}\narrangement wide\nView v {{\n Toolbar tools {words}, width=fill, height=40, overflow=more {{\n  template More\n  Button cut text=\"Cut\", width=60\n{more} }}\n}}\nwhen wide {{\n tools.spacing = 9\n}}\n");
     let looks = |fx: &Fx, name: &str| {
         let node: NodeId = fx.id(name);
-        (fx.kept.look().get(&fx.page, node, gogo_ui::prop::BACKGROUND), fx.kept.look().get(&fx.page, node, gogo_ui::prop::PADDING), fx.kept.look().get(&fx.page, node, gogo_ui::prop::SPACING))
+        // The paddings as layout reads them: a box's placement holds them, no word of its looks.
+        (fx.kept.look().get(&fx.page, node, gogo_ui::prop::BACKGROUND), fx.kept.look().placement[node.index()].padding, fx.kept.look().get(&fx.page, node, gogo_ui::prop::SPACING))
     };
     // Its line's.
-    let fx = Fx::new(&page("background=#202020, spacing=4", ""));
+    let fx = Fx::new(&page("background=#202020, spacing=4, padding=4, padding_left=12", ""));
     assert_eq!(looks(&fx, "tools#tools"), looks(&fx, "tools"));
-    assert_eq!(looks(&fx, "tools#tools").0, color(0x20));
+    assert_eq!((looks(&fx, "tools#tools").0, looks(&fx, "tools#tools").1), (color(0x20), [Epx(12.0), Epx(4.0), Epx(4.0), Epx(4.0)]));
     // A style's, and the line's own word over the style's.
     let mut fx = Fx::new(&page(".Bar", ""));
-    assert_eq!(looks(&fx, "tools#tools").0, color(0x30), "a style's plate");
+    assert_eq!((looks(&fx, "tools#tools").0, looks(&fx, "tools#tools").1), (color(0x30), [Epx(6.0); 4]), "a style's plate and paddings");
     assert_eq!(looks(&fx, "tools#tools"), looks(&fx, "tools"));
     // A `when` of the style, in the Toolbar's state.
     let toolbar: NodeId = fx.id("tools");
@@ -243,8 +244,9 @@ fn the_list_lies_on_the_toolbars_plate() {
     fx.frame();
     assert_eq!(looks(&fx, "tools#tools").0, color(0x80), "a write of code");
     fx.rt.clear_prop(toolbar, gogo_ui::prop::BACKGROUND);
+    fx.rt.set_prop(toolbar, gogo_ui::prop::PADDING_LEFT, Epx(20.0));
     fx.frame();
-    assert_eq!(looks(&fx, "tools#tools").0, color(0x20), "taken back");
+    assert_eq!((looks(&fx, "tools#tools").0, looks(&fx, "tools#tools").1[0]), (color(0x20), Epx(20.0)), "taken back, and a padding written");
     // A Toolbar with no plate has a list with none.
     let fx = Fx::new(&page("spacing=4", ""));
     assert_eq!(looks(&fx, "tools#tools").0, None);

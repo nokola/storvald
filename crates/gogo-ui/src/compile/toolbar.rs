@@ -8,6 +8,7 @@ use crate::ast::{AstItem, AstNode, AstValue};
 use crate::page::{Kind, NO_NODE, NO_STR, NodeId, Page, Prop};
 use crate::parser::parse;
 use crate::toolbar::{ToolbarMore, is_list_look};
+use crate::units::Epx;
 
 /// The boxes of a `Toolbar overflow=more`, as a file would write them,
 /// with stand-in names (`made_name`). The "…" Button shows the list while
@@ -140,14 +141,15 @@ impl Compiler<'_> {
     /// `transition` of the Toolbar's look does not reach its list.
     pub(super) fn give_list_the_toolbars_looks(&self, built: &mut TmpNode) {
         let looks: Vec<Prop> = built.props.iter().filter(|prop| is_list_look(prop.key)).copied().collect();
-        if looks.is_empty() {
-            return;
-        }
+        // The paddings are no words of a built box: its placement holds them.
+        let (padding, padding_safe): ([Epx; 4], [bool; 4]) = (built.node.placement.padding, built.node.placement.padding_safe);
         let page: &Page = &self.page;
         let Some(more) = built.children.iter_mut().find(|child| child.node.kind == Kind::Button && child.node.name != NO_STR && page.str(child.node.name).ends_with("#more")) else { return };
         let Some(list) = more.children.iter_mut().find(|child| child.node.kind == Kind::Popup) else { return };
         if let Some(column) = list.children.first_mut() {
             column.props.extend(looks);
+            column.node.placement.padding = padding;
+            column.node.placement.padding_safe = padding_safe;
         }
     }
 

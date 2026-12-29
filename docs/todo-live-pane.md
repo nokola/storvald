@@ -171,7 +171,11 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     (`Runtime::toolbar_list_for`). A Toolbar with no `background=` still has
     a list with none: (c) for that case, as the user leaned. Check:
     `the_list_lies_on_the_toolbars_plate` (`crates/gogo-ui/tests/toolbar.rs`),
-    seen red with each of the three taken out. Owed: an `anim` or a
+    seen red with each of the three taken out. The first push (`10a4d124`)
+    lost the paddings: a built box holds them in its placement, not among
+    its words, so the list's tools lay at its edge. The drawn-pixel check of
+    Live run's list caught it; the test now reads the paddings from the
+    placement. Owed: an `anim` or a
     `transition` of the Toolbar's look does not reach its list; what a
     Toolbar does when code sets `overflow` was not tried.
 
