@@ -3833,7 +3833,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // window has closed: Windows would open this one behind the window
             // of another program.
             #[cfg(feature = "updates")]
-            if crate::updates::was_started_again() {
+            if crate::updates::was_restarted_for_update() {
                 window.focus_window();
             }
         }
