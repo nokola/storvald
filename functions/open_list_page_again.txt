@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit c158d164c1526c85aece19cfd55c5362f5c98a29: instructions by function, 1782753 in all.
+# `open_list_page_again` at commit b0a9dadf62e07a19c60d0bb19e0f7d0daab611f2: instructions by function, 1782898 in all.
 # A function's own code only: what it calls is counted at the called function.
 248982 _int_malloc
 159005 <gogo_ui::runtime::Watchers>::extend
@@ -16,7 +16,7 @@
 32816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
-32470 __memcmp_avx2_movbe
+32502 __memcmp_avx2_movbe
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 27340 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -77,7 +77,7 @@
 1800 <gogo_ui::page::PropKey>::closed_words
 1477 <gogo_ui::page::Page>::from_static
 1248 __rustc::__rust_alloc_zeroed
-1108 core::slice::memchr::memchr_aligned
+1221 core::slice::memchr::memchr_aligned
 1000 <alloc::string::String as core::fmt::Display>::fmt
 1000 <str as core::fmt::Display>::fmt
 975 __rustc::__rust_realloc
@@ -114,7 +114,7 @@
 173 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
 157 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 154 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
-152 0x0000000005267680
+152 0x0000000005268680
 152 gogo_ui::input::is_out_of_sight
 150 <gogo_ui::runtime::Runtime>::start_player
 147 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
