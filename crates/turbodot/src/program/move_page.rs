@@ -6,9 +6,9 @@
 //! keeps its struct, its nodes, its scroll place and its child pages, and no
 //! page is made again.
 //!
-//! The move is a page going asleep in one box and waking in another: it hears
-//! `covered` where it was and `show` where it is now, as a page of a tab that
-//! is not picked does.
+//! The moved page is asleep in its new box, as the page of a tab that is not
+//! picked: it heard `covered` where it was, and hears `show` when its new
+//! box shows it (`Nav::show_child_page`).
 
 use gogo_ui::{ItemKey, NodeId};
 
@@ -22,9 +22,7 @@ use crate::windows::WindowId;
 impl<A: App> Program<A> {
     /// Carries out `Nav::move_child_page_here`: the page box `from` keeps
     /// under `key`, with the pages opened over it, is kept under `key` in box
-    /// `node` of page `parent` from here on, and shows there. What that box
-    /// showed goes asleep, or is freed when it has no key, as at
-    /// `show_child_page`.
+    /// `node` of page `parent` from here on, asleep.
     ///
     /// Does nothing when `from` keeps no such page, when the box of `parent`
     /// keeps one under `key` already, or when the page would move into
@@ -66,22 +64,6 @@ impl<A: App> Program<A> {
             self.put_last(page);
             self.note_window_of_with_children(page, to_window);
         }
-
-        // Where it is now: what the box showed makes room, and the page wakes.
-        self.end_ways_in(parent, node);
-        if let Some(shown) = self.child_at(parent, node) {
-            let shown_first: PageId = self.first_page_under(shown);
-            if self.kept_key.get(shown_first.index()).is_some_and(Option::is_some) {
-                self.put_asleep(shown);
-            } else {
-                self.end_with_pages_over(shown_first);
-            }
-        }
-        self.wake_from(top);
-        if self.stack.is_ordered(parent) {
-            self.order_drawn_pages();
-        }
-        self.call_with_children(top, |page, host| page.show(host));
     }
 
     /// Writes down that page `id` and every child page of it are in window

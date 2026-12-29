@@ -403,6 +403,24 @@ sub-line.
     panes of a `Dock` both; a torn-out window that closes gives its tabs
     back to the main window; the new window follows the pointer at once,
     by the system's own window move.
+  - Steps, in the order built:
+    - WN19.1 <span style='color:lightgreen'>DONE</span> 2026-12-29: a page
+      moves, alive, from a box of one page into a box of another, in any
+      window: `Nav::move_child_page_here(node, from, key)`, with
+      `Host::child_page_box_id(node)` for `from` (`program/move_page.rs`).
+      Check: `windows_test::a_child_page_moves_alive_into_a_box_of_another_window`,
+      seen red.
+    - WN19.2 <span style='color:red'>TODO</span>: Storvald: a project's tab
+      in a window of its own (`TabsWindowPage`); the window closed gives
+      its tabs back; its last tab out closes it.
+    - WN19.3 <span style='color:red'>TODO</span>: gogo says that a dragged
+      tab left its strip (`on:tear_out=`); the new window opens under the
+      pointer and follows it.
+    - WN19.4 <span style='color:red'>TODO</span>: a tab dropped on another
+      window's strip.
+    - WN19.5 <span style='color:red'>TODO</span>: the windows and their tabs
+      kept between runs.
+    - WN19.6 <span style='color:red'>TODO</span>: the panes of a `Dock`.
 
 ## P2
 

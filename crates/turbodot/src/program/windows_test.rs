@@ -213,8 +213,8 @@ fn a_page_closes_a_window_by_its_name() {
     assert_eq!(program.window_count(), 1);
 }
 
-/// A page with a box of pages. One made with `taking` moves a page into its
-/// box as it is loaded.
+/// A page with a box of pages. One that `takes` moves a page into its box as
+/// it is loaded, and shows it.
 #[derive(Default)]
 struct BoxPage {
     takes: Option<(ChildPageBoxId, &'static str)>,
@@ -227,6 +227,8 @@ impl Page<()> for BoxPage {
     fn loaded(&mut self, host: &mut Host<'_, ()>) {
         if let Some((from, key)) = self.takes {
             host.nav.move_child_page_here(ui::box_test_page::NAMES.content, from, key);
+            // Kept already: this makes none.
+            host.nav.show_child_page(ui::box_test_page::NAMES.content, key, CountingPage::default);
         }
     }
 
@@ -322,11 +324,20 @@ fn a_child_page_moves_alive_into_a_box_of_another_window() {
     let back_from: ChildPageBoxId = back_from.expect("the box's id");
     assert!(program.with_page::<BoxPage>(move |_, host| host.nav.move_child_page_here(BOX.content, back_from, "a")));
     frame_both(&mut program, tools);
+    assert!(program.child_page::<CountingPage>(BOX.content).is_none(), "kept in the first box, and not shown before the box is asked");
+    assert_eq!(program.in_window(tools, |program| program.child_page::<CountingPage>(BOX.content).is_some()), Some(false));
+    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.show_child_page(BOX.content, "a", CountingPage::default)));
+    frame_both(&mut program, tools);
     frame_both(&mut program, tools);
     assert_eq!(heard(&program), Some((3, 2, Some(FIRST_VIEW))));
     assert_eq!(program.child_page_ui(BOX.content).expect("back in the first box").text_of(WORDS), Some("Kept"));
     assert_eq!(program.child_page_ui(BOX.content).expect("back in the first box").input.focused(), None, "its field let go of the keyboard as it moved");
     assert_eq!(program.in_window(tools, |program| program.child_page::<CountingPage>(BOX.content).is_some()), Some(false));
+
+    // A page reaches the page with the box in each window.
+    let mut reached: usize = 0;
+    assert!(program.with_child_page(BOX.content, |_: &mut CountingPage, host| reached = host.with_every_page(|_: &mut BoxPage, _| ())));
+    assert_eq!(reached, 2);
 
     // The second window closes: the page is not one of its pages any more.
     program.close_window(tools);

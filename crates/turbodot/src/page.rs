@@ -227,8 +227,14 @@ impl<A> OtherLivePages<'_, A> {
     /// Live page whose struct is of type `page_type` and whose function
     /// is not running: one on the back stack, topmost first, else any
     /// other (`Program::page_of_type`).
+    /// Whether the live page at `index` has a struct of `page_type`. False
+    /// for a page whose function is running.
+    fn is_of_type(&self, index: usize, page_type: TypeId) -> bool {
+        self.objects.get(index).and_then(|object| object.as_ref()).is_some_and(|object| object.page_type() == page_type)
+    }
+
     pub(crate) fn page_of_type(&self, page_type: TypeId) -> Option<PageId> {
-        let is_that_type = |index: usize| self.objects.get(index).and_then(|object| object.as_ref()).is_some_and(|object| object.page_type() == page_type);
+        let is_that_type = |index: usize| self.is_of_type(index, page_type);
         self.back_stack.iter().rev().copied().find(|id| is_that_type(id.index())).or_else(|| (0..self.objects.len()).find(|index| is_that_type(*index)).map(PageId::from_index))
     }
 
@@ -295,6 +301,26 @@ impl<'a, A: 'static> Host<'a, A> {
     pub fn with_page<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let Some(id) = self.others.page_of_type(TypeId::of::<P>()) else { return false };
         self.call_other_page(id, call)
+    }
+
+    /// Calls `call` now with every live page whose struct is a `P`, in any
+    /// window, shown or not.
+    ///
+    /// Needed where a program has one such page a window: `with_page` reaches
+    /// one of them.
+    ///
+    /// WARNING: as `with_page`: a page whose function is running is not
+    /// reached, and none in `Page::before_draw`.
+    ///
+    /// Returns how many it called.
+    pub fn with_every_page<P: 'static>(&mut self, mut call: impl FnMut(&mut P, &mut Host<'_, A>)) -> usize {
+        let mut called: usize = 0;
+        for index in 0..self.others.objects.len() {
+            if self.others.is_of_type(index, TypeId::of::<P>()) && self.call_other_page(PageId::from_index(index), &mut call) {
+                called += 1;
+            }
+        }
+        called
     }
 
     /// Gives the keyboard to `node` of this page, as a tap on it does: a
@@ -3013,17 +3039,16 @@ impl<A: 'static> Nav<A> {
     /// keeps under `key` (`show_child_page`), alive: its struct, its nodes,
     /// its scroll place, the pages opened over it and its own child pages.
     /// `from` is a box of any page, in this window or in another one. The box
-    /// here keeps the page under `key` from then on, and shows it.
+    /// here keeps the page under `key` from then on, asleep:
+    /// `show_child_page(node, key, ..)` shows it, and makes none.
     ///
     /// Needed for a tab that goes to another strip, or out into a window of
     /// its own: what it shows is not made again, so a terminal keeps its
     /// program and a text its caret's place.
     ///
-    /// The page hears `covered` where it was and `show` where it is now, as
-    /// a page of a tab that is not picked does. Its fields let go of the
-    /// keyboard. The box it left shows nothing until its next
-    /// `show_child_page`; what the box here showed goes asleep, or is freed
-    /// when `set_child_page` put it there.
+    /// The page hears `covered` where it was, when it showed there, and
+    /// `show` when the box here shows it. Its fields let go of the keyboard.
+    /// The box it left shows nothing until its next `show_child_page`.
     ///
     /// Nothing moves when `from` keeps no page under `key`, when the box here
     /// keeps one under `key` already, or when the page would move into
