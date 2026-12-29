@@ -1,4 +1,4 @@
-# `mouse_move` at commit 9e911055e34b045eda36b4d89c8bdb63f007100c: instructions by function, 119316 in all.
+# `mouse_move` at commit d290f92dae15fbbf2ddd66e3eb9d16b9ec0874e7: instructions by function, 119301 in all.
 # A function's own code only: what it calls is counted at the called function.
 16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
@@ -78,7 +78,6 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::layout::LayoutCache>::remember_part
 70 <gogo_ui::input::Input>::follow_runtime
-70 __memcmp_avx2_movbe
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 67 <gogo_ui::runtime::Runtime>::is_moving
@@ -89,6 +88,7 @@
 60 <turbodot::pages::PageUi>::covers
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
+55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 51 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
