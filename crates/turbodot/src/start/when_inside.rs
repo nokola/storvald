@@ -27,7 +27,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     pub(super) fn ask_for_frame(&mut self) {
         if let Some(outer) = self.outer_if_inside() {
             outer.ask_for_frame();
-        } else if let Some(window) = &self.window {
+        } else if let Some(window) = &self.in_turn.window {
             window.request_redraw();
         }
     }
@@ -157,7 +157,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             ToGuest::MouseLeft => self.mouse_left(),
             ToGuest::Wheel { x_px, y_px, notches, mods } => {
                 self.set_mods(mods);
-                self.cursor = PointPx::new(x_px, y_px);
+                self.in_turn.cursor = PointPx::new(x_px, y_px);
                 self.wheel_turned(0.0, notches);
             }
             ToGuest::Key { key, mods } => {
@@ -165,11 +165,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 self.key_pressed(key, mods);
             }
             ToGuest::WheelSideways { x_px, y_px, notches } => {
-                self.cursor = PointPx::new(x_px, y_px);
+                self.in_turn.cursor = PointPx::new(x_px, y_px);
                 self.wheel_turned(notches, 0.0);
             }
             ToGuest::Pinch { x_px, y_px, factor } => {
-                self.cursor = PointPx::new(x_px, y_px);
+                self.in_turn.cursor = PointPx::new(x_px, y_px);
                 self.pinched(factor);
             }
             ToGuest::Composing(text) => self.input_method(winit::event::Ime::Preedit(text, None)),
@@ -203,7 +203,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.mouse_moved_to(sample.at());
         if sample.phase == Phase::Cancel {
             self.touch_from_winit(Phase::Cancel, sample.at(), MOUSE_ID);
-            self.mouse_buttons = Buttons::NONE;
+            self.in_turn.mouse_buttons = Buttons::NONE;
         }
         self.press_mouse_buttons(sample.buttons);
     }
@@ -211,8 +211,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Presses and lifts the mouse's buttons until `buttons` are the ones down.
     fn press_mouse_buttons(&mut self, buttons: Buttons) {
         for button in [Buttons::PRIMARY, Buttons::SECONDARY, Buttons::MIDDLE] {
-            if self.mouse_buttons.has(button) != buttons.has(button) {
-                self.mouse_button_at(button, buttons.has(button), self.cursor);
+            if self.in_turn.mouse_buttons.has(button) != buttons.has(button) {
+                self.mouse_button_at(button, buttons.has(button), self.in_turn.cursor);
             }
         }
     }
@@ -230,7 +230,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             outer.set_inside(false);
         }
         self.open_window(event_loop);
-        let Some(window) = self.window.clone() else { return };
+        let Some(window) = self.in_turn.window.clone() else { return };
         window.focus_window();
         if let Some(gfx) = self.gfx.as_mut() {
             let size: PhysicalSize<u32> = window.inner_size();
@@ -254,8 +254,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             gfx.core.surface = None;
             gfx.retry.reset();
         }
-        self.reader = None;
-        self.window = None;
+        self.in_turn.reader = None;
+        self.in_turn.window = None;
         if let Some(outer) = self.outer.as_mut() {
             outer.set_inside(true);
             outer.tell_place();
@@ -265,11 +265,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// The mouse and what it held are in another window from here on.
     fn forget_mouse(&mut self) {
         self.mouse_left();
-        self.mouse_buttons = Buttons::NONE;
+        self.in_turn.mouse_buttons = Buttons::NONE;
         self.awake.drop_fingers();
-        self.cursor_shown = gogo_ui::MouseCursor::Arrow;
-        self.is_cursor_held = false;
-        self.caret_told = None;
+        self.in_turn.cursor_shown = gogo_ui::MouseCursor::Arrow;
+        self.in_turn.is_cursor_held = false;
+        self.in_turn.caret_told = None;
     }
 }
 

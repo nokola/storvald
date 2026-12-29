@@ -51,6 +51,8 @@ use crate::title_bar;
 use crate::window_color;
 use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx, ZoomBy};
 
+mod loop_window;
+use loop_window::LoopWindow;
 mod when_inside;
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
@@ -851,7 +853,6 @@ pub struct Loop<A: App, H: Hooks<A>> {
     device: Arc<dyn Device>,
     options: StartOptions,
     boot: Instant,
-    window: Option<Arc<Window>>,
     /// The program this one runs inside (`turbodot::inside`), in place of a
     /// window. `None`: a program of its own.
     outer: Option<Outer>,
@@ -888,63 +889,15 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// Pointer samples (touch or mouse) that went on to the pages since
     /// the last drawn frame (`FrameNumbers::touch_samples`).
     touch_samples: u64,
-    /// The mouse's buttons down now: its press runs from the first one
-    /// down to the last one up (`mouse_button_at`).
-    mouse_buttons: Buttons,
-    /// The keys held now (Shift, Ctrl, Alt). winit reports them in
-    /// `ModifiersChanged`, not on the key event: Shift-Tab, Ctrl+A and
-    /// the clipboard's shortcuts read them at the key, a pointer's sample
-    /// and a wheel's turn carry them.
-    mods: Mods,
-    keys_from_elsewhere: KeysFromElsewhere,
-    /// The cursor is held for a Surface that has the mouse
-    /// (`hold_or_free_the_cursor`).
-    is_cursor_held: bool,
-    /// The cursor the window shows now (`show_the_mouse_cursor`).
-    cursor_shown: gogo_ui::MouseCursor,
-    /// The caret the window was told of last
-    /// (`tell_where_letters_are_composed`).
-    caret_told: Option<RectEpx>,
     /// Whether the soft keyboard is up, as last asked or as the OS
     /// reported (`ImeVisibility` keeps it honest after a Back dismiss).
     keyboard_shown: bool,
-    /// Measures the screen every page lays out against; fed the window's
-    /// readings each frame in `redraw_gpu`.
-    screen_service: ScreenService,
-    /// The window readings of the last drawn frame: a pretend notch the
-    /// hooks ask for in that frame is resolved against them
-    /// (`Cx::simulate_notch`).
-    last_readings: Option<ScreenReadings>,
-    /// The last insets pass TurboDotActivity forwarded (Android; None on the
-    /// desktop and before the first pass): the safe area the screen's
-    /// measure resolves the notch from, plus the IME bottom that lifts
-    /// bottom-anchored boxes above a risen keyboard.
-    insets: Option<InsetsReading>,
     /// The OS's SET orientation, read ONCE when the device first answers
     /// (never the live rotation, which Android does not report).
     set_orientation: Option<SetOrientation>,
-    /// The (stack, page, node) whose field the IME was last seeded from —
-    /// a focus move between fields re-seeds, so typing never lands in the
-    /// previous field's text.
-    ime_field: Option<(Owner, PageId, gogo_ui::NodeId)>,
-    /// The (text, span) the IME last saw — seeded by us or pushed by it.
-    /// A LOCAL change (long-press select, the bar's All, a commit) must
-    /// re-seed, or the IME's next state push reverts it.
-    ime_seeded: (String, usize, usize),
-    /// Up after focus moves into a field: IME pushes are DROPPED until
-    /// the IME echoes the seed we just sent. Needed because pushes born
-    /// against the PREVIOUS field cross our seed in flight and would
-    /// land the old field's text in the new one — including states no
-    /// equality check can spot (S24, 2026-09-02: Samsung processed a
-    /// hardware Tab as text too, pushing the old text + a tab char).
-    /// `ime_barrier_drops` is the safety valve for an IME that never
-    /// echoes: a handful of drops, then the barrier lifts itself.
-    ime_barrier: bool,
-    ime_barrier_drops: u32,
-    cursor: PointPx,
-    /// The files dropped on the window since the last frame: winit says each
-    /// by itself, and a page gets them together.
-    dropped_files: Vec<PathBuf>,
+    /// The window whose turn it is, as the loop keeps it: the window an
+    /// input is handed to and a frame is drawn for (`LoopWindow`).
+    in_turn: LoopWindow,
     ui: Ui<A>,
     /// What `rinko ask` wants of the program.
     #[cfg(feature = "live")]
@@ -979,9 +932,6 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// another thread (`Cx::waker`) ends an idle wait, and so does the
     /// GPU's thread when it is done (`spawn_gpu_thread`).
     wake: Waker,
-    /// The window's screen reader. `None`: the system has none TurboDot
-    /// reaches, or the run is a scripted one.
-    reader: Option<WindowReader>,
     /// The four-finger tap, one door of the developer's switch
     /// (`Hooks::debug_switch`).
     four_finger: four_finger::FourFingerTap,
@@ -997,10 +947,6 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// Finds the program's new versions and puts them in place.
     #[cfg(all(feature = "updates", not(target_os = "android")))]
     updates: crate::updates::LoopUpdates,
-    /// Where the window is, for the next start
-    /// (`StartOptions::remembers_window`). `None`: not remembered.
-    #[cfg(not(target_os = "android"))]
-    window_place: Option<crate::window_place::KeptWindowPlace>,
     /// From before the window is shown as large as its screen until it is
     /// (Windows): its first picture is drawn at that size.
     opens_maximized: bool,
@@ -1061,7 +1007,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             device,
             options,
             boot: Instant::now(),
-            window: None,
             outer: None,
             outer_before: None,
             is_window_new: false,
@@ -1076,23 +1021,29 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             is_gpu_surface_stale: false,
             frames_drawn: 0,
             touch_samples: 0,
-            mouse_buttons: Buttons::NONE,
-            mods: Mods::NONE,
-            keys_from_elsewhere: KeysFromElsewhere::default(),
-            is_cursor_held: false,
-            cursor_shown: gogo_ui::MouseCursor::Arrow,
-            caret_told: None,
             keyboard_shown: false,
-            screen_service,
-            last_readings: None,
-            insets: None,
             set_orientation: None,
-            ime_field: None,
-            ime_seeded: (String::new(), 0, 0),
-            ime_barrier: false,
-            ime_barrier_drops: 0,
-            cursor: PointPx::ZERO,
-            dropped_files: Vec::new(),
+            in_turn: LoopWindow {
+                window: None,
+                reader: None,
+                mouse_buttons: Buttons::NONE,
+                mods: Mods::NONE,
+                keys_from_elsewhere: KeysFromElsewhere::default(),
+                is_cursor_held: false,
+                cursor_shown: gogo_ui::MouseCursor::Arrow,
+                caret_told: None,
+                screen_service,
+                last_readings: None,
+                insets: None,
+                ime_field: None,
+                ime_seeded: (String::new(), 0, 0),
+                ime_barrier: false,
+                ime_barrier_drops: 0,
+                cursor: PointPx::ZERO,
+                dropped_files: Vec::new(),
+                #[cfg(not(target_os = "android"))]
+                window_place: None,
+            },
             ui,
             #[cfg(feature = "live")]
             asks: crate::live::ask::Asks::of_rinko(),
@@ -1106,7 +1057,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             idle_piece_at: None,
             redrawn_at: Instant::now(),
             wake,
-            reader: None,
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
             #[cfg(all(feature = "sound", not(target_os = "android")))]
@@ -1115,8 +1065,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             file_watcher: crate::file_watcher::FileWatcher::default(),
             #[cfg(all(feature = "updates", not(target_os = "android")))]
             updates,
-            #[cfg(not(target_os = "android"))]
-            window_place: None,
             opens_maximized: false,
             is_earlier_run_pending: hears_earlier_runs,
             awake: Awake::default(),
@@ -1346,7 +1294,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// (`KeptWindowPlace::note`).
     fn note_window_place(&mut self) {
         #[cfg(not(target_os = "android"))]
-        if let (Some(place), Some(window)) = (&mut self.window_place, &self.window) {
+        if let (Some(place), Some(window)) = (&mut self.in_turn.window_place, &self.in_turn.window) {
             place.note(window);
         }
     }
@@ -1354,7 +1302,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Writes where the window is, when it is remembered.
     fn keep_window_place(&mut self) {
         #[cfg(not(target_os = "android"))]
-        if let (Some(place), Some(window)) = (&mut self.window_place, &self.window) {
+        if let (Some(place), Some(window)) = (&mut self.in_turn.window_place, &self.in_turn.window) {
             place.write(window);
         }
     }
@@ -1389,7 +1337,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Lends the hooks the program, the GPU once it is adopted, and the
     /// loop's own services, for one call.
     fn with_hooks<R>(&mut self, f: impl FnOnce(&mut H, &mut Cx<'_, A>) -> R) -> R {
-        let Loop { hooks, gfx, ui, screen_service, last_readings, insets, window, wake, boot, exit_requested, .. } = self;
+        let Loop { hooks, gfx, ui, in_turn, wake, boot, exit_requested, .. } = self;
+        let LoopWindow { screen_service, last_readings, insets, window, .. } = in_turn;
         let gpu: Option<CxGpu<'_>> = gfx.as_mut().map(|g| CxGpu { gpu: &g.core.program_gpu, renderer: &mut g.core.ui_renderer, backend: g.core.backend, size_px: WholeSizePx::new(g.core.config.width, g.core.config.height) });
         let mut cx = Cx::new(ui, gpu, CxParts { screen: screen_service, readings: last_readings.as_ref(), insets: *insets, window: window.as_ref(), wake, started: *boot, exit_requested });
         f(hooks, &mut cx)
@@ -1820,7 +1769,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 self.has_dx12_alone_failed = true;
                 if self.is_inside() {
                     self.start_gpu_inside();
-                } else if let Some(window) = self.window.clone() {
+                } else if let Some(window) = self.in_turn.window.clone() {
                     self.start_gpu(window);
                 }
                 return;
@@ -1840,7 +1789,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         // The size the thread was given may be old: a `Resized` with no
         // `gfx` yet went nowhere. Away: the next `resumed` brings its own.
-        if !self.is_suspended && let Some(window) = self.window.as_ref() {
+        if !self.is_suspended && let Some(window) = self.in_turn.window.as_ref() {
             let size: PhysicalSize<u32> = window.inner_size();
             core.config.width = size.width.max(1);
             core.config.height = size.height.max(1);
@@ -1853,7 +1802,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // First, before the boot below: GL's configure waits for the GPU,
         // and the boot queues uploads it would wait for too. Away: the next
         // `resumed` attaches it (`gfx` exists by then).
-        if !self.is_suspended && let Some(window) = self.window.clone() {
+        if !self.is_suspended && let Some(window) = self.in_turn.window.clone() {
             gfx.attach_surface(window);
         }
         let core: &mut GfxCore = &mut gfx.core;
@@ -1865,8 +1814,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.recalc_screen(WholeSizePx::new(core.config.width, core.config.height));
         // The program has it from here: the hooks' `gpu_ready` and the
         // state's read it there (`Program::screen`, `DeviceRef::screen`).
-        let screen_now: Screen = *self.screen_service.screen();
-        self.ui.program.set_screen(&screen_now, screen_now.safe_with_ime_lift(self.insets));
+        let screen_now: Screen = *self.in_turn.screen_service.screen();
+        self.ui.program.set_screen(&screen_now, screen_now.safe_with_ime_lift(self.in_turn.insets));
         // Warm the boot page's images: lay the pages out at the real size
         // once and decode what their draw lists name (not `loading=lazy`),
         // so the first frame decodes nothing.
@@ -1899,7 +1848,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Device px per view epx, as the screen was last measured (a shot's
     /// `--epx` reaches it through the desktop density override).
     fn px_per_epx(&self) -> PxPerEpx {
-        self.screen_service.screen().px_per_epx
+        self.in_turn.screen_service.screen().px_per_epx
     }
 
     /// Offers a key to the menus of the program's pages
@@ -2005,7 +1954,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             #[cfg(not(all(feature = "updates", not(target_os = "android"))))]
             log::info!("TURBODOT_UPDATE {ask:?}: this build updates nothing");
         }
-        let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
+        let dialog: DialogHost<'_> = DialogHost { window: self.in_turn.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
         while let Some((ask, _window)) = self.device_asks.take_window_ask() {
             self.carry_out_window_ask(ask);
@@ -2016,7 +1965,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn carry_out_window_ask(&mut self, ask: WindowAsk) {
         match ask {
             WindowAsk::Announce(words) => {
-                if self.reader.as_mut().is_some_and(|reader| reader.announce(words)) {
+                if self.in_turn.reader.as_mut().is_some_and(|reader| reader.announce(words)) {
                     self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
                 }
             }
@@ -2032,12 +1981,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
             WindowAsk::Close | WindowAsk::AskToClose => {}
             WindowAsk::Minimize => {
-                if let Some(window) = &self.window {
+                if let Some(window) = &self.in_turn.window {
                     window.set_minimized(true);
                 }
             }
             WindowAsk::MaximizeOrRestore => {
-                if let Some(window) = &self.window {
+                if let Some(window) = &self.in_turn.window {
                     window.set_maximized(!window.is_maximized());
                 }
             }
@@ -2066,7 +2015,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             return true;
         }
         self.carry_out_asks();
-        if let Some(window) = &self.window {
+        if let Some(window) = &self.in_turn.window {
             // Closed from the taskbar, it may be minimized.
             window.set_minimized(false);
             window.focus_window();
@@ -2101,11 +2050,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Hands the files dropped on the window to the page they were dropped on.
     fn hand_dropped_files(&mut self) {
-        if self.dropped_files.is_empty() {
+        if self.in_turn.dropped_files.is_empty() {
             return;
         }
-        let files: Vec<PathBuf> = std::mem::take(&mut self.dropped_files);
-        let at: Option<PointPx> = self.window.as_ref().and_then(|window| crate::dropped::mouse_in(window));
+        let files: Vec<PathBuf> = std::mem::take(&mut self.in_turn.dropped_files);
+        let at: Option<PointPx> = self.in_turn.window.as_ref().and_then(|window| crate::dropped::mouse_in(window));
         self.give_files(&files, at);
     }
 
@@ -2190,7 +2139,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// key goes back.
     fn key_raw(&mut self, k: winit::keyboard::Key) {
         use winit::keyboard::{Key as W, NamedKey};
-        let mods: Mods = self.mods;
+        let mods: Mods = self.in_turn.mods;
         match k {
             W::Named(NamedKey::GoBack | NamedKey::BrowserBack) if !self.is_every_key_taken() => self.back_key(),
             W::Named(named) => {
@@ -2329,15 +2278,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// While a Surface has the mouse (`Program::is_mouse_captured`) the
     /// button goes to that Surface, wherever the cursor was.
     fn mouse_button_at(&mut self, button: Buttons, is_down: bool, window_px: PointPx) {
-        let before: Buttons = self.mouse_buttons;
-        self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
+        let before: Buttons = self.in_turn.mouse_buttons;
+        self.in_turn.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
         // A lift with nothing down: a button that went down outside the
         // window.
-        let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return };
+        let Some(phase) = Phase::of_mouse_buttons(before, self.in_turn.mouse_buttons) else { return };
         if self.ui.program.is_mouse_captured() {
             let px_per_epx: PxPerEpx = self.px_per_epx();
             let t: f64 = self.touch_clock.elapsed().as_secs_f64();
-            self.ui.program.mouse_button(button, is_down, window_px / px_per_epx, t, self.mods);
+            self.ui.program.mouse_button(button, is_down, window_px / px_per_epx, t, self.in_turn.mods);
             self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
             self.after_program_input();
             return;
@@ -2347,15 +2296,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// The mouse is at `at`, in the window's device pixels.
     fn mouse_moved_to(&mut self, at: PointPx) {
-        self.cursor = at;
-        if !self.mouse_buttons.is_none() {
+        self.in_turn.cursor = at;
+        if !self.in_turn.mouse_buttons.is_none() {
             self.touch_from_winit(Phase::Move, at, MOUSE_ID);
         }
         // Hover rides every mouse move — a press freezes it
         // inside the input machine (the capture bracket).
         let px_per_epx: PxPerEpx = self.px_per_epx();
         let t: f64 = self.touch_clock.elapsed().as_secs_f64();
-        self.ui.hover(at / px_per_epx, t, self.mods);
+        self.ui.hover(at / px_per_epx, t, self.in_turn.mods);
         self.show_the_mouse_cursor();
     }
 
@@ -2367,14 +2316,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// A captured mouse moved by so many of its own counts.
     fn held_mouse_moved(&mut self, dx: f32, dy: f32) {
         let t: f64 = self.touch_clock.elapsed().as_secs_f64();
-        if self.ui.program.captured_mouse_moved(dx, dy, t, self.mods) {
+        if self.ui.program.captured_mouse_moved(dx, dy, t, self.in_turn.mods) {
             self.after_program_input();
         }
     }
 
     /// A turn of the wheel where the mouse is (`wheel_notches`).
     fn wheel_turned(&mut self, sideways: f32, notches: f32) {
-        let at: PointEpx = self.cursor / self.px_per_epx();
+        let at: PointEpx = self.in_turn.cursor / self.px_per_epx();
         if sideways != 0.0 && self.ui.stack.top_under(at).is_none() && self.ui.program.scroll_sideways(at, sideways) {
             self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
             self.after_program_input();
@@ -2385,9 +2334,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if !self.ui.program.is_mouse_captured() && self.ui.stack.top_under(at).is_some() {
             // The edit bar is under the pointer: the turn is
             // its own, and the program's pages never see it.
-            let events: EventList = self.ui.wheel(at, notches, self.mods);
+            let events: EventList = self.ui.wheel(at, notches, self.in_turn.mods);
             self.dispatch(&events);
-        } else if self.ui.program.wheel(at, notches, self.mods) {
+        } else if self.ui.program.wheel(at, notches, self.in_turn.mods) {
             // A page of the program is under the pointer, or a
             // Surface has the mouse: it got the turn.
             self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
@@ -2397,7 +2346,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Two fingers on a touchpad went `factor` times as far apart.
     fn pinched(&mut self, factor: f32) {
-        let at: PointEpx = self.cursor / self.px_per_epx();
+        let at: PointEpx = self.in_turn.cursor / self.px_per_epx();
         if !self.ui.program.is_mouse_captured() && self.ui.program.zoom(at, ZoomBy::Factor(factor)) {
             self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
             self.after_program_input();
@@ -2406,7 +2355,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// The keys held with a key, a click or a turn of the wheel changed.
     fn set_mods(&mut self, mods: Mods) {
-        self.mods = mods;
+        self.in_turn.mods = mods;
         self.ui.program.set_mods(mods);
     }
 
@@ -2430,15 +2379,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// click's lift reads again what is under the mouse.
     fn show_the_mouse_cursor(&mut self) {
         let wanted: gogo_ui::MouseCursor = self.ui.mouse_cursor();
-        if wanted == self.cursor_shown {
+        if wanted == self.in_turn.cursor_shown {
             return;
         }
         if let Some(outer) = self.outer_if_inside() {
             outer.tell_cursor(wanted);
-            self.cursor_shown = wanted;
+            self.in_turn.cursor_shown = wanted;
             return;
         }
-        let Some(window) = self.window.as_ref() else { return };
+        let Some(window) = self.in_turn.window.as_ref() else { return };
         window.set_cursor(match wanted {
             gogo_ui::MouseCursor::Arrow => winit::window::CursorIcon::Default,
             gogo_ui::MouseCursor::Hand => winit::window::CursorIcon::Pointer,
@@ -2446,7 +2395,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             gogo_ui::MouseCursor::ResizeRow => winit::window::CursorIcon::RowResize,
             gogo_ui::MouseCursor::Text => winit::window::CursorIcon::Text,
         });
-        self.cursor_shown = wanted;
+        self.in_turn.cursor_shown = wanted;
     }
 
     /// Tells the window where the caret of a Document that is typed in is
@@ -2456,14 +2405,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// letters being composed, and not in a corner of the window.
     fn tell_where_letters_are_composed(&mut self) {
         let caret: Option<RectEpx> = self.ui.program.caret_box();
-        if caret == self.caret_told || caret.is_none() {
+        if caret == self.in_turn.caret_told || caret.is_none() {
             return;
         }
-        let (Some(window), Some(caret)) = (self.window.as_ref(), caret) else { return };
-        let px_per_epx: PxPerEpx = self.screen_service.screen().px_per_epx;
+        let (Some(window), Some(caret)) = (self.in_turn.window.as_ref(), caret) else { return };
+        let px_per_epx: PxPerEpx = self.in_turn.screen_service.screen().px_per_epx;
         let corner: PointPx = PointEpx { x: caret.x, y: caret.y } * px_per_epx;
         window.set_ime_cursor_area(winit::dpi::PhysicalPosition::new(corner.x.0, corner.y.0), PhysicalSize::new((caret.w * px_per_epx).0.max(1.0), (caret.h * px_per_epx).0));
-        self.caret_told = Some(caret);
+        self.in_turn.caret_told = Some(caret);
     }
 
     /// Holds the cursor or frees it, as the program says after a frame:
@@ -2475,15 +2424,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// device reports them (`device_event`).
     fn hold_or_free_the_cursor(&mut self) {
         let is_wanted: bool = self.ui.program.is_mouse_captured();
-        if is_wanted == self.is_cursor_held {
+        if is_wanted == self.in_turn.is_cursor_held {
             return;
         }
         if let Some(outer) = self.outer_if_inside() {
             outer.tell_holds_mouse(is_wanted);
-            self.is_cursor_held = is_wanted;
+            self.in_turn.is_cursor_held = is_wanted;
             return;
         }
-        let Some(window) = self.window.as_ref() else { return };
+        let Some(window) = self.in_turn.window.as_ref() else { return };
         if is_wanted {
             // A system that can do neither: the cursor stays free, and the
             // Surface still gets the mouse's moves.
@@ -2493,7 +2442,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
             window.set_cursor_visible(true);
         }
-        self.is_cursor_held = is_wanted;
+        self.in_turn.is_cursor_held = is_wanted;
     }
 
     /// Takes every touch sample the device logged since the last call
@@ -2538,9 +2487,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // The mouse goes as the mouse with the buttons down now; a finger
         // or a pen as the device gave it. Both with the keys held.
         let touch: Touch = if id == MOUSE_ID {
-            Touch { mods: self.mods, ..Touch::mouse(phase, window_px / px_per_epx, t, self.mouse_buttons) }
+            Touch { mods: self.in_turn.mods, ..Touch::mouse(phase, window_px / px_per_epx, t, self.in_turn.mouse_buttons) }
         } else {
-            Touch { phase, at: window_px / px_per_epx, t, id, tool, pressure, mods: self.mods, ..Touch::PLAIN }
+            Touch { phase, at: window_px / px_per_epx, t, id, tool, pressure, mods: self.in_turn.mods, ..Touch::PLAIN }
         };
         let taken: Option<(PageId, EventList)> = self.ui.pointer(touch, px_per_epx);
         if taken.is_none() {
@@ -2590,11 +2539,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     ///
     /// Returns whether the screen changed.
     fn recalc_screen(&mut self, screen: WholeSizePx) -> bool {
-        if self.window.is_none() && !self.is_inside() {
+        if self.in_turn.window.is_none() && !self.is_inside() {
             return false;
         }
         let readings: ScreenReadings = self.screen_readings(screen);
-        self.screen_service.recalculate_if_needed(&readings)
+        self.in_turn.screen_service.recalculate_if_needed(&readings)
     }
 
     /// This moment's window readings (px size, density, the set
@@ -2608,14 +2557,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             size_px: screen,
             density: self.device.dp_scale().unwrap_or(self.window_scale()),
             set_orientation: self.set_orientation.unwrap_or(SetOrientation::Sensor),
-            insets: self.insets,
+            insets: self.in_turn.insets,
         }
     }
 
     /// The scale of the screen the window is on, or the one the outer program
     /// says.
     fn window_scale(&self) -> PxPerDp {
-        match (&self.outer, &self.window) {
+        match (&self.outer, &self.in_turn.window) {
             (Some(outer), _) if outer.is_inside() => PxPerDp(outer.size().map_or(1.0, |size| size.px_per_epx)),
             (_, Some(window)) => PxPerDp(window.scale_factor() as f32),
             _ => PxPerDp(1.0),
@@ -2639,21 +2588,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let ui_start = Instant::now();
         let ui_allocs_at: u64 = alloc_count::allocations();
         let readings: ScreenReadings = self.screen_readings(screen);
-        self.last_readings = Some(readings);
-        let screen_changed: bool = self.screen_service.recalculate_if_needed(&readings);
+        self.in_turn.last_readings = Some(readings);
+        let screen_changed: bool = self.in_turn.screen_service.recalculate_if_needed(&readings);
         if screen_changed {
             // Every page lays out again against the new screen.
             for (_, p) in self.ui.stack.iter_mut() {
                 p.runtime.dirty = true;
             }
         }
-        let px_per_epx: PxPerEpx = self.screen_service.screen().px_per_epx;
-        let safe: EdgesEpx = self.screen_service.screen().safe_with_ime_lift(self.insets);
+        let px_per_epx: PxPerEpx = self.in_turn.screen_service.screen().px_per_epx;
+        let safe: EdgesEpx = self.in_turn.screen_service.screen().safe_with_ime_lift(self.in_turn.insets);
         let dt: f32 = self.ui.frame_dt();
         // The hooks' frame before the pages': the
         // clock, the screen, the insets, the keyboard state. The screen is
         // copied out for the call (the hooks borrow the loop).
-        let screen_now: Screen = *self.screen_service.screen();
+        let screen_now: Screen = *self.in_turn.screen_service.screen();
         let now_secs: f64 = self.boot.elapsed().as_secs_f64();
         let keyboard_shown: bool = self.keyboard_shown;
         let app_start = Instant::now();
@@ -2666,7 +2615,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.with_hooks(|h, cx| h.before_pages(cx, &facts));
         if screen_changed {
             // A window about to open as large as its screen is not yet.
-            let is_maximized: bool = self.window.as_ref().is_some_and(|window| window.is_maximized());
+            let is_maximized: bool = self.in_turn.window.as_ref().is_some_and(|window| window.is_maximized());
             self.ui.program.set_window_maximized(self.opens_maximized || is_maximized);
             self.ui.program.screen_changed();
             // A turn's new layout settles over the next frames (the
@@ -2699,7 +2648,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Tells the window's screen reader what this frame changed.
     fn tell_reader(&mut self) {
-        let Some(reader) = &mut self.reader else { return };
+        let Some(reader) = &mut self.in_turn.reader else { return };
         if reader.tell(&self.ui.program, &self.options.title) {
             self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
         }
@@ -2707,7 +2656,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Does what the window's screen reader asked since the last frame.
     fn carry_out_readers_asks(&mut self) {
-        let Some(reader) = &mut self.reader else { return };
+        let Some(reader) = &mut self.in_turn.reader else { return };
         let asks: Vec<(PageId, NodeId, AccessAsk)> = reader.take_asks(&self.ui.program);
         if asks.is_empty() {
             return;
@@ -2729,7 +2678,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// At most one in `CPU_FRAME_GAP`: a call sooner draws nothing.
     #[cfg(target_os = "windows")]
     fn redraw_cpu(&mut self, size_to_show: Option<PhysicalSize<u32>>) {
-        let Some(window) = self.window.clone() else { return };
+        let Some(window) = self.in_turn.window.clone() else { return };
         if self.is_suspended || self.cpu.last_at.is_some_and(|at| at.elapsed() < CPU_FRAME_GAP) {
             return;
         }
@@ -2805,7 +2754,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Returns `None` when the window has none to give; the next try is on
     /// `Gfx::retry`.
     fn acquire_window_frame(&mut self) -> Option<wgpu::SurfaceTexture> {
-        let window: Arc<Window> = self.window.clone()?;
+        let window: Arc<Window> = self.in_turn.window.clone()?;
         let gfx: &mut Gfx = self.gfx.as_mut()?;
         let now: Instant = Instant::now();
         if gfx.retry.is_waiting(now) {
@@ -2989,7 +2938,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             gfx.core.queue.present(frame);
         }
         let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
-        if std::mem::take(&mut self.is_window_new) && let Some(window) = &self.window {
+        if std::mem::take(&mut self.is_window_new) && let Some(window) = &self.in_turn.window {
             #[cfg(target_os = "windows")]
             window_color::stop_showing_pictures(window);
             window_color::stop_filling(window);
@@ -3050,18 +2999,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// the new field (S24, 2026-09-02).
     fn sync_ime_focus(&mut self) {
         let holder = self.caret_holder_any();
-        if holder != self.ime_field {
-            self.ime_field = holder;
-            self.ime_seeded = (String::new(), 0, 0);
-            self.ime_barrier = holder.is_some();
-            self.ime_barrier_drops = 0;
+        if holder != self.in_turn.ime_field {
+            self.in_turn.ime_field = holder;
+            self.in_turn.ime_seeded = (String::new(), 0, 0);
+            self.in_turn.ime_barrier = holder.is_some();
+            self.in_turn.ime_barrier_drops = 0;
             self.keyboard_shown = holder.is_some();
             self.device.show_soft_keyboard(holder.is_some());
             // The IME edits a WHOLE text state, not keys (GameActivity's
             // GameTextInput): seed it from the field taking the caret so
             // backspace and autocorrect act on the real text.
             if let Some((owner, i, _)) = holder && let Some((text, lo, hi)) = self.ime_seed_of(owner, i) {
-                self.ime_seeded = (text.clone(), lo, hi);
+                self.in_turn.ime_seeded = (text.clone(), lo, hi);
                 self.device.ime_seed(&text, lo, hi);
             }
         } else if let Some((owner, i, _)) = holder {
@@ -3070,8 +3019,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // state push reverts it. Ordinary typing never lands here —
             // each push updates `ime_seeded` in the pump, so composing
             // (autocorrect spans) is never restarted.
-            if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) && self.ime_seeded != (text.clone(), lo, hi) {
-                self.ime_seeded = (text.clone(), lo, hi);
+            if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) && self.in_turn.ime_seeded != (text.clone(), lo, hi) {
+                self.in_turn.ime_seeded = (text.clone(), lo, hi);
                 self.device.ime_seed(&text, lo, hi);
             }
         }
@@ -3203,29 +3152,29 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         for e in &platform_events {
             match e {
                 PlatformEvent::ImeState { text, start, end, .. } => {
-                    if let Some((owner, i, _)) = self.ime_field {
+                    if let Some((owner, i, _)) = self.in_turn.ime_field {
                         // Java's span is UTF-16 code units; gogo takes
                         // chars (the device is the unit boundary).
                         let (start, end) = (android::chars_from_utf16(text, *start), android::chars_from_utf16(text, *end));
                         // The cross-field barrier: a push in flight from
                         // the field focus LEFT must not land in this one.
                         // The seed's echo (or the valve) lifts it.
-                        if self.ime_barrier {
-                            if self.ime_seeded == (text.clone(), start, end) {
-                                self.ime_barrier = false;
+                        if self.in_turn.ime_barrier {
+                            if self.in_turn.ime_seeded == (text.clone(), start, end) {
+                                self.in_turn.ime_barrier = false;
                             } else {
-                                self.ime_barrier_drops += 1;
-                                if self.ime_barrier_drops <= 32 {
+                                self.in_turn.ime_barrier_drops += 1;
+                                if self.in_turn.ime_barrier_drops <= 32 {
                                     log::info!("TURBODOT_INPUT ime push dropped at the focus-move barrier");
-                                    if self.ime_barrier_drops.is_multiple_of(8) {
+                                    if self.in_turn.ime_barrier_drops.is_multiple_of(8) {
                                         // Still no echo: drive the IME to
                                         // the seed again.
-                                        let (t, lo, hi) = self.ime_seeded.clone();
+                                        let (t, lo, hi) = self.in_turn.ime_seeded.clone();
                                         self.device.ime_seed(&t, lo, hi);
                                     }
                                     continue;
                                 }
-                                self.ime_barrier = false;
+                                self.in_turn.ime_barrier = false;
                             }
                         }
                         let events = match self.stack_of(owner) {
@@ -3245,7 +3194,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                         // the local-change re-seed stays quiet through
                         // ordinary typing.
                         if let Some(seed) = self.ime_seed_of(owner, i) {
-                            self.ime_seeded = seed;
+                            self.in_turn.ime_seeded = seed;
                         }
                         self.dispatch_owned(owner, &events);
                     }
@@ -3276,7 +3225,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     // undiagnosed for a week (OnePlus, 2026-09-13). Passes
                     // are rare (rotation, keyboard), so the log stays quiet.
                     log::info!("INSETS-PASS {:?}", reading);
-                    self.insets = Some(*reading);
+                    self.in_turn.insets = Some(*reading);
                 }
                 PlatformEvent::HardwareKey { code, meta, unicode } => {
                     if let Some((k, mods)) = android::keys::key_from_key_event(*code, *meta, *unicode) {
@@ -3358,7 +3307,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // sleep: their word now, after every page's frame, where one may
         // have started work of the state's or of another page's
         // (`App::needs_frames`, `Page::needs_frames`).
-        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.mouse_buttons.is_none(), is_typing) && !self.ui.program.needs_frames();
+        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.in_turn.mouse_buttons.is_none(), is_typing) && !self.ui.program.needs_frames();
         if cfg!(target_os = "android") && can_draw && may_sleep {
             self.park();
         }
@@ -3396,7 +3345,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Asked again, it draws within `FRAME_LOST_AFTER`.
     fn ask_again_for_a_lost_frame(&mut self, cause: StartCause) {
         let now: Instant = Instant::now();
-        if is_frame_lost(cause, now.saturating_duration_since(self.redrawn_at)) && let Some(window) = &self.window {
+        if is_frame_lost(cause, now.saturating_duration_since(self.redrawn_at)) && let Some(window) = &self.in_turn.window {
             log::info!("TURBODOT_FRAME no frame came for {:?}: asked again", now.saturating_duration_since(self.redrawn_at));
             window.request_redraw();
             self.redrawn_at = now;
@@ -3775,11 +3724,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if self.options.remembers_window && self.options.hears_earlier_runs && self.options.shot.is_none() {
             let mut place = crate::window_place::KeptWindowPlace::read(&self.device.data_dir());
             attrs = place.apply(attrs, event_loop);
-            self.window_place = Some(place);
+            self.in_turn.window_place = Some(place);
         }
         let window = Arc::new(event_loop.create_window(attrs).expect("window"));
         #[cfg(not(target_os = "android"))]
-        if let Some(place) = &self.window_place {
+        if let Some(place) = &self.in_turn.window_place {
             place.settle(&window);
         }
         // Before the window is measured: its inside keeps its size. A program
@@ -3789,17 +3738,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         // Before `window_color::fill` (`WindowReader::new` says why).
         if self.options.shot.is_none() {
-            self.reader = WindowReader::new(event_loop, &window, self.wake.clone());
+            self.in_turn.reader = WindowReader::new(event_loop, &window, self.wake.clone());
         }
         #[cfg(target_os = "windows")]
         {
-            self.opens_maximized = self.window_place.as_ref().is_some_and(|place| place.is_maximized());
+            self.opens_maximized = self.in_turn.window_place.as_ref().is_some_and(|place| place.is_maximized());
         }
         #[cfg(target_os = "windows")]
         set_icon_from_program(&window, window.scale_factor());
         // Before the window is shown: Windows erases it as it shows it.
         window_color::fill(&window, self.color_with_no_frame());
-        self.window = Some(window.clone());
+        self.in_turn.window = Some(window.clone());
         self.is_window_new = true;
         // The first frame, drawn on the CPU before the window is
         // shown: Windows copies it in as it shows the window.
@@ -3851,11 +3800,11 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             self.ask_for_frame();
             return;
         }
-        let first = self.window.is_none();
+        let first = self.in_turn.window.is_none();
         if first {
             self.open_window(event_loop);
         }
-        let window = self.window.clone().expect("window");
+        let window = self.in_turn.window.clone().expect("window");
         event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), false, None));
         self.is_suspended = false;
 
@@ -3892,7 +3841,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         // No lift comes for a finger that is down now: one still counted
         // would keep the loop awake for good.
         self.awake.drop_fingers();
-        self.mouse_buttons = Buttons::NONE;
+        self.in_turn.mouse_buttons = Buttons::NONE;
         self.keep_frames_for(FRAMES_AFTER_PAUSE_OR_RESUME_SECS);
         self.is_suspended = true;
         match self.gfx.as_mut() {
@@ -3961,10 +3910,10 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         // The last words of a window that was closed as the program went back
         // inside another one.
-        if self.window.as_ref().is_some_and(|window| window.id() != id) || self.is_inside() {
+        if self.in_turn.window.as_ref().is_some_and(|window| window.id() != id) || self.is_inside() {
             return;
         }
-        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+        if let (Some(reader), Some(window)) = (&mut self.in_turn.reader, &self.in_turn.window) {
             reader.window_event(window, &event);
         }
         // An input of this event carries this moment's time.
@@ -3981,7 +3930,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         // again.
         if self.idle_wait && !matches!(event, WindowEvent::RedrawRequested) {
             self.idle_piece_at = None;
-            if let Some(window) = &self.window {
+            if let Some(window) = &self.in_turn.window {
                 window.request_redraw();
             }
         }
@@ -4008,13 +3957,13 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             WindowEvent::Moved(_) => self.note_window_place(),
             #[cfg(target_os = "windows")]
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                if let Some(window) = &self.window {
+                if let Some(window) = &self.in_turn.window {
                     set_icon_from_program(window, scale_factor);
                 }
             }
             WindowEvent::DroppedFile(file) => {
-                self.dropped_files.push(file);
-                if let Some(window) = &self.window {
+                self.in_turn.dropped_files.push(file);
+                if let Some(window) = &self.in_turn.window {
                     window.request_redraw();
                 }
             }
@@ -4032,7 +3981,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.wake_at()));
             }
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
-                if self.keys_from_elsewhere.is_press_here(event.physical_key, event.state, is_synthetic, event.repeat) {
+                if self.in_turn.keys_from_elsewhere.is_press_here(event.physical_key, event.state, is_synthetic, event.repeat) {
                     self.key_raw(event.logical_key.clone());
                 }
             }
@@ -4050,7 +3999,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             },
             // A held cursor has no place: its moves come from the device
             // (`device_event`).
-            WindowEvent::CursorMoved { .. } if self.is_cursor_held => {}
+            WindowEvent::CursorMoved { .. } if self.in_turn.is_cursor_held => {}
             WindowEvent::CursorMoved { position, .. } => self.mouse_moved_to(PointPx::new(position.x as f32, position.y as f32)),
             WindowEvent::CursorLeft { .. } => self.mouse_left(),
             WindowEvent::MouseWheel { delta, .. } => {
@@ -4066,7 +4015,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     MouseButton::Middle => Buttons::MIDDLE,
                     _ => Buttons::PRIMARY,
                 };
-                self.mouse_button_at(button, state == ElementState::Pressed, self.cursor);
+                self.mouse_button_at(button, state == ElementState::Pressed, self.in_turn.cursor);
             }
             // The mouse's own back button: the back request, as Escape is.
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => self.back_key(),
@@ -4079,13 +4028,13 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     /// for a Surface that has the mouse; a free mouse comes as
     /// `CursorMoved`.
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
-        let (true, DeviceEvent::MouseMotion { delta }) = (self.is_cursor_held, event) else { return };
+        let (true, DeviceEvent::MouseMotion { delta }) = (self.in_turn.is_cursor_held, event) else { return };
         self.stamp_clock();
         self.held_mouse_moved(delta.0 as f32, delta.1 as f32);
         // A move while the loop waits (desktop idle): the next frame draws it.
         if self.idle_wait {
             self.idle_piece_at = None;
-            if let Some(window) = &self.window {
+            if let Some(window) = &self.in_turn.window {
                 window.request_redraw();
             }
         }
@@ -4489,7 +4438,7 @@ pub(crate) mod tests {
         assert_eq!(field_text(&app), "hello");
 
         app.ui.program.select_all();
-        app.mods = Mods::CTRL;
+        app.in_turn.mods = Mods::CTRL;
         app.key_raw(WinitKey::Character("c".into()));
         assert_eq!(clipboard(&device).as_deref(), Some("hello"), "Ctrl+C: the selection is on the device's clipboard");
         assert_eq!(field_text(&app), "hello", "a copy changes no text");
@@ -4555,7 +4504,7 @@ pub(crate) mod tests {
         let typed: String = source(&app);
         let at: usize = typed.find('!').expect("typed");
         assert!(at > 10 && at < typed.find('\n').unwrap(), "in the line's second row: {typed:?}");
-        app.mods = Mods::CTRL;
+        app.in_turn.mods = Mods::CTRL;
         app.key_raw(WinitKey::Named(NamedKey::End));
         app.key_raw(WinitKey::Character("\u{3}".into()));
         assert_eq!(device.text.lock().unwrap().as_deref(), Some("end\n"), "nothing selected: the line");
@@ -4571,7 +4520,7 @@ pub(crate) mod tests {
         app.key_raw(WinitKey::Named(NamedKey::Escape));
         frame(&mut app);
         assert_eq!(app.ui.program.ui().selected_places(notes), None);
-        app.mods = Mods::NONE;
+        app.in_turn.mods = Mods::NONE;
         // A finger held still on a word.
         app.ui.program.ui_mut().runtime.edit_bar = Some(notes);
         app.ui.sync_edit_bar(SIZE_PX, PxPerEpx(1.0));
@@ -4662,7 +4611,7 @@ pub(crate) mod tests {
         let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
         let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, program, NoHooks);
         app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
-        app.mods = Mods::CTRL;
+        app.in_turn.mods = Mods::CTRL;
         let paste = |app: &mut Loop<(), NoHooks>| app.key_raw(WinitKey::Character("v".into()));
         paste(&mut app);
         assert!(!take().iter().any(|note| note.starts_with("a picture")), "no field has the keyboard");
@@ -4752,7 +4701,7 @@ pub(crate) mod tests {
             app.key_raw(WinitKey::Named(key));
         }
         assert_eq!(take(), ["Escape", "F(12)", "Insert", "Tab", "Char(' ')"]);
-        app.mods = Mods::CTRL;
+        app.in_turn.mods = Mods::CTRL;
         // Windows sends Ctrl+C as a control character (3).
         app.key_raw(WinitKey::Character("\u{3}".into()));
         app.key_raw(WinitKey::Character("w".into()));
@@ -4889,7 +4838,7 @@ pub(crate) mod tests {
     fn keyboard_loop_of(device: &Arc<NotesKeyboard>, program: Program<()>) -> Loop<(), NoHooks> {
         let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
         let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, program, NoHooks);
-        app.screen_service.recalculate_if_needed(&ScreenReadings { size_px: SIZE_PX, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
+        app.in_turn.screen_service.recalculate_if_needed(&ScreenReadings { size_px: SIZE_PX, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
         settle(&mut app);
         app
     }
@@ -4897,7 +4846,7 @@ pub(crate) mod tests {
     /// Half a second of the program's frames: a page that came in or
     /// left has stopped sliding.
     fn settle(app: &mut Loop<(), NoHooks>) {
-        let screen: Screen = *app.screen_service.screen();
+        let screen: Screen = *app.in_turn.screen_service.screen();
         for _ in 0..32 {
             app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
         }

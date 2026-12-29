@@ -15,7 +15,7 @@ use gogo_ui::{EpxPerDp, Orientation, ScreenClass};
 
 use super::{Arrival, Program, WindowPages};
 use crate::app::App;
-use crate::device_facts::WindowFacts;
+use crate::device_facts::{ProgramFacts, WindowFacts};
 use crate::door::door;
 use crate::page::MakePage;
 use crate::pages::{PageId, PagePlatform};
@@ -126,11 +126,14 @@ impl<A: App> Program<A> {
         std::mem::swap(&mut self.stack.order, &mut waiting.order);
         waiting.screen.swap_with(&mut self.platform);
         waiting.id = before;
-        if let Some((of, facts)) = self.facts.windows_waiting.iter_mut().find(|(of, _)| *of == id) {
-            std::mem::swap(&mut self.facts.window, facts);
+        // Through one reference: with live code `facts` is behind a wrapper,
+        // and two of its fields are not borrowed apart through it.
+        let facts: &mut ProgramFacts = &mut self.facts;
+        if let Some((of, of_window)) = facts.windows_waiting.iter_mut().find(|(of, _)| *of == id) {
+            std::mem::swap(&mut facts.window, of_window);
             *of = before;
         }
-        self.facts.window_in_turn = id;
+        facts.window_in_turn = id;
         before
     }
 
