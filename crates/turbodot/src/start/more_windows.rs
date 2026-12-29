@@ -280,6 +280,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(place) = &mut place {
             attrs = place.apply(attrs, event_loop);
         }
+        // A window that opens in the person's hand (`WindowOptions::held_at`):
+        // where on the screen its outside is, so that its point is under the
+        // pointer. Over a kept place.
+        #[cfg(target_os = "windows")]
+        let held_at: Option<winit::dpi::PhysicalPosition<i32>> = options.held_at.and_then(|grab| self.place_under_pointer(opener, grab));
+        #[cfg(target_os = "windows")]
+        if let Some(at) = held_at {
+            attrs = attrs.with_position(at);
+        }
         let window: Arc<Window> = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
             Err(why) => {
@@ -338,7 +347,47 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.turn_to_first();
         window.set_visible(true);
         window.set_ime_allowed(true);
+        // The system moves the window with the pointer from here on, until
+        // its button lifts. That lift never reaches the window the pointer
+        // came from: what it held there is let go now.
+        #[cfg(target_os = "windows")]
+        if held_at.is_some() {
+            self.cancel_mouse_press_in(opener);
+            if let Err(why) = window.drag_window() {
+                log::warn!("TURBODOT_WINDOW window `{}` does not follow the pointer: {why}", self.more_windows[at].name.as_str());
+            }
+        }
         log::info!("TURBODOT_WINDOW window `{}` opened", self.more_windows[at].name.as_str());
+    }
+
+    /// Where on the screen a new window's outside is, so that its point `grab`
+    /// (epx from the top left of its inside) is under the pointer, as window
+    /// `opener` last heard of it. With the first window in turn.
+    ///
+    /// Returns `None` when `opener` has no real window, or the system does
+    /// not say where it is.
+    #[cfg(target_os = "windows")]
+    fn place_under_pointer(&self, opener: crate::WindowId, grab: gogo_ui::PointEpx) -> Option<winit::dpi::PhysicalPosition<i32>> {
+        let of_opener: &LoopWindow = if opener == crate::WindowId::FIRST { &self.in_turn } else { &self.more_windows.iter().find(|more| more.id == opener)?.kept };
+        let window: &Arc<Window> = of_opener.window.as_ref()?;
+        let inside: winit::dpi::PhysicalPosition<i32> = window.inner_position().ok()?;
+        // The opener's scale: the new window opens on its screen.
+        let px_per_epx: f64 = window.scale_factor();
+        let grab_px = |epx: gogo_ui::Epx| (f64::from(epx.0) * px_per_epx).round() as i32;
+        Some(winit::dpi::PhysicalPosition::new(inside.x + of_opener.cursor.x.0.round() as i32 - grab_px(grab.x), inside.y + of_opener.cursor.y.0.round() as i32 - grab_px(grab.y)))
+    }
+
+    /// Lets go of what the mouse holds in window `window`, for the loop and
+    /// for the window's pages. With the first window in turn.
+    #[cfg(target_os = "windows")]
+    fn cancel_mouse_press_in(&mut self, window: crate::WindowId) {
+        if window == crate::WindowId::FIRST {
+            self.in_turn.mouse_buttons = Buttons::NONE;
+            self.ui.program.cancel_mouse_press();
+        } else if let Some(more) = self.more_windows.iter_mut().find(|more| more.id == window) {
+            more.kept.mouse_buttons = Buttons::NONE;
+            self.ui.program.in_window(window, |program| program.cancel_mouse_press());
+        }
     }
 
     /// One frame of each other window, after the first window's: its pages'
@@ -538,7 +587,7 @@ mod tests {
             started.elapsed().as_secs_f64() * 1000.0 / FRAMES as f64
         };
         let alone_ms: f64 = time(&mut app, None);
-        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false, held_at: None };
         assert!(app.ui.program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools, || FileOnlyPage::new(&ui::loop_test_page::PAGE))));
         let _ = time(&mut app, None);
         let id: crate::WindowId = app.more_windows[0].id;
@@ -574,7 +623,7 @@ mod tests {
         #[cfg(not(target_os = "windows"))]
         let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
         pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
-        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false, held_at: None };
         assert!(app.ui.program.with_page::<HasTitleBar>(|_, host| host.nav.show_window(TOOLS, tools, || HasTitleBar)));
         pump(&mut event_loop, &mut app, "the second window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
         let first_before: u64 = app.frames_drawn;
@@ -602,7 +651,7 @@ mod tests {
         #[cfg(not(target_os = "windows"))]
         let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
         pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
-        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false, held_at: None };
         assert!(app.ui.program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools, || FileOnlyPage::new(&ui::loop_test_page::PAGE))));
         pump(&mut event_loop, &mut app, "the second window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
         let first_before: u64 = app.frames_drawn;
@@ -636,7 +685,7 @@ mod tests {
         // A window whose page draws its title bar has no title bar of
         // Windows' own, while the first window, whose page draws none, keeps
         // its.
-        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false, held_at: None };
         assert!(app.ui.program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools, || HasTitleBar)));
         pump(&mut event_loop, &mut app, "the window with its own title bar", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
         #[cfg(target_os = "windows")]

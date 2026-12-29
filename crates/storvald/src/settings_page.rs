@@ -43,7 +43,7 @@ impl SettingsPage {
     /// Needed in a window: a setting shows in every tab at once, and the
     /// person watches it change the tab they work in.
     pub fn show_in_window(host: &mut Host<AppState>) {
-        let options: WindowOptions = WindowOptions { title: "Settings".to_string(), size: WINDOW_SIZE, stays_over: StaysOver::Opener, remembers_place: true };
+        let options: WindowOptions = WindowOptions { title: "Settings".to_string(), size: WINDOW_SIZE, stays_over: StaysOver::Opener, remembers_place: true, held_at: None };
         host.nav.show_window(SETTINGS_WINDOW, options, SettingsWindowPage::default);
     }
 

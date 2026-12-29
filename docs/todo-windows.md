@@ -425,6 +425,23 @@ sub-line.
     - WN19.3 <span style='color:red'>TODO</span>: gogo says that a dragged
       tab left its strip (`on:tear_out=`); the new window opens under the
       pointer and follows it.
+      - BUILT 2026-12-29; remaining: the user's try with a real mouse.
+        gogo: `on:drag_out=` on a `Tabs` (the word is Claude's: the plain
+        one for what the person does), `Handler::TabDraggedOut(Tab,
+        PointEpx)`, once the pointer is 24 epx out of the strip, while it
+        is down; the drag is over with it
+        (check `tabs::a_tab_is_dragged_out_of_its_strip`, seen red).
+        TurboDot: `WindowOptions::held_at`: the window opens with that
+        point under the pointer, and the system moves it with the pointer
+        (`Window::drag_window`), on Windows; what the pointer held in the
+        window it came from is cancelled (check
+        `windows_test::a_mouse_press_that_is_cancelled_is_over`, seen red).
+        Storvald: both strips say `on:drag_out=TabDraggedOut` (check
+        `shell::a_projects_tab_dragged_out_of_the_strip_gets_a_window`,
+        seen red). The one tab of a window of tabs does not drag out: the
+        title bar moves that window.
+        Not run: the real window under a real pointer. A test cannot hold
+        a mouse button down without input to the person's desktop.
     - WN19.4 <span style='color:red'>TODO</span>: a tab dropped on another
       window's strip.
     - WN19.5 <span style='color:red'>TODO</span>: the windows and their tabs

@@ -2152,7 +2152,7 @@ pub mod windows {
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<windows_page::Handler>) {
             match event.handler {
                 windows_page::Handler::PaletteOpened => {
-                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true };
+                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true, held_at: None };
                     // Opens the window with a new page, or brings the open one to the front.
                     host.nav.show_window(PALETTE_WINDOW, options, PalettePage::default);
                 }

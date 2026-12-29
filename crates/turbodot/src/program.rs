@@ -1866,6 +1866,20 @@ impl<A: App> Program<A> {
         is_moving
     }
 
+    /// Lets go of what the mouse holds in the window whose turn it is: the
+    /// page that took its press hears a cancel, and no button counts as
+    /// down.
+    ///
+    /// Needed when the lift of the button will not come: the system took the
+    /// pointer, to move a window that opened under it
+    /// (`WindowOptions::held_at`).
+    pub fn cancel_mouse_press(&mut self) {
+        if self.stack.touched_by(MOUSE_ID).is_some() {
+            self.pointer(Touch::mouse(Phase::Cancel, self.window.mouse_at, 0.0, self.window.mouse_buttons));
+        }
+        self.window.mouse_buttons = Buttons::NONE;
+    }
+
     /// Finds who has the mouse now: the Surface of the top page whose
     /// `capture_mouse=` is true, while the window has the keyboard.
     ///

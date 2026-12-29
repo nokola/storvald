@@ -7,6 +7,8 @@
 
 use std::borrow::Cow;
 
+use gogo_ui::PointEpx;
+
 use crate::screen::SizeEpx;
 
 /// Which window of a running program (`Program::in_window`).
@@ -77,6 +79,21 @@ pub struct WindowOptions {
     /// Whether its size and place are kept for the next start, under the
     /// window's name.
     pub remembers_place: bool,
+    /// The point of the new window, in epx from the top left of its inside,
+    /// that opens under the pointer while a button of it is down. The window
+    /// then follows the pointer until the button lifts, as one dragged by
+    /// its title bar. `None`: the window opens where the system puts it, or
+    /// at its kept place.
+    ///
+    /// Needed for a tab dragged out of its strip (`on:drag_out=`): the
+    /// window the tab gets is in the person's hand at once.
+    ///
+    /// What the pointer pressed in the window it came from is cancelled:
+    /// the lift of its button goes to the system.
+    ///
+    /// Gotcha: on Windows alone. Elsewhere, and where one window alone
+    /// shows, the window opens as with `None`.
+    pub held_at: Option<PointEpx>,
 }
 
 /// What a program asks of the loop that shows its windows

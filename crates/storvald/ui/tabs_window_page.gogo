@@ -16,7 +16,7 @@ View tabsWindowPage background=$space {
         TitleBar titleBar width=fill, height=hug, background=$back, show_under_system_title_bar_macos_linux=true {
             // As in Storvald's first window.
             Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
-                on:close=TabClosed, on:reorder=ProjectMoved, on:zoom=TabsZoomed {
+                on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
                 template Tab $title="" {
                     Row spacing=8, padding=10, padding_left=14 {
                         Label title text=$title, font_size=13, font_color=$ink, valign=center

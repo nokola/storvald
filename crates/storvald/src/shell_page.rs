@@ -42,7 +42,7 @@ use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
 use crate::system_set::{SETS, write_rules_again};
-use crate::tabs_window_page::TabsWindowPage;
+use crate::tabs_window_page::{HELD_AT, TabsWindowPage};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 use crate::what_changed_page::WhatChangedPage;
 use crate::zoom_parts;
@@ -176,7 +176,7 @@ impl ShellPage {
             });
             // The window is open: it comes to the front, and nothing is made.
             let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
-            TabsWindowPage::open(host, window, own_box, folder);
+            TabsWindowPage::open(host, window, own_box, folder, None);
             return;
         }
         // Picked before its tab is there: the strip picks it when the
@@ -190,15 +190,16 @@ impl ShellPage {
 impl ShellPage {
     /// Moves the tab of the project in `folder` out into a window of its own,
     /// with its page as it is: its files, its terminals, its chats.
+    /// `held_at`: as `TabsWindowPage::open` takes it.
     ///
     /// Does nothing for a project that has no tab in this window.
-    pub fn move_project_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path) {
+    pub fn move_project_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path, held_at: Option<PointEpx>) {
         if host.app.tabs.project(folder).is_none_or(|project| project.window != TabsWindowId::FIRST) {
             return;
         }
         let Some(window) = host.app.tabs.move_into_new_window(folder) else { return };
         let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
-        TabsWindowPage::open(host, window, own_box, folder);
+        TabsWindowPage::open(host, window, own_box, folder, held_at);
         // The strip loses the tab and picks the one before it.
         self.show_tabs(host);
     }
@@ -559,6 +560,10 @@ impl Page<AppState> for ShellPage {
             }
             // Home's tab stays the first.
             Handler::ProjectMoved(..) => {}
+            // A tab dragged out of the strip gets a window of its own, in the
+            // person's hand.
+            Handler::TabDraggedOut(Tab::Project(ItemKey::Str(path)), _) => self.move_project_into_new_window(host, Path::new(&path), Some(HELD_AT)),
+            Handler::TabDraggedOut(..) => {}
         }
     }
 }

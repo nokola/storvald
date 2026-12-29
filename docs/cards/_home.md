@@ -144,7 +144,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 
 - **Press**: `on:activate=`, `on:double_click=`, `on:press=`, `on:release=`, `on:autorepeat=`
 - **A new value**: `on:change=`, `on:edit=`, `on:select=`
-- **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:reselect=`
+- **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:drag_out=`, `on:reselect=`
 - **Links and tasks**: `on:run_activate=`, `on:task_toggle=`
 - **Keys and the mouse**: `on:key=`, `on:hover=`, `on:wheel=`, `on:zoom=`, `on:pointer=`, `on:pointer_multi=`
 - **A box shows and hides**: `on:show=`, `on:hide=`

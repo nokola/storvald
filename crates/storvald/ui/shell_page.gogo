@@ -2,7 +2,8 @@
 // title bar holds the tabs, then the window's own buttons; the room between
 // them moves the window. Home is the first tab and never closes; each open
 // project has a tab after it, in the order the projects were opened, until the
-// person drags one to another place.
+// person drags one to another place. A project's tab dragged out of the strip
+// gets a window of its own (`tabs_window_page.gogo`).
 //
 // The window has no other title bar on Windows. Elsewhere the system draws its
 // own over this one, and `windowButtons` is gone.
@@ -25,7 +26,7 @@ View shellPage background=$space {
             // Its scroll bar is at the bottom: at the top the window's own
             // edge takes the mouse, to resize the window.
             Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
-                on:close=TabClosed, on:reorder=ProjectMoved, on:zoom=TabsZoomed {
+                on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
                 // A project's tab: its folder's name, and a button that
                 // closes it.
                 template Tab $title="" {

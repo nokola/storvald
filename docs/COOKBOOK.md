@@ -5341,7 +5341,7 @@ gets a page of its own, and the pages of both windows are in the one program.
 
 ```rust
                 windows_page::Handler::PaletteOpened => {
-                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true };
+                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true, held_at: None };
                     // Opens the window with a new page, or brings the open one to the front.
                     host.nav.show_window(PALETTE_WINDOW, options, PalettePage::default);
                 }

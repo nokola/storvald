@@ -20,6 +20,10 @@ use crate::shell_page::{ShellPage, close_project_tab};
 use crate::ui::tabs_window_page::{Handler, NAMES, PAGE, Tab};
 use crate::zoom_parts;
 
+/// The point of a window of tabs that is under the pointer when the window
+/// opens for a tab the pointer dragged out: on its first tab.
+pub const HELD_AT: PointEpx = PointEpx { x: Epx(40.0), y: Epx(18.0) };
+
 /// The page of a window that tabs were moved out into. Which tabs it has is
 /// in the program's state (`OpenProject::window`).
 pub struct TabsWindowPage {
@@ -32,13 +36,15 @@ pub struct TabsWindowPage {
 
 impl TabsWindowPage {
     /// Opens window `window` with the tab of `folder`, whose page box `from`
-    /// keeps. Open already, the window comes to the front.
+    /// keeps. Open already, the window comes to the front. `held_at`: the
+    /// window opens with that point of it under the pointer and follows the
+    /// pointer (`WindowOptions::held_at`), for a tab the pointer dragged out.
     ///
     /// The program's state must say already that the tab is in `window`
     /// (`OpenTabs::move_into_new_window`).
-    pub fn open(host: &mut Host<AppState>, window: TabsWindowId, from: ChildPageBoxId, folder: &Path) {
+    pub fn open(host: &mut Host<AppState>, window: TabsWindowId, from: ChildPageBoxId, folder: &Path, held_at: Option<PointEpx>) {
         // As large as the window it leaves: the project looks the same there.
-        let options: WindowOptions = WindowOptions { title: project_name(folder), size: host.device.screen().view_epx, stays_over: StaysOver::Nothing, remembers_place: false };
+        let options: WindowOptions = WindowOptions { title: project_name(folder), size: host.device.screen().view_epx, stays_over: StaysOver::Nothing, remembers_place: false, held_at };
         let folder: PathBuf = folder.to_path_buf();
         host.nav.show_window(window.name(), options, move || TabsWindowPage { window, takes: Some((from, folder)), tabs_zoom: PageZoom::new(zoom_parts::TABS) });
     }
@@ -144,6 +150,18 @@ impl Page<AppState> for TabsWindowPage {
                 self.show_tabs(host);
             }
             Handler::ProjectMoved(..) => {}
+            // A tab dragged out of the strip gets a window of its own, in the
+            // person's hand. The window's one tab stays: the title bar moves
+            // the window.
+            Handler::TabDraggedOut(Tab::Project(ItemKey::Str(path)), _) if host.app.tabs.in_window(self.window).count() > 1 => {
+                let folder: &Path = Path::new(&path);
+                if let Some(window) = host.app.tabs.move_into_new_window(folder) {
+                    let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+                    TabsWindowPage::open(host, window, own_box, folder, Some(HELD_AT));
+                    self.show_tabs(host);
+                }
+            }
+            Handler::TabDraggedOut(..) => {}
         }
     }
 }

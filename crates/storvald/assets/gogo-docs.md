@@ -1491,7 +1491,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 
 - **Press**: `on:activate=`, `on:double_click=`, `on:press=`, `on:release=`, `on:autorepeat=`
 - **A new value**: `on:change=`, `on:edit=`, `on:select=`
-- **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:reselect=`
+- **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:drag_out=`, `on:reselect=`
 - **Links and tasks**: `on:run_activate=`, `on:task_toggle=`
 - **Keys and the mouse**: `on:key=`, `on:hover=`, `on:wheel=`, `on:zoom=`, `on:pointer=`, `on:pointer_multi=`
 - **A box shows and hides**: `on:show=`, `on:hide=`
@@ -1632,6 +1632,24 @@ Button file text="Hero", on:activate=ShowFile, on:double_click=KeepFile
 ```
 
 No key raises it: give the keyboard another way to the same thing.
+
+<!-- event drag_out -->
+When the person drags a tab out of its strip: 24 epx or more away from it, with the pointer still down. With this line, the tabs of a `repeat` can leave the strip. Nothing has moved yet: the code takes the tab out of its own list, and gives what the tab showed another place, such as a window of its own.
+
+```gogo
+Tabs tabs width=fill, height=hug, on:drag_out=TabDraggedOut {
+    template Tab $title="" {
+        Label words text=$title, padding=8
+    }
+    layout Row {
+        repeat notes by $item.id {
+            Tab note title=$item.title
+        }
+    }
+}
+```
+
+The handler carries the tab and where the pointer is, in the page's epx: `Handler::TabDraggedOut(tab, at)`. It comes once, and the drag is over with it.
 
 <!-- event edit -->
 While a value changes and nothing is decided yet: at each letter typed in a field, at each step of a slider's drag. `change` comes once at the end.
@@ -10575,7 +10593,7 @@ gets a page of its own, and the pages of both windows are in the one program.
 
 ```rust
                 windows_page::Handler::PaletteOpened => {
-                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true };
+                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true, held_at: None };
                     // Opens the window with a new page, or brings the open one to the front.
                     host.nav.show_window(PALETTE_WINDOW, options, PalettePage::default);
                 }

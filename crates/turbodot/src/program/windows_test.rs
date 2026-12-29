@@ -12,7 +12,7 @@ const TOOLS_VIEW: SizeEpx = SizeEpx { w: Epx(500.0), h: Epx(450.0) };
 const DT: f32 = 0.016;
 
 fn tools_options() -> WindowOptions {
-    WindowOptions { title: "Tools".to_string(), size: TOOLS_VIEW, stays_over: StaysOver::Opener, remembers_place: false }
+    WindowOptions { title: "Tools".to_string(), size: TOOLS_VIEW, stays_over: StaysOver::Opener, remembers_place: false, held_at: None }
 }
 
 /// The page of the tools window. Asked whether its window may close, it
@@ -343,4 +343,43 @@ fn a_child_page_moves_alive_into_a_box_of_another_window() {
     program.close_window(tools);
     program.frame(FIRST_VIEW, DT);
     assert_eq!((lefts.get(), heard(&program).map(|(shows, ..)| shows)), (0, Some(3)));
+}
+
+/// A page that keeps the phase of each press its Surface hears.
+#[derive(Default)]
+struct HearsPresses {
+    phases: Vec<gogo_ui::Phase>,
+}
+
+impl Page<()> for HearsPresses {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        if let gogo_ui::EventKind::Pointer(phase, _) = event.kind {
+            self.phases.push(phase);
+        }
+    }
+}
+
+/// What the mouse holds is let go when the system takes the pointer
+/// (`Program::cancel_mouse_press`): the page that took the press hears a
+/// cancel, and the lift that comes after it reaches nothing.
+///
+/// Needed for a window that opens under the pointer and follows it
+/// (`WindowOptions::held_at`): the lift of the button goes to the system,
+/// and the window the pointer came from must not wait for it.
+///
+/// Red when the press is still held after the cancel.
+#[test]
+fn a_mouse_press_that_is_cancelled_is_over() {
+    use gogo_ui::{Buttons, Phase, Touch};
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HearsPresses::default()).expect("the test page can be shown");
+    program.frame(FIRST_VIEW, DT);
+    let at: PointEpx = program.ui().layout().expect("laid out").rect(ui::loop_test_page::NAMES.grid).center();
+    program.pointer(Touch::mouse(Phase::Down, at, 1.0, Buttons::PRIMARY));
+    program.cancel_mouse_press();
+    program.pointer(Touch::mouse(Phase::Up, at, 1.05, Buttons::NONE));
+    program.frame(FIRST_VIEW, DT);
+    assert_eq!(program.page::<HearsPresses>().expect("the page").phases, [Phase::Down, Phase::Cancel]);
 }
