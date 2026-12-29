@@ -596,7 +596,7 @@ fn a_projects_tab_moves_into_a_window_of_its_own_and_back() {
     assert_eq!((program.ui().rows(SHELL.projects).len(), shown_project(&program)), (1, Some(lander.clone())), "the first window has the tab before it, picked");
     let in_window = program.in_window(window, |program| {
         let page: Option<&ProjectPage> = program.child_page::<ProjectPage>(TABS.content);
-        (program.page::<TabsWindowPage>().is_some(), program.ui().rows(TABS.projects).len(), page.map(|page| page.folder().to_path_buf()), page.map(|page| std::ptr::from_ref(page)))
+        (program.page::<TabsWindowPage>().is_some(), program.ui().rows(TABS.projects).len(), page.map(|page| page.folder().to_path_buf()), page.map(std::ptr::from_ref))
     });
     assert_eq!(in_window, Some((true, 1, Some(rover.clone()), Some(page_before))), "the new window has the tab, with the page that was in the first window");
 
