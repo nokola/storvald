@@ -709,7 +709,7 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     rest(&mut program);
     let listed = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().skip_while(|line| line != "Skills & rules").take_while(|line| line != "Files").collect() };
     let skills: String = format!("    Skills | {}", storvald::system_set::SKILLS.len());
-    let rows: [&str; 17] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 5", "      Claude's | 1", "        words.md", "      Storvald's | 4", &skills];
+    let rows: [&str; 17] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 6", "      Claude's | 1", "        words.md", "      Storvald's | 5", &skills];
     assert_eq!(listed(&program), rows);
 
     // A skill's row says its name and opens its file.
@@ -724,7 +724,7 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     assert!(program.files_changed(&[home.join("rules/ai/words.md"), home.join("rules/ai/more.md")]), "the page asked to hear of the person's own rules");
     rest(&mut program);
     assert_eq!(file_shows(&mut program, &words).1, "# Short words");
-    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md", "      Storvald's | 4", skills.as_str()]);
+    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md", "      Storvald's | 5", skills.as_str()]);
 
     // Another file, then this one's tab again: the side pane picks its row.
     tap_row(&mut program, &RowKey::AiFile("CLAUDE.md".to_string()), 23.0);
@@ -768,7 +768,7 @@ fn storvalds_own_rules_and_skills_can_be_read() {
     rest(&mut program);
     let rows: Vec<String> = side_pane(&program);
     let skills: String = format!("      Storvald's | {}", storvald::system_set::SKILLS.len());
-    for expected in ["  System", "      Storvald's | 4", "        ui-text.md", &skills, "        doc"] {
+    for expected in ["  System", "      Storvald's | 5", "        bool-names.md", "        ui-text.md", &skills, "        doc"] {
         assert!(rows.iter().any(|row| row == expected), "`{expected}` in {rows:?}");
     }
     let (rule, skill): (&str, &str) = ("storvald:/rules/ui-text.md", "storvald:/skills/doc/SKILL.md");

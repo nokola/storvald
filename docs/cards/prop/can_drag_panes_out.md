@@ -1,8 +1,8 @@
-With `pane_windows=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
+With `can_drag_panes_out=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
 
 ```gogo
 View page {
-    Dock work pane_windows=true, width=fill, height=fill {
+    Dock work can_drag_panes_out=true, width=fill, height=fill {
         template Tab $title="" { Label title text=$title, padding=8 }
         layout Row {
             Pane files title="Files", width=260 { Label one text="The files" }

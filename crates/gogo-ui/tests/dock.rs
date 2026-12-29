@@ -1275,13 +1275,13 @@ fn panes_are_arranged_in_a_pane_window() {
 
 /// `WORK` with a Dock that lets its panes go into windows of their own.
 fn work_with_pane_windows(paths: &[&str]) -> Fx {
-    let mut fx = Fx::new(&WORK.replace("Dock work width=fill", "Dock work pane_windows=true, width=fill"));
+    let mut fx = Fx::new(&WORK.replace("Dock work width=fill", "Dock work can_drag_panes_out=true, width=fill"));
     fx.open(paths);
     fx.frame();
     fx
 }
 
-/// A tab dragged out of a Dock that says `pane_windows=true` gets a pane
+/// A tab dragged out of a Dock that says `can_drag_panes_out=true` gets a pane
 /// window, as large as the group it left, with the middle of its tab under
 /// the pointer: a host opens a window there and moves it with the pointer.
 /// The one pane of a pane window stays in it, and a Dock without the word
@@ -1316,7 +1316,7 @@ fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
     let mut plain = Fx::work(&["a.rs", "b.rs"]);
     let from: (f32, f32) = tab_center(&plain, plain.pane_of("b.rs"));
     plain.drag(from, (from.0, -60.0));
-    assert!(plain.rt.pane_windows(&plain.page).is_empty(), "a Dock that does not say `pane_windows=true` keeps its panes");
+    assert!(plain.rt.pane_windows(&plain.page).is_empty(), "a Dock that does not say `can_drag_panes_out=true` keeps its panes");
 }
 
 /// The list of a DropDown in a pane window opens inside that window's

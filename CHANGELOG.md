@@ -9,7 +9,7 @@ What changed in Storvald for the people who use it, newest first.
   until you let go (Windows): over another such window, the two panes share it. Its close
   button puts the pane back among the project's panes.
   The window shows while its project's tab is the picked one. The last pane of a project
-  stays in it. In a gogo page of your own: `pane_windows=true` on the `Dock`'s line.
+  stays in it. In a gogo page of your own: `can_drag_panes_out=true` on the `Dock`'s line.
 - **Drag a project's tab out of the strip and it gets a window of its own**, which follows
   the pointer until you let go (Windows). The project goes on as it is: its files, its
   terminals, its chats. Close that window and its tabs go back to Storvald's first window.
@@ -24,6 +24,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Fixed: "Build error" stayed in the title bar over a page file with no mistake**, with
   Storvald built from its own sources, after a change to gogo and to one of Storvald's pages
   at once. Such a file now counts as a change to build.
+- **Claude starts the name of a yes-or-no value with a verb** (`is_open`, `can_drag_panes_out`),
+  in every project; one common word such as `editable` may stand alone. A rule Storvald
+  carries: `bool-names.md`.
 - **Claude offers a todo tracker before a bigger task**, and you choose. A rule Storvald
   carries for every project: `todo-trackers.md`.
 - **Settings opens in a window of its own**, over Storvald's window: change a setting and

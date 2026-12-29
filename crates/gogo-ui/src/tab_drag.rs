@@ -281,7 +281,7 @@ impl Runtime {
     /// It does so once `at` is farther than a hand shakes (`DRAG_OUT_EPX`)
     /// from the Dock and from each of its pane windows.
     ///
-    /// WARNING: call only for a Dock whose line says `pane_windows=true`.
+    /// WARNING: call only for a Dock whose line says `can_drag_panes_out=true`.
     ///
     /// Returns the pane window; `None` when the drag goes on.
     #[cold]

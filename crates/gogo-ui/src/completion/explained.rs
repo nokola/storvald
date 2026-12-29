@@ -259,7 +259,7 @@ words! {
     "clip_text" => "Where a text that is too long is cut.",
     "overflow" => "Where the tools go that don't fit.",
     "action" => "What a press does to the window.",
-    "pane_windows" => "`true`: a pane dragged out of the Dock opens in a window of its own.",
+    "can_drag_panes_out" => "`true`: a pane dragged out of the Dock opens in a window of its own.",
     "show_under_system_title_bar_macos_linux" => "`false`: no bar on macOS and Linux, where the system draws the title bar.",
     "text_fit" => "`stretch`: its one letter fills the box.",
     "text_flip" => "Shows that one letter as in a mirror.",

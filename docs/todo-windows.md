@@ -583,6 +583,10 @@ sub-line.
         - Calls of Claude's: every pane the Dock itself shows cannot all
           leave it (the last one stays), nor the one pane of a pane
           window.
+        - RENAMED 2026-12-29 (the user: "What is pane_windows?", then "Use
+          can drag panes out"): the word is `can_drag_panes_out=true`,
+          `PropKey::CanDragPanesOut`. A new gogo word that is true or
+          false starts with a verb (`.claude/rules/ai/gogo-bool-words.md`).
       - WN19.6.5 <span style='color:red'>TODO</span>: Storvald: the word on
         a project's Dock; pane windows kept between runs.
         - landed 2026-12-29: `Dock panes pane_windows=true` in
@@ -749,6 +753,8 @@ sub-line.
   in a debug build when its file is saved.
   Check: `compile_controls_page` on `perf-data` at or under 3,331,697.
   SILENT-DROP, confidence high.
+  - The word is `can_drag_panes_out=` since 2026-12-29 (WN19.6.4): a
+    longer word, the same one row.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
   GitHub's perf job at `47b59bf` (2026-12-29), against the run before:
