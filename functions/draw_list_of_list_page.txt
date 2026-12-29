@@ -1,7 +1,7 @@
-# `draw_list_of_list_page` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 2741375 in all.
+# `draw_list_of_list_page` at commit d7278b97880463521222e7886416eccc6ec4b1be: instructions by function, 2773837 in all.
 # A function's own code only: what it calls is counted at the called function.
-695284 gogo_ui::draw::walk'2
-557093 <gogo_ui::page::Page>::kind_default::{closure#0}
+695286 gogo_ui::draw::walk'2
+589553 <gogo_ui::page::Page>::kind_default::{closure#0}
 478056 <gogo_ui::runtime::Resolved>::override_of_by_id
 375643 <gogo_ui::page::Page>::prop_by_id
 362093 <gogo_ui::runtime::Resolved>::prop_as_written
@@ -47,6 +47,6 @@
 9 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 8 <core::option::Option<gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA>>::or_else::<gogo_ui::draw::walk::{closure#8}>
 3 __rustc::__rust_alloc
-2 0x0000000005267680
+2 0x0000000005268680
 1 __rustc::__rust_no_alloc_shim_is_unstable_v2
 1 storvald_perf_measured

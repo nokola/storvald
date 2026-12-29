@@ -1,7 +1,7 @@
-# `slide_frame` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 3059 in all.
+# `slide_frame` at commit d7278b97880463521222e7886416eccc6ec4b1be: instructions by function, 3066 in all.
 # A function's own code only: what it calls is counted at the called function.
 497 <gogo_ui::runtime::Runtime>::tick
-366 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+368 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 219 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
 170 <turbodot::pages::PageUi>::frame
@@ -27,8 +27,9 @@
 42 <turbodot::pages::PageUi>::root_pose
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 roundf
-36 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 33 gogo_ui::anim::ease_in
+28 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_asked
+13 <turbodot::program::Program<storvald_perf::AppState>>::tell_arrival
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::pages::PageStack>::get
 9 storvald_perf::counts::counted::<storvald_perf::scenarios::slide_frame::{closure#0}>::{closure#0}
