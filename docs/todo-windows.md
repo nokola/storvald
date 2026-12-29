@@ -483,6 +483,26 @@ sub-line.
       Checks: `shell::a_window_of_tabs_opens_again_at_the_next_start` (seen
       red), `shell::where_one_window_shows_a_tab_stays_in_its_strip`.
     - WN19.6 <span style='color:red'>TODO</span>: the panes of a `Dock`.
+      - DECIDED 2026-12-29 (the user): each window of a project has a
+        `Dock` of its own, so panes lie side by side there too ("yes,
+        assuming it means Storvald? or others"; "on calls - sounds good").
+        With it: a pane's window belongs to its project and closes with the
+        project's tab; every pane may leave but the side pane ("Project").
+      - OPEN 2026-12-29, asked: who does the work. Today a pane is a row of
+        `ProjectPage`'s `Dock` with a child page in its box; about 25 places
+        in `project_page.rs` reach a pane through that `Dock`
+        (`ProjectPage::box_of`, `pick_tab(NAMES.panes, …)`), and about 20
+        places in the panes' pages call
+        `host.with_parent_page(|project: &mut ProjectPage, …)`.
+        (1) Storvald does it: a second page for a project's other window
+        with the same `Dock`, rows and pages move between the two pages,
+        those 45 places learn where a pane is. Every other program with a
+        `Dock` writes the same again.
+        (2) gogo and TurboDot do it: one `Dock` of one page shows a group
+        of its panes in another window; no page code changes. Needs a page
+        laid out, drawn and pressed in more than one window (a size and a
+        scale a window, the child pages in a pane drawn there, menus
+        there).
     - WN19.7 <span style='color:lightgreen'>DONE</span> 2026-12-29: a right
       click on a project's tab opens a menu: "Move into new window", and
       in a window of tabs also "Move back to main window" (the tab goes
