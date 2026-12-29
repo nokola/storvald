@@ -497,9 +497,11 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         // or its Tree's.
         // A `MenuItem` writes its `on:activate=`, always. A `DropDown`'s name
         // is its `choice`'s, which reports the pick.
+        // A `WindowButton` does its `action=` with no handler: code hears its
+        // press only with `on:activate=` written.
         // A box the build made (a Toolbar's "…" button, `tools#more`) is
         // no page's to hear: its name has a `#`, which no file writes.
-        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem | Kind::MenuItem | Kind::DropDown);
+        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem | Kind::MenuItem | Kind::DropDown | Kind::WindowButton);
         if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') && !page.str(node.name).contains('#') {
             let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
             // A Radio is named for its pick (`Size::Phone`), which its
@@ -2225,6 +2227,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     out.push_str(&format!("            font_styles: {},\n", slice(&page.font_styles)));
     out.push_str(&format!("            font_family_rows: {},\n", slice(&page.font_family_rows)));
     out.push_str(&format!("            has_touch_margin: {},\n", page.has_touch_margin));
+    out.push_str(&format!("            title_bar: {},\n", page.title_bar.map_or("None".to_string(), |bar| format!("Some(gogo_ui::NodeId::new({}))", bar.index()))));
     // The build's one slice table (`build_pages` emits it beside
     // `IMAGES`): every page points at it, so a slice id code sets draws
     // on any page and no page copies it.

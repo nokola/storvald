@@ -151,9 +151,6 @@ fn needed_for(from: UpdatesFrom) -> &'static [Needed] {
 impl Page<AppState> for SettingsPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
-    /// The whole bar is its "buttons": under a title bar the system draws,
-    /// which says "Settings" and closes the window, nothing of it is left.
-    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.title_bar, maximize: None });
 
     /// Shows each setting as it is kept, and "Go back" while there is a
     /// version to go back to.
@@ -240,9 +237,6 @@ impl Page<AppState> for SettingsPage {
             Handler::WheelStepReset => self.set_wheel_step(host, Some(WheelStep::default())),
             Handler::WheelStepRaised => self.set_wheel_step(host, host.app.settings.zoom_wheel_step.larger()),
             Handler::OpenAbout => host.nav.go(AboutPage),
-            // Its pages are asked first (`Page::may_close`), as the window's own
-            // close button asks them.
-            Handler::WindowClosed => host.platform.ask_to_close_window(),
         }
     }
 }

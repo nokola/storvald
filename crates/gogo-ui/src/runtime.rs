@@ -189,6 +189,10 @@ pub const MENU_OPENED: u16 = 512;
 /// `when ad_loaded` line in the box's block names
 /// (`Runtime::set_ad_loaded`).
 pub const AD_LOADED: &str = "ad_loaded";
+/// State of a `WindowButton` while its window is as large as its screen:
+/// the word a `when maximized` line in the button's block names
+/// (`Runtime::set_window_maximized`).
+pub const MAXIMIZED: &str = "maximized";
 
 /// `base` — no arrangement active.
 pub use crate::page::{ArrangementId, BASE};
@@ -343,7 +347,7 @@ fn fade_span(easing: Easing, fade: (f32, f32)) -> (f32, f32) {
 fn flies_as_text(page: &Page, resolved: &Resolved, node: NodeId) -> bool {
     match page.nodes[node].kind {
         Kind::Label => true,
-        Kind::Button => !page.has_body(node) && matches!(resolved.prop_as_written(page, node, PropKey::Text), Some(Value::VText { .. } | Value::VRich(_))),
+        Kind::Button | Kind::WindowButton => !page.has_body(node) && matches!(resolved.prop_as_written(page, node, PropKey::Text), Some(Value::VText { .. } | Value::VRich(_))),
         _ => false,
     }
 }
@@ -9154,6 +9158,19 @@ impl Runtime {
         let _ = self.set_custom(page, node, AD_LOADED, is_loaded);
     }
 
+    /// Says whether the window `window_button`'s page is in is as large as
+    /// its screen: the button's `maximized` state, which a `when maximized`
+    /// line in its block reads.
+    ///
+    /// Needed so the button that maximizes shows what a press does now: the
+    /// sign of a window that goes back to its size. The program that shows
+    /// the page calls it; gogo knows no window.
+    pub fn set_window_maximized(&mut self, page: &Page, window_button: impl NodeName, is_maximized: bool) {
+        let node: NodeId = window_button.node();
+        debug_assert!(page.nodes[node].kind == Kind::WindowButton, "`set_window_maximized` takes a WindowButton");
+        let _ = self.set_custom(page, node, MAXIMIZED, is_maximized);
+    }
+
     /// Raises or clears one of a control's declared states (`state a, b`
     /// in its body) — the code seam the addon's control scripts use
     /// (gogo_control_root.declared_states / set_state). `when <name>`
@@ -13428,7 +13445,7 @@ fn set_motion_word(m: &mut Motion, key: PropKey, value: Value) {
 fn kind_visual_default(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> Option<Value> {
     match key {
         PropKey::Opacity | PropKey::Brightness => Some(Value::VNum(1.0)),
-        PropKey::Background if matches!(page.nodes[node].kind, Kind::Button | Kind::DropDown) => Some(Value::VColor(crate::draw::DEFAULT_BUTTON_BACKGROUND)),
+        PropKey::Background if matches!(page.nodes[node].kind, Kind::Button | Kind::WindowButton | Kind::DropDown) => Some(Value::VColor(crate::draw::DEFAULT_BUTTON_BACKGROUND)),
         // The ink a text shows when its node wrote no `font_color`: the
         // one a box above it or the theme gives, else gogo's own. Needed
         // so a timed `when held font_color=…` slides from it and back to

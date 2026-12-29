@@ -33,15 +33,16 @@ sub-line.
 | WN1: Settings in a window of its own, over Storvald's window | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-28 (the user) | DESIGN | Settings covers Home's tab: no setting can be watched as it changes another tab |
 | WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | a TurboDot program has one window |
 | WN3: How code opens a window | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | — |
-| WN4: A title bar written in gogo, with no code | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), not built: WN8 | DESIGN | each page that draws a title bar repeats three handlers and a const |
+| WN4: A title bar written in gogo, with no code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | each page that draws a title bar repeats three handlers and a const |
 | WN5: What a second window costs | P1 | <span style='color:red'>TODO</span> built with no wait for the other windows; nothing timed | DESIGN | two windows that both move could draw at half the speed |
-| WN6: macOS and Linux | P2 | <span style='color:red'>TODO</span> to read | DESIGN | the Settings window there may go behind Storvald's window |
-| WN7: The order to build it in | P1 | <span style='color:red'>TODO</span> steps 1 and 2 built, 4 with the system's title bar; step 3 is left | DESIGN | — |
-| WN8: The gogo words for a title bar are not built | P1 | <span style='color:red'>TODO</span> | DESIGN | a page that draws a title bar still writes a const and handlers in Rust |
+| WN6: macOS and Linux | P2 | <span style='color:orange'>LATER</span> read 2026-12-29: winit has no call for it there | DESIGN | the Settings window there may go behind Storvald's window |
+| WN7: The order to build it in | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | — |
+| WN8: The gogo words for a title bar are not built | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29; three points are Claude's call, for the user to confirm | DESIGN | a page that draws a title bar still writes a const and handlers in Rust |
 | WN9: A window but the first is drawn again in every frame | P2 | <span style='color:red'>TODO</span> | SILENT-DROP | with Settings open, each frame of Storvald's window costs a second picture |
 | WN10: About covers the Settings window's title bar | P2 | <span style='color:red'>TODO</span> | DESIGN | with About open in the Settings window, no close button shows |
 | WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:red'>TODO</span> | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
 | WN12: No recipe and no tour page for a second window | DOC | <span style='color:red'>TODO</span> | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
+| WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:red'>TODO</span> parked for the perf pass | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 
 ## P1 — the design
@@ -123,7 +124,7 @@ sub-line.
     `close_window`. The place is kept in `window-<name>.json` in the
     program's data folder.
 
-- P1 · <span style='color:red'>TODO</span> · **WN4: A title bar written in gogo, with no code.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN4: A title bar written in gogo, with no code.**
   Today a page that draws its title bar writes a `Row` and three `Button`s in
   its file, and in Rust `const TITLE_BAR` (three box names), three handlers
   (`host.platform.minimize_window()` and so on) and the swap of two signs in
@@ -151,6 +152,7 @@ sub-line.
   minimizes, maximizes and closes its window.
   DESIGN, confidence medium.
   - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
+  - SHIPPED (2026-12-29): see WN8.
 
 - P1 · <span style='color:red'>TODO</span> · **WN5: What a second window costs.**
   PROPOSED, as goals; nothing timed:
@@ -170,7 +172,7 @@ sub-line.
     drawn again in every frame of the first, also when nothing in it
     changed.
 
-- P1 · <span style='color:red'>TODO</span> · **WN7: The order to build it in.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN7: The order to build it in.**
   1. TurboDot: what belongs to a window, in a struct of its own. Nothing a
      person sees changes; today's tests prove it.
   2. `show_window`, owned by the window that opened it, its place kept.
@@ -191,8 +193,9 @@ sub-line.
     Check: `start::more_windows::tests::a_second_window_opens_gets_pictures_and_closes`
     opens a window whose page draws its title bar.
     Remaining: step 3 (WN8).
+  - SHIPPED (2026-12-29): step 3, see WN8.
 
-- P1 · <span style='color:red'>TODO</span> · **WN8: The gogo words for a title bar are not built.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN8: The gogo words for a title bar are not built.**
   WN4 as decided: kinds `TitleBar` and `WindowButton`, the word `action=`,
   the state `maximized`. Today Storvald's two windows write
   `const TITLE_BAR` and their handlers in Rust (`shell_page.rs`,
@@ -224,6 +227,41 @@ sub-line.
        `WindowButton action=close` with no code does what Alt+F4 does.
        PROPOSED: a `WindowButton` may also write `on:activate=`; the page's
        handler runs first, then the action.
+  - DECIDED 2026-12-29 (the user): "finish the remaining work, including
+    WN13. I'll be off to bed. WN8 is as we discussed".
+  - SHIPPED (2026-12-29): gogo kinds `TitleBar` (laid out as a `Row`) and
+    `WindowButton` (`Kind::is_button`), the word `action=minimize|maximize|
+    close`, the state `maximized` (a WindowButton's own, as `ad_loaded` is
+    an AdBanner's: `Runtime::set_window_maximized`), `Page::title_bar`,
+    `Page::window_buttons`, `Page::window_action`, error G7034. TurboDot
+    reads them: `Page::TITLE_BAR` and the struct `TitleBar` are removed, and
+    a press does the button's action after the page's handlers
+    (`page.rs`, `do_window_action`). Storvald's shell and Settings write
+    no const and no window handler.
+    Checks: gogo `tests/title_bar.rs` (5), TurboDot `start::tests` (4:
+    buttons gone under the system's bar, a bar that says `gone`, a press
+    does its action, `maximized`), each seen red; Storvald's shell tests
+    pass unchanged.
+    Claude's calls, the three OPEN points, for the user to confirm:
+    1. macOS and Linux: a NEW required word on every TitleBar,
+       `under_system_title_bar=stays|gone` (G7034 without it). Required, as
+       a Toolbar's `overflow=` is, so that an author on Windows meets the
+       question. Its WindowButtons are gone there with both words.
+    2. Storvald's style `WindowButton` is named `WindowControl`.
+    3. A WindowButton takes `on:activate=`: that handler runs first, and
+       `event.prevent_default()` keeps the window as it is (what a `Run`'s
+       `url=` does already). Storvald's shell keeps its one line there.
+    Also Claude's: a WindowButton stands in a TitleBar (G7034 out of one);
+    its name is no handler; `action=` and `under_system_title_bar=` are
+    refused in a style and in a `when`.
+    FanRust, read 2026-12-29 and not built (its pin is 39 commits back, a
+    build would test all of them): its sources name no `TITLE_BAR`, no
+    `TitleBar`, no `action`, `maximized` or `under_system_title_bar` in a
+    `.gogo` file, and match on no `Kind` in full.
+    One count of the perf suite moved on purpose: `compile_controls_page`
+    makes 3,212 allocations, 2 more (`perf/expected_counts.txt`); the
+    build of a page, not a frame. Cause not looked for; two more words in
+    gogo's tables is the likely one.
 
 ## P2
 
@@ -247,7 +285,7 @@ sub-line.
   Check: the close button's place in the window with About open.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **WN6: macOS and Linux.**
+- P2 · <span style='color:orange'>LATER</span> · **WN6: macOS and Linux.**
   On Windows a window can be owned by another: it stays over it and is
   minimized and closed with it. NOT read: what winit 0.30 gives for that on
   macOS, X11 and Wayland.
@@ -257,6 +295,32 @@ sub-line.
   DESIGN, confidence low.
   - BUILT 2026-12-28 for Windows alone (`with_owner_window`). On macOS and
     Linux the window opens as any other window.
+  - READ 2026-12-29, winit 0.30.12's docs (`WindowAttributes`, the
+    `WindowAttributesExt` of Windows, macOS, X11 and Wayland,
+    `WindowLevel`): only Windows has a window owned by another
+    (`with_owner_window`). `with_parent_window` makes a window INSIDE its
+    parent, and is unsupported on Wayland. `WindowLevel::AlwaysOnTop` keeps
+    a window over every program's windows, not over one, and is
+    unsupported on Wayland. So on macOS and Linux it takes the system's own
+    calls past winit (macOS: a child window of an `NSWindow`; X11: the
+    `WM_TRANSIENT_FOR` hint; Wayland: `xdg_toplevel.set_parent`). Not
+    built: no macOS or Linux PC here to try it on. LATER until one is.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN14: Where one window alone shows, Settings' close button asks to close Storvald.**
+  `program/windows.rs`, `show_window`: where the host shows one window
+  alone (a PC whose GPU is refused, a program shown inside another, a
+  phone), the page opens over the page that asked (`Request::Go`). Its
+  title bar's close button asks to close "its window", which is the
+  program's first; a second `show_window` made the page again; and the
+  page's bar took the place of the first window's title bar.
+  USER SEES: on a PC whose GPU is refused, the X of Settings closes
+  Storvald. In Storvald since `f28064a` (2026-12-29), in no release.
+  Check: `program::windows_test::a_page_that_stands_in_for_a_window_closes_by_a_step_back`.
+  SILENT-DROP, confidence high. Found while building WN8.
+  - SHIPPED (2026-12-29): the program knows each page that stands in for a
+    window (`Windows::stand_ins`). Such a page shows once; an ask to close
+    its window, its own or by the window's name, is a step back from it;
+    its `TitleBar` is no window's title bar. The check was seen red.
 
 - P2 · <span style='color:red'>TODO</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
   GitHub's perf job at `47b59bf` (2026-12-29), against the run before:

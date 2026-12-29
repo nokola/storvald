@@ -21,7 +21,7 @@ View shellPage background=$space {
     Column width=fill, height=fill {
         // Dark, with the picked tab in the color of what is right under it:
         // the strips of a project's panes.
-        Row titleBar width=fill, height=hug, background=$back {
+        TitleBar titleBar width=fill, height=hug, background=$back, under_system_title_bar=stays {
             // Its scroll bar is at the bottom: at the top the window's own
             // edge takes the mouse, to resize the window.
             Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
@@ -86,15 +86,18 @@ View shellPage background=$space {
                 }
             }
             Row windowButtons height=fill {
-                Button minimize .WindowButton, accessibility_name="Minimize", on:activate=Minimized {
+                WindowButton minimize .WindowControl, action=minimize, accessibility_name="Minimize" {
                     Image source="res://assets/icons/window-minimize.svg", width=16, height=16, halign=center, valign=center
                 }
-                Button maximize .WindowButton, accessibility_name="Maximize", on:activate=MaximizedOrRestored {
+                WindowButton maximize .WindowControl, action=maximize, accessibility_name="Maximize" {
                     Image maximizeSign source="res://assets/icons/window-maximize.svg", width=16, height=16, halign=center, valign=center
                     // While the window is as large as its screen.
                     Image restoreSign source="res://assets/icons/window-restore.svg", width=16, height=16, halign=center, valign=center, visibility=gone
+                    when maximized maximizeSign.visibility=gone
+                    when maximized restoreSign.visibility=visible
                 }
-                Button closeWindow .WindowClose, accessibility_name="Close the window", on:activate=WindowClosed {
+                // Its handler runs before the window is asked to close.
+                WindowButton closeWindow .WindowClose, action=close, accessibility_name="Close the window", on:activate=WindowClosed {
                     Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
                 }
             }

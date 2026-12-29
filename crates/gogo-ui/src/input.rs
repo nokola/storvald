@@ -789,7 +789,7 @@ impl Page {
             EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick | EventKind::Reselect => true,
             // A List's new selection, told on the row that changed it.
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
-            _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
+            _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem | Kind::WindowButton),
         }
     }
 
@@ -3646,7 +3646,7 @@ impl Input {
             rt.tap_pulse(f);
         }
         match page.nodes[f].kind {
-            Kind::Button => {
+            Kind::Button | Kind::WindowButton => {
                 if res.bool(page, f, PropKey::ToggleMode).unwrap_or(false) {
                     let on = !rt.has(f, SELECTED);
                     rt.set_state(f, SELECTED, on);
@@ -5534,7 +5534,7 @@ impl Input {
                     // Order on every toggling surface: `change` first, then
                     // `activate` (Godot's BaseButton emits toggled before
                     // pressed) — an activate handler reads the new value.
-                    Kind::Button | Kind::Run if inside => {
+                    Kind::Button | Kind::WindowButton | Kind::Run if inside => {
                         if res.bool(page, p.node, PropKey::ToggleMode).unwrap_or(false) {
                             let on = !rt.has(p.node, SELECTED);
                             rt.set_state(p.node, SELECTED, on);

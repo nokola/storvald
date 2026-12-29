@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 mod dock;
 mod drop_down;
 mod menu;
+mod title_bar;
 mod toolbar;
 
 use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURVE};
@@ -971,7 +972,7 @@ fn collect_posed_sizes(items: &[AstItem], owner: Option<&str>, out: &mut std::co
 /// a margin there would be taken and do nothing. A Scroll is not one: it
 /// holds one body that pans, and a margin on that body insets it.
 fn places_its_children(kind: Kind) -> bool {
-    matches!(kind, Kind::Column | Kind::Row | Kind::Toolbar | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
+    matches!(kind, Kind::Column | Kind::Row | Kind::Toolbar | Kind::TitleBar | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
 }
 
 /// The signals a page's file declares in its `page` block, read with no
@@ -1165,7 +1166,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     // A kind with words of its own and neither a fill nor a plate: a
     // seat, a Grid's `row`, a choice.
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
-    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem);
+    let is_press = matches!(kind, Kind::Button | Kind::WindowButton | Kind::Check | Kind::Radio | Kind::Toggle | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem);
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         // Its text is code's, as long as a file: `text=` would be a
@@ -1176,7 +1177,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
         PropKey::FontWeight | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
         PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)`"),
-        PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=end }}`)"),
+        PropKey::ClipText if matches!(kind, Kind::Button | Kind::WindowButton | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=end }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text, or many that fold at its width with `multiline=true`"),
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
         PropKey::Multiline | PropKey::CommitOnEnter => format!("`{word}=` is for a field the user types in, an Input — a {name} takes no typing"),
@@ -3530,7 +3531,7 @@ impl<'a> Compiler<'a> {
                         }
                         if matches!(pk, PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::FontWeight) {
                             let v = self.value(value, *line, Some(pk));
-                            for kind in [Kind::Label, Kind::Button, Kind::Input, Kind::Check, Kind::Toggle, Kind::Radio, Kind::View, Kind::Panel] {
+                            for kind in [Kind::Label, Kind::Button, Kind::WindowButton, Kind::Input, Kind::Check, Kind::Toggle, Kind::Radio, Kind::View, Kind::Panel] {
                                 // A later default replaces an earlier one
                                 // (the page's over an included file's), so
                                 // the table keeps one row per kind and word.
@@ -3764,6 +3765,9 @@ impl<'a> Compiler<'a> {
         };
         if let Some(p) = n.props.iter().find(|p| p.key == "overflow") {
             self.error_in(p.origin, "G7029", p.line, "`overflow=` in a style — it says which boxes the build makes for a Toolbar, so it stands on the Toolbar's own line: `Toolbar tools overflow=more`");
+        }
+        if let Some(p) = n.props.iter().find(|p| matches!(p.key.as_str(), "action" | "under_system_title_bar")) {
+            self.error_in(p.origin, "G7034", p.line, format!("`{}=` in a style — it says what one box does to the window, so it stands on that box's own line", p.key));
         }
         let def = self.style_def(&name, n);
         self.styles.insert(name, def);
@@ -6476,7 +6480,7 @@ impl Compiler<'_> {
         }
         // A state word as an arrangement name would make `when held`
         // two things (GPAR93, the addon's fence).
-        if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "opened" | "leaf" | "menu_opened" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
+        if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "opened" | "leaf" | "menu_opened" | "maximized" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
             self.error_in(n.origin, "G0032", n.line, format!("`{name}` is a state word — an arrangement cannot wear it (`when {name}` must mean one thing)"));
             return None;
         }
@@ -7955,6 +7959,10 @@ impl Compiler<'_> {
             return None;
         }
         match p.key.as_str() {
+            "action" | "under_system_title_bar" if self.in_when > 0 => {
+                self.error_in(p.origin, "G7034", p.line, format!("`{}=` in a `when` — what a box does to the window does not change with a state or a screen; write it once, on the box's own line", p.key));
+                return None;
+            }
             "overflow" if self.in_when > 0 => {
                 self.error_in(p.origin, "G7029", p.line, "`overflow=` in a `when` — it says which boxes the build makes for a Toolbar, so it does not change with a state or a screen; write it once, on the Toolbar's own line");
                 return None;
@@ -8377,11 +8385,23 @@ impl Compiler<'_> {
         if is_ad_banner {
             self.custom_state_stack.push(vec![crate::runtime::AD_LOADED.to_string()]);
         }
+        // A WindowButton has one too, `maximized`: the program that shows
+        // the page raises it while the window is as large as its screen
+        // (`Runtime::set_window_maximized`).
+        let is_window_button: bool = Kind::from_word(&n.type_word) == Some(Kind::WindowButton) && !self.widgets.contains_key(&n.type_word);
+        if is_window_button {
+            self.custom_state_stack.push(vec![crate::runtime::MAXIMIZED.to_string()]);
+        }
         let mut t: TmpNode = self.node_inner(n, parent_kind, instance);
         if is_ad_banner {
             self.custom_state_stack.pop();
             let ad_loaded: StrId = self.intern(crate::runtime::AD_LOADED);
             t.custom_states.push(ad_loaded);
+        }
+        if is_window_button {
+            self.custom_state_stack.pop();
+            let maximized: StrId = self.intern(crate::runtime::MAXIMIZED);
+            t.custom_states.push(maximized);
         }
         self.origin = outer;
         t
@@ -9943,7 +9963,7 @@ impl Compiler<'_> {
         // `padding=0` means 0 on all four, and `padding_left=9` moves the
         // text 9 from the left and keeps the air on the other three, as
         // the same word written from code does.
-        if (kind == Kind::Button && tmp.children.is_empty()) || kind == Kind::DropDown {
+        if (kind.is_button() && tmp.children.is_empty()) || kind == Kind::DropDown {
             for side in 0..4 {
                 if !padding_written[side] {
                     tmp.node.placement.padding[side] = crate::layout::BUTTON_PADDING[side];
@@ -10052,11 +10072,11 @@ impl Compiler<'_> {
             let Some(line) = said_at else { continue };
             let parent: Option<Kind> = self.placing_parent_kind(i);
             // A box in a Label's words stands on their line anyway.
-            if !matches!(parent, Some(Kind::Row | Kind::Toolbar | Kind::Label)) {
+            if !matches!(parent, Some(Kind::Row | Kind::Toolbar | Kind::TitleBar | Kind::Label)) {
                 self.error_at(i, "G1022", line, format!("`valign=baseline` stands a box's letters on one line with those of its neighbours in a Row or a Toolbar — here it is in {}; put the boxes in a Row, or write `valign=top`, `center` or `bottom`", parent.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
                 continue;
             }
-            let is_bare_surface: bool = kind == Kind::Button && self.page.prop(id, PropKey::Text).is_none() && self.page.has_body(id);
+            let is_bare_surface: bool = kind.is_button() && self.page.prop(id, PropKey::Text).is_none() && self.page.has_body(id);
             if !kind.stands_on_a_line() || is_bare_surface {
                 self.error_at(i, "G1022", line, format!("`valign=baseline` on a {} that holds boxes — it has no letters of its own to stand on a line; write it on the texts of one Row or Toolbar, or `valign=center` here", kind_name(kind)));
             }
@@ -10283,7 +10303,7 @@ impl Compiler<'_> {
                     // Driven geometry must stay relayout-local: a measuring
                     // host would re-lay out the whole page every frame
                     // (G5105, the shipped fence).
-                    if matches!(parent_kind, Some(Kind::Column | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Grid | Kind::Tiles | Kind::Scroll)) {
+                    if matches!(parent_kind, Some(Kind::Column | Kind::Row | Kind::Toolbar | Kind::TitleBar | Kind::Flow | Kind::Grid | Kind::Tiles | Kind::Scroll)) {
                         self.error_in(n.origin, "G5105", n.line, format!("'{}' geometry is automatic — it can't live in a {:?}, which measures children on that axis; seat the slot in a free host (a named slot region or a Layers)", n.name.clone().unwrap_or_default(), parent_kind.unwrap_or(Kind::Column)));
                     }
                     // The driven aspect has ONE writer — the driver (§4.5,
@@ -10454,7 +10474,7 @@ impl Compiler<'_> {
     /// Layers) or scrolls past it. (A margin there is G1014, checked once
     /// the tree is built: `places_its_children`.)
     fn container_child_guard(&mut self, n: &AstNode, p: &Placement, parent_kind: Option<Kind>, kind: Kind) {
-        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Scroll | Kind::Document));
+        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Toolbar | Kind::TitleBar | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Scroll | Kind::Document));
         if !container || kind == Kind::Gap {
             return;
         }
@@ -10481,7 +10501,7 @@ impl Compiler<'_> {
         }
         let main: Option<usize> = match parent_kind {
             Some(Kind::Column) | Some(Kind::List) | Some(Kind::Tabs) | Some(Kind::Tree) | Some(Kind::Document) => Some(1),
-            Some(Kind::Row | Kind::Toolbar) => Some(0),
+            Some(Kind::Row | Kind::Toolbar | Kind::TitleBar) => Some(0),
             _ => None,
         };
         for (axis, axis_word, len, cap, cap_fill) in [(0, "width", p.width, p.max_width, p.max_width_fill), (1, "height", p.height, p.max_height, p.max_height_fill)] {
@@ -10821,7 +10841,7 @@ impl Compiler<'_> {
         // when its code hears the keys (`on:key=`).
         let hears_keys: bool = node.kind == Kind::Surface && handlers.iter().any(|handler| self.page.str(handler.event) == "key");
         // A row of a DropDown's list is reached through its DropDown.
-        let is_reached: bool = matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document) && !node.is_drop_row;
+        let is_reached: bool = matches!(node.kind, Kind::Button | Kind::WindowButton | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document) && !node.is_drop_row;
         node.focusable = (node.focusable || hears_keys || is_reached)
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
@@ -12369,6 +12389,7 @@ impl Compiler<'_> {
         self.list_docks();
         self.list_splitters();
         self.list_dividers();
+        self.list_title_bar();
         // A Radio outside any `choice` has nothing to be exclusive with:
         // refused, as the addon does (Rust used to invent sibling
         // exclusivity and report through the parent, GPAR22).
@@ -13197,7 +13218,7 @@ impl Compiler<'_> {
         // or style) replaces it, the D122 per-state doctrine; `Input` is
         // untouched — its caret is the focus look.
         for i in 0..self.page.nodes.len() {
-            if !matches!(self.page.nodes[i].kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown) {
+            if !matches!(self.page.nodes[i].kind, Kind::Button | Kind::WindowButton | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown) {
                 continue;
             }
             let (w0, wc) = self.page.nodes[i].whens;

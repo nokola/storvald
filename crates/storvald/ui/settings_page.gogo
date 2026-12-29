@@ -13,11 +13,11 @@ style ZoomStep background=$rule, font_color=$ink, font_size=15, width=32, height
 
 View settingsPage background=$back {
     Column width=fill, height=fill {
-        // The window's title bar (`src/settings_page.rs`): its free room moves
-        // the window. Gone where the system draws the window's title bar.
-        Row titleBar width=fill, height=hug, background=$back {
+        // The window's title bar: its free room moves the window. Gone where
+        // the system draws one, which says "Settings" and closes the window.
+        TitleBar titleBar width=fill, height=hug, background=$back, under_system_title_bar=gone {
             Label settingsTitle text="Settings", width=fill, font_size=13, font_color=$ink, valign=center, padding=10, padding_left=14
-            Button closeWindow .WindowClose, accessibility_name="Close", on:activate=WindowClosed {
+            WindowButton closeWindow .WindowClose, action=close, accessibility_name="Close" {
                 Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
             }
         }

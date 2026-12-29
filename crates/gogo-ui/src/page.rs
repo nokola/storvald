@@ -701,6 +701,14 @@ pub enum Kind {
     /// that shows the row picked, and opens the list of all of them. Its
     /// rows are `Radio`s.
     DropDown,
+    /// `TitleBar`: the row of a page that is its window's title bar, laid out
+    /// as a `Row` is. Its free room moves the window (`Page::title_bar`). A
+    /// page has one at most.
+    TitleBar,
+    /// `WindowButton`: a Button that minimizes, maximizes or closes the
+    /// window its page is in (`action=`). gogo knows no window: the program
+    /// that shows the page does it, when the button says `activate`.
+    WindowButton,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -948,6 +956,8 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Dock", Kind::Dock),
     ("Pane", Kind::Pane),
     ("Toolbar", Kind::Toolbar),
+    ("TitleBar", Kind::TitleBar),
+    ("WindowButton", Kind::WindowButton),
     ("AdBanner", Kind::AdBanner),
     ("ChildPage", Kind::ChildPage),
     ("Slider", Kind::Slider),
@@ -983,15 +993,25 @@ impl Kind {
         KIND_WORDS.iter().find(|(_, k)| *k == self).map_or("", |(w, _)| *w)
     }
 
-    /// Children stack on one axis (Column/Row/Toolbar) — `gap` is legal
-    /// here.
+    /// Children stack on one axis (Column/Row/Toolbar/TitleBar) — `gap` is
+    /// legal here.
     pub fn is_stack(self) -> bool {
-        matches!(self, Kind::Column | Kind::Row | Kind::Toolbar)
+        matches!(self, Kind::Column | Kind::Row | Kind::Toolbar | Kind::TitleBar)
     }
 
     /// Whether this kind lays its children side by side as a `Row` does.
     pub fn is_sideways_stack(self) -> bool {
-        matches!(self, Kind::Row | Kind::Toolbar)
+        matches!(self, Kind::Row | Kind::Toolbar | Kind::TitleBar)
+    }
+
+    /// Whether this kind is a Button, or one that does something to its
+    /// window besides (`WindowButton`).
+    ///
+    /// Needed as one question for all that a Button is: its plate, its
+    /// text, its press, its keys. A new kind of button is named here once.
+    #[inline]
+    pub fn is_button(self) -> bool {
+        matches!(self, Kind::Button | Kind::WindowButton)
     }
 
     /// Whether a box of this kind can say `valign=baseline`: it shows letters
@@ -999,13 +1019,13 @@ impl Kind {
     pub(crate) fn stands_on_a_line(self) -> bool {
         matches!(
             self,
-            Kind::Label | Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::Input | Kind::DropDown | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Slider | Kind::Surface | Kind::Divider | Kind::AdBanner
+            Kind::Label | Kind::Button | Kind::WindowButton | Kind::Check | Kind::Radio | Kind::Toggle | Kind::Input | Kind::DropDown | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Slider | Kind::Surface | Kind::Divider | Kind::AdBanner
         )
     }
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Menu | Kind::AdBanner | Kind::Pane)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::WindowButton | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Menu | Kind::AdBanner | Kind::Pane)
     }
 
     /// A box that scrolls what it holds: a Scroll, a List, a Tabs, a
@@ -1016,7 +1036,7 @@ impl Kind {
 
     /// A press surface: `held` / `activate` live here.
     pub fn is_press_surface(self) -> bool {
-        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run | Kind::MenuItem | Kind::DropDown)
+        matches!(self, Kind::Button | Kind::WindowButton | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run | Kind::MenuItem | Kind::DropDown)
     }
 
     /// A box of a List's family: it scrolls itself along its layout,
@@ -1554,6 +1574,15 @@ pub enum PropKey {
     ///
     /// A prop, so each row copied from a template opens its template's menu.
     MenuOf,
+    /// `action=minimize|maximize|close` on a WindowButton: what a press of it
+    /// does to the window its page is in (`crate::prop::WindowAction`). Every
+    /// WindowButton writes it, on its own line.
+    Action,
+    /// `under_system_title_bar=stays|gone` on a TitleBar: what it does in a
+    /// window whose title bar the system draws
+    /// (`crate::prop::UnderSystemTitleBar`). Every TitleBar writes it, on
+    /// its own line.
+    UnderSystemTitleBar,
     Other(StrId),
 }
 
@@ -1713,6 +1742,8 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("keys", PropKey::Keys),
     ("scrollbar_side", PropKey::ScrollbarSide),
     ("zoom", PropKey::Zoom),
+    ("action", PropKey::Action),
+    ("under_system_title_bar", PropKey::UnderSystemTitleBar),
 ];
 
 impl PropKey {
@@ -1784,6 +1815,8 @@ impl PropKey {
             PropKey::Draw => Some(&["picture", "commands", "gpu"]),
             PropKey::MouseButtons => Some(&["primary", "any"]),
             PropKey::ScrollbarSide => Some(&["top", "bottom", "left", "right"]),
+            PropKey::Action => Some(&["minimize", "maximize", "close"]),
+            PropKey::UnderSystemTitleBar => Some(&["stays", "gone"]),
             _ => None,
         }
     }
@@ -2029,6 +2062,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
         Kind::Panel | Kind::Layers | Kind::Custom | Kind::Dock | Kind::Pane => SHARED,
         Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
+        Kind::TitleBar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::UnderSystemTitleBar]],
         Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Overflow]],
         Kind::Flow => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Orientation]],
         Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars, PropKey::ScrollbarSide]],
@@ -2040,6 +2074,9 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A Run has no box: it formats some of the sentence's words.
         Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::FontWeight, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
+        // A Button's words but those of a switch and of a press that repeats:
+        // one press does its `action=` once.
+        Kind::WindowButton => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Action]],
         Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling, PropKey::Color]],
         // The three picture words are a `draw=picture` Surface's alone,
         // `clip_contents=` a `draw=commands` one's: the compiler refuses
@@ -2106,7 +2143,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
 fn left_out(kind: Kind, key: PropKey) -> bool {
     match kind {
         // A press control folds its own text (`wrap=`); it never cuts it.
-        Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
+        Kind::Button | Kind::WindowButton | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
         // Its words start at the left, its keys end at the right.
         Kind::MenuItem => matches!(key, PropKey::ClipText | PropKey::Wrap | PropKey::TextHalign | PropKey::TextValign),
         // Its words are those of the row picked, from its left edge, on one
@@ -3759,6 +3796,8 @@ pub const UNREAD_BY_DESIGN: &[(PropKey, &str)] = &[
     (PropKey::Areas, "read at compile: `Compiler::grid_areas` expands it into `row { }` structure before the node builds"),
     (PropKey::PageFile, "read at build: `emit` types the box's name by the file (`ChildPageBox`) and wires that page's signals; the engine sets the child page"),
     (PropKey::OpenPagesInside, "engine-read: only the engine opens pages; TurboDot reads it at each `Nav::go` (`program/open_inside.rs`)"),
+    (PropKey::Action, "host-read: gogo knows no window; the program that shows the page does it when the WindowButton says `activate` (`Page::window_action`)"),
+    (PropKey::UnderSystemTitleBar, "host-read: only the program that shows the page knows who draws its window's title bar (`Page::title_bar_under_system`)"),
 ];
 
 /// The build-time shape: the same pools as `&'static` slices.
@@ -3848,6 +3887,8 @@ pub struct StaticPage {
     pub font_family_rows: &'static [FontFamilyRow],
     /// See `Page::has_touch_margin`.
     pub has_touch_margin: bool,
+    /// See `Page::title_bar`.
+    pub title_bar: Option<NodeId>,
     /// `None`: the nodes are numbered in the file's order.
     pub reshaped: Option<&'static StaticReshaped>,
     /// The build's atlas slices (`SLICES`, one table every page points
@@ -4066,6 +4107,14 @@ pub struct Page {
     /// Needed so a page with none finds the box under a pointer by the
     /// walk it always had: one test of this, and no word read.
     pub has_touch_margin: bool,
+    /// The page's `TitleBar`: the row that is its window's title bar.
+    /// `None` on a page that writes none. Baked at compile
+    /// (`list_title_bar`).
+    ///
+    /// Needed by the program that shows the page: it asks at the page's
+    /// make whether the window keeps the title bar its system draws, and a
+    /// search of every node there would cost each page.
+    pub title_bar: Option<NodeId>,
 }
 
 /// The hidden Checks a text's tasks (`- [ ]`) are cloned from, as the
@@ -4420,6 +4469,7 @@ impl Page {
             font_styles: std::borrow::Cow::Borrowed(s.font_styles),
             font_family_rows: std::borrow::Cow::Borrowed(s.font_family_rows),
             has_touch_margin: s.has_touch_margin,
+            title_bar: s.title_bar,
         }
     }
 

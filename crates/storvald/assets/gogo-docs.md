@@ -885,6 +885,32 @@ Tiles cols=2 {
 - A tile is as high as what is in it. With `aspect=natural` an `Image` keeps its shape, so square pictures make square tiles.
 - What is too wide for its tile lies over the next one. Cut it, with `clip_text=end` on a Label or `clip_contents=true` on a box, or make the tile wider.
 
+<!-- line TitleBar -->
+The row of a page that is its window's title bar: a title, tabs or tools, and the window's buttons, in one row at the window's top.
+
+```gogo
+View page {
+    Column width=fill, height=fill {
+        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+            Label title text="Notes", width=fill, padding_left=12, valign=center
+            WindowButton minimize action=minimize, text="–", width=46
+            WindowButton maximize action=maximize, width=46 {
+                Label sign text="□", halign=center, valign=center
+                when maximized sign.text="❐"
+            }
+            WindowButton close action=close, text="×", width=46
+        }
+        Label body text="The page."
+    }
+}
+```
+
+- It lays what it holds out side by side, as a `Row` does, and takes a Row's words.
+- Its free room moves the window: a press where nothing in the bar takes one. A double click there makes the window as large as its screen. A `Label` takes no press, so a title moves the window too.
+- A page has one at most.
+- `under_system_title_bar=` says what the bar does where the system draws the window's title bar, as macOS and Linux do. Every TitleBar writes it. `stays`: the bar is a row under the system's, for tabs or tools. `gone`: it takes no room, for a bar that holds a title and buttons alone. Its `WindowButton`s are gone there with both words.
+- gogo knows no window. The program that shows the page moves the window and takes the system's title bar away (TurboDot, on Windows).
+
 <!-- line Toggle -->
 A switch, on or off. `value=1` starts it on.
 
@@ -986,6 +1012,33 @@ View settingsSheet {
 ```
 
 `background=` and `corner_radius=` give the page a plate of its own.
+
+<!-- line WindowButton -->
+A button of a `TitleBar` that minimizes, maximizes or closes the window, with no code.
+
+```gogo
+View page {
+    Column width=fill, height=fill {
+        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+            Label title text="Notes", width=fill, padding_left=12, valign=center
+            WindowButton minimize action=minimize, text="–", width=46
+            WindowButton maximize action=maximize, width=46 {
+                Label sign text="□", halign=center, valign=center
+                when maximized sign.text="❐"
+            }
+            WindowButton close action=close, text="×", width=46
+        }
+        Label body text="The page."
+    }
+}
+```
+
+- `action=` says what a press does: `minimize`, `maximize` (a window that is as large as its screen goes back to its size) or `close`. Every WindowButton writes it.
+- It is a `Button` in all else: its words, its styles, its `when hovered`. It is no switch (`toggle=`) and does not repeat while held.
+- `close` asks first, as the system's own close button does: a page can say no (unsaved work).
+- `when maximized` in its block holds while the window is as large as its screen: the place for the button's other sign.
+- With `on:activate=` the page's handler runs first, then the action. The handler keeps the window as it is with `event.prevent_default()`. A WindowButton's name alone is no handler.
+- It stands in a `TitleBar`, and is gone where the system draws the window's buttons.
 
 <!-- chapter _accessibility -->
 # Accessibility
@@ -1357,6 +1410,8 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Menu`
 - `MenuItem`
 - `Toolbar`
+- `TitleBar`
+- `WindowButton`
 - `Splitter`
 - `Dock`
 - `Pane`
@@ -1380,7 +1435,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `arrangement`
 - `seat`
 
-`when` goes by one of these: `hovered`, `held`, `focused`, `focus_within`, `selected`, `disabled`, `opened`, `leaf`, `menu_opened`, `screen.portrait`, `screen.landscape`, `screen.lotsOfSpace`. A `transition` also by `any` and `base`.
+`when` goes by one of these: `hovered`, `held`, `focused`, `focus_within`, `selected`, `disabled`, `opened`, `leaf`, `menu_opened`, `maximized`, `screen.portrait`, `screen.landscape`, `screen.lotsOfSpace`. A `transition` also by `any` and `base`.
 
 ## Move
 
@@ -1428,6 +1483,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Parts of a text**, in a `text_theme`: `bullet=`, `header_background=`, `indent=`, and of `h1`, `code_block`, `link`, `quote`, `quote_bar`, `rule`, `list`, `picture`, `table`, `task`
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
+- **A window's title bar**: `action=`, `under_system_title_bar=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -2333,6 +2389,19 @@ List bag select=one {
 
 The arrow keys go the way the rows lie. In the block stands the `repeat` alone: `empty` and all else stand beside the block. With `layout Row`, `width=hug` makes the List as wide as its rows, up to `max_width=`.
 
+<!-- line maximized, state maximized -->
+The state of a `WindowButton` while its window is as large as its screen. Written in the button's block: the place for the other sign of the button that maximizes.
+
+```gogo
+TitleBar bar width=fill, height=36, under_system_title_bar=stays {
+    Label title text="Notes", width=fill
+    WindowButton maximize action=maximize, width=46 {
+        Label sign text="□", halign=center, valign=center
+        when maximized sign.text="❐"
+    }
+}
+```
+
 <!-- line menu_opened, state menu_opened -->
 The state of the box whose `Menu` is open: the row that was clicked, so the person sees what the menu is about. With no `when menu_opened`, gogo draws a line in the accent color around it.
 
@@ -2975,6 +3044,18 @@ Row spacing=8 {
 ```
 
 A box with words is called by them, and a control after a Label by that Label: the slider here is "Volume" already. Say what it does ("Undo"), not what it looks like.
+
+<!-- property action, step action -->
+What a press of a `WindowButton` does to the window: `minimize`, `maximize` or `close`. Every WindowButton writes it, on its own line.
+
+```gogo
+TitleBar bar width=fill, height=36, under_system_title_bar=gone {
+    Label title text="Settings", width=fill
+    WindowButton close action=close, text="×"
+}
+```
+
+`maximize` gives a window that is as large as its screen its size back. `close` asks the pages first, as the system's own close button does.
 
 <!-- property after, step after -->
 In an `anim`, on a `group`: starts it when the group it names is over, whatever else plays meanwhile. It is for what does not fit into the order of `and` and `then`.
@@ -5246,6 +5327,21 @@ List shelf width=240, height=120 {
 ```
 
 The item says which one: the code gives each its `type`.
+
+<!-- property under_system_title_bar, step under_system_title_bar -->
+What a `TitleBar` does in a window whose title bar the system draws, as macOS and Linux do. Every TitleBar writes it, on its own line.
+
+```gogo
+TitleBar bar width=fill, height=36, under_system_title_bar=gone {
+    Label title text="Settings", width=fill
+    WindowButton close action=close, text="×"
+}
+```
+
+- `stays`: the bar is a row under the system's title bar. For a bar that holds tabs or tools.
+- `gone`: the bar takes no room. For a bar that holds a title and buttons alone: the system's bar shows both already.
+
+Its `WindowButton`s are gone there with both words.
 
 <!-- property underline, step underline -->
 With `underline=true` a line is under the words, `false` takes it away from a link. For a `Run` and for the parts of a `text_theme`.
@@ -10379,61 +10475,61 @@ The tour's tabs page (`examples/tour/ui/tabs_page.gogo`) keeps its strip this
 way, and Storvald its title bar.
 
 <!-- question How do I draw the window's title bar myself? -->
-Put what you want at the top of the window in a `Row`: a title, tabs, a search
-field, and the window's three buttons at its end. Its free room, where nothing
-takes a press, then moves the window as a title bar does.
+Put what you want at the top of the window in a `TitleBar`: a title, tabs, a
+search field, and the window's buttons at its end, a `WindowButton` each. Its
+free room, where nothing takes a press, then moves the window as a title bar
+does, and each button does what its `action=` says. The page writes no code
+for it.
 
 ```gogo
-style WindowButton width=46, height=fill, background=#00000000, corner_radius=0 {
+style WindowControl width=46, height=fill, background=#00000000, corner_radius=0 {
     when hovered background=#FFFFFF1A
     when held background=#FFFFFF33
 }
 
 View mainPage background=#17181C {
     Column width=fill, height=fill {
-        Row titleBar width=fill, height=36 {
+        TitleBar titleBar width=fill, height=36, under_system_title_bar=stays {
             Label text="My game", padding_left=12, valign=center
             gap fill
-            Row windowButtons height=fill {
-                Button minimize .WindowButton, text="–", on:activate=Minimized
-                Button maximize .WindowButton, text="□", on:activate=MaximizedOrRestored
-                Button closeWindow .WindowButton, text="×", on:activate=WindowClosed
+            WindowButton minimize .WindowControl, action=minimize, text="–"
+            WindowButton maximize .WindowControl, action=maximize {
+                Label sign text="□", halign=center, valign=center
+                when maximized sign.text="❐"
             }
+            WindowButton closeWindow .WindowControl, action=close, text="×"
         }
         Panel content width=fill, height=fill
     }
 }
 ```
 
-The page names three of those boxes, and its buttons ask for what they show.
 (No program of the docs has this page: every page of the tour would need the
 bar. Storvald's, named below, is built and tested.)
-
-```rust partial
-impl Page for MainPage {
-    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: NAMES.maximize });
-    // PAGE and Handler as in any page
-
-    fn handle(&mut self, host: &mut Host, event: PageEvent<Handler>) {
-        match event.handler {
-            Handler::Minimized => host.platform.minimize_window(),
-            Handler::MaximizedOrRestored => host.platform.maximize_or_restore_window(),
-            // Asks every page first, as the system's own X does.
-            Handler::WindowClosed => host.platform.ask_to_close_window(),
-        }
-    }
-}
-```
 
 - **On Windows** the window is made with no title bar of the system's. Windows
   still does what it does with one: a drag moves the window and snaps it, a
   double click makes it as large as its screen, a right click opens its menu,
   its upper edge resizes it, and Windows 11 shows its choice of places (Snap
-  Layouts) over `maximize`.
-- **On macOS and Linux** the window keeps the system's title bar over your
-  row, and `windowButtons` is gone, so there is one set of buttons.
-- **Another picture on the middle button** while the window is as large as its
-  screen: read `host.device.is_window_maximized()` in `Page::screen_changed`.
+  Layouts) over the button that maximizes.
+- **On macOS and Linux** the window keeps the system's title bar, and the
+  `WindowButton`s are gone, so there is one set of buttons.
+  `under_system_title_bar=` says what becomes of your row there: `stays` for a
+  row with tabs or tools, `gone` for one that holds a title and buttons alone,
+  as a dialog's.
+- **Another sign on the middle button** while the window is as large as its
+  screen: a `when maximized` line in that button's block, as above.
+- **Code before a button's action**: write `on:activate=` on the button. Its
+  handler runs first, and `event.prevent_default()` in it keeps the window as
+  it is.
+
+  ```rust partial
+            // The press is no update: forget that one was asked for.
+            Handler::WindowClosed => self.is_update_asked = false,
+  ```
+
+  `action=close` asks every page first (`Page::may_close`), as the system's
+  own close button does: a page that says no there needs no handler here.
 - **Leave some room free**, also when tabs fill the row (`gap 48`), or there is
   nothing left to move the window by.
 - **Open pages under the bar**: `ChildPage content open_pages_inside=true` in

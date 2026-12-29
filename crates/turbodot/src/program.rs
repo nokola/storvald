@@ -1951,12 +1951,15 @@ impl<A: App> Program<A> {
     }
 
     /// Says whether program's window is as large as its screen
-    /// (`DeviceRef::is_window_maximized`).
+    /// (`DeviceRef::is_window_maximized`). The `WindowButton`s of its pages
+    /// show it (`when maximized`).
     ///
-    /// Host says it before `screen_changed`: a page that draws the window's
-    /// title bar reads it there.
+    /// Host says it before `screen_changed`: a page reads it there.
     pub fn set_window_maximized(&mut self, is_maximized: bool) {
-        self.facts.window.is_window_maximized = is_maximized;
+        if self.facts.window.is_window_maximized != is_maximized {
+            self.facts.window.is_window_maximized = is_maximized;
+            self.tell_title_bars_maximized(is_maximized);
+        }
     }
 
     /// Says whether program's window has the keyboard. A window that
@@ -3585,7 +3588,7 @@ impl<A: App> Program<A> {
     /// Needed by the host that runs the program: a page reaches no
     /// device. A test answers asks in the same way, with no device.
     pub fn take_platform_ask(&mut self) -> Option<PlatformAsk> {
-        self.platform_asks.take().map(|(ask, _)| ask)
+        self.take_platform_ask_of_window().map(|(ask, _)| ask)
     }
 
     /// `take_platform_ask`, with the window an ask is about: the window of
@@ -3593,10 +3596,21 @@ impl<A: App> Program<A> {
     /// first window for any other ask.
     ///
     /// Needed by a host that shows more than one window.
+    ///
+    /// An ask to close the window of a page that stands in for one
+    /// (`Nav::show_window` where the host shows one window alone) is carried
+    /// out here, as a step back from that page, and not handed out.
     pub fn take_platform_ask_of_window(&mut self) -> Option<(PlatformAsk, WindowId)> {
-        let (ask, asker): (PlatformAsk, PageId) = self.platform_asks.take()?;
-        let window: WindowId = if asker == PageId::NONE { WindowId::FIRST } else { self.facts.window_id_of(asker) };
-        Some((ask, window))
+        loop {
+            let (ask, asker): (PlatformAsk, PageId) = self.platform_asks.take()?;
+            if asker == PageId::NONE {
+                return Some((ask, WindowId::FIRST));
+            }
+            if matches!(ask, PlatformAsk::AskToCloseWindow | PlatformAsk::CloseWindow) && self.close_stand_in_of(asker) {
+                continue;
+            }
+            return Some((ask, self.facts.window_id_of(asker)));
+        }
     }
 
     /// The oldest thing a page asked to hear that the host has not
@@ -5169,8 +5183,13 @@ impl<A: App> Program<A> {
             }
         }
         page.read_handler_names(&page_ui);
-        if let Some(title_bar) = page.title_bar().filter(|_| self.window.has_systems_title_bar) {
-            page_ui.runtime.set_visible(&mut page_ui.page, title_bar.buttons, false);
+        if page_ui.page.title_bar.is_some() {
+            if self.window.has_systems_title_bar {
+                crate::title_bar::leave_title_bar_to_system(&mut page_ui);
+            }
+            if self.facts.window.is_window_maximized {
+                crate::title_bar::tell_window_buttons_maximized(&mut page_ui, true);
+            }
         }
         // Root's slide moves the page's finished picture (`PageUi::pose`):
         // page is not drawn again on each frame of it.
@@ -5237,6 +5256,7 @@ impl<A: App> Program<A> {
         // A page made later may take its id: an answer for this page
         // must not reach that one.
         self.platform_asks.forget(id);
+        self.forget_stand_in(id);
         self.files_asks.forget(id);
         if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
             *slot = None;

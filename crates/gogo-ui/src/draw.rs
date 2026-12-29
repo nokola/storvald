@@ -1432,7 +1432,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     let text_rect: RectEpx = rect.inset(EdgesEpx::from_array(pad.map(|side| side + border)));
     // A templated Check/Radio/Toggle (a body of its own) is a blank toggle
     // surface: no chrome unless the file paints it.
-    let templated = node.kind.is_press_surface() && node.kind != Kind::Button && page.has_body(id);
+    let templated = node.kind.is_press_surface() && !node.kind.is_button() && page.has_body(id);
     // A Label's `text_fit=` and `clip_text=`, read once for the clip rule
     // and for the Label's own draw below.
     let is_stretched: bool = node.kind == Kind::Label && is_stretched_label(page, res, id);
@@ -1478,7 +1478,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // a plain box costs no quad. The kinds listed paint their own plate
     // (a Button's default chrome, a Slider's track, an Input's dark box)
     // or ARE their fill (Rectangle, Circle, Gradient).
-    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown | Kind::Menu | Kind::MenuItem | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
+    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::WindowButton | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown | Kind::Menu | Kind::MenuItem | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
     if !paints_own_plate {
         if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
             plate_quad(out, rect, bg, border, border_color);
@@ -1524,10 +1524,10 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
             line_of_words(out, text_rect.inset(EdgesEpx { left: own(ROW_MARK_EPX + MARK_TEXT_GAP), ..EdgesEpx::ZERO }), ClipText::NoClip);
         }
-        Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
+        Kind::Button | Kind::WindowButton | Kind::Check | Kind::Toggle | Kind::Radio => {
             // Only a Button has a plate by default; a native mark draws its
             // box/ring/pill and nothing behind it.
-            let native_mark = node.kind != Kind::Button && !templated;
+            let native_mark = !node.kind.is_button() && !templated;
             let bg = tinted(page, res, id, PropKey::Background, opacity).or_else(|| if templated || native_mark { None } else { Some(mul_alpha(DEFAULT_BUTTON_BACKGROUND, opacity)) });
             if let Some(bg) = bg {
                 plate_quad(out, rect, bg, border, border_color);
@@ -2244,7 +2244,7 @@ pub(crate) fn animation_box(page: &Page, res: &Resolved, id: NodeId, rect: RectE
         Kind::Label if is_stretched_label(page, res, id) => rect,
         Kind::Label => text_box(TextAlign::Start, TextAlign::Start),
         // A Button with a body draws that body, not a text.
-        Kind::Button if !page.has_body(id) => text_box(TextAlign::Center, TextAlign::Center),
+        Kind::Button | Kind::WindowButton if !page.has_body(id) => text_box(TextAlign::Center, TextAlign::Center),
         Kind::Image | Kind::Surface => {
             let Some(Value::VImage(source)) = res.prop_as_written(page, id, PropKey::Source) else { return rect };
             if source == NO_IMAGE || Fit::read(res, page, id, PropKey::Fit).unwrap_or(Fit::Contain) != Fit::Contain {
@@ -2632,6 +2632,7 @@ fn places_only(kind: Kind) -> bool {
             | Kind::Dock
             | Kind::Pane
             | Kind::Toolbar
+            | Kind::TitleBar
     )
 }
 

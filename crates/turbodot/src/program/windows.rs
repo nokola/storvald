@@ -36,6 +36,13 @@ pub(crate) struct Windows {
     opened_count: u32,
     /// True where the host shows one window alone (`Program::set_shows_one_window`).
     shows_one_window: bool,
+    /// Each page that stands in for a window, with that window's name:
+    /// `Nav::show_window` opened it over the page that asked, where the host
+    /// shows one window alone.
+    stand_ins: Vec<(WindowName, PageId)>,
+    /// The name of the window whose page is being made to stand in for it.
+    /// The first page made takes it (`note_window_of`).
+    stand_in_due: Option<WindowName>,
 }
 
 /// What the program keeps of a window while another has the turn.
@@ -158,6 +165,9 @@ impl<A: App> Program<A> {
     /// A program that never opened a second window keeps no list.
     #[inline]
     pub(super) fn note_window_of(&mut self, id: PageId) {
+        if self.windows.stand_in_due.is_some() {
+            self.note_stand_in(id);
+        }
         let in_turn: WindowId = self.facts.window_in_turn;
         let of_page: &mut Vec<WindowId> = &mut self.facts.window_of_page;
         if of_page.len() <= id.index() {
@@ -167,6 +177,56 @@ impl<A: App> Program<A> {
             of_page.resize(id.index() + 1, WindowId::FIRST);
         }
         of_page[id.index()] = in_turn;
+    }
+
+    /// Writes down that new page `id` stands in for the window whose name
+    /// waits (`Windows::stand_in_due`).
+    #[cold]
+    #[inline(never)]
+    fn note_stand_in(&mut self, id: PageId) {
+        if let Some(name) = self.windows.stand_in_due.take() {
+            self.windows.stand_ins.push((name, id));
+        }
+    }
+
+    /// Whether page `id` stands in for a window (`Windows::stand_ins`). Its
+    /// `TitleBar` is no window's title bar then.
+    #[inline]
+    pub(crate) fn is_stand_in(&self, id: PageId) -> bool {
+        !self.windows.stand_ins.is_empty() && self.windows.stand_ins.iter().any(|(_, page)| *page == id)
+    }
+
+    /// Forgets that page `id`, which is gone, stood in for a window: a page
+    /// made later may take its id.
+    #[inline]
+    pub(super) fn forget_stand_in(&mut self, id: PageId) {
+        if !self.windows.stand_ins.is_empty() {
+            self.windows.stand_ins.retain(|(_, page)| *page != id);
+        }
+    }
+
+    /// Goes back from the page that stands in for a window, when page `asker`
+    /// is that page or a child page in it: what closing its window means
+    /// where there is none.
+    ///
+    /// Needed because a page's ask to close its window means the window it
+    /// is in, and a page that stands in for one is in the program's first:
+    /// a press on its close button would close the whole program.
+    ///
+    /// Returns false for a page that stands in for no window: its ask is
+    /// the host's.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn close_stand_in_of(&mut self, asker: PageId) -> bool {
+        let mut at: Option<PageId> = Some(asker);
+        while let Some(id) = at {
+            if self.is_stand_in(id) {
+                self.carry_out_body(Request::Back { asker: Some(id) });
+                return true;
+            }
+            at = self.parent_of.get(id.index()).copied().flatten().map(|(parent, _)| parent);
+        }
+        false
     }
 
     /// Says whether the host shows one window alone: a phone, a program
@@ -188,7 +248,13 @@ impl<A: App> Program<A> {
             return;
         }
         if self.windows.shows_one_window {
+            // The one that stands in for it shows already.
+            if self.windows.stand_ins.iter().any(|(of, _)| *of == name) {
+                return;
+            }
+            self.windows.stand_in_due = Some(name);
             self.carry_out_one(Request::Go { page: make(), asker });
+            self.windows.stand_in_due = None;
             return;
         }
         let opener: WindowId = asker.map_or(self.facts.window_in_turn, |page| self.facts.window_id_of(page));
@@ -226,6 +292,8 @@ impl<A: App> Program<A> {
     pub(super) fn ask_to_close_window_named(&mut self, name: &WindowName) {
         if let Some(id) = self.window_named(name) {
             self.ask_to_close_window(id);
+        } else if let Some(page) = self.windows.stand_ins.iter().find(|(of, _)| of == name).map(|(_, page)| *page) {
+            self.close_stand_in_of(page);
         }
     }
 

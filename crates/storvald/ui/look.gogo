@@ -71,7 +71,7 @@ style ToolPick background=$rule, padding=4, padding_left=10, padding_right=10, c
 // One of the window's own buttons, at the right end of its title bar: as wide
 // as Windows makes its own, and as high as the bar. No plate until the mouse is
 // on it, as on every window of Windows.
-style WindowButton width=46, height=fill, background=#00000000, corner_radius=0 {
+style WindowControl width=46, height=fill, background=#00000000, corner_radius=0 {
     when hovered background=$hover
     when held background=$pick
 }

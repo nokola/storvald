@@ -285,7 +285,6 @@ impl ShellPage {
 impl Page<AppState> for ShellPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
-    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: Some(NAMES.maximize) });
 
     /// Shows the tabs of the last run, the same one picked, starts the music
     /// when its switch was left on, and says so when Storvald crashed.
@@ -302,14 +301,6 @@ impl Page<AppState> for ShellPage {
             Some(folder) if host.app.tabs.project(&folder).is_some() => self.show_project(host, &folder),
             _ => self.show_tabs(host),
         }
-    }
-
-    /// The button that makes the window as large as its screen shows what a
-    /// press does now.
-    fn screen_changed(&mut self, host: &mut Host<AppState>) {
-        let is_maximized: bool = host.device.is_window_maximized();
-        host.ui.set_visible(NAMES.maximize_sign, !is_maximized);
-        host.ui.set_visible(NAMES.restore_sign, is_maximized);
     }
 
     /// Asks before the window closes over Claude or a command at work. Changes
@@ -420,12 +411,9 @@ impl Page<AppState> for ShellPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::Minimized => host.platform.minimize_window(),
-            Handler::MaximizedOrRestored => host.platform.maximize_or_restore_window(),
-            Handler::WindowClosed => {
-                self.is_update_asked = false;
-                host.platform.ask_to_close_window();
-            }
+            // The button asks the window to close after this
+            // (`action=close`): not for an update.
+            Handler::WindowClosed => self.is_update_asked = false,
             // With the question in view: yes.
             Handler::ClosedAnyway if self.is_update_asked => {
                 if self.swap_in(host) {

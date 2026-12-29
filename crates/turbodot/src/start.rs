@@ -5439,37 +5439,126 @@ pub(crate) mod tests {
         assert!(!is_frame_lost(StartCause::WaitCancelled { start: now, requested_resume: None }, FRAME_LOST_AFTER * 2));
     }
 
-    /// A page with a title bar of its own: its boxes stand in for the bar and
-    /// for the window's buttons.
+    /// A page that draws its window's title bar
+    /// (`tests/loop_page/title_bar_test_page.gogo`).
     pub(super) struct HasTitleBar;
 
     impl crate::Page<()> for HasTitleBar {
-        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
-        type Handler = ui::loop_test_page::Handler;
+        const PAGE: &'static crate::BuiltPage = &ui::title_bar_test_page::PAGE;
+        type Handler = ui::title_bar_test_page::Handler;
         const KIND: crate::PageKind = crate::PageKind::Overlay;
-        const TITLE_BAR: Option<crate::TitleBar> = Some(crate::TitleBar { bar: gogo_ui::NodeId::new(0), buttons: ui::loop_test_page::NAMES.grid.node(), maximize: Some(ui::loop_test_page::NAMES.second_field) });
 
         fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<Self::Handler>) {}
     }
 
     /// Where the system draws the title bar, the page's buttons for it are
-    /// gone, also of a page opened later.
+    /// gone, also of a page opened later. A bar that says it stays, stays.
     ///
     /// Red when a window has two rows of them.
     #[test]
     fn a_pages_window_buttons_are_gone_under_the_systems_title_bar() {
+        const NAMES: ui::title_bar_test_page::Names = ui::title_bar_test_page::NAMES;
         let mut program: Program<()> = Program::new(&ui::BUILT, (), HasTitleBar).expect("the test page can be shown");
         let view: SizeEpx = SizeEpx::new(360.0, 640.0);
-        let buttons = |program: &Program<()>| program.ui().layout().expect("laid out").rect(ui::loop_test_page::NAMES.grid).h;
+        let heights = |program: &Program<()>| {
+            let layout = program.ui().layout().expect("laid out");
+            [NAMES.bar, NAMES.minimize, NAMES.maximize, NAMES.close].map(|node| layout.rect(node).h)
+        };
         program.frame(view, 0.0);
         assert!(program.has_title_bar());
-        assert_eq!(buttons(&program), Epx(40.0));
+        assert_eq!(heights(&program), [Epx(40.0); 4]);
         program.keep_systems_title_bar();
         program.frame(view, 0.0);
-        assert_eq!(buttons(&program), Epx::ZERO);
+        assert_eq!(heights(&program), [Epx(40.0), Epx::ZERO, Epx::ZERO, Epx::ZERO], "the bar stays, with no button");
         program.go(HasTitleBar);
         program.frame(view, 0.0);
-        assert_eq!((program.depth(), buttons(&program)), (2, Epx::ZERO));
+        assert_eq!((program.depth(), heights(&program)), (2, [Epx(40.0), Epx::ZERO, Epx::ZERO, Epx::ZERO]));
+    }
+
+    /// A title bar that says `under_system_title_bar=gone` takes no room
+    /// where the system draws the window's title bar.
+    ///
+    /// Red when a window shows its title twice: in the system's bar and in
+    /// the page's own under it.
+    #[test]
+    fn a_title_bar_that_says_so_is_gone_under_the_systems_title_bar() {
+        const NAMES: ui::dialog_test_page::Names = ui::dialog_test_page::NAMES;
+        let mut program: Program<()> = Program::new(&ui::BUILT, (), crate::FileOnlyPage::new(&ui::dialog_test_page::PAGE)).expect("the test page can be shown");
+        let view: SizeEpx = SizeEpx::new(360.0, 640.0);
+        let tops = |program: &Program<()>| {
+            let layout = program.ui().layout().expect("laid out");
+            (layout.rect(NAMES.bar).h, layout.rect(NAMES.body).y)
+        };
+        program.frame(view, 0.0);
+        assert_eq!(tops(&program), (Epx(40.0), Epx(40.0)));
+        program.keep_systems_title_bar();
+        program.frame(view, 0.0);
+        assert_eq!(tops(&program), (Epx::ZERO, Epx::ZERO), "the page starts at the window's top");
+    }
+
+    /// A press on a title bar's button does what the button says to the
+    /// window, with no handler in the page's code. A handler written on the
+    /// button (`on:activate=`) runs first.
+    ///
+    /// Red when a `WindowButton` does nothing: a window with no title bar of
+    /// the system's could not be minimized or closed with the mouse.
+    #[test]
+    fn a_window_buttons_press_does_its_action() {
+        const NAMES: ui::title_bar_test_page::Names = ui::title_bar_test_page::NAMES;
+        /// Counts the presses its close button's handler heard.
+        struct Hears(Arc<std::sync::Mutex<u32>>);
+        impl crate::Page<()> for Hears {
+            const PAGE: &'static crate::BuiltPage = &ui::title_bar_test_page::PAGE;
+            type Handler = ui::title_bar_test_page::Handler;
+            fn handle(&mut self, _host: &mut crate::Host<'_, ()>, event: crate::PageEvent<Self::Handler>) {
+                match event.handler {
+                    ui::title_bar_test_page::Handler::ClosePressed => *self.0.lock().expect("the count") += 1,
+                }
+            }
+        }
+        let heard: Arc<std::sync::Mutex<u32>> = Arc::default();
+        let mut program: Program<()> = Program::new(&ui::BUILT, (), Hears(heard.clone())).expect("the test page can be shown");
+        let view: SizeEpx = SizeEpx::new(360.0, 640.0);
+        program.frame(view, 0.0);
+        let mut t: f64 = 0.0;
+        let mut press = |program: &mut Program<()>, button: gogo_ui::NodeId| {
+            t += 1.0;
+            program.tap(button, t);
+            program.frame(view, 0.0);
+            program.take_platform_ask_of_window().map(|(ask, _)| ask)
+        };
+        assert_eq!(press(&mut program, NAMES.minimize), Some(crate::PlatformAsk::MinimizeWindow));
+        assert_eq!(press(&mut program, NAMES.maximize), Some(crate::PlatformAsk::MaximizeOrRestoreWindow));
+        assert_eq!(*heard.lock().expect("the count"), 0);
+        assert_eq!(press(&mut program, NAMES.close), Some(crate::PlatformAsk::AskToCloseWindow));
+        assert_eq!(*heard.lock().expect("the count"), 1, "the button's own handler ran too");
+    }
+
+    /// The button that maximizes shows its other sign while the window is as
+    /// large as its screen (`when maximized`), also on a page made then.
+    ///
+    /// Red when the button shows the sign of a window that grows while a
+    /// press makes it small again.
+    #[test]
+    fn a_maximized_window_shows_in_its_title_bars_button() {
+        const NAMES: ui::title_bar_test_page::Names = ui::title_bar_test_page::NAMES;
+        let mut program: Program<()> = Program::new(&ui::BUILT, (), HasTitleBar).expect("the test page can be shown");
+        let view: SizeEpx = SizeEpx::new(360.0, 640.0);
+        let signs = |program: &Program<()>| {
+            let layout = program.ui().layout().expect("laid out");
+            (layout.rect(NAMES.grow).w, layout.rect(NAMES.back).w)
+        };
+        program.frame(view, 0.0);
+        assert_eq!(signs(&program), (Epx(10.0), Epx::ZERO));
+        program.set_window_maximized(true);
+        program.frame(view, 0.0);
+        assert_eq!(signs(&program), (Epx::ZERO, Epx(10.0)));
+        program.go(HasTitleBar);
+        program.frame(view, 0.0);
+        assert_eq!(signs(&program), (Epx::ZERO, Epx(10.0)), "a page made in a maximized window");
+        program.set_window_maximized(false);
+        program.frame(view, 0.0);
+        assert_eq!(signs(&program), (Epx(10.0), Epx::ZERO));
     }
 
     /// A page asks the window's X of itself: every page is asked, and a yes

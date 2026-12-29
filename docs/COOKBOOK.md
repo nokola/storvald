@@ -5256,61 +5256,61 @@ way, and Storvald its title bar.
 
 ## How do I draw the window's title bar myself?
 
-Put what you want at the top of the window in a `Row`: a title, tabs, a search
-field, and the window's three buttons at its end. Its free room, where nothing
-takes a press, then moves the window as a title bar does.
+Put what you want at the top of the window in a `TitleBar`: a title, tabs, a
+search field, and the window's buttons at its end, a `WindowButton` each. Its
+free room, where nothing takes a press, then moves the window as a title bar
+does, and each button does what its `action=` says. The page writes no code
+for it.
 
 ```gogo
-style WindowButton width=46, height=fill, background=#00000000, corner_radius=0 {
+style WindowControl width=46, height=fill, background=#00000000, corner_radius=0 {
     when hovered background=#FFFFFF1A
     when held background=#FFFFFF33
 }
 
 View mainPage background=#17181C {
     Column width=fill, height=fill {
-        Row titleBar width=fill, height=36 {
+        TitleBar titleBar width=fill, height=36, under_system_title_bar=stays {
             Label text="My game", padding_left=12, valign=center
             gap fill
-            Row windowButtons height=fill {
-                Button minimize .WindowButton, text="–", on:activate=Minimized
-                Button maximize .WindowButton, text="□", on:activate=MaximizedOrRestored
-                Button closeWindow .WindowButton, text="×", on:activate=WindowClosed
+            WindowButton minimize .WindowControl, action=minimize, text="–"
+            WindowButton maximize .WindowControl, action=maximize {
+                Label sign text="□", halign=center, valign=center
+                when maximized sign.text="❐"
             }
+            WindowButton closeWindow .WindowControl, action=close, text="×"
         }
         Panel content width=fill, height=fill
     }
 }
 ```
 
-The page names three of those boxes, and its buttons ask for what they show.
 (No program of the docs has this page: every page of the tour would need the
 bar. Storvald's, named below, is built and tested.)
-
-```rust partial
-impl Page for MainPage {
-    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: NAMES.maximize });
-    // PAGE and Handler as in any page
-
-    fn handle(&mut self, host: &mut Host, event: PageEvent<Handler>) {
-        match event.handler {
-            Handler::Minimized => host.platform.minimize_window(),
-            Handler::MaximizedOrRestored => host.platform.maximize_or_restore_window(),
-            // Asks every page first, as the system's own X does.
-            Handler::WindowClosed => host.platform.ask_to_close_window(),
-        }
-    }
-}
-```
 
 - **On Windows** the window is made with no title bar of the system's. Windows
   still does what it does with one: a drag moves the window and snaps it, a
   double click makes it as large as its screen, a right click opens its menu,
   its upper edge resizes it, and Windows 11 shows its choice of places (Snap
-  Layouts) over `maximize`.
-- **On macOS and Linux** the window keeps the system's title bar over your
-  row, and `windowButtons` is gone, so there is one set of buttons.
-- **Another picture on the middle button** while the window is as large as its
-  screen: read `host.device.is_window_maximized()` in `Page::screen_changed`.
+  Layouts) over the button that maximizes.
+- **On macOS and Linux** the window keeps the system's title bar, and the
+  `WindowButton`s are gone, so there is one set of buttons.
+  `under_system_title_bar=` says what becomes of your row there: `stays` for a
+  row with tabs or tools, `gone` for one that holds a title and buttons alone,
+  as a dialog's.
+- **Another sign on the middle button** while the window is as large as its
+  screen: a `when maximized` line in that button's block, as above.
+- **Code before a button's action**: write `on:activate=` on the button. Its
+  handler runs first, and `event.prevent_default()` in it keeps the window as
+  it is.
+
+  ```rust partial
+            // The press is no update: forget that one was asked for.
+            Handler::WindowClosed => self.is_update_asked = false,
+  ```
+
+  `action=close` asks every page first (`Page::may_close`), as the system's
+  own close button does: a page that says no there needs no handler here.
 - **Leave some room free**, also when tabs fill the row (`gap 48`), or there is
   nothing left to move the window by.
 - **Open pages under the bar**: `ChildPage content open_pages_inside=true` in

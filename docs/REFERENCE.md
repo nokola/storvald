@@ -48,6 +48,8 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Dock` | a page's panes, which a person arranges: bars between them, tabs where panes share a place (see Dock) |
 | `Pane` | one pane of a `Dock`, in its `layout` block; holds what the pane shows |
 | `Toolbar` | a row of tools: laid out as a `Row`, each tool in its middle; one stop of Tab, the arrows go from tool to tool; `overflow=more` or `wrap` says where the tools that do not fit go (see Toolbar) |
+| `TitleBar` | the row of a page that is its window's title bar: laid out as a `Row`; its free room moves the window (see TitleBar and WindowButton) |
+| `WindowButton` | a button of a `TitleBar` that minimizes, maximizes or closes the window: `action=` says which, with no code (see TitleBar and WindowButton) |
 | `Toggle` | the on/off switch; its knob glides to the other end in 0.12 s, or by the bare `transition` line in its block (`duration=0` jumps) |
 | `List` | selection over a `repeat`'s items — self-scrolling (see List) |
 | `ListItem` | a List row's root — the selectable/focusable/tappable unit (only there, G9013) |
@@ -2588,6 +2590,68 @@ View page {
 - Not built: a pane that folds away when it is dragged small, and a
   double click that puts the file's size back.
 
+### TitleBar and WindowButton
+
+The row of a page that is its window's title bar: a title, tabs or tools,
+and the window's buttons, in one row at the window's top. The system's own
+title bar would take a second row over them.
+
+```gogo
+View page {
+    Column width=fill, height=fill {
+        TitleBar bar width=fill, height=36, background=#20232B, under_system_title_bar=stays {
+            Label title text="Notes", width=fill, padding_left=12, valign=center
+            WindowButton minimize action=minimize, text="–", width=46
+            WindowButton maximize action=maximize, width=46 {
+                Label sign text="□", halign=center, valign=center
+                when maximized sign.text="❐"
+            }
+            WindowButton close action=close, text="×", width=46
+        }
+        Label body text="The page."
+    }
+}
+```
+
+- **A TitleBar lays out as a `Row`** and takes a Row's words. A page has
+  one at most, and none in a `repeat` (G7034).
+- **Its free room moves the window**: a press where nothing in the bar
+  takes one. A double click there makes the window as large as its
+  screen, as on a system's own title bar. A `Label` and an `Image` take no
+  press, so a title moves the window too. Leave some room free, also when
+  tabs fill the bar (`gap 48`).
+- **A WindowButton does its `action=` with no code** (G7034 without the
+  word): `minimize`, `maximize`, which gives a window that is as large as
+  its screen its size back, or `close`. `close` asks first, as the
+  system's own close button does: a page can say no (unsaved work). In
+  all else it is a `Button`: its words, its styles, its `when hovered`.
+  It is no switch (`toggle=`) and does not repeat while held. It stands
+  in a TitleBar (G7034).
+- **Its name is no handler.** A page that must do something before the
+  action writes `on:activate=` on the button: that handler runs first,
+  then the action. `event.prevent_default()` in the handler keeps the
+  window as it is.
+- **`when maximized`** in a WindowButton's block holds while the window
+  is as large as its screen: the place for the other sign of the button
+  that maximizes.
+- **Every TitleBar says what it does where the system draws the window's
+  title bar** (macOS, Linux), on its own line (G7034 without it). Its
+  WindowButtons are gone there with both words: the system's bar has
+  them.
+  - `under_system_title_bar=stays`: the bar is a row under the
+    system's. For a bar that holds tabs or tools.
+  - `under_system_title_bar=gone`: the bar takes no room. For a bar that
+    holds a title and buttons alone, as a dialog's.
+- **Neither word changes with a state**: `action=` and
+  `under_system_title_bar=` stand on the box's own line, not in a style
+  and not in a `when` (G7034).
+- **gogo knows no window.** The program that shows the page does the
+  rest: TurboDot makes the window with no title bar of the system's
+  (on Windows), moves it by the bar and does what the buttons say. Another
+  host reads `Page::title_bar`, `Page::window_buttons` and
+  `Page::window_action`, and says how large the window is with
+  `Runtime::set_window_maximized`.
+
 ### AdBanner
 
 `AdBanner` is the box an ad banner sits on. An ad banner is a view the
@@ -4281,6 +4345,7 @@ scope, and dotted names descend from that scope*:
 | node | built-in `held` `hovered` `focused` `focus_within` `selected` `disabled` | input | props — they **stack** |
 | a Tree's row | `opened` `leaf` | a tap or a key, the row's `leaf=` | props — they stack with the ones above |
 | what a Menu is in, a `DropDown` | `menu_opened` | its `Menu` or its list opened and closed | props — they stack with the ones above |
+| a `WindowButton` | `maximized` | the program that shows the page, while the window is as large as its screen | props, in the button's block |
 
 Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.

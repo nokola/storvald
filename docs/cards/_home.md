@@ -64,6 +64,8 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Menu`
 - `MenuItem`
 - `Toolbar`
+- `TitleBar`
+- `WindowButton`
 - `Splitter`
 - `Dock`
 - `Pane`
@@ -87,7 +89,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `arrangement`
 - `seat`
 
-`when` goes by one of these: `hovered`, `held`, `focused`, `focus_within`, `selected`, `disabled`, `opened`, `leaf`, `menu_opened`, `screen.portrait`, `screen.landscape`, `screen.lotsOfSpace`. A `transition` also by `any` and `base`.
+`when` goes by one of these: `hovered`, `held`, `focused`, `focus_within`, `selected`, `disabled`, `opened`, `leaf`, `menu_opened`, `maximized`, `screen.portrait`, `screen.landscape`, `screen.lotsOfSpace`. A `transition` also by `any` and `base`.
 
 ## Move
 
@@ -135,6 +137,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Parts of a text**, in a `text_theme`: `bullet=`, `header_background=`, `indent=`, and of `h1`, `code_block`, `link`, `quote`, `quote_bar`, `rule`, `list`, `picture`, `table`, `task`
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
+- **A window's title bar**: `action=`, `under_system_title_bar=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events

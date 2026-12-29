@@ -138,7 +138,7 @@ fn parent_room(lay: &Lay<'_>, parent: NodeId, id: NodeId) -> ParentRoom {
     let kind: Kind = lay.laying_kind(parent);
     let inner: RectEpx = lay.inner_of(parent, lay.rects[parent]);
     let is_across: Option<bool> = match kind {
-        Kind::Row | Kind::Toolbar => Some(true),
+        Kind::Row | Kind::Toolbar | Kind::TitleBar => Some(true),
         Kind::Column | Kind::Choice | Kind::List | Kind::Document => Some(false),
         _ => None,
     };
@@ -188,7 +188,7 @@ fn axis_story(lay: &Lay<'_>, id: NodeId, parent: Option<NodeId>, axis: Axis, rec
     };
     let kind: Option<Kind> = parent.map(|parent| lay.laying_kind(parent));
     let along_line: bool = match kind {
-        Some(Kind::Row | Kind::Toolbar) => axis == Axis::X,
+        Some(Kind::Row | Kind::Toolbar | Kind::TitleBar) => axis == Axis::X,
         Some(Kind::Column | Kind::Choice | Kind::List | Kind::Document) => axis == Axis::Y,
         _ => false,
     };

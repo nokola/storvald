@@ -179,7 +179,7 @@ fn held_by(kind: Kind) -> (&'static [&'static str], bool) {
         Kind::Dock => (&["layout", "template"], false),
         Kind::Grid => (&["row"], false),
         Kind::GridRow => (&["skip"], true),
-        Kind::Toolbar => (&["gap", "Divider"], true),
+        Kind::Toolbar | Kind::TitleBar => (&["gap", "Divider"], true),
         Kind::Column | Kind::Row => (&["gap", "Divider", "Splitter"], true),
         _ => (&[], true),
     }
@@ -340,8 +340,15 @@ impl<'a> Rows<'a> {
         let is_in_rows: bool = self.spot.items().next().is_some();
         let is_in_choice: bool = self.heads().any(|head| head == "choice");
         self.push_names(NameKind::Widget);
-        // A row holds no list of its own, a `choice` no other one.
-        let is_out = |word: &str| (is_in_rows && matches!(word, "List" | "Tree" | "Tabs" | "Dock")) || (is_in_choice && matches!(word, "Check" | "choice"));
+        let is_in_title_bar: bool = self.heads().any(|head| head == "TitleBar");
+        // A row holds no list of its own, a `choice` no other one. A page has
+        // one title bar, written once, and the window's buttons are in it.
+        let is_out = |word: &str| {
+            (is_in_rows && matches!(word, "List" | "Tree" | "Tabs" | "Dock" | "TitleBar"))
+                || (is_in_choice && matches!(word, "Check" | "choice"))
+                || (word == "TitleBar" && is_in_title_bar)
+                || (word == "WindowButton" && !is_in_title_bar)
+        };
         self.push_lines(&kinds_anywhere().filter(|word| !is_out(word)).collect::<Vec<&str>>());
         // One that the file has a widget of its own for is that one.
         self.push_lines(&OWN_WIDGETS.iter().map(|own| own.name).collect::<Vec<&str>>());

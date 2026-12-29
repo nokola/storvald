@@ -8,6 +8,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, Kind, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
+use gogo_ui::prop::WindowAction;
 use gogo_ui::reload::Reloader;
 use crate::page_ui::Layout;
 use crate::device_facts::DeviceRef;
@@ -21,7 +22,6 @@ use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedIma
 use crate::files::{Files, FilesAsks};
 use crate::new_version::{Updates, UpdatesState};
 use crate::sound::{Sound, SoundAsks};
-use crate::title_bar::TitleBar;
 use crate::Waker;
 use crate::load_groups::{Assets, LoadGroup};
 #[cfg(feature = "gpu")]
@@ -97,7 +97,8 @@ impl<'a, H> PageEvent<'a, H> {
     }
 
     /// Keeps TurboDot from what it does after this handler returns: it
-    /// opens the address of a pressed `Run` with `url=`.
+    /// opens the address of a pressed `Run` with `url=`, and does what a
+    /// pressed `WindowButton` says (`action=`).
     ///
     /// Needed so a handler can ask first ("You are leaving the app"), or
     /// say there is no network, and open the address later itself
@@ -828,26 +829,6 @@ pub trait Page<A = ()>: Sized + 'static {
     /// WARNING: makes no page ahead. Page made at its open is drawn
     /// at once: nothing of it is warmed.
     const HINT_PRELOAD: bool = false;
-    /// The page's own title bar, in place of the one the system draws over the
-    /// window; `None` for a page with none.
-    ///
-    /// Needed so a program's first row is its tabs and the window's buttons
-    /// together. The file draws all of it; this names the three boxes the
-    /// window itself must know (`TitleBar`). What its buttons do, the page
-    /// asks for (`Platform::minimize_window`,
-    /// `Platform::maximize_or_restore_window`,
-    /// `Platform::ask_to_close_window`).
-    ///
-    /// The window is made with no title bar of the system's when its first
-    /// page says one here. On Windows alone: on every other system the window
-    /// keeps the system's, and `TitleBar::buttons` is gone.
-    ///
-    /// While a page with none covers the whole window, the strip this bar is
-    /// in still moves the window, but the window has no buttons. A page the
-    /// person goes on to belongs under the bar instead: in a `ChildPage` box
-    /// that says `open_pages_inside=true` (`Nav::go`).
-    const TITLE_BAR: Option<TitleBar> = None;
-
     /// Writes program's data into page: texts, rows, selection.
     ///
     /// Called each time page comes into view: on open, and when page above
@@ -1369,8 +1350,6 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     const TAKES_EVERY_TOUCH: bool = true;
     /// As `Page::HINT_PRELOAD`.
     const HINT_PRELOAD: bool = false;
-    /// As `Page::TITLE_BAR`.
-    const TITLE_BAR: Option<TitleBar> = None;
 
     /// As `Page::show`.
     fn show(&mut self, host: &mut Host<'_, A>) {
@@ -1678,10 +1657,6 @@ pub(crate) trait PageObject<A> {
     fn keeps_state(&self) -> bool {
         false
     }
-    /// `Page::TITLE_BAR`.
-    fn title_bar(&self) -> Option<TitleBar> {
-        None
-    }
     /// Whether its boxes' `on:show` entrances play when it shows, and its
     /// `page_transition` when it comes into a box
     /// (`FileOnlyPage::without_entrances`).
@@ -1925,6 +1900,25 @@ fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>
     host.platform.open_url(url);
 }
 
+/// Does to the window what the `WindowButton` that `event` pressed says
+/// (`action=`), after the handlers the press reached, unless one of them
+/// called `PageEvent::prevent_default`.
+///
+/// Needed so a page's title bar minimizes, maximizes and closes its window
+/// with no handler in code, and a handler of the same press (the button's
+/// `on:activate=`) can run first, or keep the window as it is.
+fn do_window_action<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>) {
+    if event.kind != EventKind::Activate || prevented.get() {
+        return;
+    }
+    match host.ui.page.window_action(event.node) {
+        Some(WindowAction::Minimize) => host.platform.minimize_window(),
+        Some(WindowAction::Maximize) => host.platform.maximize_or_restore_window(),
+        Some(WindowAction::Close) => host.platform.ask_to_close_window(),
+        None => {}
+    }
+}
+
 pub(crate) struct Plain<P, H>(pub P, pub HandlerTable<H>);
 
 /// `PageAround` of a `Plain` page.
@@ -1972,9 +1966,6 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn hints_preload(&self) -> bool {
         P::HINT_PRELOAD
     }
-    fn title_bar(&self) -> Option<TitleBar> {
-        P::TITLE_BAR
-    }
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         self.0.before_draw(host, gpu);
     }
@@ -2013,6 +2004,7 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
             self.0.handle(host, PageEvent::with_default(handler, event.kind, event.node, &prevented));
         }
         open_run_url(host, event, &prevented);
+        do_window_action(host, event, &prevented);
     }
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());
@@ -2174,9 +2166,6 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn hints_preload(&self) -> bool {
         P::HINT_PRELOAD
     }
-    fn title_bar(&self) -> Option<TitleBar> {
-        P::TITLE_BAR
-    }
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         self.0.before_draw(host, gpu);
     }
@@ -2215,6 +2204,7 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
             self.0.handle(host, PageEvent::with_default(handler, event.kind, event.node, &prevented));
         }
         open_run_url(host, event, &prevented);
+        do_window_action(host, event, &prevented);
     }
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());

@@ -148,6 +148,7 @@ mod tree;
 mod task_boxes;
 mod text_stretch_swing;
 mod text_styles;
+mod title_bar;
 mod text_themes;
 mod theme_color;
 mod todo_bugs_image_center_parents;

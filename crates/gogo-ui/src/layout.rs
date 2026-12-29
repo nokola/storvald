@@ -607,7 +607,7 @@ pub const SCROLL_BAR_EPX: Epx = Epx(10.0);
 /// boxes — a cell's parent is the Grid, a repeat's items take the host's
 /// slots — see `placing_parent_kind`.
 pub fn is_container(kind: Kind) -> bool {
-    matches!(kind, Kind::Row | Kind::Toolbar | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Document)
+    matches!(kind, Kind::Row | Kind::Toolbar | Kind::TitleBar | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Document)
 }
 
 /// An Image sized on both axes with no alignment written is an exact
@@ -1322,7 +1322,7 @@ impl<'a> Lay<'a> {
         while parent != NO_NODE && self.page.nodes[parent].kind == Kind::Repeat {
             parent = self.res.tree.parent(parent);
         }
-        parent != NO_NODE && matches!(self.laying_kind(parent), Kind::Row | Kind::Toolbar)
+        parent != NO_NODE && matches!(self.laying_kind(parent), Kind::Row | Kind::Toolbar | Kind::TitleBar)
     }
 
     /// The boxes the build made for `id` when it is a `Toolbar
@@ -1410,7 +1410,7 @@ impl<'a> Lay<'a> {
         if self.gives_way(id) {
             return self.size_at(id, None).0;
         }
-        if matches!(self.laying_kind(id), Kind::Row | Kind::Toolbar) && matches!(self.placement(id).width, Len::Hug(_) | Len::Unset) && self.is_in_row(id) {
+        if matches!(self.laying_kind(id), Kind::Row | Kind::Toolbar | Kind::TitleBar) && matches!(self.placement(id).width, Len::Hug(_) | Len::Unset) && self.is_in_row(id) {
             return self.sizing_children(id).map(|c| self.giveable(c)).sum();
         }
         Epx::ZERO
@@ -1943,7 +1943,7 @@ impl<'a> Lay<'a> {
                 let (w, h): (Epx, Epx) = self.text_extent(id, self.shown_text(id), None, Epx::ZERO);
                 (self.own(id, ROW_MARK_EPX + MARK_TEXT_GAP) + w, h.max(self.own(id, ROW_MARK_EPX)))
             }
-            Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
+            Kind::Button | Kind::WindowButton | Kind::Check | Kind::Toggle | Kind::Radio => {
                 // The native mark (spec "Default look"); a templated one (a
                 // body) is a blank surface sized by its body alone.
                 let marked: bool = matches!(node.kind, Kind::Check | Kind::Toggle | Kind::Radio) && !self.page.has_body(id);
@@ -2025,7 +2025,7 @@ impl<'a> Lay<'a> {
                 }
             }
             Kind::Toolbar if let Some(more) = self.toolbar_more(id) => self.toolbar_more_min(more),
-            Kind::Row | Kind::Toolbar => self.stack_min(id, Axis::X, inner_w),
+            Kind::Row | Kind::Toolbar | Kind::TitleBar => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
             // All its rows, made or not. They give the List no width: the
@@ -2409,7 +2409,7 @@ impl<'a> Lay<'a> {
         let kind: Kind = self.laying_kind(id);
         let (default_align, mark_w): (TextAlign, Epx) = match kind {
             Kind::Label => (TextAlign::Start, Epx::ZERO),
-            Kind::Button | Kind::Input | Kind::DropDown => (TextAlign::Center, Epx::ZERO),
+            Kind::Button | Kind::WindowButton | Kind::Input | Kind::DropDown => (TextAlign::Center, Epx::ZERO),
             Kind::Check | Kind::Radio => (TextAlign::Center, self.own(id, CHECK_BOX_EPX + MARK_TEXT_GAP)),
             Kind::Toggle => (TextAlign::Center, self.own(id, TOGGLE_PILL.w + MARK_TEXT_GAP)),
             _ => return h,
@@ -2705,7 +2705,7 @@ impl<'a> Lay<'a> {
             Kind::Column | Kind::Choice => self.place_stack(id, inner, Axis::Y),
             Kind::List | Kind::Tabs | Kind::Tree => self.place_list(id, inner),
             Kind::Document => self.place_document(id, inner),
-            Kind::Row | Kind::Toolbar => self.place_stack(id, inner, Axis::X),
+            Kind::Row | Kind::Toolbar | Kind::TitleBar => self.place_stack(id, inner, Axis::X),
             Kind::Flow => self.place_flow(id, inner),
             Kind::Tiles => self.place_tiles(id, inner),
             Kind::Grid => self.place_grid(id, inner),
@@ -3558,7 +3558,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
 /// all of them. `place_children` branches on it, so the retained road
 /// can trust it: under such a box a change re-places its own child only.
 fn places_each_child_alone(kind: Kind) -> bool {
-    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
+    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Toolbar | Kind::TitleBar | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
 /// The room a Scroll that scrolls both ways holds for its bars, as

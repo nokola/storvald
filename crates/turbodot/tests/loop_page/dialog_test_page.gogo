@@ -1,0 +1,17 @@
+// The loop's own tests (`src/start.rs`) show this page where the system
+// draws the window's title bar: its own bar holds a title and a button
+// alone, so it says that it is gone there.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View dialogTestPage {
+    Column width=fill, height=fill {
+        TitleBar bar width=fill, height=40, under_system_title_bar=gone {
+            Label title text="Dialog", width=fill
+            WindowButton close action=close, width=40, height=40
+        }
+        Label body text="Body"
+    }
+}

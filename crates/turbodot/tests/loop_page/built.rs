@@ -2,6 +2,130 @@
 #[allow(unused_imports)]
 use turbodot::gogo as gogo_ui;
 #[allow(unused_imports, clippy::all)]
+pub mod dialog_test_page {
+    use super::gogo_ui;
+    use gogo_ui::page::*;
+
+    mod built {
+        use super::gogo_ui;
+        use gogo_ui::page::*;
+        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};
+        use gogo_ui::Epx;
+
+        static NODES: &[gogo_ui::page::Node] = &[Node { kind: View, type_name: StrId::new(3), name: StrId::new(4), children: (1, 1), subtree_end: SubtreeEnd::new(6), props: (9, 0), line: 9, ..Node::EMPTY }, Node { kind: Column, type_name: StrId::new(5), parent: NodeId::new(0), children: (2, 2), subtree_end: SubtreeEnd::new(6), props: (9, 0), line: 10, placement: Placement { width: Fill(1.0), height: Fill(1.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: TitleBar, type_name: StrId::new(7), name: StrId::new(8), parent: NodeId::new(1), children: (4, 2), subtree_end: SubtreeEnd::new(6), props: (9, 1), line: 11, placement: Placement { width: Fill(1.0), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(10), name: StrId::new(16), parent: NodeId::new(1), children: (6, 0), subtree_end: SubtreeEnd::new(6), props: (10, 1), line: 15, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(10), name: StrId::new(11), parent: NodeId::new(2), children: (6, 0), subtree_end: SubtreeEnd::new(6), props: (11, 1), line: 12, placement: Placement { width: Fill(1.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: WindowButton, type_name: StrId::new(13), name: StrId::new(14), parent: NodeId::new(2), children: (6, 0), subtree_end: SubtreeEnd::new(6), props: (12, 1), whens: (0, 1), focusable: true, line: 13, placement: Placement { width: Exact(Epx(40.0)), height: Exact(Epx(40.0)), padding: [Epx(12.0), Epx(6.0), Epx(12.0), Epx(6.0)], ..Placement::DEFAULT }, ..Node::EMPTY }];
+        static STRINGS: &[&str] = &["", "dark", "res://tests/loop_page/Roboto Regular.ttf", "View", "dialogTestPage", "Column", "fill", "TitleBar", "bar", "gone", "Label", "title", "Dialog", "WindowButton", "close", "maximized", "body", "Body", "Check", "#bold", "#italic", "#bold-italic", "res://tests/loop_page/Roboto Regular.ttf#bold", "res://tests/loop_page/Roboto Regular.ttf#italic", "res://tests/loop_page/Roboto Regular.ttf#bold-italic"];
+        static PROPS: &[gogo_ui::page::Prop] = &[Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: UnderSystemTitleBar, value: VWord(1) }, Prop { key: Text, value: VText { text: StrId::new(17), key: KeyId::new(4294967295) } }, Prop { key: Text, value: VText { text: StrId::new(12), key: KeyId::new(4294967295) } }, Prop { key: Action, value: VWord(2) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }];
+        static WHENS: &[gogo_ui::page::When] = &[When { state: Focused, props: (13, 2), of: NodeId::new(4294967295), line: 13 }, When { state: Focused, props: (15, 2), of: NodeId::new(4294967295), line: 0 }];
+        pub static PAGE: StaticPage = StaticPage {
+            nodes: NODES,
+            strings: STRINGS,
+            props: PROPS,
+            values: &[],
+            whens: WHENS,
+            handlers: &[],
+            theme: &[],
+            kind_defaults: &[KindDefault { kind: Label, props: (0, 1), variant: StrId::new(0) }, KindDefault { kind: Button, props: (1, 1), variant: StrId::new(0) }, KindDefault { kind: WindowButton, props: (2, 1), variant: StrId::new(0) }, KindDefault { kind: Input, props: (3, 1), variant: StrId::new(0) }, KindDefault { kind: Check, props: (4, 1), variant: StrId::new(0) }, KindDefault { kind: Toggle, props: (5, 1), variant: StrId::new(0) }, KindDefault { kind: Radio, props: (6, 1), variant: StrId::new(0) }, KindDefault { kind: View, props: (7, 1), variant: StrId::new(0) }, KindDefault { kind: Panel, props: (8, 1), variant: StrId::new(0) }],
+            arrangements: &[],
+            widget_arrangement_names: &[],
+            widget_arrangements: &[],
+            widget_anim_names: &[],
+            widget_anims: &[],
+            custom_states: &[(NodeId::new(5), StrId::new(15))],
+            key_claims: &[],
+            popups: &[],
+            menus: &[],
+            toolbar_mores: &[],
+            drop_downs: &[],
+            box_labels: &[],
+            splitters: &[],
+            docks: &[],
+            dock_parts: &[],
+            dock_panes: &[],
+            has_backdrop: false,
+            backdrop_in: None,
+            backdrop_page: StrId::new(0),
+            behaviors: &[],
+            transitions: &[],
+            prop_transitions: &[],
+            anims: &[],
+            calc_steps: &[],
+            anim_heads: &[],
+            page_transitions: &[],
+            choices: &[],
+            repeats: &[],
+            row_types: &[],
+            bind_sites: &[],
+            drivers: &[],
+            value_follows: &[],
+            sentences: &[],
+            sentence_runs: &[],
+            sentence_values: &[],
+            style_formats: &[],
+            style_format_words: &[],
+            text_themes: &[],
+            task_templates: &[],
+            task_tail: StaticTaskTail { first: 6, nodes: &[Node { kind: Check, type_name: StrId::new(18), parent: NodeId::new(0), children: (7, 0), subtree_end: SubtreeEnd::new(7), props: (13, 0), whens: (1, 1), focusable: true, ..Node::EMPTY }], templates: &[NodeId::new(6)], transitions: &[], prop_transitions: &[] },
+            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(19), StrId::new(20), StrId::new(21)], lines: [StrId::new(0), StrId::new(20), StrId::new(20), StrId::new(21), StrId::new(20)] }, FontStyles { font: StrId::new(2), styled: [StrId::new(22), StrId::new(23), StrId::new(24)], lines: [StrId::new(2), StrId::new(23), StrId::new(23), StrId::new(24), StrId::new(23)] }],
+            font_family_rows: &[],
+            has_touch_margin: false,
+            title_bar: Some(gogo_ui::NodeId::new(2)),
+            slices: &super::super::SLICES,
+            reshaped: None,
+        };
+    }
+
+    pub use built::PAGE;
+
+    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first; a `Tabs`' handler and one written in a `Tab`, the tab first.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Handler {
+    }
+
+    impl Handler {
+        /// The variant named `name` that carries no value.
+        pub fn from_name(name: &str) -> Option<Handler> {
+            match name {
+                _ => None,
+            }
+        }
+
+        /// The variant named `name`, with the value `kind` carries when it carries one.
+        pub fn from_event(name: &str, _kind: &gogo_ui::EventKind) -> Option<Handler> {
+            Handler::from_name(name)
+        }
+    }
+
+    impl gogo_ui::HandlerName for Handler {
+        fn from_name(name: &str) -> Option<Handler> {
+            Handler::from_name(name)
+        }
+
+        fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
+            Handler::from_event(name, kind)
+        }
+    }
+
+    /// Every named node, by id; a widget instance by its `<Widget>Names`.
+    #[allow(dead_code)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Names {
+        pub dialog_test_page: NodeId,
+        pub bar: NodeId,
+        pub body: NodeId,
+        pub title: NodeId,
+        pub close: NodeId,
+    }
+
+    pub const NAMES: Names = Names {
+        dialog_test_page: NodeId::new(0),
+        bar: NodeId::new(2),
+        body: NodeId::new(3),
+        title: NodeId::new(4),
+        close: NodeId::new(5),
+    };
+}
+
+#[allow(unused_imports, clippy::all)]
 pub mod loop_test_page {
     use super::gogo_ui;
     use gogo_ui::page::*;
@@ -34,10 +158,10 @@ pub mod loop_test_page {
         use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};
         use gogo_ui::Epx;
 
-        static NODES: &[gogo_ui::page::Node] = &[Node { kind: View, type_name: StrId::new(4), name: StrId::new(5), children: (1, 1), subtree_end: SubtreeEnd::new(9), props: (8, 0), line: 21, ..Node::EMPTY }, Node { kind: Column, type_name: StrId::new(6), parent: NodeId::new(0), children: (2, 7), subtree_end: SubtreeEnd::new(9), props: (8, 1), line: 22, placement: Placement { padding: [Epx(8.0), Epx(8.0), Epx(8.0), Epx(8.0)], ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Gap, type_name: StrId::new(7), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (9, 0), gap: 120.0, line: 25, ..Node::EMPTY }, Node { kind: Input, type_name: StrId::new(8), name: StrId::new(9), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (9, 0), whens: (0, 1), focusable: true, line: 26, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Image, type_name: StrId::new(10), name: StrId::new(11), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (9, 2), whens: (1, 0), line: 27, placement: Placement { width: Hug(0.0), height: Hug(0.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Input, type_name: StrId::new(8), name: StrId::new(14), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (11, 0), whens: (1, 0), focusable: true, line: 29, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Surface, type_name: StrId::new(15), name: StrId::new(16), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (11, 2), whens: (1, 0), handlers: (0, 2), focusable: true, line: 30, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Document, type_name: StrId::new(22), name: StrId::new(23), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (13, 2), whens: (1, 0), handlers: (2, 0), focusable: true, line: 31, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(100.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(24), name: StrId::new(25), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (15, 1), whens: (1, 0), handlers: (2, 0), line: 32, ..Node::EMPTY }];
+        static NODES: &[gogo_ui::page::Node] = &[Node { kind: View, type_name: StrId::new(4), name: StrId::new(5), children: (1, 1), subtree_end: SubtreeEnd::new(9), props: (9, 0), line: 21, ..Node::EMPTY }, Node { kind: Column, type_name: StrId::new(6), parent: NodeId::new(0), children: (2, 7), subtree_end: SubtreeEnd::new(9), props: (9, 1), line: 22, placement: Placement { padding: [Epx(8.0), Epx(8.0), Epx(8.0), Epx(8.0)], ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Gap, type_name: StrId::new(7), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (10, 0), gap: 120.0, line: 25, ..Node::EMPTY }, Node { kind: Input, type_name: StrId::new(8), name: StrId::new(9), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (10, 0), whens: (0, 1), focusable: true, line: 26, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Image, type_name: StrId::new(10), name: StrId::new(11), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (10, 2), whens: (1, 0), line: 27, placement: Placement { width: Hug(0.0), height: Hug(0.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Input, type_name: StrId::new(8), name: StrId::new(14), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (12, 0), whens: (1, 0), focusable: true, line: 29, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Surface, type_name: StrId::new(15), name: StrId::new(16), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (12, 2), whens: (1, 0), handlers: (0, 2), focusable: true, line: 30, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Document, type_name: StrId::new(22), name: StrId::new(23), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (14, 2), whens: (1, 0), handlers: (2, 0), focusable: true, line: 31, placement: Placement { width: Exact(Epx(320.0)), height: Exact(Epx(100.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(24), name: StrId::new(25), parent: NodeId::new(1), children: (9, 0), subtree_end: SubtreeEnd::new(9), props: (16, 1), whens: (1, 0), handlers: (2, 0), line: 32, ..Node::EMPTY }];
         static STRINGS: &[&str] = &["", "dark", "wide", "res://tests/loop_page/Roboto Regular.ttf", "View", "loopTestPage", "Column", "gap", "Input", "field", "Image", "lazyPicture", "hug", "lazy", "secondField", "Surface", "grid", "commands", "GridPressed", "pointer", "GridKey", "key", "Document", "notes", "Label", "words", "Words", "Check", "#bold", "#italic", "#bold-italic", "res://tests/loop_page/Roboto Regular.ttf#bold", "res://tests/loop_page/Roboto Regular.ttf#italic", "res://tests/loop_page/Roboto Regular.ttf#bold-italic"];
-        static PROPS: &[gogo_ui::page::Prop] = &[Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Spacing, value: VLen(Epx(8.0)) }, Prop { key: Source, value: VImage(ImageKey::new(0)) }, Prop { key: Loading, value: VWord(0) }, Prop { key: Draw, value: VWord(1) }, Prop { key: Interactive, value: VBool(true) }, Prop { key: Editable, value: VBool(true) }, Prop { key: Wrap, value: VBool(true) }, Prop { key: Text, value: VText { text: StrId::new(26), key: KeyId::new(4294967295) } }, Prop { key: Width, value: VLen(Epx(340.0)) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }];
-        static WHENS: &[gogo_ui::page::When] = &[When { state: Arrangement(ArrangementId::new(0)), props: (16, 1), of: NodeId::new(4294967295), line: 17 }, When { state: Focused, props: (17, 2), of: NodeId::new(4294967295), line: 0 }];
+        static PROPS: &[gogo_ui::page::Prop] = &[Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(3), key: KeyId::new(4294967295) } }, Prop { key: Spacing, value: VLen(Epx(8.0)) }, Prop { key: Source, value: VImage(ImageKey::new(0)) }, Prop { key: Loading, value: VWord(0) }, Prop { key: Draw, value: VWord(1) }, Prop { key: Interactive, value: VBool(true) }, Prop { key: Editable, value: VBool(true) }, Prop { key: Wrap, value: VBool(true) }, Prop { key: Text, value: VText { text: StrId::new(26), key: KeyId::new(4294967295) } }, Prop { key: Width, value: VLen(Epx(340.0)) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }];
+        static WHENS: &[gogo_ui::page::When] = &[When { state: Arrangement(ArrangementId::new(0)), props: (17, 1), of: NodeId::new(4294967295), line: 17 }, When { state: Focused, props: (18, 2), of: NodeId::new(4294967295), line: 0 }];
         static HANDLERS: &[gogo_ui::page::OnHandler] = &[OnHandler { event: StrId::new(19), action: Named(StrId::new(18)), value: NoValue }, OnHandler { event: StrId::new(21), action: Named(StrId::new(20)), value: NoValue }];
         pub static PAGE: StaticPage = StaticPage {
             nodes: NODES,
@@ -47,7 +171,7 @@ pub mod loop_test_page {
             whens: WHENS,
             handlers: HANDLERS,
             theme: &[],
-            kind_defaults: &[KindDefault { kind: Label, props: (0, 1), variant: StrId::new(0) }, KindDefault { kind: Button, props: (1, 1), variant: StrId::new(0) }, KindDefault { kind: Input, props: (2, 1), variant: StrId::new(0) }, KindDefault { kind: Check, props: (3, 1), variant: StrId::new(0) }, KindDefault { kind: Toggle, props: (4, 1), variant: StrId::new(0) }, KindDefault { kind: Radio, props: (5, 1), variant: StrId::new(0) }, KindDefault { kind: View, props: (6, 1), variant: StrId::new(0) }, KindDefault { kind: Panel, props: (7, 1), variant: StrId::new(0) }],
+            kind_defaults: &[KindDefault { kind: Label, props: (0, 1), variant: StrId::new(0) }, KindDefault { kind: Button, props: (1, 1), variant: StrId::new(0) }, KindDefault { kind: WindowButton, props: (2, 1), variant: StrId::new(0) }, KindDefault { kind: Input, props: (3, 1), variant: StrId::new(0) }, KindDefault { kind: Check, props: (4, 1), variant: StrId::new(0) }, KindDefault { kind: Toggle, props: (5, 1), variant: StrId::new(0) }, KindDefault { kind: Radio, props: (6, 1), variant: StrId::new(0) }, KindDefault { kind: View, props: (7, 1), variant: StrId::new(0) }, KindDefault { kind: Panel, props: (8, 1), variant: StrId::new(0) }],
             arrangements: &[StrId::new(2)],
             widget_arrangement_names: &[],
             widget_arrangements: &[],
@@ -87,10 +211,11 @@ pub mod loop_test_page {
             style_format_words: &[],
             text_themes: &[],
             task_templates: &[],
-            task_tail: StaticTaskTail { first: 9, nodes: &[Node { kind: Check, type_name: StrId::new(27), parent: NodeId::new(0), children: (10, 0), subtree_end: SubtreeEnd::new(10), props: (16, 0), whens: (1, 1), handlers: (2, 0), focusable: true, ..Node::EMPTY }], templates: &[NodeId::new(9)], transitions: &[], prop_transitions: &[] },
+            task_tail: StaticTaskTail { first: 9, nodes: &[Node { kind: Check, type_name: StrId::new(27), parent: NodeId::new(0), children: (10, 0), subtree_end: SubtreeEnd::new(10), props: (17, 0), whens: (1, 1), handlers: (2, 0), focusable: true, ..Node::EMPTY }], templates: &[NodeId::new(9)], transitions: &[], prop_transitions: &[] },
             font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(28), StrId::new(29), StrId::new(30)], lines: [StrId::new(0), StrId::new(29), StrId::new(29), StrId::new(30), StrId::new(29)] }, FontStyles { font: StrId::new(3), styled: [StrId::new(31), StrId::new(32), StrId::new(33)], lines: [StrId::new(3), StrId::new(32), StrId::new(32), StrId::new(33), StrId::new(32)] }],
             font_family_rows: &[],
             has_touch_margin: false,
+            title_bar: None,
             slices: &super::super::SLICES,
             reshaped: None,
         };
@@ -156,6 +281,143 @@ pub mod loop_test_page {
         grid: gogo_ui::CommandSurface::from_build(gogo_ui::NodeId::new(6)),
         notes: NodeId::new(7),
         words: NodeId::new(8),
+    };
+}
+
+#[allow(unused_imports, clippy::all)]
+pub mod title_bar_test_page {
+    use super::gogo_ui;
+    use gogo_ui::page::*;
+
+    mod built {
+        use super::gogo_ui;
+        use gogo_ui::page::*;
+        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};
+        use gogo_ui::Epx;
+
+        static NODES: &[gogo_ui::page::Node] = &[Node { kind: View, type_name: StrId::new(3), name: StrId::new(4), children: (1, 1), subtree_end: SubtreeEnd::new(11), props: (9, 0), line: 10, ..Node::EMPTY }, Node { kind: Column, type_name: StrId::new(5), parent: NodeId::new(0), children: (2, 2), subtree_end: SubtreeEnd::new(11), props: (9, 0), line: 11, placement: Placement { width: Fill(1.0), height: Fill(1.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: TitleBar, type_name: StrId::new(7), name: StrId::new(8), parent: NodeId::new(1), children: (4, 4), subtree_end: SubtreeEnd::new(11), props: (9, 1), line: 12, placement: Placement { width: Fill(1.0), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(10), name: StrId::new(27), parent: NodeId::new(1), children: (11, 0), subtree_end: SubtreeEnd::new(11), props: (10, 1), line: 25, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(10), name: StrId::new(11), parent: NodeId::new(2), children: (8, 0), subtree_end: SubtreeEnd::new(8), props: (11, 1), line: 13, placement: Placement { width: Fill(1.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: WindowButton, type_name: StrId::new(13), name: StrId::new(14), parent: NodeId::new(2), children: (8, 0), subtree_end: SubtreeEnd::new(8), props: (12, 1), whens: (4, 1), focusable: true, line: 14, placement: Placement { width: Exact(Epx(40.0)), height: Exact(Epx(40.0)), padding: [Epx(12.0), Epx(6.0), Epx(12.0), Epx(6.0)], ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: WindowButton, type_name: StrId::new(13), name: StrId::new(16), parent: NodeId::new(2), children: (8, 1), subtree_end: SubtreeEnd::new(11), props: (13, 1), whens: (5, 3), focusable: true, line: 15, placement: Placement { width: Exact(Epx(40.0)), height: Exact(Epx(40.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: WindowButton, type_name: StrId::new(13), name: StrId::new(24), parent: NodeId::new(2), children: (11, 0), subtree_end: SubtreeEnd::new(11), props: (14, 1), whens: (8, 1), handlers: (0, 1), focusable: true, line: 23, placement: Placement { width: Exact(Epx(40.0)), height: Exact(Epx(40.0)), padding: [Epx(12.0), Epx(6.0), Epx(12.0), Epx(6.0)], ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Row, type_name: StrId::new(19), name: StrId::new(20), parent: NodeId::new(6), children: (9, 2), subtree_end: SubtreeEnd::new(11), props: (15, 0), whens: (2, 0), handlers: (1, 0), line: 16, ..Node::EMPTY }, Node { kind: Rectangle, type_name: StrId::new(21), name: StrId::new(22), parent: NodeId::new(8), children: (11, 0), subtree_end: SubtreeEnd::new(11), props: (15, 1), whens: (2, 1), handlers: (1, 0), line: 17, placement: Placement { width: Exact(Epx(10.0)), height: Exact(Epx(10.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Rectangle, type_name: StrId::new(21), name: StrId::new(23), parent: NodeId::new(8), children: (11, 0), subtree_end: SubtreeEnd::new(11), props: (16, 2), whens: (3, 1), handlers: (1, 0), line: 18, placement: Placement { width: Exact(Epx(10.0)), height: Exact(Epx(10.0)), ..Placement::DEFAULT }, ..Node::EMPTY }];
+        static STRINGS: &[&str] = &["", "dark", "res://tests/loop_page/Roboto Regular.ttf", "View", "titleBarTestPage", "Column", "fill", "TitleBar", "bar", "stays", "Label", "title", "Title", "WindowButton", "minimize", "maximized", "maximize", "gone", "visible", "Row", "signs", "Rectangle", "grow", "back", "close", "ClosePressed", "activate", "body", "Body", "Check", "#bold", "#italic", "#bold-italic", "res://tests/loop_page/Roboto Regular.ttf#bold", "res://tests/loop_page/Roboto Regular.ttf#italic", "res://tests/loop_page/Roboto Regular.ttf#bold-italic"];
+        static PROPS: &[gogo_ui::page::Prop] = &[Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: UnderSystemTitleBar, value: VWord(0) }, Prop { key: Text, value: VText { text: StrId::new(28), key: KeyId::new(4294967295) } }, Prop { key: Text, value: VText { text: StrId::new(12), key: KeyId::new(4294967295) } }, Prop { key: Action, value: VWord(0) }, Prop { key: Action, value: VWord(1) }, Prop { key: Action, value: VWord(2) }, Prop { key: Color, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255])) }, Prop { key: Color, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255])) }, Prop { key: Visibility, value: VWord(2) }, Prop { key: Visibility, value: VWord(2) }, Prop { key: Visibility, value: VWord(0) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }];
+        static WHENS: &[gogo_ui::page::When] = &[When { state: State::Custom(StrId::new(15)), props: (18, 0), of: NodeId::new(4294967295), line: 20 }, When { state: State::Custom(StrId::new(15)), props: (18, 0), of: NodeId::new(4294967295), line: 21 }, When { state: State::Custom(StrId::new(15)), props: (18, 1), of: NodeId::new(6), line: 20 }, When { state: State::Custom(StrId::new(15)), props: (19, 1), of: NodeId::new(6), line: 21 }, When { state: Focused, props: (20, 2), of: NodeId::new(4294967295), line: 14 }, When { state: Focused, props: (22, 2), of: NodeId::new(4294967295), line: 15 }, When { state: State::Custom(StrId::new(15)), props: (18, 0), of: NodeId::new(4294967295), line: 20 }, When { state: State::Custom(StrId::new(15)), props: (18, 0), of: NodeId::new(4294967295), line: 21 }, When { state: Focused, props: (24, 2), of: NodeId::new(4294967295), line: 23 }, When { state: Focused, props: (26, 2), of: NodeId::new(4294967295), line: 0 }];
+        static HANDLERS: &[gogo_ui::page::OnHandler] = &[OnHandler { event: StrId::new(26), action: Named(StrId::new(25)), value: NoValue }];
+        pub static PAGE: StaticPage = StaticPage {
+            nodes: NODES,
+            strings: STRINGS,
+            props: PROPS,
+            values: &[],
+            whens: WHENS,
+            handlers: HANDLERS,
+            theme: &[],
+            kind_defaults: &[KindDefault { kind: Label, props: (0, 1), variant: StrId::new(0) }, KindDefault { kind: Button, props: (1, 1), variant: StrId::new(0) }, KindDefault { kind: WindowButton, props: (2, 1), variant: StrId::new(0) }, KindDefault { kind: Input, props: (3, 1), variant: StrId::new(0) }, KindDefault { kind: Check, props: (4, 1), variant: StrId::new(0) }, KindDefault { kind: Toggle, props: (5, 1), variant: StrId::new(0) }, KindDefault { kind: Radio, props: (6, 1), variant: StrId::new(0) }, KindDefault { kind: View, props: (7, 1), variant: StrId::new(0) }, KindDefault { kind: Panel, props: (8, 1), variant: StrId::new(0) }],
+            arrangements: &[],
+            widget_arrangement_names: &[],
+            widget_arrangements: &[],
+            widget_anim_names: &[],
+            widget_anims: &[],
+            custom_states: &[(NodeId::new(5), StrId::new(15)), (NodeId::new(6), StrId::new(15)), (NodeId::new(7), StrId::new(15))],
+            key_claims: &[],
+            popups: &[],
+            menus: &[],
+            toolbar_mores: &[],
+            drop_downs: &[],
+            box_labels: &[],
+            splitters: &[],
+            docks: &[],
+            dock_parts: &[],
+            dock_panes: &[],
+            has_backdrop: false,
+            backdrop_in: None,
+            backdrop_page: StrId::new(0),
+            behaviors: &[],
+            transitions: &[],
+            prop_transitions: &[],
+            anims: &[],
+            calc_steps: &[],
+            anim_heads: &[],
+            page_transitions: &[],
+            choices: &[],
+            repeats: &[],
+            row_types: &[],
+            bind_sites: &[],
+            drivers: &[],
+            value_follows: &[],
+            sentences: &[],
+            sentence_runs: &[],
+            sentence_values: &[],
+            style_formats: &[],
+            style_format_words: &[],
+            text_themes: &[],
+            task_templates: &[],
+            task_tail: StaticTaskTail { first: 11, nodes: &[Node { kind: Check, type_name: StrId::new(29), parent: NodeId::new(0), children: (12, 0), subtree_end: SubtreeEnd::new(12), props: (18, 0), whens: (9, 1), handlers: (1, 0), focusable: true, ..Node::EMPTY }], templates: &[NodeId::new(11)], transitions: &[], prop_transitions: &[] },
+            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(30), StrId::new(31), StrId::new(32)], lines: [StrId::new(0), StrId::new(31), StrId::new(31), StrId::new(32), StrId::new(31)] }, FontStyles { font: StrId::new(2), styled: [StrId::new(33), StrId::new(34), StrId::new(35)], lines: [StrId::new(2), StrId::new(34), StrId::new(34), StrId::new(35), StrId::new(34)] }],
+            font_family_rows: &[],
+            has_touch_margin: false,
+            title_bar: Some(gogo_ui::NodeId::new(2)),
+            slices: &super::super::SLICES,
+            reshaped: None,
+        };
+    }
+
+    pub use built::PAGE;
+
+    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first; a `Tabs`' handler and one written in a `Tab`, the tab first.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Handler {
+        ClosePressed,
+    }
+
+    impl Handler {
+        /// The variant named `name` that carries no value.
+        pub fn from_name(name: &str) -> Option<Handler> {
+            match name {
+                "ClosePressed" => Some(Handler::ClosePressed),
+                _ => None,
+            }
+        }
+
+        /// The variant named `name`, with the value `kind` carries when it carries one.
+        pub fn from_event(name: &str, _kind: &gogo_ui::EventKind) -> Option<Handler> {
+            Handler::from_name(name)
+        }
+    }
+
+    impl gogo_ui::HandlerName for Handler {
+        fn from_name(name: &str) -> Option<Handler> {
+            Handler::from_name(name)
+        }
+
+        fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
+            Handler::from_event(name, kind)
+        }
+    }
+
+    /// Every named node, by id; a widget instance by its `<Widget>Names`.
+    #[allow(dead_code)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Names {
+        pub title_bar_test_page: NodeId,
+        pub bar: NodeId,
+        pub body: NodeId,
+        pub title: NodeId,
+        pub minimize: NodeId,
+        pub maximize: NodeId,
+        pub close: NodeId,
+        pub signs: NodeId,
+        pub grow: NodeId,
+        pub back: NodeId,
+    }
+
+    pub const NAMES: Names = Names {
+        title_bar_test_page: NodeId::new(0),
+        bar: NodeId::new(2),
+        body: NodeId::new(3),
+        title: NodeId::new(4),
+        minimize: NodeId::new(5),
+        maximize: NodeId::new(6),
+        close: NodeId::new(7),
+        signs: NodeId::new(8),
+        grow: NodeId::new(9),
+        back: NodeId::new(10),
     };
 }
 
@@ -240,6 +502,7 @@ pub mod gogo_edit_bar {
             font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(20), StrId::new(21), StrId::new(22)], lines: [StrId::new(0), StrId::new(21), StrId::new(21), StrId::new(22), StrId::new(21)] }],
             font_family_rows: &[],
             has_touch_margin: false,
+            title_bar: None,
             slices: &super::super::SLICES,
             reshaped: None,
         };
@@ -308,7 +571,9 @@ pub mod gogo_edit_bar {
 
 /// (file stem, page) for every page in `ui/`.
 pub static PAGES: &[(&str, &gogo_ui::page::StaticPage)] = &[
+    ("dialog_test_page", &dialog_test_page::PAGE),
     ("loop_test_page", &loop_test_page::PAGE),
+    ("title_bar_test_page", &title_bar_test_page::PAGE),
     ("gogo_edit_bar", &gogo_edit_bar::PAGE),
 ];
 
@@ -401,7 +666,9 @@ pub static BUILD: gogo_ui::reload::BuildTables<'static> = gogo_ui::reload::Build
     require_keys: false,
     widgets_with_code: &[],
     pages: &[
+        gogo_ui::reload::BuiltPage { file: "dialog_test_page.gogo", page: &dialog_test_page::PAGE, uses: &[], text: 859172322468299438 },
         gogo_ui::reload::BuiltPage { file: "loop_test_page.gogo", page: &loop_test_page::PAGE, uses: &[], text: 12729070150009129024 },
+        gogo_ui::reload::BuiltPage { file: "title_bar_test_page.gogo", page: &title_bar_test_page::PAGE, uses: &[], text: 12218504767384574301 },
         gogo_ui::reload::BuiltPage { file: "", page: &gogo_edit_bar::PAGE, uses: &[], text: 0 },
     ],
 };

@@ -324,7 +324,7 @@ impl Reader<'_> {
         }
         let has_name = || self.own_name(node).is_some();
         let role: AccessRole = match self.page.nodes[node].kind {
-            Kind::Button => AccessRole::Button,
+            Kind::Button | Kind::WindowButton => AccessRole::Button,
             Kind::Check => AccessRole::Check,
             Kind::Toggle => AccessRole::Switch,
             Kind::Radio if self.page.nodes[node].is_drop_row => AccessRole::PickRow,

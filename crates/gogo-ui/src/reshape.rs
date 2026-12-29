@@ -186,7 +186,7 @@ fn without_counts(name: &str) -> String {
 /// would fail or answer nonsense.
 fn is_held_by_code(kind: Kind) -> bool {
     match kind {
-        Kind::View | Kind::Panel | Kind::Column | Kind::Row | Kind::Flow | Kind::Layers | Kind::Scroll | Kind::Grid | Kind::Tiles | Kind::Label | Kind::Button | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient => false,
+        Kind::View | Kind::Panel | Kind::Column | Kind::Row | Kind::Flow | Kind::Layers | Kind::Scroll | Kind::Grid | Kind::Tiles | Kind::Label | Kind::Button | Kind::WindowButton | Kind::TitleBar | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient => false,
         Kind::Gap | Kind::GridRow | Kind::Skip | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Run | Kind::Toolbar | Kind::Divider | Kind::Menu | Kind::MenuItem | Kind::Splitter => false,
         Kind::Slider | Kind::Input | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Choice | Kind::List | Kind::ListItem | Kind::Repeat | Kind::Custom | Kind::Surface | Kind::AdBanner | Kind::ChildPage => true,
         Kind::Document | Kind::Tabs | Kind::Tab | Kind::Tree | Kind::TreeItem | Kind::Dock | Kind::Pane | Kind::DropDown => true,
@@ -730,8 +730,10 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         font_styles: _,
         font_family_rows: _,
         has_touch_margin: _,
+        title_bar,
     } = &mut page;
     let put = |node: &mut NodeId| *node = to(*node);
+    title_bar.iter_mut().for_each(put);
     whens.iter_mut().for_each(|When { of, .. }| put(of));
     widget_arrangements.iter_mut().for_each(|entry| put(&mut entry.root));
     widget_anims.iter_mut().for_each(|entry| put(&mut entry.root));

@@ -1,0 +1,27 @@
+// The loop's own tests (`src/start.rs`, `src/start/more_windows.rs`) show
+// this page in a window whose title bar the page draws: a title, and the
+// three buttons of a window. The one that maximizes shows another sign
+// while the window is as large as its screen.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View titleBarTestPage {
+    Column width=fill, height=fill {
+        TitleBar bar width=fill, height=40, under_system_title_bar=stays {
+            Label title text="Title", width=fill
+            WindowButton minimize action=minimize, width=40, height=40
+            WindowButton maximize action=maximize, width=40, height=40 {
+                Row signs {
+                    Rectangle grow width=10, height=10, color=#FFFFFF
+                    Rectangle back width=10, height=10, color=#FFFFFF, visibility=gone
+                }
+                when maximized grow.visibility=gone
+                when maximized back.visibility=visible
+            }
+            WindowButton close action=close, width=40, height=40, on:activate=ClosePressed
+        }
+        Label body text="Body"
+    }
+}

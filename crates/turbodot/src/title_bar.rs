@@ -1,38 +1,84 @@
-//! A window's title bar, drawn by a page (`Page::TITLE_BAR`): where the
-//! window can be taken by it, and on Windows the window that has no other
-//! (`on_windows`).
+//! A window's title bar, drawn by a page (a `TitleBar` in its file): where
+//! the window can be taken by it, what its `WindowButton`s do, and on Windows
+//! the window that has no other (`on_windows`).
 //!
 //! Needed so a program's first row is its own, as an editor's is: its tabs and
 //! the window's buttons in one row, where the system's title bar over them
 //! takes a second.
 //!
 //! Windows only. On every other system the window keeps the title bar the
-//! system draws, and the page's own buttons are gone (`TitleBar::buttons`).
+//! system draws: the page's `WindowButton`s are gone, and its `TitleBar` too
+//! when it says so (`under_system_title_bar=gone`).
 
 #[cfg(all(feature = "window", target_os = "windows"))]
 mod on_windows;
 #[cfg(all(feature = "window", target_os = "windows"))]
 pub(crate) use on_windows::{forget, frame_size, is_on, note_place, take_title_bar_off};
 
+use gogo_ui::prop::{UnderSystemTitleBar, WindowAction};
 use gogo_ui::{Epx, NodeId, PointEpx, RectEpx};
 
 use crate::door::door;
 use crate::Program;
 use crate::pages::{PageId, PageUi};
 
-/// The boxes of a page that make its title bar (`Page::TITLE_BAR`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TitleBar {
-    /// The bar itself. Its free room moves the window, as a title bar does:
-    /// the room where no Button, no tab and nothing else takes a press.
-    pub bar: NodeId,
-    /// The box with the window's buttons. Gone where the system draws its own
-    /// title bar, so that no window has two rows of them.
-    pub buttons: NodeId,
-    /// The button that makes the window as large as its screen. Windows 11
-    /// shows its choice of places (Snap Layouts) as the mouse rests on it.
-    /// `None`: the title bar has no such button.
-    pub maximize: Option<NodeId>,
+/// The title bar of a page that shows now: its `TitleBar` box, and its
+/// `WindowButton` that maximizes, if it has one.
+#[derive(Clone, Copy)]
+struct ShownTitleBar {
+    /// Its free room moves the window, as a title bar does: the room where
+    /// no Button, no tab and nothing else takes a press.
+    bar: NodeId,
+    /// Windows 11 shows its choice of places (Snap Layouts) as the mouse
+    /// rests on it.
+    maximize: Option<NodeId>,
+}
+
+/// The title bar page `page` draws; `None` for a page with none.
+fn title_bar_of(page: &PageUi) -> Option<ShownTitleBar> {
+    let bar: NodeId = page.page.title_bar?;
+    Some(ShownTitleBar { bar, maximize: page.page.window_buttons().find(|button| page.page.window_action(*button) == Some(WindowAction::Maximize)) })
+}
+
+/// Takes away from `page` what the system's own title bar has already: its
+/// `WindowButton`s, and its `TitleBar` when that says so
+/// (`under_system_title_bar=gone`).
+///
+/// Needed in a window whose title bar the system draws: with the page's
+/// buttons left, the window had two rows of them.
+#[cold]
+#[inline(never)]
+pub(crate) fn leave_title_bar_to_system(page_ui: &mut PageUi) {
+    let PageUi { page, runtime, .. } = page_ui;
+    let Some(bar) = page.title_bar else { return };
+    if page.title_bar_under_system() == Some(UnderSystemTitleBar::Gone) {
+        runtime.set_visible(page, bar, false);
+        return;
+    }
+    // Every WindowButton is in the page's one TitleBar: the build refuses
+    // another place.
+    for at in 0..page.nodes.len() {
+        let node: NodeId = NodeId::from_index(at);
+        if page.window_action(node).is_some() {
+            runtime.set_visible(page, node, false);
+        }
+    }
+}
+
+/// Tells the `WindowButton`s of `page` whether their window is as large as
+/// its screen (`when maximized` in a button's block).
+///
+/// Needed so the button that maximizes shows what a press does now.
+#[cold]
+#[inline(never)]
+pub(crate) fn tell_window_buttons_maximized(page_ui: &mut PageUi, is_maximized: bool) {
+    let PageUi { page, runtime, .. } = page_ui;
+    for at in 0..page.nodes.len() {
+        let node: NodeId = NodeId::from_index(at);
+        if page.window_action(node).is_some() {
+            runtime.set_window_maximized(page, node, is_maximized);
+        }
+    }
 }
 
 /// What a place in a title bar does to the window (`Program::title_bar_part_at`).
@@ -89,8 +135,8 @@ pub(crate) fn forget(_window: &winit::window::Window) {}
 
 impl<A: crate::App> Program<A> {
     /// What a press at `at` does to the window, as a page's own title bar says
-    /// (`Page::TITLE_BAR`); `None` for a place that is the page's: a button, a
-    /// tab, all that is under the bar.
+    /// (a `TitleBar` in its file); `None` for a place that is the page's: a
+    /// button, a tab, all that is under the bar.
     ///
     /// Needed by a test of a page that draws its title bar: with a window,
     /// Windows takes the presses on the free room, and the page gets none.
@@ -110,21 +156,38 @@ impl<A: crate::App> Program<A> {
     /// window's title bar.
     #[cfg(feature = "window")]
     pub(crate) fn has_title_bar(&self) -> bool {
-        self.objects.iter().enumerate().any(|(index, page)| page.as_ref().is_some_and(|page| page.title_bar().is_some()) && self.facts.is_in_turn(PageId::from_index(index)))
+        self.objects.iter().enumerate().any(|(index, page)| page.is_some() && self.stack.get(PageId::from_index(index)).page.title_bar.is_some() && self.facts.is_in_turn(PageId::from_index(index)) && !self.is_stand_in(PageId::from_index(index)))
     }
 
     /// The window whose turn it is keeps the title bar the system draws: its
-    /// pages' own buttons for it are gone, those of pages made later too.
+    /// pages' own buttons for it are gone, those of pages made later too
+    /// (`leave_title_bar_to_system`).
     #[cfg(feature = "window")]
     pub(crate) fn keep_systems_title_bar(&mut self) {
         self.window.has_systems_title_bar = true;
         for index in 0..self.objects.len() {
-            let Some(title_bar) = self.objects[index].as_ref().and_then(|page| page.title_bar()) else { continue };
-            if !self.facts.is_in_turn(PageId::from_index(index)) {
+            let id: PageId = PageId::from_index(index);
+            if self.objects[index].is_none() || !self.facts.is_in_turn(id) {
                 continue;
             }
-            let PageUi { page, runtime, .. } = self.stack.get_mut(PageId::from_index(index));
-            runtime.set_visible(page, title_bar.buttons, false);
+            leave_title_bar_to_system(self.stack.get_mut(id));
+        }
+    }
+
+    /// Tells the title bars of the pages in the window whose turn it is
+    /// whether that window is as large as its screen.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn tell_title_bars_maximized(&mut self, is_maximized: bool) {
+        for index in 0..self.objects.len() {
+            let id: PageId = PageId::from_index(index);
+            if self.objects[index].is_none() || !self.facts.is_in_turn(id) {
+                continue;
+            }
+            let page_ui: &mut PageUi = self.stack.get_mut(id);
+            if page_ui.page.title_bar.is_some() {
+                tell_window_buttons_maximized(page_ui, is_maximized);
+            }
         }
     }
 
@@ -143,8 +206,9 @@ impl<A: crate::App> Program<A> {
         place.maximize = None;
         place.taken.clear();
         let order: &[PageId] = &self.stack.order;
-        let has_bar = |id: &PageId| self.objects[id.index()].as_ref().and_then(|page| page.title_bar());
-        let topmost: Option<(usize, TitleBar)> = order.iter().enumerate().rev().find_map(|(at, id)| Some((at, has_bar(id)?)));
+        // A page that stands in for a window draws no window's title bar.
+        let has_bar = |id: &PageId| self.objects[id.index()].as_ref().filter(|_| !self.is_stand_in(*id)).and_then(|_| title_bar_of(self.stack.get(*id)));
+        let topmost: Option<(usize, ShownTitleBar)> = order.iter().enumerate().rev().find_map(|(at, id)| Some((at, has_bar(id)?)));
         let Some((at, title_bar)) = topmost else {
             let covered: Option<RectEpx> = (0..self.objects.len()).rev().map(PageId::from_index).find_map(|id| shown_rect(self.stack.get(id), has_bar(&id)?.bar));
             let Some(bar) = covered.map(|bar| RectEpx::new(0.0, 0.0, self.size().w.0, bar.bottom().0)) else { return };

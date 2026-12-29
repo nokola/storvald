@@ -14,6 +14,12 @@ What changed in Storvald for the people who use it, newest first.
   opens a window with a page of its own, or brings the open one to the front. Its pages are
   in the same program: the same `host.app`, and `host.with_page` reaches them. A page's calls
   mean its own window: `host.nav.go`, `host.nav.back`, `host.platform.close_window()`.
+- **A page draws its window's title bar with no code.** gogo's new `TitleBar` is the row
+  that moves the window, and a `WindowButton` in it minimizes, maximizes or closes the
+  window: `action=close`. `when maximized` in a button's block shows its other sign.
+  `under_system_title_bar=stays` or `gone` says what the bar does on macOS and Linux, where
+  the system draws the title bar. Breaking for a TurboDot program that drew one:
+  `Page::TITLE_BAR` and the struct `TitleBar` are removed.
 - **gogo has the thirteen page transitions itself.** Write `page_transition=feather` on a
   page's `View`: no block, no `uses`, no file to copy. The names: `turnstile`, `feather`,
   `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`,

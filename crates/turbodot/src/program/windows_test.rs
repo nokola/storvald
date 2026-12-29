@@ -151,6 +151,36 @@ fn a_host_with_one_window_shows_the_page_in_it() {
     assert!(program.page::<ToolsPage>().is_some(), "over the page that asked");
 }
 
+/// A page that stands in for a window, where the host shows one alone, shows
+/// once, and closing "its window" is a step back from it: by its own ask
+/// (a title bar's close button) and by the window's name.
+///
+/// Red when a second press on "Settings" opens Settings twice, or the close
+/// button of Settings asks the host to close the program's one window.
+#[test]
+fn a_page_that_stands_in_for_a_window_closes_by_a_step_back() {
+    let mut program: Program<()> = test_program();
+    program.frame(FIRST_VIEW, DT);
+    program.set_shows_one_window(true);
+    let show = |program: &mut Program<()>| assert!(program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools_options(), ToolsPage::default)));
+    show(&mut program);
+    show(&mut program);
+    assert_eq!(program.depth(), 2, "the second ask makes no second page");
+
+    assert!(program.with_page::<ToolsPage>(|_, host| host.platform.ask_to_close_window()));
+    assert_eq!((program.take_platform_ask_of_window(), program.depth()), (None, 1), "a step back, and no ask for the host");
+    assert!(program.page::<ToolsPage>().is_none());
+
+    show(&mut program);
+    assert_eq!(program.depth(), 2, "it opens again after it closed");
+    assert!(program.with_page::<FileOnlyPage>(|_, host| host.nav.close_window(&TOOLS)));
+    assert_eq!(program.depth(), 1, "closed by the window's name");
+
+    // The first window's own ask is still the host's.
+    assert!(program.with_page::<FileOnlyPage>(|_, host| host.platform.ask_to_close_window()));
+    assert_eq!(program.take_platform_ask_of_window(), Some((crate::PlatformAsk::AskToCloseWindow, WindowId::FIRST)));
+}
+
 /// Red when a page asks to close a window by its name and nothing happens.
 #[test]
 fn a_page_closes_a_window_by_its_name() {
