@@ -101,6 +101,11 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   Check: the notes example started without hot reload, a click with Pick
   on, the file opens at the line.
   DESIGN, confidence medium: not designed in detail, nothing measured.
+  - DECIDED 2026-12-28 (the user), after the proposal was explained: "mark
+    later". Told then: the code that answers is written for the type Rinko
+    runs (`Program<LiveApp>`), so the main work is to make it serve any app;
+    Claude would move Pick to the direct connection with hot reload on too,
+    so Storvald has one way to ask.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **LP8: A greyed-out tool in the list behind "…" lets the words under it show through.**
   A Toolbar with `overflow=more` draws nothing of its own
