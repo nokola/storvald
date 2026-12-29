@@ -4,7 +4,7 @@
 //! button to run it again over the program's lower edge. The rest stands
 //! beside the tools.
 
-use rinko_talk::{BUILDS_SCRIPTS, BUILDS_THE_CRATES};
+use rinko_talk::{BUILDS_SCRIPTS, BUILDS_THE_CRATES, READS_LEFT_OUT};
 use turbodot::inside::{AnotherVersion, GuestPlace};
 
 use crate::live_run::{Built, Said, Stage, step_in_words};
@@ -135,9 +135,9 @@ pub fn of_another_turbodot(version: AnotherVersion, of_storvald: &str, of_app: O
 /// what the moment is for.
 ///
 /// Rinko names what it is at (`Said::changes_wait`): "reading your app's
-/// source" right after a start from the build of last time, "reading more of
-/// the crates your app uses" for a change that reaches a crate Rinko left
-/// out, and cargo's steps after a change of the project's crates.
+/// source" right after a start from the build of last time, `READS_LEFT_OUT`
+/// for a change that reaches a crate Rinko left out, and cargo's steps after
+/// a change of the project's crates.
 fn what_waits(said: &Said) -> String {
     const SHOWS_SOON: &str = "Changes will show in a moment";
     match &said.changes_wait {
@@ -145,6 +145,7 @@ fn what_waits(said: &Said) -> String {
         Some(_) if let Some(crates) = listed(&said.goes_live) => format!("App will restart once. Afterwards changes in {crates} show without restart"),
         Some(step) if step == BUILDS_THE_CRATES => step_in_words(step),
         Some(step) if step == BUILDS_SCRIPTS => format!("`build.rs` updated. {SHOWS_SOON}"),
+        Some(step) if step == READS_LEFT_OUT => format!("Reading crates. {SHOWS_SOON}"),
         Some(step) if step.is_empty() => SHOWS_SOON.to_string(),
         Some(step) => format!("{}. {SHOWS_SOON}", step_in_words(step).trim_end_matches('…')),
         None => String::new(),
@@ -247,7 +248,7 @@ mod tests {
         };
         let step = |step: &str| Said { changes_wait: Some(step.to_string()), ..at(Stage::Runs) };
         assert_eq!([waits(at(Stage::Runs)), waits(step("reading your app's source")), waits(step(BUILDS_THE_CRATES))], ["", "Reading your app's source. Changes will show in a moment", "Building the crates your app uses…"]);
-        assert_eq!([waits(step("reading more of the crates your app uses")), waits(step(""))], ["Reading more of the crates your app uses. Changes will show in a moment", "Changes will show in a moment"]);
+        assert_eq!([waits(step(READS_LEFT_OUT)), waits(step("checking which crates your app uses")), waits(step(""))], ["Reading crates. Changes will show in a moment", "Checking which crates your app uses. Changes will show in a moment", "Changes will show in a moment"]);
         assert_eq!(waits(step(BUILDS_SCRIPTS)), "`build.rs` updated. Changes will show in a moment");
         assert_eq!(waits(Said { goes_live: vec!["gogo-ui".to_string()], ..step(BUILDS_THE_CRATES) }), "App will restart once. Afterwards changes in `gogo-ui` show without restart");
         assert_eq!(waits(Said { is_behind: true, ..step(BUILDS_THE_CRATES) }), "App not responding. Changes paused until app responds");

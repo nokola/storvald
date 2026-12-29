@@ -16,6 +16,9 @@ pub const BUILDS_THE_CRATES: &str = "building the crates your app uses";
 /// Meanwhile the program shows each change, but for what a build script makes of
 /// it.
 pub const BUILDS_SCRIPTS: &str = "running your app's build scripts again";
+/// `News::ChangesWait` says this when an edit may have to do with a crate that
+/// was not read, because the program did not go by it.
+pub const READS_LEFT_OUT: &str = "reading more of the crates your app uses";
 
 /// `{"changed":{"functions":1,"milliseconds":3.2}}`: one object with one key.
 pub fn line_of(said: &impl Serialize) -> String {

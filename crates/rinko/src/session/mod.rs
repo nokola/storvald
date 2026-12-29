@@ -40,6 +40,7 @@ use crate::watch::{Gathered, Watch};
 use not_shown::NotShown;
 
 pub use build::build;
+pub use rinko_talk::READS_LEFT_OUT;
 pub use rinko_talk::run::{Answer, Ask, News, Question};
 pub use show::show;
 
@@ -119,10 +120,6 @@ pub struct Settings {
 /// one starts and at the end of the session. One that shows inside Storvald ends
 /// itself after three seconds: a little longer than that.
 pub(crate) const TIME_TO_SAVE: Duration = Duration::from_millis(3500);
-
-/// `News::ChangesWait` says this when an edit may have to do with a crate that
-/// was not read, because the program did not go by it.
-pub const READS_LEFT_OUT: &str = "reading more of the crates your app uses";
 
 /// What a person reads when Rinko panics while it reads the project.
 pub(crate) const CANT_READ: &str = "Rinko can't read your project because of a fault in Rinko";

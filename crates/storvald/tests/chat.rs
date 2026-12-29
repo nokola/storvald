@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use place::*;
 use serde_json::{Value, json};
 use storvald::chat::{Author, Piece, pieces_in};
+use storvald::chat_page::DRAFT_FILE_NAME;
 use storvald::claude_code::ProgramStart;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
 use storvald::sessions::chat_path;
@@ -876,6 +877,57 @@ fn a_chat_that_cannot_start_keeps_the_words() {
     say(&mut program, "More");
     until(&mut program, |program| label(program, &session, CHAT.problem).contains("no session any more"));
     assert_eq!(typed(&program, &session), "More");
+}
+
+/// What is typed in a chat's box and not sent is there at the next start of
+/// Storvald, however this one ended: a second after the last letter it lies
+/// in the session's folder. Words that were sent do not come back.
+///
+/// Red when the words are lost with the program, when they are written at
+/// each letter, or when the next start has words that were sent.
+#[test]
+fn words_not_sent_outlive_a_storvald_that_is_ended() {
+    const WORDS: &str = "Make the boss\nfire";
+    let place: Place = Place::new("chat_draft", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let draft = || std::fs::read_to_string(place.folder.join(".storvald/sessions").join(&session).join(DRAFT_FILE_NAME)).ok();
+    let type_words = |program: &mut Program<AppState>, words: &str| {
+        for letter in words.chars() {
+            program.key(if letter == '\n' { Key::Enter } else { Key::Char(letter) }, if letter == '\n' { SHIFT } else { Mods::NONE });
+        }
+    };
+    type_words(&mut program, WORDS);
+    for _ in 0..40 {
+        frame(&mut program);
+    }
+    assert_eq!((typed(&program, &session).as_str(), draft()), (WORDS, None), "not at each letter");
+    until(&mut program, |_| draft().as_deref() == Some(WORDS));
+
+    // Ended by force: the program hears nothing of its end. Its tabs were
+    // written when the window lost the keyboard last.
+    type_words(&mut program, "!");
+    program.focus_lost();
+    assert_eq!(draft().as_deref(), Some("Make the boss\nfire!"), "at once when another window takes the keyboard");
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| pane_of(program, &session).is_some() && typed(program, &session) == "Make the boss\nfire!");
+
+    // Sent: nothing waits any more.
+    press(&mut again, &session, CHAT.prompt);
+    program_says_it(&mut again);
+    assert_eq!((typed(&again, &session).as_str(), draft()), ("", None), "sent words are gone from the file at once");
+    again.quitting();
+    drop(again);
+    let mut last: Program<AppState> = place.start();
+    until(&mut last, |program| pane_of(program, &session).is_some() && !talk(program, &session).is_empty());
+    assert_eq!(typed(&last, &session), "");
+}
+
+/// Presses Enter in the chat's box, which has the keyboard.
+fn program_says_it(program: &mut Program<AppState>) {
+    program.key(Key::Enter, Mods::NONE);
+    frame(program);
+    frame(program);
 }
 
 /// A line a crash tore is passed over, and what comes next is a line of its

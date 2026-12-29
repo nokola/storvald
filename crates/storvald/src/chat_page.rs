@@ -7,6 +7,9 @@
 //! `claude` starts because a chat shows: a new session's starts with the
 //! session, an old one's with the first message, or the first press on the
 //! line under it that needs one (docs/todo-claude.md/CL29).
+//!
+//! The words in the box that are not sent wait in a file of the session's
+//! folder (`DRAFT_FILE_NAME`): the next start of Storvald has them.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -34,6 +37,18 @@ use crate::zoom_parts;
 /// How long a page that is made waits for its chat: a short one is read in a
 /// millisecond, and the pane opens with its words in it.
 const WAIT_FOR_CHAT: Duration = Duration::from_millis(10);
+
+/// The file of the words in the box that are not sent, in the session's
+/// folder.
+pub const DRAFT_FILE_NAME: &str = "draft.md";
+
+/// How long after a letter the words in the box are written to their file.
+///
+/// Needed so that typing writes no file at each letter.
+///
+/// Gotcha: a Storvald that is ended by force within this time loses the
+/// letters typed in it.
+const KEEP_DRAFT_AFTER_SECS: f32 = 1.0;
 
 /// The title of a question for leave to use a tool.
 fn asks_to_use(question: &Question) -> String {
@@ -157,6 +172,11 @@ pub struct ChatPage {
     /// The person pressed the model's button before Claude Code said which
     /// models there are: their list opens once it did.
     is_model_list_due: bool,
+    /// The words of the box as their file has them (`DRAFT_FILE_NAME`).
+    /// Empty: there is no file.
+    kept_draft: String,
+    /// The box changed: its words are written to their file after this time.
+    keep_draft_in_secs: Option<f32>,
 }
 
 impl ChatPage {
@@ -164,7 +184,46 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None }
+    }
+
+    /// Writes the words in the box to their file in the session's folder, and
+    /// deletes the file of an empty box. Does nothing when the file has them.
+    ///
+    /// Needed because a message can take minutes to write, and Storvald may
+    /// end meanwhile: for an update, with the PC, or by force. The person
+    /// found an empty box at the next start.
+    ///
+    /// Gotcha: keeps the words alone. The pictures of a message that is not
+    /// sent are deleted with the page (`Pasted`).
+    ///
+    /// WARNING: writes a file. Call when the typing rests
+    /// (`KEEP_DRAFT_AFTER_SECS`) or the page goes, never at each letter.
+    fn keep_draft(&mut self, host: &Host<AppState>) {
+        self.keep_draft_in_secs = None;
+        let Some(chat) = &self.chat else { return };
+        let words: &str = host.ui.text_of(NAMES.prompt).unwrap_or_default();
+        // A session that was deleted gets no folder again for its words.
+        if words == self.kept_draft || !chat.folder().is_dir() {
+            return;
+        }
+        let file: PathBuf = chat.folder().join(DRAFT_FILE_NAME);
+        let is_kept: bool = if words.is_empty() { std::fs::remove_file(&file).is_ok() || !file.exists() } else { turbodot::write_whole(&file, words).is_ok() };
+        // Not kept: the disk is full, or another program holds the file. The
+        // next change of the box tries again.
+        if is_kept {
+            self.kept_draft = words.to_string();
+        }
+    }
+
+    /// Puts the words an earlier page of this chat kept back into the box
+    /// (`keep_draft`).
+    fn bring_draft_back(&mut self, host: &mut Host<AppState>, chat: &Chat) {
+        let draft: String = std::fs::read_to_string(chat.folder().join(DRAFT_FILE_NAME)).unwrap_or_default();
+        if !draft.is_empty() {
+            host.ui.set_text(NAMES.prompt, &draft);
+            self.kept_draft = draft;
+        }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -439,6 +498,7 @@ impl ChatPage {
         if !words.is_empty() {
             let typed: String = host.ui.text_of(NAMES.prompt).unwrap_or_default().to_string();
             host.ui.set_text(NAMES.prompt, &if typed.is_empty() { words } else { format!("{words}\n\n{typed}") });
+            self.keep_draft_in_secs.get_or_insert(KEEP_DRAFT_AFTER_SECS);
         }
         if !pictures.is_empty() {
             pictures.into_iter().for_each(|picture| self.pasted.add(picture));
@@ -534,11 +594,14 @@ impl ChatPage {
         if !self.choices.asked.is_empty() {
             self.answer(host, &Answer::Words(self.choices.words(Some(&words))));
             host.ui.set_text(NAMES.prompt, "");
+            self.keep_draft(host);
             return;
         }
         if self.start(host, &chat) {
             chat.say(Message { words, pictures: self.pasted.take() });
             host.ui.set_text(NAMES.prompt, "");
+            // At once: words that were sent must not come back at the next start.
+            self.keep_draft(host);
             self.show_pasted(host);
             // What is said shows: it is at the end.
             host.ui.set_scroll(NAMES.talk, PAST_THE_END);
@@ -568,6 +631,7 @@ impl Page<AppState> for ChatPage {
             let _ = to_page.send((reader.read_markdown(markdown), bytes));
         });
         self.reading = Some(of_thread);
+        self.bring_draft_back(host, &chat);
         self.chat = Some(chat);
         self.take_read(host, WAIT_FOR_CHAT);
         self.follow(host);
@@ -577,15 +641,37 @@ impl Page<AppState> for ChatPage {
         self.zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
     }
 
-    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         self.zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
         self.take_read(host, Duration::ZERO);
         self.take_pasted(host);
         self.follow(host);
+        if let Some(secs) = &mut self.keep_draft_in_secs {
+            *secs -= dt_sec;
+            if *secs <= 0.0 {
+                self.keep_draft(host);
+            }
+        }
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || !self.pasting.is_empty()
+        self.is_reading() || !self.pasting.is_empty() || self.keep_draft_in_secs.is_some()
+    }
+
+    /// The chat's pane closes: the words in the box wait in their file.
+    fn left(&mut self, host: &mut Host<AppState>) {
+        self.keep_draft(host);
+    }
+
+    /// The window closes: the last moment to keep the words in the box.
+    fn quitting(&mut self, host: &mut Host<AppState>) {
+        self.keep_draft(host);
+    }
+
+    /// Needed beside `quitting`: a Storvald that is ended by force while
+    /// another window has the keyboard gets no other call.
+    fn focus_lost(&mut self, host: &mut Host<AppState>) {
+        self.keep_draft(host);
     }
 
     fn picture_pasted(&mut self, host: &mut Host<AppState>, picture: Picture) {
@@ -634,7 +720,10 @@ impl Page<AppState> for ChatPage {
             // The box's `change`: Enter sent its words already, and leaving it
             // sends nothing.
             Handler::Prompt => {}
-            Handler::PromptTyped => self.keep_open(host),
+            Handler::PromptTyped => {
+                self.keep_open(host);
+                self.keep_draft_in_secs.get_or_insert(KEEP_DRAFT_AFTER_SECS);
+            }
             // The box to write in has the keyboard once a list is closed.
             Handler::ModelPressed => {
                 if let Some(chat) = self.chat.clone() {

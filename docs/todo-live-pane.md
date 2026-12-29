@@ -216,6 +216,12 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     for the place (picture `target/pictures/live_waits.png`). Owed: the
     website's picture `website/img/storvald-live.jpg` still shows the box
     over the app.
+  - DECIDED 2026-12-28 (the user), on Claude's four choices: "yes, go" for
+    the line under the tools, "ok, do it" for the other three. And for the
+    crate Rinko left out: "Reading more of the crates your app uses. Changes
+    will show in a moment" -> "Reading crates. Changes will show in a
+    moment". Built the same day; `READS_LEFT_OUT` moved to `rinko-talk` so
+    Storvald names the step by its constant.
 
 ## P3 — a check is owed
 

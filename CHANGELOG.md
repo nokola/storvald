@@ -264,6 +264,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Live run says why a save does not show yet**, on the line under its tools:
   "Reading your app's source. Changes will show in a moment" right after a start. The words
   lay over your app's lower edge before, and gave no reason.
+- **A message you are writing to Claude is there after an update or a restart.** Storvald
+  keeps the words of the box a second after your last letter, and puts them back when the chat
+  opens. Pictures of a message you did not send are not kept.
 
 ## 0.7.3
 
