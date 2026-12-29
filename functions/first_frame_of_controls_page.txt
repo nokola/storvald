@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 12a57ba2301570509c511ffc5d4632bb7b1f4762: instructions by function, 4175521 in all.
+# `first_frame_of_controls_page` at commit c0e97ada6944070801f47183bf5ccd61d37ae09e: instructions by function, 4175505 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -112,7 +112,7 @@
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
 6064 <harfrust::buffer::Buffer>::enlarge
 5994 <gogo_ui::layout::Lay>::across_row
-5973 __memcmp_avx2_movbe
+5957 __memcmp_avx2_movbe
 5890 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 5750 <gogo_ui::layout::Lay>::reveal
