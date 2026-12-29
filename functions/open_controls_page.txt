@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 47b59bf97ac91802b67431005f20761e7c822bbb: instructions by function, 146429 in all.
+# `open_controls_page` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 146493 in all.
 # A function's own code only: what it calls is counted at the called function.
-72167 __memcpy_avx_unaligned_erms
+72231 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 7261 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
