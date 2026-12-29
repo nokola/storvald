@@ -9,6 +9,9 @@ A new gogo kind (`TitleBar`, `WindowButton`, Storvald `d7278b9`, 2026-12-29) bui
 
 - `completion::explained::tests::every_word_has_one_short_sentence`: a sentence of 85 letters at most for each kind and word (`completion/explained.rs`).
 - `page::tests::every_prop_key_is_read`: a word only a host reads goes in `UNREAD_BY_DESIGN` (`page.rs`).
+  The test looks for `PropKey::<Word>` in eight files only (`layout.rs`, `draw.rs`, `runtime.rs`, `input.rs`, `anim.rs`, `compile.rs`, `placement.rs`, `access.rs`): a read in another file (`tab_drag.rs`, `dock.rs`) does not count. Read the word in one of the eight, as `input.rs` reads `PaneWindows` before it calls into `tab_drag.rs`.
+- `docs_examples` `every_page_zooms`: the docs example of the new word runs at `zoom=2`, pressed and dragged. A size that a host tells in the page's epx and that gogo writes as a property is written divided by the zoom of the box it lies on (`Dock::write_looks`, a pane window's size), or it shows twice as large.
+- GitHub's perf job: each new row of `page::WORDS` costs a page's compile about 7,000 instructions (`compile_controls_page` +0.22 %, past the job's 0.2 %): the compiler compares a word with every row. The job is red once and green at the next push. Parked in `docs/todo-windows.md`/WN20; say so in the report.
 - `completion::every_line_offered_is_taken` (`tests/completion.rs`): a kind that needs a word or a place gets a row in `room_in` and `shortest`, and `completion/rows.rs` `push_kinds` must not offer it where it does not build.
 - `vscode_grammar`: a word the grammar colors as a state must be refused as a widget's name: add it to the parser's list of reserved words (`parser.rs`).
 - `docs_tables`: a `## G<code>` entry in `docs/gogo-errors.md` (then copy it to `crates/storvald/assets/gogo-errors.md`), and the kind-words block of `docs/gogo-design.md` (the test prints it).
