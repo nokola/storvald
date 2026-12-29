@@ -1,6 +1,6 @@
-# `open_controls_page` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 146710 in all.
+# `open_controls_page` at commit 472a2d43ac13617211adbfa09a9ad087d8d67f9c: instructions by function, 146681 in all.
 # A function's own code only: what it calls is counted at the called function.
-72271 __memcpy_avx_unaligned_erms
+72245 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 7262 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
@@ -26,7 +26,7 @@
 599 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
-547 __memcmp_avx2_movbe
+546 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
@@ -49,7 +49,7 @@
 180 gogo_ui::draw::shows_a_part
 176 <gogo_ui::runtime::Runtime>::play_page_slot
 176 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
-157 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
+154 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 154 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 152 gogo_ui::input::is_out_of_sight
 150 <gogo_ui::runtime::Runtime>::start_player
@@ -93,8 +93,8 @@
 48 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 48 __cxa_thread_atexit_impl
 48 __rustc::__rust_alloc_zeroed
+47 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
 47 __rustc::__rust_no_alloc_shim_is_unstable_v2
-46 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
 45 <gogo_ui::input::Input>::raise_double_click
 45 <turbodot::program::Program<storvald_perf::AppState>>::start_enter
 42 <gogo_ui::input::Input>::take_bar

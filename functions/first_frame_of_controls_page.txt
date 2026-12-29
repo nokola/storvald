@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 4174777 in all.
+# `first_frame_of_controls_page` at commit 472a2d43ac13617211adbfa09a9ad087d8d67f9c: instructions by function, 4174883 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-134984 __memcpy_avx_unaligned_erms
+134952 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 93850 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -27,7 +27,7 @@
 37158 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 36923 <gogo_ui::layout::Lay>::place_stack'2
 36000 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
-34319 _int_malloc
+34443 _int_malloc
 33506 <gogo_ui::layout::Lay>::size_at_flag'2
 30318 <parley::layout::line_break::BreakLines<()>>::start_new_line
 29513 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
@@ -215,7 +215,7 @@
 1922 <harfrust::buffer::Buffer>::new
 1920 <gogo_ui::runtime::Resolved>::snap_slider
 1860 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
-1828 unlink_chunk.isra.0
+1847 unlink_chunk.isra.0
 1798 <icu_segmenter::line::LineSegmenterBorrowed>::segment_str
 1736 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 1736 <parley::resolve::ResolveContext>::stack
@@ -301,7 +301,7 @@
 248 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 <alloc::raw_vec::RawVec<bool>>::grow_one
-240 alloc_perturb
+235 alloc_perturb
 228 <gogo_ui::runtime::Resolved>::follow
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
 205 <gogo_ui::layout::LayoutCache>::patch

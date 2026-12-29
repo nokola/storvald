@@ -1,4 +1,4 @@
-# `start_program` at commit d2cf8308d4980bd176dc98f864eb5d3a6bae8c02: instructions by function, 812930 in all.
+# `start_program` at commit 472a2d43ac13617211adbfa09a9ad087d8d67f9c: instructions by function, 812936 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 103924 __memcpy_avx_unaligned_erms
@@ -71,7 +71,7 @@
 1554 _int_realloc
 1549 <harfrust::ot::lookup::build::Source>::build
 1468 _int_free_merge_chunk
-1458 core::slice::memchr::memchr_aligned
+1464 core::slice::memchr::memchr_aligned
 1409 <gogo_ui::page::Page>::from_static
 1267 <harfrust::ot::lookup::context::ChainContext3>::new
 1250 <gogo_ui::layout::Lay>::place_stack
