@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 17273364 in all.
+# `first_frame_of_list_page` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 17273339 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -115,7 +115,7 @@
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
 19190 <fontique::family_name::FamilyNameMap>::get
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-18425 __memcmp_avx2_movbe
+18409 __memcmp_avx2_movbe
 18180 <fontique::collection::query::QueryState>::clear
 17776 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 17650 <gogo_ui::layout::Lay>::pane_slot
@@ -318,10 +318,10 @@
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 154 <read_fonts::model::font::SharedFont>::kind
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
 146 0x0000000005267680
 129 <gogo_ui::anim::Player>::apply_at

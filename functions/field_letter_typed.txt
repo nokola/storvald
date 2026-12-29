@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 7257301 in all.
+# `field_letter_typed` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 7256964 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -91,11 +91,11 @@
 4200 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 4160 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 4116 <parley::resolve::ResolveContext>::resolve_property::<()>
-4094 __memcmp_avx2_movbe
 3990 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
+3766 __memcmp_avx2_movbe
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
@@ -255,8 +255,8 @@
 168 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 168 <parley::resolve::ResolveContext>::features
 168 <parley_engine::analyzer::Analyzer>::analyze
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 153 <gogo_ui::layout::LayoutCache>::run
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 146 <gogo_edit::edit::TextEdit>::replace_each
 144 _int_free_maybe_trim
 138 <gogo_ui::layout::Lay>::inner_inset

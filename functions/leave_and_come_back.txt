@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 113598 in all.
+# `leave_and_come_back` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 113471 in all.
 # A function's own code only: what it calls is counted at the called function.
 10432 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -12,8 +12,8 @@
 3069 <gogo_ui::input::Input>::tell_kept
 2856 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
-2276 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 2244 _int_free_chunk
+2149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1894 <gogo_ui::runtime::Runtime>::is_page_slot_playing
 1890 unlink_chunk.isra.0

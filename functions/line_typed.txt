@@ -1,6 +1,6 @@
-# `line_typed` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 521395 in all.
+# `line_typed` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 521406 in all.
 # A function's own code only: what it calls is counted at the called function.
-67764 __memcpy_avx_unaligned_erms
+67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -51,7 +51,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2250 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2160 __memcmp_avx2_movbe
+2168 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -208,7 +208,6 @@
 165 <icu_segmenter::line::LineSegmenterBorrowed>::static_to_owned
 164 <gogo_text::TextEngine>::short_text
 162 <fontique::font::FontInfo>::synthesis
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 156 <fontique::source_cache::SourceCache>::get
 156 <gogo_ui::layout::Lay>::stack_min
 153 <gogo_ui::layout::LayoutCache>::run
@@ -217,6 +216,7 @@
 150 <fontique::collection::Collection>::query
 150 <parley::layout::data::LayoutData<u16>>::process_shaped_run
 150 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <parley::layout::run::Run<u16>>::glyphs_in
 147 <std::sys::sync::once::futex::Once>::call
 146 <gogo_edit::edit::TextEdit>::replace_each

@@ -1,10 +1,10 @@
-# `open_code_page` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 127503929 in all.
+# `open_code_page` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 127503971 in all.
 # A function's own code only: what it calls is counted at the called function.
 54398831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
 13903535 __memcmp_avx2_movbe
-5516955 __memcpy_avx_unaligned_erms
+5517013 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
 3240440 core::slice::memchr::memchr_aligned
 1861968 gogo_ui::document::read_start_of_code_line
@@ -16,7 +16,7 @@
 299766 <gogo_ui::document::DocumentView>::end_read
 299743 <gogo_ui::document::tops::BlockTops>::resize
 231602 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-222863 __memset_avx2_unaligned_erms
+222856 __memset_avx2_unaligned_erms
 219650 <gogo_ui::blocks::Blocks>::push_words
 143664 <gogo_ui::rich::RichText>::format_id
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
@@ -358,7 +358,6 @@
 160 <parley::resolve::ResolveContext>::resolve_features
 160 <parley::resolve::ResolveContext>::resolve_variations
 158 <read_fonts::tables::layout::ScriptList>::select
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 155 <alloc::vec::Vec<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>>::resize_with::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::new>
 155 <harfrust::buffer::Buffer>::new
 154 <harfrust::ot::CachedTables>::new
@@ -366,6 +365,7 @@
 152 <gogo_ui::layout::Lay>::place_stack
 152 <parley::layout::data::LineData>::style_baseline
 150 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
 148 gogo_ui::runtime::ladder_node::<false>
 145 <icu_segmenter::line::LineSegmenterBorrowed>::segment_str

@@ -1,4 +1,4 @@
-# `many_carets_down` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 3369066003 in all.
+# `many_carets_down` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 3369064246 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -105,9 +105,9 @@
 33642 <fontique::collection::Inner>::sync_shared
 33375 parley::layout::alignment::align::<u16>
 32574 parley::analysis::analyze_text::<()>
-31524 __memcmp_avx2_movbe
 30705 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 29904 <parley::layout::run::Clusters<u16>>::new
+29776 __memcmp_avx2_movbe
 29637 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#0}::{closure#0}>
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
@@ -270,8 +270,8 @@
 173 <[u32; 13]>::try_map::<core::ops::try_trait::NeverShortCircuit<gogo_ui::rich::TextFormat>, <core::ops::try_trait::NeverShortCircuit<gogo_ui::rich::TextFormat>>::wrap_mut_1<u32, <gogo_ui::syntax::CodeColors>::new::{closure#0}>::{closure#0}>
 170 <turbodot::pages::PageUi>::frame
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 153 <gogo_ui::layout::LayoutCache>::run
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 145 core::ptr::drop_glue::<gogo_ui::document::edit::DocumentRows>
 138 <gogo_ui::input::Input>::key
 135 <gogo_ui::runtime::Resolved>::color_by_id

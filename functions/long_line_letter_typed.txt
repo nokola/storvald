@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 198039582 in all.
+# `long_line_letter_typed` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 198039585 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -56,7 +56,7 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124086 __memcmp_avx2_movbe
+124098 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113018 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -233,13 +233,13 @@
 168 <smallvec::SmallVec<[u32; 8]>>::from_elem
 165 <icu_segmenter::line::LineSegmenterBorrowed>::static_to_owned
 160 <gogo_ui::blocks::Blocks>::write_block_with
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 156 <gogo_edit::changes::Changes>::push
 156 <gogo_ui::layout::Lay>::stack_min
 153 <gogo_ui::layout::LayoutCache>::run
 152 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 150 <fontique::collection::Collection>::query
 150 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <std::sys::sync::once::futex::Once>::call
 146 <gogo_edit::edit::TextEdit>::replace_each
 138 <gogo_ui::input::Input>::key

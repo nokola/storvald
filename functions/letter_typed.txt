@@ -1,6 +1,6 @@
-# `letter_typed` at commit f28064a4f39b9a5af8423250b654292543d6dd5e: instructions by function, 653002 in all.
+# `letter_typed` at commit 877be0cc7edf0b8acc771592afc930193f2e8e52: instructions by function, 653005 in all.
 # A function's own code only: what it calls is counted at the called function.
-59720 __memcpy_avx_unaligned_erms
+59732 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 28674 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -225,13 +225,13 @@
 164 <gogo_text::TextEngine>::short_text
 164 core::slice::memchr::memrchr_aligned
 160 <gogo_ui::blocks::Blocks>::write_block_with
-158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 156 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 156 <gogo_edit::changes::Changes>::push
 156 <gogo_ui::layout::Lay>::stack_min
 153 <gogo_ui::layout::LayoutCache>::run
 150 <fontique::collection::Collection>::query
 150 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <std::sys::sync::once::futex::Once>::call
 146 <gogo_edit::edit::TextEdit>::replace_each
 138 <gogo_ui::input::Input>::key
