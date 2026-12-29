@@ -13,3 +13,4 @@
 - [Frame allocations are wgpu's](frame-allocations-are-wgpus.md) - ~100 a GL frame, inside wgpu; pages 0
 - [Every tab has a line in the tree](every-tab-has-a-line-in-the-tree.md) - open before adding a kind of tab to a project's page
 - [A real terminal with no window](real-terminal-with-no-window.md) - open before trying a shell or `claude` in Storvald's terminal
+- [gogo new kind checklist](gogo-new-kind-checklist.md) - open before adding a gogo kind, word or state: the tests that name what is missing

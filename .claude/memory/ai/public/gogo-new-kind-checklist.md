@@ -1,0 +1,27 @@
+---
+name: gogo-new-kind-checklist
+description: What a new gogo kind, word or host-raised state touches, and which tests name what is missing; open before adding one
+metadata:
+  type: project
+---
+
+A new gogo kind (`TitleBar`, `WindowButton`, Storvald `d7278b9`, 2026-12-29) builds after two exhaustive matches are fixed (`layout.rs` `content_min`, `reshape.rs` `is_held_by_code`). The rest is found by tests, not by the compiler. Run `python scripts/test-changed.py` and expect these:
+
+- `completion::explained::tests::every_word_has_one_short_sentence`: a sentence of 85 letters at most for each kind and word (`completion/explained.rs`).
+- `page::tests::every_prop_key_is_read`: a word only a host reads goes in `UNREAD_BY_DESIGN` (`page.rs`).
+- `completion::every_line_offered_is_taken` (`tests/completion.rs`): a kind that needs a word or a place gets a row in `room_in` and `shortest`, and `completion/rows.rs` `push_kinds` must not offer it where it does not build.
+- `vscode_grammar`: a word the grammar colors as a state must be refused as a widget's name: add it to the parser's list of reserved words (`parser.rs`).
+- `docs_tables`: a `## G<code>` entry in `docs/gogo-errors.md` (then copy it to `crates/storvald/assets/gogo-errors.md`), and the kind-words block of `docs/gogo-design.md` (the test prints it).
+- Storvald `gogo_docs::tests::every_page_is_reached_from_home`: each new card under `docs/cards` is listed in `docs/cards/_home.md`; then write `assets/gogo-docs.md` again (`STORVALD_WRITE_DOCS=1`, test `the_carried_docs_are_the_cards_and_the_cookbook` in `--test suite`).
+- `perf/expected_counts.txt`: two more words made a page's compile allocate 2 more (`cargo run -p storvald-perf -- write-expected`).
+- A new field of `Page` also goes into `StaticPage`, `from_static`, `emit.rs`, `reshape.rs` (when it holds a node), `tests/reload_kit/mod.rs`, and TurboDot's checked-in test pages (`TURBODOT_WRITE_LOOP_PAGE=1 cargo test --test loop_page` in `crates/turbodot`).
+
+How to keep it cheap:
+
+- A kind that lays out as another one: add it beside that kind in each match (`Kind::Row | Kind::Toolbar | Kind::TitleBar`). Do not map it in `layout::laying_kind`: that runs for every box of every layout.
+- A kind that is a Button with one more thing: `Kind::is_button()` names every such kind once.
+- A state that only a host raises on one kind is a declared state of that kind, as `ad_loaded` is an AdBanner's and `maximized` a WindowButton's (`Compiler::node` pushes it on `custom_state_stack`; the host calls `Runtime::set_custom`). It costs no state bit and none of the twenty places a built-in state is named.
+- What a host must find on a page without a search goes into a field the build writes (`Page::title_bar`): a search of every node at each page's make shows in the perf job.
+- New words go last in `PropKey` and `WORDS`, before `Other`.
+
+Related: `gogo-kind-words-table.md`, `perf-regression-suite.md`.
