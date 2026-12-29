@@ -45,6 +45,7 @@ sub-line.
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
+| WN20: A page's compile costs 0.2 % more since the word `pane_windows=` | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `a66c7c1` |
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, the user tried it | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
@@ -718,6 +719,26 @@ sub-line.
     window (`Windows::stand_ins`). Such a page shows once; an ask to close
     its window, its own or by the window's name, is a step back from it;
     its `TitleBar` is no window's title bar. The check was seen red.
+
+- P2 · <span style='color:orange'>LATER</span> · **WN20: A page's compile costs 0.2 % more since the word `pane_windows=`.**
+  GitHub's perf job at `a66c7c1` (2026-12-29), against the run before
+  (`4739fd3`): `compile_controls_page` 3,331,697 to 3,339,072
+  instructions (+0.221 %, the job's line is 0.2 %). No other count moved
+  past 0.15 %, no allocation moved, and a frame costs what it did
+  (`still_frame` 2,506, `slide_frame` 3,061). The job is green again at
+  `b2a6afe`, which it compares with `a66c7c1`.
+  Cause, from `functions/compile_controls_page.txt` on the branch
+  `perf-data`: `memcmp` +7,340 instructions, every other function within
+  200. gogo's compiler finds a property word by comparing it with each
+  row of `page::WORDS` in turn; a word that is no property is compared
+  with every row, and `pane_windows` is one row more.
+  PROPOSED, not tried: find a word in `WORDS` with one lookup (a table
+  sorted by word, or a `match` on the word), so a new word costs a
+  page's compile nothing.
+  USER SEES: nothing. A page is compiled when the program is built, and
+  in a debug build when its file is saved.
+  Check: `compile_controls_page` on `perf-data` at or under 3,331,697.
+  SILENT-DROP, confidence high.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
   GitHub's perf job at `47b59bf` (2026-12-29), against the run before:
