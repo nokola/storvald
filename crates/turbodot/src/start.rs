@@ -3734,6 +3734,38 @@ fn set_icon_from_program(window: &Window, scale: f64) {
 }
 
 impl<A: App, H: Hooks<A>> Loop<A, H> {
+    /// Gives new window `window`, whose turn it is, what every window of the
+    /// program gets before it is shown: its page's title bar in place of the
+    /// system's, its reader, the program's color.
+    ///
+    /// Needed as the ONE place for the first window and every later one,
+    /// because the title bar's procedure hands messages on to one procedure
+    /// for every window (`title_bar/on_windows.rs`, `PROC_BEFORE`): each
+    /// window must get its procedures in the same order. A second window
+    /// that got its reader first ended the program on Windows: the first
+    /// window's two procedures called each other without end.
+    ///
+    /// The order: title bar first; reader before `window_color::fill`
+    /// (`WindowReader::new` says why); the fill before the window is shown,
+    /// since Windows erases a window as it shows it.
+    ///
+    /// WARNING: call before the window is shown, and before it is measured:
+    /// without Windows' title bar its inside keeps its size, and its outside
+    /// is lower.
+    fn set_up_new_window_in_turn(&mut self, event_loop: &ActiveEventLoop, window: &Window) {
+        // The first window of a program that was inside another one: its
+        // pages' own buttons are gone already (`resumed`). A later window's
+        // pages are new.
+        let are_buttons_gone: bool = self.more_in_turn.is_none() && self.outer.is_some();
+        if are_buttons_gone || !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(window)) {
+            self.ui.program.keep_systems_title_bar();
+        }
+        if self.options.shot.is_none() {
+            self.in_turn.reader = WindowReader::new(event_loop, window, self.wake.clone());
+        }
+        window_color::fill(window, self.color_with_no_frame());
+    }
+
     /// Makes the program's window and shows it: with its first picture, drawn
     /// on the CPU, or with the program's color.
     fn open_window(&mut self, event_loop: &ActiveEventLoop) {
@@ -3758,23 +3790,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(place) = &self.in_turn.window_place {
             place.settle(&window);
         }
-        // Before the window is measured: its inside keeps its size. A program
-        // that was inside another one has the pages' own buttons gone.
-        if self.outer.is_some() || !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(&window)) {
-            self.ui.program.keep_systems_title_bar();
-        }
-        // Before `window_color::fill` (`WindowReader::new` says why).
-        if self.options.shot.is_none() {
-            self.in_turn.reader = WindowReader::new(event_loop, &window, self.wake.clone());
-        }
+        // Before the window is measured: its inside keeps its size.
+        self.set_up_new_window_in_turn(event_loop, &window);
         #[cfg(target_os = "windows")]
         {
             self.opens_maximized = self.in_turn.window_place.as_ref().is_some_and(|place| place.is_maximized());
         }
         #[cfg(target_os = "windows")]
         set_icon_from_program(&window, window.scale_factor());
-        // Before the window is shown: Windows erases it as it shows it.
-        window_color::fill(&window, self.color_with_no_frame());
         self.in_turn.window = Some(window.clone());
         self.is_window_new = true;
         // The first frame, drawn on the CPU before the window is

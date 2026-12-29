@@ -297,7 +297,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         config.height = size.height.max(1);
         let kept: LoopWindow = LoopWindow {
             window: Some(window.clone()),
-            // Made below, once the title bar's procedure is in.
+            // Made with what every new window gets
+            // (`set_up_new_window_in_turn`).
             reader: None,
             mouse_buttons: Buttons::NONE,
             mods: self.in_turn.mods,
@@ -321,23 +322,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
-        // The window's page draws its title bar where the system lets it;
-        // elsewhere the page's own buttons for one are gone.
-        if !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(&window)) {
-            self.ui.program.keep_systems_title_bar();
-        }
-        // After the title bar's procedure, as in the first window, and
-        // before `window_color::fill` (`WindowReader::new` says why).
-        //
-        // Needed in that order because the title bar's procedure hands
-        // messages on to ONE procedure for every window: with a reader's
-        // under it here and over it in the first window, the first window's
-        // two called each other without end, and Windows ended the program.
-        if self.options.shot.is_none() {
-            self.in_turn.reader = WindowReader::new(event_loop, &window, self.wake.clone());
-        }
-        // Before the window is shown: Windows erases it as it shows it.
-        window_color::fill(&window, self.color_with_no_frame());
+        self.set_up_new_window_in_turn(event_loop, &window);
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.attach_surface(window.clone());
             // No wait for this window's screen: the first window's frames set

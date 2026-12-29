@@ -310,6 +310,13 @@ sub-line.
     Direct3D 12, as did `a_second_window_opens_gets_pictures_and_closes`.
     Remaining: the user's click on Settings in a new build. Claude sends
     no input to the user's windows.
+  - BUILT 2026-12-29 (the user: "do 1"): one function gives every new
+    window its title bar's procedure, its reader and its color, in that
+    order: `Loop::set_up_new_window_in_turn` (`start.rs`), called for the
+    first window (`open_window`) and for each later one
+    (`open_more_window`). The order can no longer differ between them.
+    The three real-window tests pass, one at a time, and the new one on
+    Direct3D 12 too.
 
 ## P2
 
