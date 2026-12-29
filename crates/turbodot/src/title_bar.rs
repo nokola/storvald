@@ -210,7 +210,13 @@ impl<A: crate::App> Program<A> {
         let has_bar = |id: &PageId| self.objects[id.index()].as_ref().filter(|_| !self.is_stand_in(*id)).and_then(|_| title_bar_of(self.stack.get(*id)));
         let topmost: Option<(usize, ShownTitleBar)> = order.iter().enumerate().rev().find_map(|(at, id)| Some((at, has_bar(id)?)));
         let Some((at, title_bar)) = topmost else {
-            let covered: Option<RectEpx> = (0..self.objects.len()).rev().map(PageId::from_index).find_map(|id| shown_rect(self.stack.get(id), has_bar(&id)?.bar));
+            // A bar that a page covers: of this window's live pages only.
+            // `has_bar` first: it says no for a page that is gone, which
+            // `PageStack::get` panics for.
+            let covered: Option<RectEpx> = (0..self.objects.len()).rev().map(PageId::from_index).filter(|id| self.facts.is_in_turn(*id)).find_map(|id| {
+                let bar: NodeId = has_bar(&id)?.bar;
+                shown_rect(self.stack.get(id), bar)
+            });
             let Some(bar) = covered.map(|bar| RectEpx::new(0.0, 0.0, self.size().w.0, bar.bottom().0)) else { return };
             place.bar = Some(bar);
             for id in order {

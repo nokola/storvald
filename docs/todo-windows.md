@@ -47,6 +47,7 @@ sub-line.
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:red'>TODO</span> fixed 2026-12-29; the user's try is left | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:red'>TODO</span> proposed 2026-12-29, waits for the user's go | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
+| WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
 
 ## P1 — the design
 
@@ -331,6 +332,31 @@ sub-line.
     (`open_more_window`). The order can no longer differ between them.
     The three real-window tests pass, one at a time, and the new one on
     Direct3D 12 too.
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN18: Storvald closes when a page of a window is saved with no title bar.**
+  The user, 2026-12-29 09:47: "looks like storvald crashed?". `crash.txt`:
+  `panicked at crates\turbodot\src\pages.rs:1993:35: a live page`
+  (`PageStack::get` of a page that is gone).
+  `title_bar.rs`, `Program::read_title_bar_place`: when no page in view
+  has a title bar, it looks for one that a page covers, through every
+  page the program ever made, and read each page (`self.stack.get(id)`)
+  BEFORE it asked whether that page is alive. It also looked through the
+  pages of every window, not only the one whose turn it is.
+  How it was reached: Storvald follows its own page files. Claude saved
+  `ui/settings_page.gogo` without its `TitleBar` (WN17's work) while the
+  user's Storvald ran; the Settings window then had no bar in view, and a
+  page had been closed before.
+  USER SEES: Storvald ends at once. In an app: a window whose page loses
+  its title bar at a save ends the app, once any page was closed.
+  Check: `start::tests::a_window_with_no_title_bar_has_none_after_a_page_closed`.
+  SILENT-DROP, confidence high.
+  - SHIPPED (2026-12-29): the search asks first whether the page is alive,
+    and looks only through the pages of the window whose turn it is. The
+    check, seen red with the same panic at the same line before the
+    change. The order of the two reads is from 2026-12-20 (`7280856`);
+    no window reached it until a window's page could lose its bar.
+    Until Storvald is built again, the running one has the defect: a save
+    of a page's file with no title bar can end it.
 
 ## P2
 

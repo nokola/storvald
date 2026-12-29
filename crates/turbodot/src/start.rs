@@ -5474,6 +5474,33 @@ pub(crate) mod tests {
         fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<Self::Handler>) {}
     }
 
+    /// A window none of whose pages in view draws a title bar has none, also
+    /// after a page was closed.
+    ///
+    /// Needed because Storvald ended with "a live page": its Settings page
+    /// was saved with no title bar while its window was open, a page had
+    /// been closed before, and the search for a bar that a page covers read
+    /// the closed page.
+    ///
+    /// Red when that search reads a page that is gone.
+    #[test]
+    fn a_window_with_no_title_bar_has_none_after_a_page_closed() {
+        let mut program: Program<()> = test_program();
+        let view: SizeEpx = SizeEpx::new(360.0, 640.0);
+        let frames = |program: &mut Program<()>| {
+            for _ in 0..4 {
+                program.frame(view, 1.0);
+            }
+        };
+        frames(&mut program);
+        program.go(crate::FileOnlyPage::new(&ui::loop_test_page::PAGE));
+        frames(&mut program);
+        assert!(program.back());
+        frames(&mut program);
+        assert_eq!(program.depth(), 1, "the page that was opened is closed");
+        assert_eq!(program.title_bar_part_at(crate::screen::PointEpx::new(100.0, 10.0)), None);
+    }
+
     /// Where the system draws the title bar, the page's buttons for it are
     /// gone, also of a page opened later. A bar that says it stays, stays.
     ///
