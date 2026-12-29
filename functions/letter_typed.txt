@@ -1,6 +1,6 @@
-# `letter_typed` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 653037 in all.
+# `letter_typed` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 653051 in all.
 # A function's own code only: what it calls is counted at the called function.
-59720 __memcpy_avx_unaligned_erms
+59732 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 28674 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -83,7 +83,7 @@
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
 1085 gogo_ui::runtime::resolve_into
-1080 __memcmp_avx2_movbe
+1077 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
@@ -204,8 +204,8 @@
 192 <parlance::script::Script as core::str::traits::FromStr>::from_str
 191 <alloc::vec::Vec<core::option::Option<parlance::font_family::FontFamily>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::option::Option<parlance::font_family::FontFamily>, core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<gogo_ui::rich::TextFormat>, core::slice::iter::Iter<core::option::Option<&gogo_text::parley_parts::Face>>>, <gogo_text::parley_parts::ParleyParts>::build_rich::{closure#3}>>>::from_iter
 188 <turbodot::program::Program<storvald_perf::AppState>>::key_body
+187 <turbodot::pages::PageUi>::relayout
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
-184 <turbodot::pages::PageUi>::relayout
 180 harfrust::ot::lookup::gsub::apply_ligature::<2>
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed
 177 gogo_ui::runtime::shown_for_key
@@ -269,11 +269,11 @@
 108 <std::sys::pal::unix::time::Timespec>::sub_timespec
 107 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure_rich
 105 <gogo_ui::input::Input>::follow_runtime
+105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 105 __rustc::__rust_realloc
 105 harfrust::shape::shape
 104 <gogo_ui::layout::LookCopy>::follow
 104 <parley::resolve::ResolvedStyle<()>>::apply
-103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 102 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 102 <std::time::Instant>::now
 99 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#1}>
@@ -428,7 +428,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 gogo_edit::letters::next_letter
-24 0x000000000526e680
+24 0x0000000005271680
 24 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter

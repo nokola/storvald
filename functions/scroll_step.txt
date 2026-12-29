@@ -1,4 +1,4 @@
-# `scroll_step` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 3407448 in all.
+# `scroll_step` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 3407453 in all.
 # A function's own code only: what it calls is counted at the called function.
 721465 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -45,7 +45,7 @@
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1479 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-1199 <turbodot::pages::PageUi>::relayout
+1202 <turbodot::pages::PageUi>::relayout
 1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
@@ -76,7 +76,7 @@
 110 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 108 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 105 <gogo_ui::input::Input>::follow_runtime
-103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 98 gogo_ui::draw::walk::{closure#2}
 95 <gogo_ui::runtime::Runtime>::root_pose

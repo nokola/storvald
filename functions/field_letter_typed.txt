@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 7256662 in all.
+# `field_letter_typed` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 7257164 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 150544 harfrust::shape::shape_with_font
-127680 __memcpy_avx_unaligned_erms
+128184 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -94,7 +94,7 @@
 3990 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-3937 __memcmp_avx2_movbe
+3930 __memcmp_avx2_movbe
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
@@ -237,7 +237,7 @@
 216 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 206 <gogo_ui::input::Input>::tick
 206 gogo_ui::field::push_draws
-199 <turbodot::pages::PageUi>::relayout
+202 <turbodot::pages::PageUi>::relayout
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
 188 <gogo_edit::edit::TextEdit>::type_text
@@ -274,7 +274,7 @@
 111 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 105 <gogo_ui::input::Input>::follow_runtime
 105 <gogo_ui::runtime::Runtime>::takes_keys_by_id
-103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 102 <gogo_ui::layout::Lay>::field_height::{closure#0}
 102 _int_free_chunk
 102 gogo_ui::draw::walk::{closure#3}

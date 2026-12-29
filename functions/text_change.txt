@@ -1,4 +1,4 @@
-# `text_change` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 68445 in all.
+# `text_change` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 68450 in all.
 # A function's own code only: what it calls is counted at the called function.
 14584 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -30,8 +30,8 @@
 219 <gogo_ui::input::Input>::tell_kept
 206 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
+202 <turbodot::pages::PageUi>::relayout
 199 <gogo_ui::runtime::Resolved>::color_by_id
-199 <turbodot::pages::PageUi>::relayout
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
 179 <gogo_ui::layout::Lay>::content_min
@@ -53,7 +53,7 @@
 120 gogo_ui::runtime::deref
 120 roundf
 118 gogo_ui::runtime::shown_for_key
-103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>

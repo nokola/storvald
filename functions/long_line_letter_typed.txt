@@ -1,11 +1,11 @@
-# `long_line_letter_typed` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 198103620 in all.
+# `long_line_letter_typed` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 198103606 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
 29355219 <gogo_ui::blocks::Blocks>::push_run
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-8414390 __memcpy_avx_unaligned_erms
+8414378 __memcpy_avx_unaligned_erms
 6390896 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
 2497064 parley::shape::shape_text::<()>
@@ -56,7 +56,7 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124090 __memcmp_avx2_movbe
+124083 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113018 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -212,9 +212,9 @@
 192 <parlance::script::Script as core::str::traits::FromStr>::from_str
 191 <gogo_text::TextEngine>::measured_keyed
 188 <turbodot::program::Program<storvald_perf::AppState>>::key_body
+187 <turbodot::pages::PageUi>::relayout
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 184 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
-184 <turbodot::pages::PageUi>::relayout
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed
 177 gogo_ui::runtime::shown_for_key
 176 fontique::matching::match_font
@@ -279,10 +279,10 @@
 107 core::ptr::drop_glue::<gogo_ui::document::edit::DocumentRows>
 106 gogo_ui::document::read_start_of_code_line
 105 <gogo_ui::input::Input>::follow_runtime
+105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 105 harfrust::shape::shape
 104 <gogo_ui::layout::LookCopy>::follow
 104 <parley::resolve::ResolvedStyle<()>>::apply
-103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 102 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 102 <std::time::Instant>::now
 99 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#1}>
@@ -350,7 +350,7 @@
 66 <turbodot::pages::PageStack>::one_and_other_slots
 66 clock_gettime@@GLIBC_2.17
 66 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
-64 0x000000000526e680
+64 0x0000000005271680
 64 <fontique::collection::Collection>::generic_families
 64 <gogo_ui::document::DocumentView>::set_looks
 64 core::ptr::drop_glue::<parley::style::TextStyle<()>>

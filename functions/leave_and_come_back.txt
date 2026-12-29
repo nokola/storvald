@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 113703 in all.
+# `leave_and_come_back` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 113718 in all.
 # A function's own code only: what it calls is counted at the called function.
 10444 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -20,7 +20,7 @@
 1883 <gogo_ui::runtime::Runtime>::root_pose
 1695 <gogo_ui::page::Page>::prop_by_id
 1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
-1344 <turbodot::pages::PageUi>::relayout
+1353 <turbodot::pages::PageUi>::relayout
 1332 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1316 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 1316 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
@@ -66,7 +66,7 @@
 248 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 240 <turbodot::program::Program<storvald_perf::AppState>>::back_once
 238 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
-229 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+233 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 228 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 222 <gogo_ui::draw::DrawCache>::run
 220 <gogo_ui::runtime::Runtime>::compose_motion
@@ -84,7 +84,7 @@
 154 <turbodot::program::Program<storvald_perf::AppState>>::start_way
 148 gogo_ui::runtime::compose_anim::{closure#0}
 139 storvald_perf::counts::counted::<storvald_perf::scenarios::leave_and_come_back::{closure#0}>::{closure#0}
-135 <turbodot::program::Program<storvald_perf::AppState>>::free_body
+137 <turbodot::program::Program<storvald_perf::AppState>>::free_body
 120 <gogo_ui::runtime::Resolved>::prop_as_written
 120 <turbodot::pages::PageStack>::order_top
 113 __memcmp_avx2_movbe

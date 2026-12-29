@@ -1,6 +1,6 @@
-# `line_typed` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 521449 in all.
+# `line_typed` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 521455 in all.
 # A function's own code only: what it calls is counted at the called function.
-67764 __memcpy_avx_unaligned_erms
+67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -51,7 +51,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2250 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2168 __memcmp_avx2_movbe
+2157 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -184,9 +184,9 @@
 192 <parlance::script::Script as core::str::traits::FromStr>::from_str
 192 parley::layout::style_metrics::resolve_style_metrics::<u16>
 188 <turbodot::program::Program<storvald_perf::AppState>>::key_body
+187 <turbodot::pages::PageUi>::relayout
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 186 core::slice::memchr::memrchr_aligned
-184 <turbodot::pages::PageUi>::relayout
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed
 177 gogo_ui::runtime::shown_for_key
 176 gogo_ui::document::edit::read_lines
@@ -258,12 +258,12 @@
 109 gogo_ui::runtime::read_edits
 108 <std::sys::pal::unix::time::Timespec>::sub_timespec
 105 <gogo_ui::input::Input>::follow_runtime
+105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 105 harfrust::shape::shape
 104 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 104 <gogo_ui::blocks::Blocks>::push_block
 104 <gogo_ui::layout::LookCopy>::follow
 104 <parley::resolve::ResolvedStyle<()>>::apply
-103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 102 <fontique::collection::query::Query>::set_attributes
 102 <gogo_ui::document::DocumentView>::measure_block
 102 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -428,7 +428,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x000000000526e680
+24 0x0000000005271680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>

@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 456b926258a3f46b3885fdefd9812ea84c974944: instructions by function, 8478213 in all.
+# `first_frame_of_list_page_again` at commit 228eb6c36e98cf366f19566b3371d6e91fa9b682: instructions by function, 8478221 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -95,7 +95,7 @@
 1585 gogo_ui::runtime::settle_seats
 1550 alloc_perturb
 1485 __rustc::__rust_alloc
-1311 <turbodot::pages::PageUi>::relayout
+1317 <turbodot::pages::PageUi>::relayout
 1046 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::slice::iter::Iter<u32>, gogo_ui::runtime::resolve_into::{closure#9}>>>::from_iter
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 743 <gogo_ui::layout::Lay>::place_stack
@@ -123,13 +123,13 @@
 198 gogo_ui::runtime::kind_visual_default
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
-178 0x000000000526e680
+178 0x0000000005271680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 167 <gogo_ui::runtime::Runtime>::compose_motion
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 149 <gogo_ui::layout::Lay>::place_children
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 gogo_ui::runtime::compose_anim::{closure#0}
