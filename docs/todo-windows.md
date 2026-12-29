@@ -43,7 +43,7 @@ sub-line.
 | WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
 | WN12: No recipe and no tour page for a second window | DOC | <span style='color:lightgreen'>DONE</span> 2026-12-29 | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
-| WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:red'>TODO</span> fixed 2026-12-29, the counts not read yet | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
+| WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 
 ## P1 — the design
@@ -391,7 +391,7 @@ sub-line.
     in a page's `Host` would win about 5; it changes every part of `Host`
     that names its page. The user's call whether it is worth it.
 
-- P2 · <span style='color:red'>TODO</span> · **WN15: The new kinds made nearly every count of the perf job rise.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN15: The new kinds made nearly every count of the perf job rise.**
   GitHub's perf job at `d7278b9` (2026-12-29), red, against `877be0c`: 17
   counts rose by 0.2 to 1.2 % (`draw_list_of_list_page` 2,741,375 to
   2,773,837, `scroll_step` 3,407,469 to 3,441,021, `splitter_drag_step`
@@ -413,6 +413,24 @@ sub-line.
     `title_bar::a_window_buttons_text_takes_the_themes_looks`, seen red.
     `carry_out_asked` and `tell_arrival` say `#[inline]`.
     Remaining: read the counts of the push from GitHub's perf job.
+  - COUNTED (GitHub's perf job at `a9095d8`, 2026-12-29, the job green):
+    `draw_list_of_list_page` 2,773,837 to 2,741,138, `scroll_step`
+    3,441,021 to 3,404,578, `mouse_move` 120,268 to 119,248,
+    `first_frame_of_controls_page` 4,195,079 to 4,174,787,
+    `compile_controls_page` 3,212 allocations to 3,210: each at or under
+    its count at `877be0c`. `still_frame` stayed at 2,512: with plain
+    `#[inline]` the compiler kept `carry_out_asked` and `tell_arrival` out
+    of line.
+    The same push failed GitHub's test jobs on Windows and Linux: the
+    test `built_test_pages_are_current`. Claude had not written TurboDot's
+    checked-in test pages again after the rows left the theme's table,
+    and had run `cargo test -p turbodot --lib`, which leaves that test
+    out.
+  - SHIPPED (`40d750b`, 2026-12-29): the test pages written again; both
+    functions say `#[inline(always)]`. GitHub: every job green on Windows,
+    Linux and macOS; `still_frame` 2,512 to 2,504, `slide_frame` 3,066 to
+    3,059, as at `877be0c`. What is left of a still frame's cost is WN13's
+    7 instructions.
 
 ## P3
 

@@ -15,6 +15,7 @@ A new gogo kind (`TitleBar`, `WindowButton`, Storvald `d7278b9`, 2026-12-29) bui
 - Storvald `gogo_docs::tests::every_page_is_reached_from_home`: each new card under `docs/cards` is listed in `docs/cards/_home.md`; then write `assets/gogo-docs.md` again (`STORVALD_WRITE_DOCS=1`, test `the_carried_docs_are_the_cards_and_the_cookbook` in `--test suite`).
 - `perf/expected_counts.txt`: a count that moves names a cost. Read it before writing the file again (`cargo run -p storvald-perf -- write-expected`): 2 more allocations in a page's compile were rows the new kind had been given in the theme's table of defaults, see below.
 - A new field of `Page` also goes into `StaticPage`, `from_static`, `emit.rs`, `reshape.rs` (when it holds a node), `tests/reload_kit/mod.rs`, and TurboDot's checked-in test pages (`TURBODOT_WRITE_LOOP_PAGE=1 cargo test --test loop_page` in `crates/turbodot`).
+- Any change to what gogo writes for a built page (a field, a row of the theme's table, the order of words): write TurboDot's checked-in test pages again, same command. `cargo test -p turbodot --lib` does not run the test that compares them (`--test loop_page`, `built_test_pages_are_current`): run `cargo test -p turbodot` whole. Missed once, GitHub's test jobs were red on every system (Storvald `a9095d8`).
 
 How to keep it cheap:
 
