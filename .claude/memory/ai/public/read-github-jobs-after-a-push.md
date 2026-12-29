@@ -22,6 +22,10 @@ no test at all was built for Linux and macOS.
 - `check-runs/<job id>/annotations` says why a job failed: the build's
   errors, or the failing tests by name.
 
+A push that changes only files in `paths-ignore` of `test.yml` and
+`perf.yml` (`docs/todo-*.md`, the website's pages) gets no run: the list
+of runs for its commit is empty. Wait for nothing then.
+
 60 calls an hour without a sign-in: ask every two minutes, not faster.
 The `test` workflow takes about 20 minutes. What `perf` says is in
 [perf-regression-suite](perf-regression-suite.md).
