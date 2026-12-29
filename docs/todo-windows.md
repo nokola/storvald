@@ -587,6 +587,10 @@ sub-line.
           can drag panes out"): the word is `can_drag_panes_out=true`,
           `PropKey::CanDragPanesOut`. A new gogo word that is true or
           false starts with a verb (`.claude/rules/ai/gogo-bool-words.md`).
+        - TRIED (2026-12-29, the user, with a real mouse in Storvald): "tried it,
+          looks good". Which of the gestures the try held is not said: a
+          tab dragged out, the window let go over the Dock or over another
+          pane window, the close button.
       - WN19.6.5 <span style='color:red'>TODO</span>: Storvald: the word on
         a project's Dock; pane windows kept between runs.
         - landed 2026-12-29: `Dock panes pane_windows=true` in
