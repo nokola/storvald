@@ -28,6 +28,8 @@
 //! - [`settings_page`]: the page of the settings (`ui/settings_page.gogo`).
 //! - [`about_page`]: the page that says what this version is
 //!   (`ui/about_page.gogo`).
+//! - [`settings_window_page`]: the Settings window's title bar, with those two
+//!   pages under it (`ui/settings_window_page.gogo`).
 //! - [`settings`]: what is kept between runs: the recent projects, the
 //!   sides of the switches.
 //! - [`open_tabs`]: the tabs and how each project's page was left, kept
@@ -149,6 +151,7 @@ mod screen_size;
 pub mod sessions;
 pub mod settings;
 pub mod settings_page;
+pub mod settings_window_page;
 pub mod shell_page;
 pub mod side_rows;
 pub mod skills;

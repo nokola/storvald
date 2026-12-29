@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use storvald::about_page::AboutPage;
 use storvald::settings::{GogoPreview, Settings, UpdatesFrom};
 use storvald::settings_page::SettingsPage;
-use storvald::ui::{about_page, gogo_edit_bar, settings_page};
+use storvald::settings_window_page::SettingsWindowPage;
+use storvald::ui::{about_page, gogo_edit_bar, settings_page, settings_window_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::runtime::SELECTED;
 use turbodot::gogo::{NodeId, RectEpx};
@@ -18,6 +19,8 @@ use turbodot::{EditBarPage, Gpu, Picture, Program};
 const SETTINGS: settings_page::Names = settings_page::NAMES;
 /// Nodes of about page.
 const ABOUT: about_page::Names = about_page::NAMES;
+/// The Settings window's page: the title bar, and Settings under it.
+const WINDOW: settings_window_page::Names = settings_window_page::NAMES;
 
 /// One frame at size window opens at, `dt` seconds after last.
 fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
@@ -220,7 +223,7 @@ fn the_pages_are_drawn_as_their_files_say() {
     picture.save_png(&Path::new(pictures).join("settings_page.png")).expect("the picture is saved");
     assert_eq!((picture.width, picture.height), (WINDOW_SIZE_EPX.w.0 as u32, WINDOW_SIZE_EPX.h.0 as u32));
     assert_eq!(picture.at(picture.width - 4, picture.height - 4), BACK);
-    for (name, node, least) in [("settingsTitle", SETTINGS.settings_title, 50), ("folderNamesTitle", SETTINGS.folder_names_title, 50), ("aboutButton", SETTINGS.about_button, 5)] {
+    for (name, node, least) in [("folderNamesTitle", SETTINGS.folder_names_title, 50), ("aboutButton", SETTINGS.about_button, 5)] {
         let r: RectEpx = program.ui().layout().expect("laid out").rect(node);
         let ink: usize = ink_in(&picture, r);
         assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
@@ -248,6 +251,22 @@ fn the_pages_are_drawn_as_their_files_say() {
     assert_eq!(picture.at(4, picture.height - 4), BACK, "nothing of the settings page shows through");
     for (name, node, least) in [("aboutTitle", ABOUT.about_title, 50), ("aboutText", ABOUT.about_text, 50), ("backButton", ABOUT.back_button, 5)] {
         let r: RectEpx = program.ui().layout().expect("laid out").rect(node);
+        let ink: usize = ink_in(&picture, r);
+        assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
+    }
+
+    // The Settings window as it shows: its title bar, and Settings under it.
+    let mut window: Program<AppState> = storvald::program_on(SettingsWindowPage::default(), Start::default()).expect("the pages can be shown");
+    frame(&mut window, 0.0);
+    let_the_slides_end(&mut window);
+    let picture: Picture = gpu.draw_program(&mut window).expect("the Settings window's page is drawn");
+    picture.save_png(&Path::new(pictures).join("settings_window_page.png")).expect("the picture is saved");
+    let bar: RectEpx = window.ui().layout().expect("laid out").rect(WINDOW.title_bar);
+    let title: RectEpx = window.ui().layout().expect("laid out").rect(WINDOW.window_title);
+    let setting: RectEpx = window.child_page_ui(WINDOW.content).expect("Settings under the title bar").layout().expect("laid out").rect(SETTINGS.folder_names_title);
+    assert!(setting.y >= bar.bottom(), "the first setting is under the bar: {setting:?}, {bar:?}");
+    // The title is one small word: few of its pixels have the full color.
+    for (name, r, least) in [("windowTitle", title, 5), ("folderNamesTitle", setting, 50)] {
         let ink: usize = ink_in(&picture, r);
         assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
     }

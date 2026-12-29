@@ -1,5 +1,6 @@
-// What the person sets for every project, in a window of its own. Esc and the
-// close button close the window. A switch takes effect at once and is kept.
+// What the person sets for every project, under the title bar of the Settings
+// window (`settings_window_page.gogo`). A switch takes effect at once and is
+// kept.
 uses "look.gogo"
 uses "needed_line.gogo"
 
@@ -13,14 +14,6 @@ style ZoomStep background=$rule, font_color=$ink, font_size=15, width=32, height
 
 View settingsPage background=$back {
     Column width=fill, height=fill {
-        // The window's title bar: its free room moves the window. Gone where
-        // the system draws one, which says "Settings" and closes the window.
-        TitleBar titleBar width=fill, height=hug, background=$back, show_under_system_title_bar_macos_linux=false {
-            Label settingsTitle text="Settings", width=fill, font_size=13, font_color=$ink, valign=center, padding=10, padding_left=14
-            WindowButton closeWindow .WindowClose, action=close, accessibility_name="Close" {
-                Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
-            }
-        }
         Scroll width=fill, height=fill {
             Column spacing=12, padding=24, width=fill {
                 // Side by side in a wide window, one under the other in a narrow one.

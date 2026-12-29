@@ -14,3 +14,4 @@
 - [Every tab has a line in the tree](every-tab-has-a-line-in-the-tree.md) - open before adding a kind of tab to a project's page
 - [A real terminal with no window](real-terminal-with-no-window.md) - open before trying a shell or `claude` in Storvald's terminal
 - [gogo new kind checklist](gogo-new-kind-checklist.md) - open before adding a gogo kind, word or state: the tests that name what is missing
+- [Storvald follows its own page files](storvald-follows-its-own-page-files.md) - open before saving, stashing or restoring a file in `crates/storvald/ui`: the running Storvald shows it at once

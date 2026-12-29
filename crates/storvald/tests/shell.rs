@@ -8,10 +8,11 @@ use storvald::crash_page::CrashPage;
 use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
+use storvald::settings_window_page::SettingsWindowPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
-use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, shell_page};
+use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
@@ -29,6 +30,8 @@ const HOME: home_page::Names = home_page::NAMES;
 const PROJECT: project_page::Names = project_page::NAMES;
 /// Nodes of the settings page.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
+/// The Settings window's page: the title bar, and Settings under it.
+const WINDOW: settings_window_page::Names = settings_window_page::NAMES;
 /// Nodes of the About page.
 const ABOUT: about_page::Names = about_page::NAMES;
 
@@ -357,13 +360,13 @@ fn in_settings<R>(program: &mut Program<AppState>, call: impl FnOnce(&mut Progra
     program.in_window(window, call).expect("an open window")
 }
 
-/// Press on what `node` of the Settings window's page shows, then the frames
-/// the next page takes to slide in.
+/// Press on what `node` shows, of the page under the Settings window's title
+/// bar, then the frames the next page takes to slide in.
 fn press_in_settings(program: &mut Program<AppState>, node: impl turbodot::gogo::NodeName, t: f64) {
     in_settings(program, |program| {
         // A window opened in this frame has no layout yet.
         frame(program, 1.0 / 60.0);
-        let at: PointEpx = program.ui().layout().expect("laid out").rect(node).center();
+        let at: PointEpx = program.child_page_ui(WINDOW.content).expect("a page under the title bar").layout().expect("laid out").rect(node).center();
         tap_at(program, at, t);
         for _ in 0..60 {
             frame(program, 1.0 / 60.0);
@@ -397,7 +400,7 @@ fn settings_opens_in_a_window_of_its_own() {
     press_in_page(&mut program, HOME.settings, 4.0);
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { name, .. }) if name == SETTINGS_WINDOW));
     assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "Home stays in its tab");
-    assert!(in_settings(&mut program, |program| program.page::<SettingsPage>().is_some()));
+    assert!(in_settings(&mut program, |program| program.child_page::<SettingsPage>(WINDOW.content).is_some()));
 
     // The window stays while another tab shows, and that tab's Settings is
     // the same window.
@@ -409,23 +412,37 @@ fn settings_opens_in_a_window_of_its_own() {
     assert_eq!(program.window_count(), 2);
     assert_eq!(shown_project(&program), Some(lander.clone()), "the project stays in its tab");
 
-    // About is one page further, in the Settings window. Esc goes back a page.
+    // About is one page further, in the Settings window, under the window's
+    // title bar. Esc goes back a page.
+    let bar = |program: &mut Program<AppState>| {
+        in_settings(program, |program| {
+            // A window opened in this frame has no layout yet.
+            frame(program, 1.0 / 60.0);
+            let layout = program.ui().layout().expect("laid out");
+            [WINDOW.title_bar, WINDOW.window_title, WINDOW.close_window].map(|node| layout.rect(node))
+        })
+    };
+    let bar_over_settings: [RectEpx; 3] = bar(&mut program);
     press_in_settings(&mut program, SETTINGS.about_button, 8.0);
-    assert!(in_settings(&mut program, |program| program.page::<AboutPage>().is_some()));
+    assert!(in_settings(&mut program, |program| program.child_page::<AboutPage>(WINDOW.content).is_some()));
     assert_eq!(shown_project(&program), Some(lander.clone()), "nothing opened in the tab");
-    // About covers the title bar of Settings and has its own: the window
-    // still moves by it, and its button closes the window.
+    // The title bar is the window's, not a page's: it stays where it is over
+    // About, About shows under it, the window still moves by it, and its
+    // button closes the window.
+    assert_eq!(bar(&mut program), bar_over_settings, "the bar, its title and its close button stay in place");
     let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the Settings window is open");
-    let (moves, asked) = in_settings(&mut program, |program| {
+    let (about_top, moves, asked) = in_settings(&mut program, |program| {
+        let about_top: Epx = program.child_page_ui(WINDOW.content).expect("About").layout().expect("laid out").rect(ABOUT.back_button).y;
         let rect = |program: &Program<AppState>, node: NodeId| program.ui().layout().expect("laid out").rect(node);
-        let moves: Option<TitleBarPart> = program.title_bar_part_at(rect(program, ABOUT.bar_title).center());
-        let at: PointEpx = rect(program, ABOUT.close_window).center();
+        let moves: Option<TitleBarPart> = program.title_bar_part_at(rect(program, WINDOW.window_title).center());
+        let at: PointEpx = rect(program, WINDOW.close_window).center();
         tap_at(program, at, 9.0);
-        (moves, program.take_platform_ask_of_window())
+        (about_top, moves, program.take_platform_ask_of_window())
     });
+    assert!(about_top >= bar_over_settings[0].bottom(), "About is under the title bar");
     assert_eq!((moves, asked), (Some(TitleBarPart::MovesWindow), Some((PlatformAsk::AskToCloseWindow, settings))));
     assert!(in_settings(&mut program, |program| program.back()), "Esc");
-    assert!(in_settings(&mut program, |program| program.page::<SettingsPage>().is_some()));
+    assert!(in_settings(&mut program, |program| program.child_page::<SettingsPage>(WINDOW.content).is_some()));
     assert!(in_settings(&mut program, |program| program.back()), "Esc on the window's first page");
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Close { .. })));
     assert_eq!((program.window_count(), shown_project(&program)), (1, Some(lander)));
@@ -495,7 +512,7 @@ fn a_setting_changed_in_its_window_is_the_programs_at_once() {
             frame(program, 1.0 / 60.0);
         }
     });
-    let is_on = |program: &mut Program<AppState>| in_settings(program, |program| program.ui().is_checked(SETTINGS.folder_names.root));
+    let is_on = |program: &mut Program<AppState>| in_settings(program, |program| program.child_page_ui(WINDOW.content).expect("Settings under the title bar").is_checked(SETTINGS.folder_names.root));
     let before: bool = is_on(&mut program);
     assert_eq!(program.app().settings.shows_folder_names_in_tabs, before);
     press_in_settings(&mut program, SETTINGS.folder_names.root, 10.0);
@@ -542,9 +559,9 @@ fn a_page_over_the_title_bar_leaves_the_window_movable() {
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y: bar.bottom() + Epx(1.0) }), None);
 }
 
-/// Where one window alone can show (a PC whose GPU is refused), Settings is
-/// a page under the tabs. Its own bar is no window's title bar, and its close
-/// button goes back to the page that opened it.
+/// Where one window alone can show (a PC whose GPU is refused), the Settings
+/// window's page is a page under the tabs. Its bar is no window's title bar,
+/// and its close button goes back to the page that opened it.
 ///
 /// Red when that button asks to close Storvald's window, or Settings' bar
 /// takes the place of the window's title bar.
@@ -557,15 +574,15 @@ fn where_one_window_shows_settings_closes_by_a_step_back() {
         frame(&mut program, 1.0 / 60.0);
     }
     assert_eq!(program.window_count(), 1);
-    assert!(program.with_child_page(SHELL.content, |_: &mut SettingsPage, _| ()), "Settings is the page under the tabs");
+    assert!(program.with_child_page(SHELL.content, |_: &mut SettingsWindowPage, _| ()), "the Settings window's page is the page under the tabs");
     let shell_bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
     let beside_the_buttons: Epx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons).x - Epx(4.0);
     assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: shell_bar.center().y }), Some(TitleBarPart::MovesWindow), "the window's title bar is the shell's");
-    let own_title: PointEpx = content(&program).layout().expect("laid out").rect(SETTINGS.settings_title).center();
+    let own_title: PointEpx = content(&program).layout().expect("laid out").rect(WINDOW.window_title).center();
     assert!(own_title.y > shell_bar.bottom());
     assert_eq!(program.title_bar_part_at(own_title), None, "the bar of Settings moves no window");
 
-    press_in_page(&mut program, SETTINGS.close_window, 5.0);
+    press_in_page(&mut program, WINDOW.close_window, 5.0);
     assert_eq!(program.take_platform_ask(), None, "no ask to close Storvald's window");
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);

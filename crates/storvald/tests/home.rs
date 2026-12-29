@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
 use storvald::settings::Settings;
 use storvald::settings_page::{KEY_FOLDER_TITLE, SETTINGS_WINDOW, SettingsPage};
-use storvald::ui::{home_page, settings_page};
+use storvald::ui::{home_page, settings_page, settings_window_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, RectEpx, prop};
 use turbodot::prelude::ItemKey;
@@ -19,6 +19,8 @@ use crate::place::own_folder::own_folder;
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of settings page.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
+/// The Settings window's page: the title bar, and Settings under it.
+const WINDOW: settings_window_page::Names = settings_window_page::NAMES;
 
 /// The menu's buttons that show, top to bottom.
 const BUTTONS: [NodeId; 3] = [HOME.new_app, HOME.open_existing, HOME.settings];
@@ -263,15 +265,13 @@ fn no_look_blends_under_the_mouse_or_a_press() {
     assert!(hovered != lying && pressed != hovered && pressed != lying, "a recent project's row has three looks: {lying:?}, {hovered:?}, {pressed:?}");
     assert_eq!(recent_rows(&program), [lander.display().to_string()], "the press that ended off the row opened nothing");
 
-    program.tap(HOME.settings, 5.0);
-    run(&mut program, 1.0);
-    in_settings(&mut program, |program| {
-        run(program, 1.0);
-        assert!(program.page::<SettingsPage>().is_some());
-        let [lying, hovered, pressed] = looks_with_no_blend(program, SETTINGS.about_button, away, 7.0);
-        assert!(hovered != lying && pressed != hovered && pressed != lying, "a small button has three looks: {lying:?}, {hovered:?}, {pressed:?}");
-        assert!(program.page::<SettingsPage>().is_some(), "the press that ended off the button opened nothing");
-    });
+    // The settings page alone: in Storvald it shows under the title bar of
+    // its window.
+    let mut settings: Program<AppState> = storvald::program_on(SettingsPage::default(), storvald::Start::default()).expect("the pages can be shown");
+    run(&mut settings, 1.0);
+    let [lying, hovered, pressed] = looks_with_no_blend(&mut settings, SETTINGS.about_button, away, 7.0);
+    assert!(hovered != lying && pressed != hovered && pressed != lying, "a small button has three looks: {lying:?}, {hovered:?}, {pressed:?}");
+    assert!(settings.page::<SettingsPage>().is_some(), "the press that ended off the button opened nothing");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -291,13 +291,13 @@ fn settings_opens_in_a_window_of_its_own_and_its_button_closes_it() {
     run(&mut program, 1.0);
     in_settings(&mut program, |program| {
         run(program, 1.0);
-        assert!(program.page::<SettingsPage>().is_some());
+        assert!(program.child_page::<SettingsPage>(WINDOW.content).is_some(), "Settings shows under the window's title bar");
     });
     program.tap(HOME.settings, 3.0);
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { .. })), "the open window comes to the front");
     assert_eq!(program.window_count(), 2);
 
-    in_settings(&mut program, |program| program.tap(SETTINGS.close_window, 5.0));
+    in_settings(&mut program, |program| program.tap(WINDOW.close_window, 5.0));
     let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("open until the loop closes it");
     assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::AskToCloseWindow, settings)), "the ask is about the Settings window");
     // As the loop does: its pages let it close, and it closes.

@@ -14,6 +14,7 @@ use crate::home_page::project_name;
 use crate::key_folder;
 use crate::needed::{self, Needed};
 use crate::settings::{GogoPreview, UpdatesFrom};
+use crate::settings_window_page::SettingsWindowPage;
 use crate::ui::settings_page::{GogoPreview as PreviewPick, Handler, NAMES, PAGE, Updates};
 use crate::zoom_parts;
 
@@ -43,7 +44,7 @@ impl SettingsPage {
     /// person watches it change the tab they work in.
     pub fn show_in_window(host: &mut Host<AppState>) {
         let options: WindowOptions = WindowOptions { title: "Settings".to_string(), size: WINDOW_SIZE, stays_over: StaysOver::Opener, remembers_place: true };
-        host.nav.show_window(SETTINGS_WINDOW, options, SettingsPage::default);
+        host.nav.show_window(SETTINGS_WINDOW, options, SettingsWindowPage::default);
     }
 
     /// Says under the settings why one was not kept, or nothing.

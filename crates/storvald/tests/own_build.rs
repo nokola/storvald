@@ -17,7 +17,7 @@ use storvald::home_page::HomePage;
 use storvald::own_build::{BuildWaits, Built};
 use storvald::settings::UpdatesFrom;
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
-use storvald::ui::{file_page, settings_page, what_changed_page};
+use storvald::ui::{file_page, settings_page, settings_window_page, what_changed_page};
 use storvald::update::{OwnProgram, Releases};
 use turbodot::updates::ProgramFile;
 use storvald::what_changed_page::WhatChangedPage;
@@ -522,8 +522,12 @@ fn a_local_build_is_picked_in_settings() {
     let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the link opens Settings, in its window");
     program.in_window(settings, |program| {
         let_the_slides_end(program);
-        assert!(program.page::<SettingsPage>().is_some());
-        let rect_here = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+        // Settings shows under the window's title bar.
+        fn settings_ui(program: &Program<AppState>) -> &PageUi {
+            program.child_page_ui(settings_window_page::NAMES.content).expect("a page under the title bar")
+        }
+        assert!(program.child_page::<SettingsPage>(settings_window_page::NAMES.content).is_some());
+        let rect_here = |program: &Program<AppState>, node: NodeId| -> RectEpx { settings_ui(program).layout().expect("laid out").rect(node) };
         assert!(rect_here(program, SETTINGS.sources_open).h > Epx::ZERO, "which says that they are open, and not built");
         for row in [SETTINGS.updates.node(), SETTINGS.local_build] {
             let at: PointEpx = rect_here(program, row).center();
@@ -531,7 +535,7 @@ fn a_local_build_is_picked_in_settings() {
         }
         assert_eq!(program.app().settings.updates, Some(UpdatesFrom::LocalBuild));
         assert_eq!(rect_here(program, SETTINGS.sources_open).h, Epx::ZERO);
-        assert_eq!(program.ui().text_of(SETTINGS.updates_about), Some("Build Storvald from the project Moon Lander"));
+        assert_eq!(settings_ui(program).text_of(SETTINGS.updates_about), Some("Build Storvald from the project Moon Lander"));
     });
 
     // The project's page was in view all the while, and has heard.

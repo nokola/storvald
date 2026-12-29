@@ -208,7 +208,8 @@ fn settings_sets_each_level() {
     let view: Epx = Epx((low.0 * 2.0 / 3.0).round());
     let small: turbodot::gogo::SizeEpx = turbodot::gogo::SizeEpx::new(WINDOW_SIZE_EPX.w.0, view.0);
     program.frame(small, 1.0 / 60.0);
-    program.wheel(PointEpx::new(300.0, 300.0), -100.0, Mods::NONE);
+    // Inside the low window, whatever its height.
+    program.wheel(PointEpx::new(300.0, view.0 / 2.0), -100.0, Mods::NONE);
     for _ in 0..60 {
         program.frame(small, 1.0 / 60.0);
     }

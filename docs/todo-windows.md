@@ -46,7 +46,7 @@ sub-line.
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:red'>TODO</span> fixed 2026-12-29; the user's try is left | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
-| WN17: A window's title bar is written in each page it shows | P2 | <span style='color:red'>TODO</span> proposed 2026-12-29, waits for the user's go | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
+| WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
 
 ## P1 — the design
@@ -513,7 +513,7 @@ sub-line.
     3,059, as at `877be0c`. What is left of a still frame's cost is WN13's
     7 instructions.
 
-- P2 · <span style='color:red'>TODO</span> · **WN17: A window's title bar is written in each page it shows.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN17: A window's title bar is written in each page it shows.**
   The user, 2026-12-29, on WN10's outcome ("About has a title bar of its
   own"): "I thought the structure would be \"window created, with buttons,
   pages hosted inside and page makes sure it doesn't run into the buttons
@@ -538,6 +538,27 @@ sub-line.
   (`WindowOptions`), which tabs torn out into a window will want.
   Check: the close button's place and the bar's text with About open.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-29 (the user): "yes, do it. then let's discuss the tab
+    tearout. goals are like usual - perf/easy to use/read/write/manage/dev
+    ergo/rust-y".
+  - SHIPPED (2026-12-29): `ui/settings_window_page.gogo` with
+    `SettingsWindowPage` (`src/settings_window_page.rs`): the `TitleBar`
+    ("Settings", the close button) and `ChildPage content
+    open_pages_inside=true`. `SettingsPage::show_in_window` opens it, and
+    it opens Settings in its box when it is loaded. Settings and About
+    write no bar. About's `Back` button and Esc go back to Settings; Esc
+    on Settings closes the window.
+    USER SEES: the Settings window's bar says "Settings" and keeps its
+    close button in place while About shows under it.
+    Checks: `shell::settings_opens_in_a_window_of_its_own` (the bar, its
+    title and its button keep their rectangles with About open; About is
+    under the bar; the bar moves the window and its button asks to close
+    it), seen red with Settings opened the old way;
+    `shell::where_one_window_shows_settings_closes_by_a_step_back`;
+    `pages::the_pages_are_drawn_as_their_files_say` draws the window's
+    page with Settings under it (GPU, ignored), picture looked at.
+    Still open: whether TurboDot makes such a page for a window itself;
+    it goes into the design of tabs torn out into a window.
 
 ## P3
 

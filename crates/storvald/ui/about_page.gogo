@@ -1,19 +1,10 @@
-// What this version of Storvald is. Opened from Settings, over all of it; Back
-// and Esc return to it.
+// What this version of Storvald is. Opened from Settings, in its place under
+// the Settings window's title bar; Back and Esc return to it.
 uses "look.gogo"
 uses "sliding_page.gogo"
 
 View aboutPage .SlidingPage background=$back {
     Column width=fill, height=fill {
-        // The window's title bar while this page covers the one of Settings:
-        // the window still moves by it and closes by its button. Gone where
-        // the system draws one.
-        TitleBar titleBar width=fill, height=hug, background=$back, show_under_system_title_bar_macos_linux=false {
-            Label barTitle text="About", width=fill, font_size=13, font_color=$ink, valign=center, padding=10, padding_left=14
-            WindowButton closeWindow .WindowClose, action=close, accessibility_name="Close" {
-                Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
-            }
-        }
         Column spacing=12, padding=24, width=fill, height=fill {
             Button backButton .QuietButton text="Back", width=hug, on:activate=GoBack
             Label aboutTitle text="Storvald", font_size=26, font_color=$ink

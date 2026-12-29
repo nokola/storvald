@@ -45,7 +45,7 @@ fn still_pages_a_mouse_move_and_a_slide_allocate_nothing() {
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame of a still page");
 
     let button = |program: &Program<AppState>, node: turbodot::gogo::NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
-    let (back, about): (RectEpx, RectEpx) = (button(&program, settings_page::NAMES.close_window), button(&program, settings_page::NAMES.about_button));
+    let (back, about): (RectEpx, RectEpx) = (button(&program, settings_page::NAMES.wheel_step), button(&program, settings_page::NAMES.about_button));
     let on = |button: RectEpx, right: f32| PointEpx { x: button.x + Epx(right), y: button.y + Epx(8.0) };
     program.hover(on(back, 8.0));
     frame(&mut program);
