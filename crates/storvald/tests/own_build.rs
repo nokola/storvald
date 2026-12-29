@@ -462,6 +462,45 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     until(&mut program, |program| program.ui().page.find("added").is_none());
 }
 
+/// A page file that this program calls a mistake is a change to build, and
+/// no build error, once gogo's own sources changed since the program was
+/// built: the word may be one the new gogo knows, and the build says so.
+///
+/// Red when "Build error" stays in the title bar over a page file with no
+/// mistake, as after `on:drag_out=` came to gogo and to Storvald's first page
+/// at once: no later change took it away, and a press on it built nothing.
+#[test]
+fn a_page_file_a_newer_gogo_may_know_is_built() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let (mut place, pages): (Place, PathBuf) = with_page_files("own_newer_gogo");
+    let shell: PathBuf = pages.join("shell_page.gogo");
+    let as_built: String = std::fs::read_to_string(&shell).expect("the window's page");
+    let label: &str = "                Label building text=";
+    assert!(as_built.contains(label), "the test changes this line");
+    place.own_program = Some(build.clone());
+    let mut program: Program<AppState> = place.start();
+    find_sources(&mut program);
+    let built = || build.built.lock().unwrap().len();
+
+    // With the gogo the program was built with, its word on the file counts.
+    std::fs::write(&shell, as_built.replace(label, "                Label building texxt=")).expect("a save");
+    until(&mut program, |program| step(program) == "Build error");
+    assert_eq!(built(), 0);
+
+    // gogo's own sources change: the file is the build's to judge.
+    let gogo: PathBuf = place.folder.join("crates/gogo-ui/src/compile.rs");
+    std::fs::create_dir_all(gogo.parent().expect("a folder")).expect("gogo's folder can be made");
+    std::fs::write(&gogo, "// a new word").expect("a source can be written");
+    program.files_changed(std::slice::from_ref(&gogo));
+    until(&mut program, |program| step(program).starts_with("Update"));
+    assert_eq!(built(), 1);
+
+    // And so is the next one this program cannot read.
+    std::fs::write(&shell, as_built.replace(label, "                Label building texxxt=")).expect("a save");
+    until(&mut program, |_| built() == 2);
+    until(&mut program, |program| step(program).starts_with("Update"));
+}
+
 /// What an open file shows and where it is scrolled to stay when a page file is
 /// saved: in the file that shows, and in one behind another tab.
 ///

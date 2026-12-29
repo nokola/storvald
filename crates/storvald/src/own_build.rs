@@ -72,6 +72,16 @@ const ERROR_LINES: usize = 20;
 /// Where Storvald's page files are in its sources (`OwnBuild::page_files`).
 pub const PAGE_FILES: &str = "crates/storvald/ui";
 
+/// Where gogo's own sources are in Storvald's: the compiler that reads a page
+/// file (`BuildLook::is_gogo_changed`).
+const GOGO_SOURCES: &str = "crates/gogo-ui";
+
+/// Whether `path` is a file of gogo's own sources, in Storvald's sources in
+/// `folder`.
+fn is_gogo_source(folder: &Path, path: &Path) -> bool {
+    path.strip_prefix(folder).is_ok_and(|inside| inside.starts_with(GOGO_SOURCES))
+}
+
 /// Whether `folder` holds Storvald's own sources: the manifest of its crate.
 ///
 /// WARNING: reads a file: call it once, not at each frame.
@@ -339,6 +349,14 @@ pub struct BuildLook {
     /// Why the last build gave no program that starts: the build's errors,
     /// or what the program said.
     pub failed: Option<String>,
+    /// gogo's own sources changed since the running program was built.
+    ///
+    /// Needed because the running program reads a page file of the sources
+    /// with the gogo it was built with: a word that came to gogo since then
+    /// is a mistake to it. From then on the build says whether a page file
+    /// is right: without it "Build error" stayed in the title bar over a
+    /// file with no mistake, and a press on it built nothing.
+    pub is_gogo_changed: bool,
 }
 
 /// What the thread hears.
@@ -499,7 +517,8 @@ impl OwnBuild {
     }
 
     /// Hears which page file the window shows only once it is built, by its
-    /// name (`shell_page.gogo`); `None`: it shows them all.
+    /// name (`shell_page.gogo`); `None`: it shows them all, or the one it
+    /// does not show has a mistake.
     pub fn page_waits(&self, file: Option<&str>) {
         self.ask(Ask::PageWaits(file.map(|file| self.page_files().join(file))));
     }
@@ -534,8 +553,9 @@ impl OwnBuild {
     /// Builds what changed, by itself or at a press, until `stop` or the
     /// program's end.
     fn work(&self, own: &dyn OwnProgram, asks: &Receiver<Ask>, waker: &Waker) {
-        let was_behind: bool = self.changed_since_the_program(own).next().is_some();
-        self.show(waker, |look| look.was_behind = Some(was_behind));
+        let behind: Vec<PathBuf> = self.changed_since_the_program(own).collect();
+        let is_gogo_changed: bool = behind.iter().any(|file| is_gogo_source(&self.folder, file));
+        self.show(waker, |look| (look.was_behind, look.is_gogo_changed) = (Some(!behind.is_empty()), is_gogo_changed));
         let mut due: Due = Due::default();
         loop {
             let wait: Option<Duration> = self.wait(&due, own.waits(), waker);
@@ -552,7 +572,7 @@ impl OwnBuild {
                 },
             };
             match ask {
-                Some(ask) => self.hear(ask, &mut due, own),
+                Some(ask) => self.hear(ask, &mut due, own, waker),
                 None => self.build(&mut due, own, waker),
             }
         }
@@ -597,14 +617,17 @@ impl OwnBuild {
         changed.into_iter()
     }
 
-    fn hear(&self, ask: Ask, due: &mut Due, own: &dyn OwnProgram) {
+    fn hear(&self, ask: Ask, due: &mut Due, own: &dyn OwnProgram, waker: &Waker) {
         match ask {
             Ask::Changed(files) => {
+                self.note_gogo_changed(&files, waker);
                 due.files.extend(files);
                 (due.changed_at, due.has_failed) = (Some(Instant::now()), false);
             }
             Ask::Begun => {
-                due.files.extend(self.changed_since_the_program(own));
+                let behind: Vec<PathBuf> = self.changed_since_the_program(own).collect();
+                self.note_gogo_changed(&behind, waker);
+                due.files.extend(behind);
                 due.changed_at.get_or_insert_with(Instant::now);
             }
             Ask::PageWaits(page) => {
@@ -617,6 +640,15 @@ impl OwnBuild {
             Ask::Build => due.is_pressed = !due.is_nothing(),
             // `wait` reads the side it is on.
             Ask::AutoBuild => {}
+        }
+    }
+
+    /// Says in the look that gogo's own sources changed, when one of
+    /// `changed` is of them (`BuildLook::is_gogo_changed`). It stays said: the
+    /// running program is as old as it was.
+    fn note_gogo_changed(&self, changed: &[PathBuf], waker: &Waker) {
+        if changed.iter().any(|file| is_gogo_source(&self.folder, file)) {
+            self.show(waker, |look| look.is_gogo_changed = true);
         }
     }
 

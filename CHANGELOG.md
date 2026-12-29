@@ -15,6 +15,9 @@ What changed in Storvald for the people who use it, newest first.
   along. `on:drag_out=` on a `Tabs` hears a tab dragged out of its strip, and
   `WindowOptions::held_at` opens a window under the pointer, which it then follows; let go
   over another window, that window's pages hear `window_dropped_here`.
+- **Fixed: "Build error" stayed in the title bar over a page file with no mistake**, with
+  Storvald built from its own sources, after a change to gogo and to one of Storvald's pages
+  at once. Such a file now counts as a change to build.
 - **Claude offers a todo tracker before a bigger task**, and you choose. A rule Storvald
   carries for every project: `todo-trackers.md`.
 - **Settings opens in a window of its own**, over Storvald's window: change a setting and

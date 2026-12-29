@@ -65,12 +65,16 @@ pub struct ShellPage {
     set_version: Option<u64>,
     /// The page file of Storvald's own that this window cannot show.
     not_shown: Option<Refused>,
+    /// gogo's own sources changed since this program was built, as the build
+    /// last said (`BuildLook::is_gogo_changed`): what this program calls a
+    /// mistake in a page file may be a word the new gogo knows.
+    is_gogo_changed: bool,
     tabs_zoom: PageZoom,
 }
 
 impl Default for ShellPage {
     fn default() -> ShellPage {
-        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, tabs_zoom: PageZoom::new(zoom_parts::TABS) }
+        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, is_gogo_changed: false, tabs_zoom: PageZoom::new(zoom_parts::TABS) }
     }
 }
 
@@ -321,7 +325,19 @@ impl ShellPage {
     /// The page file of Storvald's own with a mistake in it, with its line.
     /// `None`: there is none, or the window waits for a build to show it.
     fn page_with_error(&self) -> Option<(&str, u32)> {
-        self.not_shown.as_ref().filter(|not_shown| !not_shown.needs_build()).map(file_with_error)
+        self.not_shown.as_ref().filter(|not_shown| !self.waits_for_build(not_shown)).map(file_with_error)
+    }
+
+    /// Whether the page file `not_shown` is one for the build: its change
+    /// shows once the program is built again (`Refused::needs_build`), or
+    /// this program can no longer say that it has a mistake
+    /// (`is_gogo_changed`), and the build says it.
+    ///
+    /// Needed because "Build error" over a page file with a word of a newer
+    /// gogo never went away: no save of a right file clears it, and a press
+    /// on it opened the file and built nothing.
+    fn waits_for_build(&self, not_shown: &Refused) -> bool {
+        not_shown.needs_build() || self.is_gogo_changed
     }
 
     /// Takes what the window knows of a saved page file of Storvald's own it
@@ -340,7 +356,7 @@ impl ShellPage {
     /// once it is built.
     fn have_page_built(&self, host: &Host<AppState>) {
         if let Some(build) = &host.app.own_build {
-            build.page_waits(self.not_shown.as_ref().filter(|not_shown| not_shown.needs_build()).map(|not_shown| &*not_shown.file));
+            build.page_waits(self.not_shown.as_ref().filter(|not_shown| self.waits_for_build(not_shown)).map(|not_shown| &*not_shown.file));
         }
     }
 
@@ -487,6 +503,13 @@ impl Page<AppState> for ShellPage {
         host.app.follow_live_runs();
         let has_news = |news: Option<bool>| news.unwrap_or(false);
         if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
+            // A page file this program called a mistake is the build's from
+            // now on, or this program's again with other sources.
+            let is_gogo_changed: bool = host.app.own_build.as_ref().is_some_and(|build| build.look().is_gogo_changed);
+            if is_gogo_changed != self.is_gogo_changed {
+                self.is_gogo_changed = is_gogo_changed;
+                self.have_page_built(host);
+            }
             self.show_updates(host);
             if let Some(build) = host.app.own_build.as_ref().filter(|build| build.look().was_behind == Some(false)) {
                 host.files.follow_page_files_in(build.page_files());
