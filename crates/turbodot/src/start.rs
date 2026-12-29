@@ -2653,7 +2653,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.with_hooks(|h, cx| h.after_pages(cx));
         self.ui.sync_edit_bar(screen, px_per_epx);
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
-        title_bar::note_place(&self.ui.program);
+        if let Some(window) = &self.in_turn.window {
+            title_bar::note_place(&self.ui.program, window);
+        }
         self.tell_reader();
         self.tell_outer_what_follows();
         UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }
@@ -5439,13 +5441,13 @@ pub(crate) mod tests {
 
     /// A page with a title bar of its own: its boxes stand in for the bar and
     /// for the window's buttons.
-    struct HasTitleBar;
+    pub(super) struct HasTitleBar;
 
     impl crate::Page<()> for HasTitleBar {
         const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
         type Handler = ui::loop_test_page::Handler;
         const KIND: crate::PageKind = crate::PageKind::Overlay;
-        const TITLE_BAR: Option<crate::TitleBar> = Some(crate::TitleBar { bar: gogo_ui::NodeId::new(0), buttons: ui::loop_test_page::NAMES.grid.node(), maximize: ui::loop_test_page::NAMES.second_field });
+        const TITLE_BAR: Option<crate::TitleBar> = Some(crate::TitleBar { bar: gogo_ui::NodeId::new(0), buttons: ui::loop_test_page::NAMES.grid.node(), maximize: Some(ui::loop_test_page::NAMES.second_field) });
 
         fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<Self::Handler>) {}
     }

@@ -244,8 +244,8 @@ mod on_windows {
     /// edges; down, two edges and the title bar, or the lower edge alone where
     /// a page draws the title bar (`title_bar`).
     fn frame_of(window: &Window) -> (i32, i32) {
-        if title_bar::is_on()
-            && let Some(hwnd) = hwnd_of(window)
+        if let Some(hwnd) = hwnd_of(window)
+            && title_bar::is_on(hwnd)
         {
             return title_bar::frame_size(hwnd);
         }
@@ -290,9 +290,10 @@ mod on_windows {
     /// Mechanism: a maximized window's edges lie past the screen's, so its
     /// inside is the free part of the screen less the title bar.
     pub(crate) fn maximized_size(window: &Window) -> Option<PhysicalSize<u32>> {
-        let (_, free): (RECT, RECT) = screen_of(hwnd_of(window)?)?;
+        let hwnd: isize = hwnd_of(window)?;
+        let (_, free): (RECT, RECT) = screen_of(hwnd)?;
         let (frame_w, frame_h): (i32, i32) = frame_of(window);
-        let title_bar: i32 = if title_bar::is_on() { 0 } else { frame_h - frame_w };
+        let title_bar: i32 = if title_bar::is_on(hwnd) { 0 } else { frame_h - frame_w };
         Some(PhysicalSize::new(u32::try_from(free.right - free.left).ok()?, u32::try_from(free.bottom - free.top - title_bar).ok()?))
     }
 

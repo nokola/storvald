@@ -276,13 +276,13 @@ fn no_look_blends_under_the_mouse_or_a_press() {
 }
 
 /// "Settings" opens the settings page in a window of its own, and Home stays
-/// as it is. A second press opens no second window. The page's Back button
-/// closes the window.
+/// as it is. A second press opens no second window. The close button in the
+/// page's title bar closes the window.
 ///
 /// Red when Settings covers Home, so that no setting can be watched as it
 /// changes the page it was opened from.
 #[test]
-fn settings_opens_in_a_window_of_its_own_and_back_closes_it() {
+fn settings_opens_in_a_window_of_its_own_and_its_button_closes_it() {
     let mut program: Program<AppState> = shown();
     program.tap(HOME.settings, 1.0);
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { name, .. }) if name == SETTINGS_WINDOW));
@@ -297,8 +297,12 @@ fn settings_opens_in_a_window_of_its_own_and_back_closes_it() {
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { .. })), "the open window comes to the front");
     assert_eq!(program.window_count(), 2);
 
-    in_settings(&mut program, |program| program.tap(SETTINGS.back_button, 5.0));
-    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Close { .. })));
+    in_settings(&mut program, |program| program.tap(SETTINGS.close_window, 5.0));
+    let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("open until the loop closes it");
+    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::AskToCloseWindow, settings)), "the ask is about the Settings window");
+    // As the loop does: its pages let it close, and it closes.
+    assert!(program.may_close_window(settings));
+    program.close_window(settings);
     assert_eq!((program.window_count(), program.window_named(&SETTINGS_WINDOW)), (1, None));
     assert!(program.page::<HomePage>().is_some());
 }

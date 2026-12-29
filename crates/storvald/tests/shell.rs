@@ -516,12 +516,12 @@ fn a_project_opened_again_shows_the_project() {
 fn a_page_over_the_title_bar_leaves_the_window_movable() {
     let mut program: Program<AppState> = shown();
     let bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
-    program.with_page(|_: &mut ShellPage, host| host.nav.go(SettingsPage::default()));
+    program.with_page(|_: &mut ShellPage, host| host.nav.go(AboutPage));
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);
     }
-    assert!(program.page::<SettingsPage>().is_some(), "over the window");
-    let back: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.back_button);
+    assert!(program.page::<AboutPage>().is_some(), "over the window");
+    let back: RectEpx = program.ui().layout().expect("laid out").rect(storvald::ui::about_page::NAMES.back_button);
     assert!(back.y < bar.bottom(), "the button reaches into the strip");
     let y: Epx = bar.bottom() - Epx(1.0);
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.center().x, y }), None, "the button's own press");

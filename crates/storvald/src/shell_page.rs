@@ -285,7 +285,7 @@ impl ShellPage {
 impl Page<AppState> for ShellPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
-    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: NAMES.maximize });
+    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: Some(NAMES.maximize) });
 
     /// Shows the tabs of the last run, the same one picked, starts the music
     /// when its switch was left on, and says so when Storvald crashed.

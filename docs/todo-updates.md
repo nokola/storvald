@@ -75,6 +75,7 @@ started again.
 | UP17: Auto-build on or off, a Build button, and builds that wait for Claude | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-21 | DESIGN | Storvald builds itself while Claude's own tests run, and each `.gogo` save that shows already starts a build too |
 | UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:lightgreen'>DONE</span>. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
 | UP19: Windows Defender takes `storvald.exe` for a Trojan and deletes it while it runs | P1 | <span style='color:red'>TODO</span> | - | Storvald is gone from the folder, with everything that ran in it |
+| UP20: The test that swaps a running program's file fails now and then | P3 | <span style='color:red'>TODO</span> | SUSPECT | nothing; a test run is red for no change of the code |
 
 ## The points
 
@@ -1158,6 +1159,19 @@ started again.
   - The user, 2026-12-24: "What is the rinko-player crate? Why not just rinko
     name?" Answered: it is the part inside the app, small; `rinko` has
     rust-analyzer in it, and each app would build that.
+
+- P3 · <span style='color:red'>TODO</span> · **UP20: The test that swaps a running program's file fails now and then.**
+  `crates/turbodot/src/updates/program_file.rs`, test
+  `a_program_that_runs_is_swapped_and_runs_on`, line 329: "a second update
+  while the first one runs" stops with Windows' error 32, "The process
+  cannot access the file because it is being used by another process".
+  Seen 2026-12-28: once in a run of every test, and once in three runs of
+  the test alone, with no change to that file. Not looked into: what holds
+  the file for that moment.
+  USER SEES: nothing in Storvald. A run of the tests is red for a change
+  that did not touch updates.
+  Check: the test run a hundred times in a row passes each time.
+  SUSPECT, confidence low.
 
 ## Draft for the docs: how Storvald updates itself
 

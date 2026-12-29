@@ -1,4 +1,4 @@
-# Windows — a program with more than one window, Storvald's Settings first (2026-12-28)
+# Windows — a program with more than one window, Storvald's Settings first (2026-12-28), refreshed 2026-12-29
 
 Why this file exists: the user, 2026-12-28: "Make storvald settings appear
 in different always-on-top for the storvald window ... goal is to make it
@@ -33,10 +33,15 @@ sub-line.
 | WN1: Settings in a window of its own, over Storvald's window | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-28 (the user) | DESIGN | Settings covers Home's tab: no setting can be watched as it changes another tab |
 | WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | a TurboDot program has one window |
 | WN3: How code opens a window | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | — |
-| WN4: A title bar written in gogo, with no code | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | each page that draws a title bar repeats three handlers and a const |
+| WN4: A title bar written in gogo, with no code | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), not built: WN8 | DESIGN | each page that draws a title bar repeats three handlers and a const |
 | WN5: What a second window costs | P1 | <span style='color:red'>TODO</span> built with no wait for the other windows; nothing timed | DESIGN | two windows that both move could draw at half the speed |
 | WN6: macOS and Linux | P2 | <span style='color:red'>TODO</span> to read | DESIGN | the Settings window there may go behind Storvald's window |
 | WN7: The order to build it in | P1 | <span style='color:red'>TODO</span> steps 1 and 2 built, 4 with the system's title bar; step 3 is left | DESIGN | — |
+| WN8: The gogo words for a title bar are not built | P1 | <span style='color:red'>TODO</span> | DESIGN | a page that draws a title bar still writes a const and handlers in Rust |
+| WN9: A window but the first is drawn again in every frame | P2 | <span style='color:red'>TODO</span> | SILENT-DROP | with Settings open, each frame of Storvald's window costs a second picture |
+| WN10: About covers the Settings window's title bar | P2 | <span style='color:red'>TODO</span> | DESIGN | with About open in the Settings window, no close button shows |
+| WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:red'>TODO</span> | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
+| WN12: No recipe and no tour page for a second window | DOC | <span style='color:red'>TODO</span> | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
 
 ## P1 — the design
 
@@ -177,8 +182,56 @@ sub-line.
     `SETTINGS_WINDOW`), from Home and from a project. Its page still has its
     Back button and its title, which the own title bar replaces.
     Remaining: step 3 (WN4), then the Settings window's own title bar.
+  - BUILT 2026-12-29: the Settings window draws its own title bar, with what
+    the first window uses today (`Page::TITLE_BAR`): "Settings" and a close
+    button, no Back button. On Windows the code for a page's title bar keeps
+    its place a window (`title_bar/on_windows.rs`, `PLACES`). Where the
+    system draws the title bar, the page's own bar is gone.
+    Check: `start::more_windows::tests::a_second_window_opens_gets_pictures_and_closes`
+    opens a window whose page draws its title bar.
+    Remaining: step 3 (WN8).
+
+- P1 · <span style='color:red'>TODO</span> · **WN8: The gogo words for a title bar are not built.**
+  WN4 as decided: kinds `TitleBar` and `WindowButton`, the word `action=`,
+  the state `maximized`. Today Storvald's two windows write
+  `const TITLE_BAR` and their handlers in Rust (`shell_page.rs`,
+  `settings_page.rs`).
+  Read 2026-12-29: `TitleBar` is cheap, a kind that lays out as a `Row`
+  (`layout.rs`, `laying_kind`, as `Toolbar` does). `WindowButton` is not:
+  `Kind::Button` is named in about 40 places of `gogo-ui`. PROPOSED: one
+  function `Kind::is_button`, used in those places, so that the next kind of
+  button costs one line.
+  OPEN, the user's call: on macOS and Linux the system draws the title bar.
+  A `TitleBar` that holds tabs must stay there; one that holds a title and a
+  close button alone says "Settings" twice. Today the page decides
+  (`TitleBar::buttons` names what is gone).
+  USER SEES: nothing new; a page's author writes less.
+  Check: Storvald's shell with no `const TITLE_BAR` and no handler moves,
+  minimizes, maximizes and closes its window.
+  Before it is pushed: FanRust's build against the new kinds.
+  DESIGN, confidence medium.
 
 ## P2
+
+- P2 · <span style='color:red'>TODO</span> · **WN9: A window but the first is drawn again in every frame.**
+  `start/more_windows.rs`, `redraw_more_windows`: each frame of the first
+  window frames and draws every other window, also one in which nothing
+  changed. A program that rests draws no frame at all.
+  USER SEES: nothing wrong; with Settings open, work in Storvald's window
+  costs the GPU a second, small picture a frame.
+  Check: a count of the pictures of a window that rests while the first one
+  moves: none.
+  SILENT-DROP, confidence high.
+
+- P2 · <span style='color:red'>TODO</span> · **WN10: About covers the Settings window's title bar.**
+  `settings_page.rs`: `Handler::OpenAbout => host.nav.go(AboutPage)` opens
+  About over the whole Settings page, its title bar too. The strip still
+  moves the window.
+  USER SEES: with About open, the Settings window shows no close button;
+  Back, Esc or Alt+F4 are the ways out.
+  PROPOSED: About opens under the title bar, in a box of the Settings page.
+  Check: the close button's place in the window with About open.
+  DESIGN, confidence medium.
 
 - P2 · <span style='color:red'>TODO</span> · **WN6: macOS and Linux.**
   On Windows a window can be owned by another: it stays over it and is
@@ -190,3 +243,34 @@ sub-line.
   DESIGN, confidence low.
   - BUILT 2026-12-28 for Windows alone (`with_owner_window`). On macOS and
     Linux the window opens as any other window.
+
+## P3
+
+- P3 · <span style='color:red'>TODO</span> · **WN11: A field in one window loses the keyboard to the other window's.**
+  `page.rs`, `Host::focus`: a page that takes the keyboard has every other
+  page let go of it, the pages of other windows too.
+  USER SEES: a field of Storvald's window has no caret after a field of the
+  Settings window was pressed; a press on it gives the caret back.
+  Check: two windows, a field pressed in each: both keep their caret, and the
+  keys go to the window in front.
+  SILENT-DROP, confidence medium.
+
+## STALE-DOC
+
+- DOC · <span style='color:red'>TODO</span> · **WN12: No recipe and no tour page for a second window.**
+  `Nav::show_window` is said in its own comment and in CHANGELOG.md. The
+  COOKBOOK has no recipe, and `examples/tour` opens no window.
+  USER SEES: an author who wants a second window finds no page that shows
+  how.
+  Check: the recipe's example is compiled with the docs' other examples.
+  STALE-DOC, confidence high.
+
+## Verified clean
+
+- One window alone (2026-12-29): a program that never calls
+  `Nav::show_window` keeps no list of windows and allocates nothing for one
+  (`ProgramFacts::window_of_page` stays empty). Every test from before the
+  work passes unchanged but those of Settings as a page of a tab.
+- Where no second window can open (a phone, a PC whose GPU is refused, a
+  program shown inside another): the page opens over the page that asked
+  (`Program::set_shows_one_window`, test `a_host_with_one_window_shows_the_page_in_it`).

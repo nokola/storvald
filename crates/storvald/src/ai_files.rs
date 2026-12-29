@@ -385,8 +385,8 @@ mod tests {
         assert_eq!((files.project.memory.count(), files.project.rules.count()), (1, 7));
         assert_eq!(files.project.skills.files, [AiFile { path: ".claude/skills/level-design/SKILL.md".to_string(), name: "level-design".to_string() }]);
         assert_eq!(files.project.rules.groups[0].files[0].path, ".claude/rules/human/code.md");
-        assert_eq!(says(&files.system.rules), ["Storvald's: docs-text.md treat-repos-as-public.md ui-text.md treat.md", "CLAUDE.md"], "a rule Storvald carries has one row, its copy in the person's folder none");
-        assert_eq!(files.system.rules.groups[0].files[2].path, "storvald:/rules/ui-text.md");
+        assert_eq!(says(&files.system.rules), ["Storvald's: docs-text.md todo-trackers.md treat-repos-as-public.md ui-text.md treat.md", "CLAUDE.md"], "a rule Storvald carries has one row, its copy in the person's folder none");
+        assert_eq!(files.system.rules.groups[0].files[3].path, "storvald:/rules/ui-text.md");
         assert_eq!(files.system.rules.files[0].path, format!("{}/CLAUDE.md", path_text(&home)), "a whole path: it lies in no project");
         let nowhere: AiFiles = AiFiles::read(&AiFolders { project: folder.join("nowhere"), system: None });
         assert!(nowhere.project.is_empty());
@@ -407,7 +407,7 @@ mod tests {
         let read: AiFiles = files();
         assert_eq!(read.beside, [rule.clone(), fact.clone(), skill.clone()]);
         assert_eq!(says(&read.system.skills), ["Yours: doc land", "Storvald's: doc explain-comments make-todo new-project noise-free-copy see-live see-pages"]);
-        assert_eq!(says(&read.system.rules), ["Yours: ui-text.md", "Claude's: mine.md", "Storvald's: docs-text.md treat-repos-as-public.md ui-text.md"]);
+        assert_eq!(says(&read.system.rules), ["Yours: ui-text.md", "Claude's: mine.md", "Storvald's: docs-text.md todo-trackers.md treat-repos-as-public.md ui-text.md"]);
         std::fs::write(folder.join("rules/human/ui-text.md"), RULES.iter().find(|(name, _)| *name == "ui-text.md").expect("carried").1).expect("the file can be written");
         assert_eq!(files().beside, [rule, beside(&format!("{home}/rules/human/ui-text.md"), "as Storvald's"), fact, skill]);
         let _ = std::fs::remove_dir_all(&folder);

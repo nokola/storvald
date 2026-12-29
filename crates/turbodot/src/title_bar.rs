@@ -12,7 +12,7 @@
 #[cfg(all(feature = "window", target_os = "windows"))]
 mod on_windows;
 #[cfg(all(feature = "window", target_os = "windows"))]
-pub(crate) use on_windows::{frame_size, is_on, note_place, take_title_bar_off};
+pub(crate) use on_windows::{forget, frame_size, is_on, note_place, take_title_bar_off};
 
 use gogo_ui::{Epx, NodeId, PointEpx, RectEpx};
 
@@ -31,7 +31,8 @@ pub struct TitleBar {
     pub buttons: NodeId,
     /// The button that makes the window as large as its screen. Windows 11
     /// shows its choice of places (Snap Layouts) as the mouse rests on it.
-    pub maximize: NodeId,
+    /// `None`: the title bar has no such button.
+    pub maximize: Option<NodeId>,
 }
 
 /// What a place in a title bar does to the window (`Program::title_bar_part_at`).
@@ -80,7 +81,11 @@ pub(crate) fn take_title_bar_off(_window: &winit::window::Window) -> bool {
 }
 
 #[cfg(all(feature = "window", not(target_os = "windows")))]
-pub(crate) fn note_place<A: crate::App>(_program: &Program<A>) {}
+pub(crate) fn note_place<A: crate::App>(_program: &Program<A>, _window: &winit::window::Window) {}
+
+/// No window has a page's title bar to forget.
+#[cfg(all(feature = "window", not(target_os = "windows")))]
+pub(crate) fn forget(_window: &winit::window::Window) {}
 
 impl<A: crate::App> Program<A> {
     /// What a press at `at` does to the window, as a page's own title bar says
@@ -101,10 +106,11 @@ impl<A: crate::App> Program<A> {
         place.part_at(at)
     }
 
-    /// Whether a page that is alive draws the window's title bar.
+    /// Whether a page that is alive in the window whose turn it is draws that
+    /// window's title bar.
     #[cfg(feature = "window")]
     pub(crate) fn has_title_bar(&self) -> bool {
-        self.objects.iter().flatten().any(|page| page.title_bar().is_some())
+        self.objects.iter().enumerate().any(|(index, page)| page.as_ref().is_some_and(|page| page.title_bar().is_some()) && self.facts.is_in_turn(PageId::from_index(index)))
     }
 
     /// The window whose turn it is keeps the title bar the system draws: its
@@ -151,7 +157,7 @@ impl<A: crate::App> Program<A> {
         let page: &PageUi = self.stack.get(order[at]);
         let Some(bar) = shown_rect(page, title_bar.bar) else { return };
         place.bar = Some(bar);
-        place.maximize = shown_rect(page, title_bar.maximize);
+        place.maximize = title_bar.maximize.and_then(|maximize| shown_rect(page, maximize));
         for (above, id) in order[at..].iter().enumerate() {
             self.note_taken(*id, bar, (above == 0).then_some(title_bar.bar), place);
         }

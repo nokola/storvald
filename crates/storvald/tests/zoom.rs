@@ -203,8 +203,9 @@ fn settings_sets_each_level() {
     rest(&mut program);
     assert_eq!(percent(&program, zoom_parts::TABS), "133%");
     let about = |program: &Program<AppState>| program.ui().layout().expect("laid out").rect(SETTINGS.about_button).bottom();
-    let (low, view): (Epx, Epx) = (about(&program), Epx(480.0));
-    assert!(low > view, "a window that is 480 high shows a part");
+    // A window too low for the page by a third of its height shows a part.
+    let low: Epx = about(&program);
+    let view: Epx = Epx((low.0 * 2.0 / 3.0).round());
     let small: turbodot::gogo::SizeEpx = turbodot::gogo::SizeEpx::new(WINDOW_SIZE_EPX.w.0, view.0);
     program.frame(small, 1.0 / 60.0);
     program.wheel(PointEpx::new(300.0, 300.0), -100.0, Mods::NONE);

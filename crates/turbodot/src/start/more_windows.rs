@@ -231,6 +231,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                         if let (Some(place), Some(window)) = (&mut more.kept.window_place, &more.kept.window) {
                             place.write(window);
                         }
+                        if let Some(window) = &more.kept.window {
+                            title_bar::forget(window);
+                        }
                         // The surface before its window.
                         more.surface.surface = None;
                         drop(more);
@@ -309,9 +312,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0 });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
-        // The system draws this window's title bar: a page's own buttons for
-        // one are gone in it.
-        self.ui.program.keep_systems_title_bar();
+        // The window's page draws its title bar where the system lets it;
+        // elsewhere the page's own buttons for one are gone.
+        if !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(&window)) {
+            self.ui.program.keep_systems_title_bar();
+        }
         // Before the window is shown: Windows erases it as it shows it.
         window_color::fill(&window, self.color_with_no_frame());
         if let Some(gfx) = self.gfx.as_mut() {
@@ -374,6 +379,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let is_moving: bool = self.ui.program.frame_window_pages(screen_now.view_epx, dt);
         self.carry_out_asks();
+        if let Some(window) = &self.in_turn.window {
+            title_bar::note_place(&self.ui.program, window);
+        }
         // Its pages, as a screen reader hears them.
         if let (Some(at), Some(reader)) = (self.more_in_turn, &mut self.in_turn.reader)
             && reader.tell(&self.ui.program, &self.more_windows[at].title)
@@ -445,7 +453,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     use winit::platform::windows::EventLoopBuilderExtWindows;
 
-    use super::super::tests::{test_program, ui, NoHooks, KeepsClipboard};
+    use super::super::tests::{HasTitleBar, KeepsClipboard, NoHooks, test_program, ui};
     use super::*;
     use crate::screen::SizeEpx;
     use crate::{FileOnlyPage, StaysOver, WindowName, WindowOptions};
@@ -491,5 +499,24 @@ mod tests {
         assert_eq!(app.ui.program.window_count(), 1);
         let first_after: u64 = app.frames_drawn;
         pump(&mut event_loop, &mut app, "the first window drawing on", |app| app.frames_drawn >= first_after + 2);
+
+        // A window whose page draws its title bar has no title bar of
+        // Windows' own, while the first window, whose page draws none, keeps
+        // its.
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        assert!(app.ui.program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools, || HasTitleBar)));
+        pump(&mut event_loop, &mut app, "the window with its own title bar", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 3));
+        #[cfg(target_os = "windows")]
+        {
+            let hwnd = |window: Option<&Arc<Window>>| window_color::hwnd_of(window.expect("a window")).expect("its handle");
+            let (first, tools): (isize, isize) = (hwnd(app.in_turn.window.as_ref()), hwnd(app.more_windows[0].kept.window.as_ref()));
+            assert!(title_bar::is_on(tools) && !title_bar::is_on(first));
+            let id: crate::WindowId = app.more_windows[0].id;
+            app.ui.program.close_window(id);
+            app.ui.program.in_window(crate::WindowId::FIRST, |program| program.with_page::<FileOnlyPage>(|_, host| host.nav.close_window(&TOOLS)));
+            // The program's window is gone already: the loop drops its own.
+            assert_eq!(app.ui.program.window_count(), 1);
+            let _ = tools;
+        }
     }
 }

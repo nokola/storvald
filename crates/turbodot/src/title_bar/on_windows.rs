@@ -13,7 +13,7 @@
 //! window, snap it and take a double click, with the mouse, a finger or a pen.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 
 use gogo_ui::{PointPx, PxPerEpx};
 use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -48,25 +48,52 @@ const CORNER: i32 = 16;
 /// px: the mouse brings the taskbar out there.
 const HIDDEN_TASKBAR: i32 = 2;
 
-/// The procedure the window had; 0 while it has Windows' title bar.
+/// The procedure the windows had: winit gives all of its windows the same
+/// one. 0 while every window has Windows' title bar.
 static PROC_BEFORE: AtomicIsize = AtomicIsize::new(0);
 
-/// Where the page's title bar is, and how many px an epx of it is. One window
-/// a process: a TurboDot program has one.
-static PLACE: Mutex<Option<(TitleBarPlace, PxPerEpx)>> = Mutex::new(None);
+/// Each window whose page draws its title bar: where that bar is, and how
+/// many px an epx of it is.
+static PLACES: Mutex<Vec<PlaceOfWindow>> = Mutex::new(Vec::new());
 
-/// The mouse is on the button that makes the window as large as its screen:
-/// Windows tells of it as of a button of its own, and the page hears it as of
-/// any other.
-static IS_ON_MAXIMIZE: AtomicBool = AtomicBool::new(false);
+/// One window's title bar as its last frame laid it out.
+struct PlaceOfWindow {
+    hwnd: isize,
+    place: TitleBarPlace,
+    px_per_epx: PxPerEpx,
+}
 
-/// How much too high the size is that winit gives the window as it comes to a
-/// screen of another scale: it counts Windows' title bar. 0 at any other time.
+/// The window whose button that makes it as large as its screen the mouse is
+/// on; 0 for none. Windows tells of it as of a button of its own, and the page
+/// hears it as of any other.
+static ON_MAXIMIZE_OF: AtomicIsize = AtomicIsize::new(0);
+
+/// The window that comes to a screen of another scale right now; 0 for none.
+static TOO_HIGH_WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+/// How much too high the size is that winit gives `TOO_HIGH_WINDOW`: it counts
+/// Windows' title bar.
 static TOO_HIGH: AtomicI32 = AtomicI32::new(0);
 
-/// Whether the window's title bar is its page's.
-pub(crate) fn is_on() -> bool {
-    PROC_BEFORE.load(Ordering::Relaxed) != 0
+/// Whether the title bar of the window `hwnd` is its page's.
+pub(crate) fn is_on(hwnd: isize) -> bool {
+    PLACES.lock().is_ok_and(|places| places.iter().any(|of| of.hwnd == hwnd))
+}
+
+/// Forgets a window that closes.
+pub(crate) fn forget(window: &Window) {
+    let Some(hwnd) = hwnd_of(window) else { return };
+    if let Ok(mut places) = PLACES.lock() {
+        places.retain(|of| of.hwnd != hwnd);
+    }
+}
+
+/// Takes the mouse off the button of `hwnd` that makes it as large as its
+/// screen.
+///
+/// Returns whether it was on it.
+fn take_off_maximize(hwnd: isize) -> bool {
+    ON_MAXIMIZE_OF.compare_exchange(hwnd, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok()
 }
 
 /// Takes Windows' title bar off `window`. The inside keeps its size, so the
@@ -86,6 +113,9 @@ pub(crate) fn take_title_bar_off(window: &Window) -> bool {
         return false;
     }
     PROC_BEFORE.store(before, Ordering::Relaxed);
+    if let Ok(mut places) = PLACES.lock() {
+        places.push(PlaceOfWindow { hwnd, place: TitleBarPlace::default(), px_per_epx: PxPerEpx::ONE });
+    }
     let (across, down): (i32, i32) = frame_size(hwnd);
     // SAFETY: `hwnd` is live. `FRAMECHANGED` has Windows ask for the page's
     // room anew.
@@ -101,18 +131,20 @@ pub(crate) fn frame_size(hwnd: isize) -> (i32, i32) {
     (frame.right - frame.left, frame.bottom)
 }
 
-/// Notes where the title bar of `program`'s page is, as its last frame laid it
-/// out. Nothing in a window with Windows' title bar.
+/// Notes where the title bar is in `window`, the window of `program` whose
+/// turn it is, as its last frame laid it out. Nothing for a window with
+/// Windows' title bar.
 ///
 /// Called at each frame. It allocates nothing once its lists have grown.
-pub(crate) fn note_place<A: crate::App>(program: &Program<A>) {
-    if !is_on() {
+pub(crate) fn note_place<A: crate::App>(program: &Program<A>, window: &Window) {
+    if PROC_BEFORE.load(Ordering::Relaxed) == 0 {
         return;
     }
-    let Ok(mut place) = PLACE.lock() else { return };
-    let (place, px_per_epx) = place.get_or_insert_with(|| (TitleBarPlace::default(), PxPerEpx::ONE));
-    program.read_title_bar_place(place);
-    *px_per_epx = program.px_per_epx();
+    let Some(hwnd) = hwnd_of(window) else { return };
+    let Ok(mut places) = PLACES.lock() else { return };
+    let Some(of) = places.iter_mut().find(|of| of.hwnd == hwnd) else { return };
+    program.read_title_bar_place(&mut of.place);
+    of.px_per_epx = program.px_per_epx();
 }
 
 /// What Windows puts around the inside of a window with a title bar, at `dpi`:
@@ -150,7 +182,7 @@ unsafe extern "system" fn title_bar_proc(hwnd: isize, message: u32, wparam: usiz
         // The button that makes the window as large as its screen is Windows'
         // for as long as the mouse is on it: the page hears of the mouse here.
         WM_NCMOUSEMOVE if wparam == HTMAXBUTTON as usize => {
-            let was_on_it: bool = IS_ON_MAXIMIZE.swap(true, Ordering::Relaxed);
+            let was_on_it: bool = ON_MAXIMIZE_OF.swap(hwnd, Ordering::Relaxed) == hwnd;
             let answer: isize = hand_on(WM_MOUSEMOVE, 0, in_page(hwnd, lparam));
             // After winit's own ask, which is for the page: the last ask is
             // the one Windows answers.
@@ -161,15 +193,15 @@ unsafe extern "system" fn title_bar_proc(hwnd: isize, message: u32, wparam: usiz
         }
         WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam == HTMAXBUTTON as usize => hand_on(WM_LBUTTONDOWN, 0, in_page(hwnd, lparam)),
         WM_NCLBUTTONUP if wparam == HTMAXBUTTON as usize => hand_on(WM_LBUTTONUP, 0, in_page(hwnd, lparam)),
-        WM_NCMOUSEMOVE | WM_NCMOUSELEAVE if IS_ON_MAXIMIZE.swap(false, Ordering::Relaxed) => {
+        WM_NCMOUSEMOVE | WM_NCMOUSELEAVE if take_off_maximize(hwnd) => {
             hand_on(WM_MOUSELEAVE, 0, 0);
             hand_on(message, wparam, lparam)
         }
         // winit asks to hear when the mouse leaves the page, and Windows says
         // at once that it has: that button is none of the page's to it.
-        WM_MOUSELEAVE if IS_ON_MAXIMIZE.load(Ordering::Relaxed) => 0,
+        WM_MOUSELEAVE if ON_MAXIMIZE_OF.load(Ordering::Relaxed) == hwnd => 0,
         WM_MOUSEMOVE => {
-            if IS_ON_MAXIMIZE.swap(false, Ordering::Relaxed) {
+            if take_off_maximize(hwnd) {
                 track_leaving(hwnd, TME_LEAVE);
             }
             hand_on(message, wparam, lparam)
@@ -190,14 +222,15 @@ unsafe extern "system" fn title_bar_proc(hwnd: isize, message: u32, wparam: usiz
         }
         WM_DPICHANGED => {
             TOO_HIGH.store(-systems_frame(hwnd, (wparam & 0xFFFF) as u32).top, Ordering::Relaxed);
+            TOO_HIGH_WINDOW.store(hwnd, Ordering::Relaxed);
             let answer: isize = hand_on(message, wparam, lparam);
-            TOO_HIGH.store(0, Ordering::Relaxed);
+            TOO_HIGH_WINDOW.store(0, Ordering::Relaxed);
             answer
         }
         WM_WINDOWPOSCHANGING => {
             // SAFETY: what Windows sends with this message.
             let pos: &mut WINDOWPOS = unsafe { &mut *(lparam as *mut WINDOWPOS) };
-            if pos.flags & SWP_NOSIZE == 0 {
+            if pos.flags & SWP_NOSIZE == 0 && TOO_HIGH_WINDOW.load(Ordering::Relaxed) == hwnd {
                 pos.cy -= TOO_HIGH.load(Ordering::Relaxed);
             }
             hand_on(message, wparam, lparam)
@@ -293,8 +326,8 @@ fn hit(hwnd: isize, at: POINT) -> u32 {
     }
     // Held by the frame that notes it: that frame is ours, on this thread, and
     // the place of the frame before is as good. Never waited for.
-    let Ok(place) = PLACE.try_lock() else { return HTCLIENT };
-    let part: Option<TitleBarPart> = place.as_ref().and_then(|(place, px_per_epx)| place.part_at(PointPx::new(at.x as f32, at.y as f32) / *px_per_epx));
+    let Ok(places) = PLACES.try_lock() else { return HTCLIENT };
+    let part: Option<TitleBarPart> = places.iter().find(|of| of.hwnd == hwnd).and_then(|of| of.place.part_at(PointPx::new(at.x as f32, at.y as f32) / of.px_per_epx));
     match part {
         Some(TitleBarPart::MovesWindow) => HTCAPTION,
         Some(TitleBarPart::Maximize) => HTMAXBUTTON,
