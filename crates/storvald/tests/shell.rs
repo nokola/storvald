@@ -7,7 +7,7 @@ use storvald::about_page::AboutPage;
 use storvald::crash_page::CrashPage;
 use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
-use storvald::settings_page::SettingsPage;
+use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
@@ -15,7 +15,7 @@ use storvald::ui::{crash_page, home_page, project_page, settings_page, shell_pag
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart};
+use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart, WindowId, WindowsAsk};
 
 use crate::place::own_folder::own_folder;
 
@@ -347,6 +347,28 @@ fn the_title_bars_free_room_moves_the_window() {
     }
 }
 
+/// Calls `call` with Storvald's Settings window in turn: the page on screen, a
+/// frame and a tap in it are that window's.
+#[track_caller]
+fn in_settings<R>(program: &mut Program<AppState>, call: impl FnOnce(&mut Program<AppState>) -> R) -> R {
+    let window: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the Settings window is open");
+    program.in_window(window, call).expect("an open window")
+}
+
+/// Press on what `node` of the Settings window's page shows, then the frames
+/// the next page takes to slide in.
+fn press_in_settings(program: &mut Program<AppState>, node: impl turbodot::gogo::NodeName, t: f64) {
+    in_settings(program, |program| {
+        // A window opened in this frame has no layout yet.
+        frame(program, 1.0 / 60.0);
+        let at: PointEpx = program.ui().layout().expect("laid out").rect(node).center();
+        tap_at(program, at, t);
+        for _ in 0..60 {
+            frame(program, 1.0 / 60.0);
+        }
+    });
+}
+
 /// Press on what `node` of the page under the tabs shows, then the frames the
 /// next page takes to slide in.
 fn press_in_page(program: &mut Program<AppState>, node: impl turbodot::gogo::NodeName, t: f64) {
@@ -357,49 +379,43 @@ fn press_in_page(program: &mut Program<AppState>, node: impl turbodot::gogo::Nod
     }
 }
 
-/// Settings opens under the title bar, in the tab it was opened from: the
-/// tabs and the window's buttons stay in reach, each tab keeps what it shows,
-/// and a press on the picked tab goes back to the tab's own page, as Back
-/// does.
+/// Settings opens in a window of its own, whichever tab asks, and the tabs
+/// stay as they are: a setting is watched as it changes the tab in view. The
+/// window has its own way back: About is one page further in it, Esc goes
+/// back a page, and Esc on Settings closes the window.
 ///
-/// Red when Settings or About covers the title bar: the window could not be
-/// moved, made small or closed from there.
+/// Red when Settings covers a tab's page, or when two tabs open two windows.
 #[test]
-fn settings_opens_under_the_title_bar() {
+fn settings_opens_in_a_window_of_its_own() {
     let folder: PathBuf = test_folder("settings_tab");
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
     tap_tab(&mut program, SHELL.home, 3.0);
     press_in_page(&mut program, HOME.settings, 4.0);
-    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
-    let of_window = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
-    let bar: RectEpx = of_window(&program, SHELL.title_bar);
-    assert!(content(&program).viewport.expect("it shows in the window's box").y >= bar.bottom(), "all of it is under the bar");
-    assert_eq!(program.title_bar_part_at(of_window(&program, SHELL.maximize).center()), Some(TitleBarPart::Maximize));
-    let close: PointEpx = of_window(&program, SHELL.close_window).center();
-    tap_at(&mut program, close, 5.0);
-    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::AskToCloseWindow));
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { name, .. }) if name == SETTINGS_WINDOW));
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "Home stays in its tab");
+    assert!(in_settings(&mut program, |program| program.page::<SettingsPage>().is_some()));
 
-    // Home's tab keeps it while the project's shows.
+    // The window stays while another tab shows, and that tab's Settings is
+    // the same window.
     let project: NodeId = project_tab(&program, 0);
     tap_tab(&mut program, project, 6.0);
     assert_eq!(shown_project(&program), Some(lander.clone()));
-    tap_tab(&mut program, SHELL.home, 7.0);
-    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some(), "as it was left");
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| SettingsPage::show_in_window(host)));
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { .. })));
+    assert_eq!(program.window_count(), 2);
+    assert_eq!(shown_project(&program), Some(lander.clone()), "the project stays in its tab");
 
-    // About is one page further. Esc goes back a page, the tab to the first.
-    press_in_page(&mut program, SETTINGS.about_button, 8.0);
-    assert!(program.child_page::<AboutPage>(SHELL.content).is_some());
-    assert!(program.back(), "Esc");
-    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
-    press_in_page(&mut program, SETTINGS.about_button, 10.0);
-    tap_tab(&mut program, SHELL.home, 12.0);
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
-    press_in_page(&mut program, HOME.settings, 13.0);
-    press_in_page(&mut program, SETTINGS.back_button, 15.0);
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
-    assert!(!program.back(), "nothing is left to go back from");
+    // About is one page further, in the Settings window. Esc goes back a page.
+    press_in_settings(&mut program, SETTINGS.about_button, 8.0);
+    assert!(in_settings(&mut program, |program| program.page::<AboutPage>().is_some()));
+    assert_eq!(shown_project(&program), Some(lander.clone()), "nothing opened in the tab");
+    assert!(in_settings(&mut program, |program| program.back()), "Esc");
+    assert!(in_settings(&mut program, |program| program.page::<SettingsPage>().is_some()));
+    assert!(in_settings(&mut program, |program| program.back()), "Esc on the window's first page");
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Close { .. })));
+    assert_eq!((program.window_count(), shown_project(&program)), (1, Some(lander)));
 }
 
 /// The start after a crash says so in a line under the title bar. "Show why"
@@ -449,29 +465,29 @@ fn a_start_after_a_crash_says_so() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// Settings open in two tabs show the same: what is kept now.
+/// A switch turned in the Settings window is kept at once, while the tab the
+/// person works in stays in view.
 ///
-/// Red when the settings of a tab picked again show what was kept when they
-/// were opened.
+/// Red when a setting changed in the Settings window is not the program's.
 #[test]
-fn settings_open_in_two_tabs_agree() {
+fn a_setting_changed_in_its_window_is_the_programs_at_once() {
     let folder: PathBuf = test_folder("two_settings");
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown();
-    press_in_page(&mut program, HOME.settings, 2.0);
-    tap_tab(&mut program, SHELL.home, 4.0);
-    open(&mut program, &lander, 5.0);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
+    open(&mut program, &lander, 2.0);
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| SettingsPage::show_in_window(host)));
     frame(&mut program, 1.0 / 60.0);
-    let is_on = |program: &Program<AppState>| content(program).is_checked(SETTINGS.folder_names.root);
-    let before: bool = is_on(&program);
-    tap_tab(&mut program, SHELL.home, 7.0);
-    press_in_page(&mut program, HOME.settings, 8.0);
-    press_in_page(&mut program, SETTINGS.folder_names.root, 10.0);
-    assert_eq!((is_on(&program), program.app().settings.shows_folder_names_in_tabs), (!before, !before));
-    let project: NodeId = project_tab(&program, 0);
-    tap_tab(&mut program, project, 12.0);
-    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some() && is_on(&program) != before);
+    in_settings(&mut program, |program| {
+        for _ in 0..60 {
+            frame(program, 1.0 / 60.0);
+        }
+    });
+    let is_on = |program: &mut Program<AppState>| in_settings(program, |program| program.ui().is_checked(SETTINGS.folder_names.root));
+    let before: bool = is_on(&mut program);
+    assert_eq!(program.app().settings.shows_folder_names_in_tabs, before);
+    press_in_settings(&mut program, SETTINGS.folder_names.root, 10.0);
+    assert_eq!((is_on(&mut program), program.app().settings.shows_folder_names_in_tabs), (!before, !before));
+    assert_eq!(shown_project(&program), Some(lander), "the project is in view all the while");
 }
 
 /// A project that Home is asked for shows itself, not what was opened over it

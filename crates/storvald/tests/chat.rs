@@ -1887,7 +1887,11 @@ fn every_control_has_a_name() {
     let settings: NodeId = storvald::ui::home_page::NAMES.settings;
     let rect: RectEpx = content(&program).layout().expect("laid out").rect(settings);
     tap_at(&mut program, rect.center());
-    until(&mut program, |program| program.access_outline().contains("\"Updates\""));
-    named(&program, "Settings");
-    assert!(program.access_outline().contains("Switch \""), "{}", program.access_outline());
+    // Settings shows in a window of its own, which has its own outline.
+    let window: turbodot::WindowId = program.window_named(&storvald::settings_page::SETTINGS_WINDOW).expect("the Settings window is open");
+    program.in_window(window, |program| {
+        until(program, |program| program.access_outline().contains("\"Updates\""));
+        named(program, "Settings");
+        assert!(program.access_outline().contains("Switch \""), "{}", program.access_outline());
+    });
 }

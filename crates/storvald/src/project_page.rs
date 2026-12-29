@@ -2605,7 +2605,7 @@ impl Page<AppState> for ProjectPage {
             Handler::DeleteDropped => {
                 self.drop_question(host);
             }
-            Handler::SettingsOpened => host.nav.go(SettingsPage::default()),
+            Handler::SettingsOpened => SettingsPage::show_in_window(host),
             Handler::RunPressed => self.run(host),
             Handler::NeededGot => needed::get(host, self.needed(host.app)),
             Handler::NeededLookedFor => host.app.look_for_needed(true),

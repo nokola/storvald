@@ -31,12 +31,12 @@ sub-line.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | WN1: Settings in a window of its own, over Storvald's window | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-28 (the user) | DESIGN | Settings covers Home's tab: no setting can be watched as it changes another tab |
-| WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | a TurboDot program has one window |
-| WN3: How code opens a window | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | — |
+| WN2: What a window is: a place a back stack of pages shows | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | a TurboDot program has one window |
+| WN3: How code opens a window | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-28 | DESIGN | — |
 | WN4: A title bar written in gogo, with no code | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | each page that draws a title bar repeats three handlers and a const |
-| WN5: What a second window costs | P1 | <span style='color:red'>TODO</span> PROPOSED, nothing timed | DESIGN | two windows that both move could draw at half the speed |
+| WN5: What a second window costs | P1 | <span style='color:red'>TODO</span> built with no wait for the other windows; nothing timed | DESIGN | two windows that both move could draw at half the speed |
 | WN6: macOS and Linux | P2 | <span style='color:red'>TODO</span> to read | DESIGN | the Settings window there may go behind Storvald's window |
-| WN7: The order to build it in | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-28 (the user), to build | DESIGN | — |
+| WN7: The order to build it in | P1 | <span style='color:red'>TODO</span> steps 1 and 2 built, 4 with the system's title bar; step 3 is left | DESIGN | — |
 
 ## P1 — the design
 
@@ -54,7 +54,7 @@ sub-line.
     5. yes 6. yes". 5: the window's place is kept between runs. 6: closing
     Storvald's window closes it, and Esc in it closes it.
 
-- P1 · <span style='color:red'>TODO</span> · **WN2: What a window is: a place a back stack of pages shows.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN2: What a window is: a place a back stack of pages shows.**
   Today `Program` holds, once: the pages, the back stack, the layers, the
   backdrop, the size, the pixels an epx, where the mouse is and what holds
   it. `Loop` holds, once: the winit window, its surface, the cursor, the text
@@ -75,8 +75,21 @@ sub-line.
   - DECIDED 2026-12-28 (the user): "yes, all looks good. build it". Asked were: the model, the
     API, the gogo words, and a Settings window with a close button only,
     that can be resized.
+  - SHIPPED (2026-12-28): `WindowPages` (`crates/turbodot/src/program/window_pages.rs`)
+    holds what is one window's; `Program::window` is the window whose turn it
+    is, the others wait in `Program::windows` (`program/windows.rs`,
+    `turn_to`, `in_window`). A page's host reads its own window whichever
+    has the turn (`DeviceRef::page`), and what it asks of `Nav` is carried
+    out in its window. The loop has the same split (`start/loop_window.rs`,
+    `start/more_windows.rs`).
+    Checks: `program::windows_test` (6 tests, each seen red), and
+    `start::more_windows::tests::a_second_window_opens_gets_pictures_and_closes`
+    (two real windows; passed on Vulkan and on Direct3D 12).
+    Not built: a touch screen's fingers and the edit bar in another window
+    than the first; a page that takes the keyboard takes it from the other
+    window's field too.
 
-- P1 · <span style='color:red'>TODO</span> · **WN3: How code opens a window.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN3: How code opens a window.**
   PROPOSED, a sketch, no name exists:
   ```text
   pub const SETTINGS_WINDOW: WindowName = WindowName::new("settings");
@@ -97,6 +110,12 @@ sub-line.
   Check: a second `show_window` makes no second page.
   DESIGN, confidence medium.
   - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
+  - SHIPPED (2026-12-28): `Nav::show_window`, `Nav::close_window`,
+    `WindowName`, `WindowOptions`, `StaysOver::{Opener, Nothing}`, as
+    proposed. For a host and a test: `Program::in_window`, `window_named`,
+    `frame_window_pages`, `take_windows_ask`, `may_close_window`,
+    `close_window`. The place is kept in `window-<name>.json` in the
+    program's data folder.
 
 - P1 · <span style='color:red'>TODO</span> · **WN4: A title bar written in gogo, with no code.**
   Today a page that draws its title bar writes a `Row` and three `Button`s in
@@ -139,6 +158,11 @@ sub-line.
   Check: frame times of Storvald's window with the Settings window open and
   still, against today's.
   DESIGN, confidence low until measured.
+  - BUILT 2026-12-28, not measured: a window but the first asks for no wait
+    for its screen where the GPU offers that (`PresentMode::Mailbox`), so
+    one wait a frame is left. Remaining: time it; and each other window is
+    drawn again in every frame of the first, also when nothing in it
+    changed.
 
 - P1 · <span style='color:red'>TODO</span> · **WN7: The order to build it in.**
   1. TurboDot: what belongs to a window, in a struct of its own. Nothing a
@@ -148,6 +172,11 @@ sub-line.
   4. Settings in its window.
   DESIGN, confidence medium.
   - DECIDED 2026-12-28 (the user): "yes, all looks good. build it".
+  - BUILT 2026-12-28: steps 1 and 2, and step 4 with the title bar the system
+    draws: Storvald's Settings is in a window (`SettingsPage::show_in_window`,
+    `SETTINGS_WINDOW`), from Home and from a project. Its page still has its
+    Back button and its title, which the own title bar replaces.
+    Remaining: step 3 (WN4), then the Settings window's own title bar.
 
 ## P2
 
@@ -159,3 +188,5 @@ sub-line.
   behind Storvald's window.
   Check: read winit's docs, then try on each system.
   DESIGN, confidence low.
+  - BUILT 2026-12-28 for Windows alone (`with_owner_window`). On macOS and
+    Linux the window opens as any other window.

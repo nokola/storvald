@@ -20,6 +20,12 @@ use crate::zoom_parts;
 /// Title of the folder dialog "Signing keys" opens.
 pub const KEY_FOLDER_TITLE: &str = "Select folder for signing keys";
 
+/// The window Settings shows in (`SettingsPage::show_in_window`).
+pub const SETTINGS_WINDOW: WindowName = WindowName::new("settings");
+
+/// The Settings window's first size: its settings in one column.
+const WINDOW_SIZE: SizeEpx = SizeEpx { w: Epx(600.0), h: Epx(720.0) };
+
 /// Settings page. Each pick is written into `AppState::settings` at once.
 #[derive(Default)]
 pub struct SettingsPage {
@@ -30,6 +36,16 @@ pub struct SettingsPage {
 }
 
 impl SettingsPage {
+    /// Shows Settings in a window of its own, over the window of the page
+    /// that asks. Open already, it comes to the front.
+    ///
+    /// Needed in a window: a setting shows in every tab at once, and the
+    /// person watches it change the tab they work in.
+    pub fn show_in_window(host: &mut Host<AppState>) {
+        let options: WindowOptions = WindowOptions { title: "Settings".to_string(), size: WINDOW_SIZE, stays_over: StaysOver::Opener, remembers_place: true };
+        host.nav.show_window(SETTINGS_WINDOW, options, SettingsPage::default);
+    }
+
     /// Says under the settings why one was not kept, or nothing.
     fn say(host: &mut Host<AppState>, kept: Result<(), String>) {
         let note: String = kept.err().map(|why| cannot("save this setting", why)).unwrap_or_default();

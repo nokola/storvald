@@ -17,7 +17,7 @@ use super::{Arrival, Program, WindowPages};
 use crate::app::App;
 use crate::device_facts::{ProgramFacts, WindowFacts};
 use crate::door::door;
-use crate::page::MakePage;
+use crate::page::{MakePage, Request};
 use crate::pages::{PageId, PagePlatform};
 use crate::screen::{EdgesEpx, SizeEpx};
 use crate::windows::{WindowId, WindowName, WindowOptions, WindowsAsk};
@@ -34,6 +34,8 @@ pub(crate) struct Windows {
     /// How many windows were opened after the first. An id is used once: an
     /// ask about a closed window finds none.
     opened_count: u32,
+    /// True where the host shows one window alone (`Program::set_shows_one_window`).
+    shows_one_window: bool,
 }
 
 /// What the program keeps of a window while another has the turn.
@@ -167,6 +169,15 @@ impl<A: App> Program<A> {
         of_page[id.index()] = in_turn;
     }
 
+    /// Says whether the host shows one window alone: a phone, a program
+    /// drawn with no GPU, a program shown inside another one.
+    ///
+    /// Needed so `Nav::show_window` still shows its page there: it opens over
+    /// the page that asked, as `Nav::go` opens one.
+    pub fn set_shows_one_window(&mut self, shows_one_window: bool) {
+        self.windows.shows_one_window = shows_one_window;
+    }
+
     /// Carries out `Nav::show_window`: opens a window named `name` with the
     /// page `make` gives, laid out for `options.size` until the loop says the
     /// window's own. A window of that name that is open comes to the front,
@@ -174,6 +185,10 @@ impl<A: App> Program<A> {
     pub(super) fn show_window(&mut self, asker: Option<PageId>, name: WindowName, options: WindowOptions, make: MakePage<A>) {
         if let Some(id) = self.window_named(&name) {
             self.windows.asks.push(WindowsAsk::BringToFront { id });
+            return;
+        }
+        if self.windows.shows_one_window {
+            self.carry_out_one(Request::Go { page: make(), asker });
             return;
         }
         let opener: WindowId = asker.map_or(self.facts.window_in_turn, |page| self.facts.window_id_of(page));

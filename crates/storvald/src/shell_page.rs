@@ -362,7 +362,7 @@ impl Page<AppState> for ShellPage {
         if host.app.follow_needed() {
             host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_needed(host));
-            host.with_child_page(NAMES.content, |_: &mut SettingsPage, host| SettingsPage::show_needed(host));
+            host.with_page(|_: &mut SettingsPage, host| SettingsPage::show_needed(host));
             host.with_child_page(NAMES.content, |new: &mut NewProjectPage, host| new.show_needed(host));
         }
         host.app.follow_live_runs();

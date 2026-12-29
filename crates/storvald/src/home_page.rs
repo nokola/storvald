@@ -206,7 +206,7 @@ impl Page<AppState> for HomePage {
             Handler::NewApp => HomePage::open_new_project(host, ProjectKind::App),
             // The answer comes to `folder_picked`, in a later frame.
             Handler::OpenExisting => host.platform.pick_folder(OPEN_EXISTING_TITLE),
-            Handler::Settings => host.nav.go(SettingsPage::default()),
+            Handler::Settings => SettingsPage::show_in_window(host),
             Handler::NeededGot => needed::get(host, &[Needed::Git]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MusicChanged(is_on) => {

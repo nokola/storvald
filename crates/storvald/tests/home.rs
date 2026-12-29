@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 
 use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
 use storvald::settings::Settings;
-use storvald::settings_page::{KEY_FOLDER_TITLE, SettingsPage};
+use storvald::settings_page::{KEY_FOLDER_TITLE, SETTINGS_WINDOW, SettingsPage};
 use storvald::ui::{home_page, settings_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, RectEpx, prop};
 use turbodot::prelude::ItemKey;
-use turbodot::{Gpu, Picture, PlatformAsk, Program, SoundAsk};
+use turbodot::{Gpu, Picture, PlatformAsk, Program, SoundAsk, WindowId, WindowsAsk};
 
 use crate::place::own_folder::own_folder;
 
@@ -83,6 +83,14 @@ fn run(program: &mut Program<AppState>, seconds: f32) {
     for _ in 0..(seconds * 60.0).round() as u32 {
         frame(program, 1.0 / 60.0);
     }
+}
+
+/// Calls `call` with Storvald's Settings window in turn: the page on screen, a
+/// frame and a tap in it are that window's.
+#[track_caller]
+fn in_settings<R>(program: &mut Program<AppState>, call: impl FnOnce(&mut Program<AppState>) -> R) -> R {
+    let window: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the Settings window is open");
+    program.in_window(window, call).expect("an open window")
 }
 
 /// Home page's own struct.
@@ -257,26 +265,41 @@ fn no_look_blends_under_the_mouse_or_a_press() {
 
     program.tap(HOME.settings, 5.0);
     run(&mut program, 1.0);
-    assert!(program.page::<SettingsPage>().is_some());
-    let [lying, hovered, pressed] = looks_with_no_blend(&mut program, SETTINGS.about_button, away, 7.0);
-    assert!(hovered != lying && pressed != hovered && pressed != lying, "a small button has three looks: {lying:?}, {hovered:?}, {pressed:?}");
-    assert!(program.page::<SettingsPage>().is_some(), "the press that ended off the button opened nothing");
+    in_settings(&mut program, |program| {
+        run(program, 1.0);
+        assert!(program.page::<SettingsPage>().is_some());
+        let [lying, hovered, pressed] = looks_with_no_blend(program, SETTINGS.about_button, away, 7.0);
+        assert!(hovered != lying && pressed != hovered && pressed != lying, "a small button has three looks: {lying:?}, {hovered:?}, {pressed:?}");
+        assert!(program.page::<SettingsPage>().is_some(), "the press that ended off the button opened nothing");
+    });
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// "Settings" opens the settings page over Home; its Back button
-/// returns to Home.
+/// "Settings" opens the settings page in a window of its own, and Home stays
+/// as it is. A second press opens no second window. The page's Back button
+/// closes the window.
+///
+/// Red when Settings covers Home, so that no setting can be watched as it
+/// changes the page it was opened from.
 #[test]
-fn settings_opens_the_settings_page_and_back_returns_home() {
+fn settings_opens_in_a_window_of_its_own_and_back_closes_it() {
     let mut program: Program<AppState> = shown();
     program.tap(HOME.settings, 1.0);
-    assert_eq!(program.depth(), 2);
-    assert!(program.page::<SettingsPage>().is_some());
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { name, .. }) if name == SETTINGS_WINDOW));
+    assert_eq!((program.depth(), program.window_count()), (1, 2));
+    assert!(program.page::<HomePage>().is_some(), "Home is on screen in its window");
     run(&mut program, 1.0);
-    assert_eq!(program.drawn_page_count(), 1, "the settings page covers Home");
+    in_settings(&mut program, |program| {
+        run(program, 1.0);
+        assert!(program.page::<SettingsPage>().is_some());
+    });
+    program.tap(HOME.settings, 3.0);
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { .. })), "the open window comes to the front");
+    assert_eq!(program.window_count(), 2);
 
-    program.tap(SETTINGS.back_button, 3.0);
-    assert_eq!(program.depth(), 1);
+    in_settings(&mut program, |program| program.tap(SETTINGS.back_button, 5.0));
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Close { .. })));
+    assert_eq!((program.window_count(), program.window_named(&SETTINGS_WINDOW)), (1, None));
     assert!(program.page::<HomePage>().is_some());
 }
 
@@ -319,7 +342,7 @@ fn the_stars_fly_in_view_and_stand_still_under_another_page() {
     let after: Vec<(f32, f32, f32)> = home(&program).star_places();
     assert!(before.iter().zip(&after).all(|(was, is)| is.2 < was.2 || is.2 == 1.0), "each star is nearer, or has started again far off");
 
-    program.tap(HOME.settings, 3.0);
+    assert!(program.with_page::<HomePage>(|_, host| host.nav.go(SettingsPage::default())));
     run(&mut program, 1.0);
     let covered: Vec<(f32, f32, f32)> = places_under(&mut program);
     assert!(!frame(&mut program, 0.1), "no frame is asked for stars nobody sees");

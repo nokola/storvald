@@ -16,7 +16,7 @@ use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at,
 use storvald::home_page::HomePage;
 use storvald::own_build::{BuildWaits, Built};
 use storvald::settings::UpdatesFrom;
-use storvald::settings_page::SettingsPage;
+use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::ui::{file_page, settings_page, what_changed_page};
 use storvald::update::{OwnProgram, Releases};
 use turbodot::updates::ProgramFile;
@@ -25,7 +25,7 @@ use storvald::{AppState, Start};
 use turbodot::gogo::input::{Key, Mods};
 use turbodot::gogo::{NodeId, NodeName, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{FilesAsk, PlatformAsk, Program, TitleBarPart};
+use turbodot::{FilesAsk, PlatformAsk, Program, TitleBarPart, WindowId};
 
 /// Nodes of the settings page, and of the page of what changed.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
@@ -519,17 +519,22 @@ fn a_local_build_is_picked_in_settings() {
     let link = content(&program).kept.frame().look().tap_places.iter().find(|place| place.label == PROJECT.own_sources && place.tap.is_some()).expect("the link's words show").rect;
     tap_at(&mut program, PointEpx { x: note.x + link.x + link.w / 2.0, y: note.y + link.y + link.h / 2.0 });
     let_the_slides_end(&mut program);
-    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some(), "the link opens Settings, under the title bar");
-    assert!(is_shown(&program, SETTINGS.sources_open), "which says that they are open, and not built");
-    for row in [SETTINGS.updates.node(), SETTINGS.local_build] {
-        let at: PointEpx = rect(&program, row).center();
-        tap_at(&mut program, at);
-    }
-    assert_eq!(program.app().settings.updates, Some(UpdatesFrom::LocalBuild));
-    assert!(!is_shown(&program, SETTINGS.sources_open));
-    assert_eq!(content(&program).text_of(SETTINGS.updates_about), Some("Build Storvald from the project Moon Lander"));
+    let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the link opens Settings, in its window");
+    program.in_window(settings, |program| {
+        let_the_slides_end(program);
+        assert!(program.page::<SettingsPage>().is_some());
+        let rect_here = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+        assert!(rect_here(program, SETTINGS.sources_open).h > Epx::ZERO, "which says that they are open, and not built");
+        for row in [SETTINGS.updates.node(), SETTINGS.local_build] {
+            let at: PointEpx = rect_here(program, row).center();
+            tap_at(program, at);
+        }
+        assert_eq!(program.app().settings.updates, Some(UpdatesFrom::LocalBuild));
+        assert_eq!(rect_here(program, SETTINGS.sources_open).h, Epx::ZERO);
+        assert_eq!(program.ui().text_of(SETTINGS.updates_about), Some("Build Storvald from the project Moon Lander"));
+    });
 
-    assert!(program.back());
+    // The project's page was in view all the while, and has heard.
     let_the_slides_end(&mut program);
     assert!(!is_shown(&program, PROJECT.own_sources), "nothing more to say");
     assert!(shows(&program, SHELL.auto_build_row));

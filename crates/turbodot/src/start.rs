@@ -3114,6 +3114,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     fn redraw(&mut self) {
         self.stamp_clock();
+        self.ui.program.set_shows_one_window(cfg!(target_os = "android") || self.gpu_refused || self.is_inside());
         #[cfg(feature = "live")]
         self.take_live_news();
         // First in the frame: every touch since the last frame, before

@@ -4,6 +4,14 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Settings opens in a window of its own**, over Storvald's window: change a setting and
+  watch it take effect in the tab you work in. The window keeps its place between starts.
+  Esc, its Back button or its close button closes it. On Windows it stays over Storvald's
+  window; on macOS and Linux another window can cover it.
+- **A TurboDot program can open more windows.** `host.nav.show_window(name, options, make)`
+  opens a window with a page of its own, or brings the open one to the front. Its pages are
+  in the same program: the same `host.app`, and `host.with_page` reaches them. A page's calls
+  mean its own window: `host.nav.go`, `host.nav.back`, `host.platform.close_window()`.
 - **gogo has the thirteen page transitions itself.** Write `page_transition=feather` on a
   page's `View`: no block, no `uses`, no file to copy. The names: `turnstile`, `feather`,
   `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`,

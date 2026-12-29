@@ -3106,6 +3106,10 @@ impl<A: 'static> Nav<A> {
     /// first one's pages alone, `Platform::close_window` closes the new one.
     /// Back on the window's first page closes it.
     ///
+    /// Where the program has one window alone (a phone, a PC whose GPU was
+    /// refused), the page opens over the page that asks, as `Nav::go` opens
+    /// one.
+    ///
     /// `make` runs once this function has returned.
     pub fn show_window<P: IntoPage<A, Kind>, Kind>(&mut self, name: WindowName, options: WindowOptions, make: impl FnOnce() -> P + 'static) {
         self.requests.push(Request::ShowWindow { asker: self.caller, name, options, make: Box::new(move || make().into_page_object().0) });

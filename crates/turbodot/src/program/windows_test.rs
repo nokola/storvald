@@ -137,6 +137,20 @@ fn back_on_a_windows_first_page_closes_the_window() {
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { id, .. }) if id != tools));
 }
 
+/// Where the host shows one window alone, the page opens over the page that
+/// asked.
+///
+/// Red when a press on "Settings" shows nothing on a PC with no GPU.
+#[test]
+fn a_host_with_one_window_shows_the_page_in_it() {
+    let mut program: Program<()> = test_program();
+    program.frame(FIRST_VIEW, DT);
+    program.set_shows_one_window(true);
+    assert!(program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools_options(), ToolsPage::default)));
+    assert_eq!((program.take_windows_ask(), program.window_count(), program.depth()), (None, 1, 2));
+    assert!(program.page::<ToolsPage>().is_some(), "over the page that asked");
+}
+
 /// Red when a page asks to close a window by its name and nothing happens.
 #[test]
 fn a_page_closes_a_window_by_its_name() {

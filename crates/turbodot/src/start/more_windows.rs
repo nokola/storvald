@@ -18,6 +18,8 @@ pub(super) struct MoreWindow {
     /// The program's id for it.
     id: crate::WindowId,
     name: WindowName,
+    /// What a screen reader says the window is.
+    title: String,
     /// What the loop keeps of this window. While this window has the turn,
     /// what the loop keeps of the first one is here instead.
     kept: LoopWindow,
@@ -96,6 +98,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// An event of the other window at `at`. Its keys and its mouse go the
     /// way the first window's do, in its turn.
     pub(super) fn more_window_event(&mut self, at: usize, event: WindowEvent) {
+        let more: &mut MoreWindow = &mut self.more_windows[at];
+        if let (Some(reader), Some(window)) = (&mut more.kept.reader, &more.kept.window) {
+            reader.window_event(window, &event);
+        }
         self.stamp_clock();
         // As for the first window: an event ends a wait, and the next frame
         // draws what it changed.
@@ -273,12 +279,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(place) = &place {
             place.settle(&window);
         }
+        // Before the window is filled and shown (`WindowReader::new` says why).
+        let reader: Option<WindowReader> = if self.options.shot.is_none() { WindowReader::new(event_loop, &window, self.wake.clone()) } else { None };
         let size: PhysicalSize<u32> = window.inner_size();
         config.width = size.width.max(1);
         config.height = size.height.max(1);
         let kept: LoopWindow = LoopWindow {
             window: Some(window.clone()),
-            reader: None,
+            reader,
             mouse_buttons: Buttons::NONE,
             mods: self.in_turn.mods,
             keys_from_elsewhere: KeysFromElsewhere::default(),
@@ -298,7 +306,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             window_place: place,
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
-        self.more_windows.push(MoreWindow { id, name, kept, surface, winit_id: window.id(), frames_drawn: 0 });
+        self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0 });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
         // The system draws this window's title bar: a page's own buttons for
@@ -347,6 +355,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if self.in_turn.window.as_ref().is_some_and(|window| window.is_minimized() == Some(true)) {
             return None;
         }
+        self.carry_out_readers_asks();
         self.sync_ime_focus();
         let frame: wgpu::SurfaceTexture = self.acquire_window_frame()?;
         let gfx: &Gfx = self.gfx.as_ref()?;
@@ -365,6 +374,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let is_moving: bool = self.ui.program.frame_window_pages(screen_now.view_epx, dt);
         self.carry_out_asks();
+        // Its pages, as a screen reader hears them.
+        if let (Some(at), Some(reader)) = (self.more_in_turn, &mut self.in_turn.reader)
+            && reader.tell(&self.ui.program, &self.more_windows[at].title)
+        {
+            self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+        }
         if !self.gfx.as_ref().is_some_and(|gfx| gfx.is_surface_colored) {
             let color: [u8; 3] = self.color_with_no_frame();
             if let Some(gfx) = self.gfx.as_mut() {
