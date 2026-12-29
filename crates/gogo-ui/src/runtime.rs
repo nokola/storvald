@@ -1214,6 +1214,8 @@ pub struct Runtime {
     /// The page's Docks as they are now, in the order of `Page::docks`
     /// (`crate::dock`).
     pub(crate) docks: Vec<crate::dock::Dock>,
+    /// The number the last pane window made got (`dock::PaneWindowId`).
+    pub(crate) next_pane_window: u32,
     /// Where the boxes, panes, tabs and bars of the Docks sit: the box each
     /// is in, and itself, the ones of a box in the order they lie there.
     ///
@@ -1847,6 +1849,7 @@ impl Runtime {
             scroll_bars: ScrollBars::default(),
             pane_sizes: Vec::new(),
             docks: Vec::new(),
+            next_pane_window: 0,
             dock_seats: Vec::new(),
             toolbar_cuts: Vec::new(),
             toolbar_seats: Vec::new(),
@@ -2294,6 +2297,7 @@ impl Runtime {
             scroll_bars: _,
             pane_sizes,
             docks,
+            next_pane_window,
             // Reset: placed again by the next frame.
             dock_seats: _,
             toolbar_cuts: _,
@@ -2461,6 +2465,8 @@ impl Runtime {
                 rt.raised.push((pick.row, 1));
             }
         }
+        // A pane window made after the reload gets a number none had.
+        rt.next_pane_window = *next_pane_window;
         if !numbers.are_same() {
             rt.carry_docks_by_name(new_page, self, old_page, numbers);
         } else if !docks.is_empty() {
@@ -10768,6 +10774,9 @@ impl Runtime {
         }
         let page: &Page = page;
         self.glide_in_place(rects);
+        if !self.docks.is_empty() && self.docks.iter().any(|dock| !dock.windows.is_empty()) {
+            self.seat_pane_windows(rects);
+        }
         if !page.popups.is_empty() {
             crate::popup::seat_popups(page, &self.resolved, self.menu_place(), viewport, rects);
         }

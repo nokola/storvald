@@ -507,6 +507,34 @@ sub-line.
         the end test fanrust startup perf and other perf on oneplus." gogo
         and TurboDot do it: one `Dock` of one page shows a group of its
         panes in another window.
+      - HOW 2026-12-29 (Claude, the user away; as `docs/todo-dock.md`/DK14
+        said it): a pane window is a rectangle far to the right of the
+        page (`PANE_WINDOWS_APART_EPX`). The page's one layout fills it,
+        the page's one draw list holds it, and the other window draws that
+        list shifted to the rectangle's corner; a pointer there is shifted
+        the other way. No node knows a window.
+      - WN19.6.1 <span style='color:lightgreen'>DONE</span> 2026-12-29: gogo.
+        A `Dock` has pane windows (`dock::PaneWindow`): groups and splits
+        as in the Dock itself, on the page's first box as a Popup is, so
+        no box around the Dock cuts them. `Runtime::move_pane_to_window`,
+        `pane_windows`, `set_pane_window_place`, `close_pane_window`,
+        `pane_window_at`, `take_pane_windows_news`, `seat_pane_windows`.
+        A drag in a pane window joins, splits and leaves as in the Dock;
+        its last pane out closes it. Checks:
+        `dock::a_pane_moves_into_a_window_of_its_own` (seen red),
+        `dock::panes_are_arranged_in_a_pane_window`.
+      - WN19.6.2 <span style='color:red'>TODO</span>: TurboDot's program:
+        a window of the program for each pane window of a page it draws;
+        points and pictures shifted; with no window, for a test.
+      - WN19.6.3 <span style='color:red'>TODO</span>: TurboDot's loop: the
+        real window.
+      - WN19.6.4 <span style='color:red'>TODO</span>: gogo: a tab dragged
+        out of its Dock gets a pane window, by a word on the Dock's line;
+        a menu in a pane window opens inside it; the cards.
+      - WN19.6.5 <span style='color:red'>TODO</span>: Storvald: the word on
+        a project's Dock; pane windows kept between runs.
+      - WN19.6.6 <span style='color:red'>TODO</span>: FanRust's start and
+        frames on the OnePlus, before and after.
     - WN19.7 <span style='color:lightgreen'>DONE</span> 2026-12-29: a right
       click on a project's tab opens a menu: "Move into new window", and
       in a window of tabs also "Move back to main window" (the tab goes

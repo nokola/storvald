@@ -128,7 +128,8 @@ impl Fx {
         }
         self.kept.frame_retained(&mut self.rt, &mut self.page, self.view, &FixedAdvance, &mut self.draws, None);
         // The frame that follows the changes is the one made from nothing.
-        let afresh: Vec<RectEpx> = gogo_ui::layout(&self.page, &gogo_ui::resolve(&self.page, &self.rt), self.view, &FixedAdvance);
+        let mut afresh: Vec<RectEpx> = gogo_ui::layout(&self.page, &gogo_ui::resolve(&self.page, &self.rt), self.view, &FixedAdvance);
+        self.rt.seat_pane_windows(&mut afresh);
         for node in (0..self.page.nodes.len()).map(NodeId::from_index) {
             assert_eq!(self.kept.rects()[node.index()], afresh[node.index()], "{:?} `{}`", self.page.nodes[node].kind, self.page.str(self.page.nodes[node].name));
         }
@@ -1193,4 +1194,81 @@ fn the_build_refuses_what_a_dock_cannot_be() {
         assert!(messages.iter().any(|message| message.starts_with("G7028") && message.contains(says)), "{src}\nwanted `{says}` in {messages:#?}");
     }
     assert!(messages(WORK).is_empty(), "{:#?}", messages(WORK));
+}
+
+/// The corner of the first pane window's boxes, beside the page.
+const APART: f32 = gogo_ui::dock::PANE_WINDOWS_APART_EPX;
+
+/// A pane moves into a pane window of its own: its boxes lie beside the page,
+/// as large as the window, with its tab over it, and a point there finds the
+/// pane. The Dock itself goes on without it. Closed, the window gives the pane
+/// back where a new pane of its line opens.
+///
+/// Red when a pane in another window is cut by the boxes around its Dock,
+/// makes the page larger, or is lost when its window closes.
+#[test]
+fn a_pane_moves_into_a_window_of_its_own() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let before: RectEpx = fx.rect("v");
+    assert!(!fx.rt.take_pane_windows_news());
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
+    fx.frame();
+    assert!(fx.rt.take_pane_windows_news() && !fx.rt.take_pane_windows_news(), "said once");
+    let place: RectEpx = RectEpx::new(APART, 0.0, 600.0, 300.0);
+    assert_eq!(fx.rt.pane_windows(&fx.page), vec![gogo_ui::dock::PaneWindowLook { id: window, dock: fx.id("work"), place, pane: b }]);
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, 30.0, 600.0, 270.0), "under its strip, in all of its window");
+    let tab: RectEpx = fx.rect_of(fx.tab(b));
+    assert!(tab.x.0 >= APART && tab.bottom().0 <= 30.0, "{tab:?}");
+    assert_eq!((fx.rect("v"), fx.rect_of(a)), (before, RectEpx::new(201.0, 30.0, 500.0, 371.0)), "the page is as large as it was, and a.rs shows in the Dock");
+    assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("b.rs")), "the pane in use");
+    let found: Option<NodeId> = gogo_ui::hit(&fx.page, fx.kept.frame(), PointEpx::new(APART + 300.0, 150.0), true);
+    assert!(found.is_some_and(|node| fx.page.is_under(node, b)), "a point in the window finds the pane: {found:?}");
+    assert!(fx.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, .. } if rect.x.0 >= APART)), "its words are drawn there");
+
+    // The window is sized: its boxes follow.
+    assert!(fx.rt.set_pane_window_place(window, RectEpx::new(APART, 0.0, 800.0, 500.0)));
+    fx.frame();
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, 30.0, 800.0, 470.0));
+
+    // Its one pane has no other window to go to.
+    assert_eq!(fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(100.0, 100.0)), None);
+
+    assert!(fx.rt.close_pane_window(&fx.page, window));
+    fx.frame();
+    assert!(fx.rt.take_pane_windows_news() && fx.rt.pane_windows(&fx.page).is_empty());
+    assert!(fx.rt.pick_tab(&fx.page, fx.dock(), &file("b.rs")));
+    fx.frame();
+    assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0), "back among the open files");
+    let lefts: Vec<f32> = fx.lefts(&["a.rs", "b.rs"]);
+    assert!(lefts[0] < lefts[1] && lefts[1] < 700.0, "{lefts:?}");
+}
+
+/// A pane window has the Dock's own places: a pane dragged into it joins its
+/// group, one dropped at its side lies beside, and its last pane dragged back
+/// into the Dock closes it.
+///
+/// Red when a pane window holds one group of tabs and no more.
+#[test]
+fn panes_are_arranged_in_a_pane_window() {
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
+    fx.frame();
+    // Into the middle of the window: behind a tab of its group.
+    fx.drag(tab_center(&fx, a), (APART + 300.0, 165.0));
+    assert_eq!(fx.rect_of(a), RectEpx::new(APART, 30.0, 600.0, 270.0));
+    assert!(fx.rect_of(fx.tab(b)).x < fx.rect_of(fx.tab(a)).x);
+    // To its right side: half of it, a bar between.
+    let (mark, _) = fx.drag(tab_center(&fx, a), (APART + 590.0, 165.0));
+    assert!(mark.is_some_and(|mark| mark.x.0 > APART + 290.0), "{mark:?}");
+    let (left, right): (RectEpx, RectEpx) = (fx.rect_of(b), fx.rect_of(a));
+    assert!(left.x.0 == APART && left.right() < right.x && right.right().0 == APART + 600.0, "{left:?} {right:?}");
+    assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
+    // Both back into the Dock: the window closes with its last pane.
+    fx.drag(tab_center(&fx, a), (450.0, 200.0));
+    assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
+    fx.drag(tab_center(&fx, b), (450.0, 200.0));
+    assert!(fx.rt.pane_windows(&fx.page).is_empty());
+    assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0));
 }

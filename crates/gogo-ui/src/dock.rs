@@ -29,7 +29,7 @@ use crate::prop::{PropValue, Sizing};
 use crate::runtime::{ItemKey, Runtime, SELECTED};
 use crate::saved_layout::{SavedBox, SavedPart};
 use crate::splitter::SplitBar;
-use crate::units::Epx;
+use crate::units::{Epx, PointEpx, RectEpx, SizeEpx};
 
 /// In `DockPart::parent` and `Group::home`: none.
 pub(crate) const NO_PART: u32 = u32::MAX;
@@ -38,6 +38,53 @@ pub(crate) const NO_PART: u32 = u32::MAX;
 ///
 /// Needed so a group dragged small can still be seen and dragged back.
 const LEAST_PANE_EPX: Epx = Epx(40.0);
+
+/// How far to the right of the page a pane window's boxes lie, and each
+/// next one from the one before (`PaneWindow::place`).
+///
+/// Needed so far that no page reaches there: the boxes are laid out, drawn
+/// and pressed with the page's own, and only the window that shows them
+/// looks there. A power of two, so a host's step back to the window's own
+/// corner loses no part of an epx.
+pub const PANE_WINDOWS_APART_EPX: f32 = 65536.0;
+
+/// Names a pane window of a page for as long as it is open
+/// (`Runtime::pane_windows`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PaneWindowId(u32);
+
+/// Panes of a Dock that another window of the program shows: groups and
+/// splits as in the Dock itself, laid out in a rectangle beside the page.
+///
+/// Needed so a pane goes to another monitor and stays a pane of its page:
+/// its nodes, its text and its scroll place are the ones it had, and code
+/// reaches it as before.
+#[derive(Clone, Debug)]
+pub(crate) struct PaneWindow {
+    pub id: PaneWindowId,
+    pub root: Part,
+    /// Where its boxes lie, in the page's own epx: its size is the
+    /// window's, its corner far to the right of the page.
+    pub place: RectEpx,
+    /// The point of the window that is under the pointer that dragged its
+    /// pane out of the Dock. `None`: code made it, or the host took the
+    /// point (`Runtime::take_held_pane_window`).
+    pub held_at: Option<PointEpx>,
+}
+
+/// A pane window as a host reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneWindowLook {
+    pub id: PaneWindowId,
+    /// The Dock its panes are of.
+    pub dock: NodeId,
+    /// Where its boxes lie in the page's own epx (`PaneWindow::place`): the
+    /// host's window shows this rectangle of the page.
+    pub place: RectEpx,
+    /// The pane its first group shows: a host names the window by it.
+    /// `NO_NODE`: none shows.
+    pub pane: NodeId,
+}
 
 /// A `Dock` of a page: the layout its file writes, and the pools its boxes
 /// come from.
@@ -118,6 +165,10 @@ pub(crate) struct Dock {
     /// What code wrote on the strip of every group (`set_dock_strips`): a
     /// group made later gets it too.
     on_strips: Vec<(PropKey, Value)>,
+    /// The panes other windows show, each window's boxes beside `root`.
+    pub(crate) windows: Vec<PaneWindow>,
+    /// A pane window came or went since `Runtime::take_pane_windows_news`.
+    has_window_news: bool,
 }
 
 /// One box of a layout: a split or a group.
@@ -399,7 +450,7 @@ pub(crate) fn is_strip(page: &Page, node: NodeId) -> bool {
 impl Dock {
     /// The Dock at `plan` of `Page::docks`, as its file writes it.
     pub(crate) fn from_file(page: &Page, plan: usize) -> Dock {
-        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new() };
+        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false };
         dock.root = dock.part_from_file(page, page.docks[plan].parts.0);
         dock.active = dock.first_group(page);
         dock
@@ -432,16 +483,16 @@ impl Dock {
     /// The first group that has room on screen; with every pane hidden, the
     /// first of all.
     fn first_group(&self, page: &Page) -> u32 {
-        self.root.find(&|part| part.group().is_some() && !part.is_folded(page)).or_else(|| self.root.find(&|part| part.group().is_some())).map_or(0, |part| part.id)
+        self.find(&|part| part.group().is_some() && !part.is_folded(page)).or_else(|| self.find(&|part| part.group().is_some())).map_or(0, |part| part.id)
     }
 
     pub(crate) fn group(&self, id: u32) -> Option<&Group> {
-        self.root.find(&|part| part.id == id).and_then(Part::group)
+        self.find(&|part| part.id == id).and_then(Part::group)
     }
 
     /// The group that `is` says yes to, with its box.
     pub(crate) fn group_mut(&mut self, is: impl Fn(&Part, &Group) -> bool) -> Option<(u32, &mut Group)> {
-        let part: &mut Part = self.root.find_mut(&|part| part.group().is_some_and(|group| is(part, group)))?;
+        let part: &mut Part = self.find_mut(&|part| part.group().is_some_and(|group| is(part, group)))?;
         let id: u32 = part.id;
         match &mut part.holds {
             Holds::Group(group) => Some((id, group)),
@@ -452,7 +503,7 @@ impl Dock {
     /// Where the pane whose tab is `tab` sits: its group and its place
     /// there.
     pub(crate) fn place_of(&self, tab: NodeId) -> Option<(u32, usize)> {
-        let part: &Part = self.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|of| of.tab == tab)))?;
+        let part: &Part = self.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|of| of.tab == tab)))?;
         Some((part.id, part.group()?.tabs.iter().position(|of| of.tab == tab)?))
     }
 
@@ -482,7 +533,7 @@ impl Dock {
             return Some(*id);
         }
         let home: u32 = home_of(page, &page.docks[self.plan], place).unwrap_or(NO_PART);
-        self.root.find(&|part| part.group().is_some_and(|group| group.home == home)).map(|part| part.id)
+        self.find(&|part| part.group().is_some_and(|group| group.home == home)).map(|part| part.id)
     }
 
     /// The group of the file's box `home`, made again where the file has it
@@ -516,21 +567,87 @@ impl Dock {
         id
     }
 
-    /// Puts a new split around everything.
+    /// Puts a new split around everything in the Dock itself.
     pub(crate) fn wrap_root(&mut self, is_sideways: bool) {
+        self.wrap_root_at(0, is_sideways);
+    }
+
+    /// Puts a new split around everything in the root `at` (`root_at`).
+    pub(crate) fn wrap_root_at(&mut self, at: usize, is_sideways: bool) {
         let id: u32 = self.new_id();
         let around = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Split { is_sideways, parts: Vec::new() } };
-        let mut inside: Part = std::mem::replace(&mut self.root, around);
+        let root: &mut Part = self.root_at_mut(at);
+        let mut inside: Part = std::mem::replace(root, around);
         inside.size = Len::Fill(1.0);
-        if let Holds::Split { parts, .. } = &mut self.root.holds {
+        if let Holds::Split { parts, .. } = &mut root.holds {
             parts.push(inside);
+        }
+    }
+
+    /// The Dock's own boxes, then those of each pane window.
+    pub(crate) fn roots(&self) -> impl Iterator<Item = &Part> {
+        std::iter::once(&self.root).chain(self.windows.iter().map(|window| &window.root))
+    }
+
+    /// The root at `at`: 0 the Dock's own, 1 the first pane window's.
+    pub(crate) fn root_at(&self, at: usize) -> &Part {
+        if at == 0 { &self.root } else { &self.windows[at - 1].root }
+    }
+
+    pub(crate) fn root_at_mut(&mut self, at: usize) -> &mut Part {
+        if at == 0 { &mut self.root } else { &mut self.windows[at - 1].root }
+    }
+
+    /// Which root the box `id` is in (`root_at`); the Dock's own for a box
+    /// that is in none.
+    pub(crate) fn root_of(&self, id: u32) -> usize {
+        self.roots().position(|root| root.find(&|part| part.id == id).is_some()).unwrap_or(0)
+    }
+
+    /// `Part::find` in the Dock's own boxes, then in each pane window's.
+    pub(crate) fn find<'a>(&'a self, is: &impl Fn(&Part) -> bool) -> Option<&'a Part> {
+        self.roots().find_map(|root| root.find(is))
+    }
+
+    pub(crate) fn find_mut<'a>(&'a mut self, is: &impl Fn(&Part) -> bool) -> Option<&'a mut Part> {
+        if self.root.find(is).is_some() {
+            return self.root.find_mut(is);
+        }
+        self.windows.iter_mut().find_map(|window| window.root.find_mut(is))
+    }
+
+    /// `Part::each` of every root.
+    pub(crate) fn each<'a>(&'a self, see: &mut impl FnMut(&'a Part)) {
+        for root in self.roots() {
+            root.each(see);
+        }
+    }
+
+    fn each_mut(&mut self, see: &mut impl FnMut(&mut Part)) {
+        self.root.each_mut(see);
+        for window in &mut self.windows {
+            window.root.each_mut(see);
+        }
+    }
+
+    /// `Part::each_open` of every root.
+    pub(crate) fn each_open<'a>(&'a self, page: &Page, see: &mut impl FnMut(&'a Part)) {
+        for root in self.roots() {
+            root.each_open(page, see);
+        }
+    }
+
+    fn each_open_mut(&mut self, page: &mut Page, see: &mut impl FnMut(&mut Page, &mut Part)) {
+        self.root.each_open_mut(page, see);
+        for window in &mut self.windows {
+            window.root.each_open_mut(page, see);
         }
     }
 
     /// Puts the first group that has room in use when the one in use has
     /// none: its panes were hidden.
     fn leave_folded(&mut self, page: &Page) {
-        if self.root.find(&|part| part.id == self.active && part.group().is_some()).is_none_or(|part| part.is_folded(page)) {
+        if self.find(&|part| part.id == self.active && part.group().is_some()).is_none_or(|part| part.is_folded(page)) {
             self.active = self.first_group(page);
         }
     }
@@ -542,9 +659,17 @@ impl Dock {
             self.root = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) };
         }
         self.root.size = Len::Fill(1.0);
+        // A pane window with no pane left closes.
+        let before: usize = self.windows.len();
+        self.windows.retain_mut(|window| {
+            let is_gone: bool = window.root.prune(page) || window.root.find(&|part| part.group().is_some_and(|group| !group.tabs.is_empty())).is_none();
+            window.root.size = Len::Fill(1.0);
+            !is_gone
+        });
+        self.has_window_news |= self.windows.len() != before;
         self.leave_folded(page);
-        let root: &Part = &self.root;
-        self.used.retain(|(_, id)| root.find(&|part| part.id == *id).is_some());
+        let used: Vec<(u16, u32)> = std::mem::take(&mut self.used);
+        self.used = used.into_iter().filter(|(_, id)| self.find(&|part| part.id == *id).is_some()).collect();
     }
 
     /// Brings the panes of the `repeat` line `line` in step with `rows`, its
@@ -563,7 +688,7 @@ impl Dock {
         let place: u16 = line.place;
         let mut is_changed: bool = false;
         let mut is_seen: Vec<bool> = vec![false; rows.len()];
-        self.root.each_mut(&mut |part| {
+        self.each_mut(&mut |part| {
             let Holds::Group(group) = &mut part.holds else { return };
             let mut at: usize = 0;
             while at < group.tabs.len() {
@@ -662,12 +787,12 @@ impl Dock {
         };
         let repeats: [NodeId; 3] = [plan.groups, plan.rows, plan.columns];
         let mut in_use: [Vec<NodeId>; 3] = Default::default();
-        self.root.each_open(page, &mut |part| {
+        self.each_open(page, &mut |part| {
             if part.node != NO_NODE {
                 in_use[pool_for(part)].push(part.node);
             }
         });
-        self.root.each_open_mut(page, &mut |page, part| {
+        self.each_open_mut(page, &mut |page, part| {
             if part.node == NO_NODE {
                 let pool: usize = pool_for(part);
                 part.node = rt.free_row(page, repeats[pool], &in_use[pool]);
@@ -709,7 +834,7 @@ impl Dock {
     /// group shows.
     fn write_looks(&self, rt: &mut Runtime, page: &Page) {
         // A folded box too: it has no node, and its panes are to go.
-        self.root.each(&mut |part| match &part.holds {
+        self.each(&mut |part| match &part.holds {
             Holds::Group(group) => show_group(rt, page, part.node, group),
             Holds::Split { is_sideways, parts } => {
                 // With no `fill` box the last one takes what is left, or
@@ -731,6 +856,8 @@ impl Dock {
                     write(rt, inside.node, PropKey::Height, height.into_value());
                     write(rt, inside.node, PropKey::MinWidth, Value::VLen(least_w));
                     write(rt, inside.node, PropKey::MinHeight, Value::VLen(least_h));
+                    // Its node may have been a pane window's first box.
+                    write(rt, inside.node, PropKey::Overlay, Value::VBool(false));
                     let most: Option<Epx> = self.most(page, inside, *is_sideways);
                     let (key, other): (PropKey, PropKey) = if *is_sideways { (PropKey::MaxWidth, PropKey::MaxHeight) } else { (PropKey::MaxHeight, PropKey::MaxWidth) };
                     rt.clear_prop(inside.node, other);
@@ -741,6 +868,21 @@ impl Dock {
                 }
             }
         });
+        // A pane window's first box is as large as its window, and lies on
+        // the page's first box without making that one larger.
+        for window in &self.windows {
+            let node: NodeId = window.root.node;
+            if node == NO_NODE {
+                continue;
+            }
+            write(rt, node, PropKey::Width, Sizing::Exact(window.place.w).into_value());
+            write(rt, node, PropKey::Height, Sizing::Exact(window.place.h).into_value());
+            write(rt, node, PropKey::MinWidth, Value::VLen(Epx::ZERO));
+            write(rt, node, PropKey::MinHeight, Value::VLen(Epx::ZERO));
+            rt.clear_prop(node, PropKey::MaxWidth);
+            rt.clear_prop(node, PropKey::MaxHeight);
+            write(rt, node, PropKey::Overlay, Value::VBool(true));
+        }
         // The `empty` blocks of groups with a pane, or that are gone.
         let (first, count): (u32, u32) = page.docks[self.plan].parts;
         for at in first..first + count {
@@ -748,7 +890,7 @@ impl Dock {
             if empty == NO_NODE {
                 continue;
             }
-            let is_shown: bool = self.root.find(&|part| part.group().is_some_and(|group| group.home == at && group.shown().is_none())).is_some();
+            let is_shown: bool = self.find(&|part| part.group().is_some_and(|group| group.home == at && group.shown().is_none())).is_some();
             set_shown(rt, empty, is_shown);
         }
     }
@@ -761,8 +903,11 @@ impl Dock {
         if self.root.node != NO_NODE {
             seats.push((plan.dock, self.root.node));
         }
+        // On the page's first box, as a Popup is: no box around the Dock
+        // cuts what lies beside the page.
+        seats.extend(self.windows.iter().filter(|window| window.root.node != NO_NODE).map(|window| (NodeId::new(0), window.root.node)));
         let mut free_bars = bars.iter().copied();
-        self.root.each_open(page, &mut |part| match &part.holds {
+        self.each_open(page, &mut |part| match &part.holds {
             Holds::Split { parts, .. } => {
                 let mut before: NodeId = NO_NODE;
                 for inside in parts.iter().filter(|part| !part.is_folded(page)) {
@@ -790,7 +935,7 @@ impl Dock {
     /// How many bars its splits have.
     fn bar_count(&self, page: &Page) -> usize {
         let mut count: usize = 0;
-        self.root.each_open(page, &mut |part| {
+        self.each_open(page, &mut |part| {
             if let Holds::Split { parts, .. } = &part.holds {
                 count += parts.iter().filter(|part| !part.is_folded(page)).count().saturating_sub(1);
             }
@@ -849,6 +994,8 @@ impl Dock {
         let parts: Vec<Part> = saved.iter().map(|inside| self.part_from_saved(page, inside, is_sideways, &mut placed)).collect();
         let id: u32 = self.new_id();
         self.root = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Split { is_sideways, parts } };
+        self.has_window_news |= !self.windows.is_empty();
+        self.windows.clear();
         self.used.clear();
         let plan: DockPlan = page.docks[self.plan];
         let (first, count): (u32, u32) = plan.parts;
@@ -963,7 +1110,7 @@ impl Runtime {
             let Some(plan) = page.docks.get(at) else { continue };
             let is_same_shape: bool = {
                 let (first, count): (u32, u32) = plan.parts;
-                was.root.find(&|part| part.group().is_some_and(|group| group.home != NO_PART && !(first..first + count).contains(&group.home))).is_none()
+                was.find(&|part| part.group().is_some_and(|group| group.home != NO_PART && !(first..first + count).contains(&group.home))).is_none()
             };
             if was.is_changed && is_same_shape {
                 self.docks[at] = was.clone();
@@ -1116,7 +1263,7 @@ impl Runtime {
         self.docks[at].is_changed = true;
         let docks: Vec<Dock> = std::mem::take(&mut self.docks);
         let active: u32 = docks[at].active;
-        if let Some(part) = docks[at].root.find(&|part| part.id == active)
+        if let Some(part) = docks[at].find(&|part| part.id == active)
             && let Some(group) = part.group()
         {
             show_group(self, page, part.node, group);
@@ -1142,7 +1289,7 @@ impl Runtime {
             }
             Kind::Tabs if is_strip(page, tabs) => {
                 let node: NodeId = page.nodes[tabs].parent;
-                self.docks.iter().find_map(|dock| dock.root.find(&|part| part.node == node))?.group()?
+                self.docks.iter().find_map(|dock| dock.find(&|part| part.node == node))?.group()?
             }
             _ => return None,
         };
@@ -1189,7 +1336,7 @@ impl Runtime {
     /// Gotcha: a pane behind another tab is not hidden: its tab shows.
     pub fn is_pane_hidden(&self, pane: impl NodeName) -> bool {
         let pane: NodeId = pane.node();
-        self.docks.iter().any(|dock| dock.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.is_hidden))).is_some())
+        self.docks.iter().any(|dock| dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.is_hidden))).is_some())
     }
 
     /// Whether `pane`, a `Pane` of a Dock, is the one that shows in its
@@ -1202,7 +1349,7 @@ impl Runtime {
     /// right after `set_items`, `pick_tab` or `restore_layout`.
     pub fn is_pane_shown(&self, pane: impl NodeName) -> bool {
         let pane: NodeId = pane.node();
-        self.docks.iter().any(|dock| dock.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some_and(|at| group.tabs[at].pane == pane))).is_some())
+        self.docks.iter().any(|dock| dock.find(&|part| part.group().is_some_and(|group| group.shown().is_some_and(|at| group.tabs[at].pane == pane))).is_some())
     }
 
     /// Whether the next new pane of the `repeat` that made `pane` opens in the
@@ -1216,7 +1363,7 @@ impl Runtime {
         let pane: NodeId = pane.node();
         self.docks.iter().any(|dock| {
             let mut is_beside: bool = false;
-            dock.root.each(&mut |part| {
+            dock.each(&mut |part| {
                 if let Some(tab) = part.group().and_then(|group| group.tabs.iter().find(|tab| tab.pane == pane)) {
                     is_beside = dock.group_for_new(page, tab.place) == Some(part.id);
                 }
@@ -1230,7 +1377,7 @@ impl Runtime {
     pub(crate) fn dock_tab(&self, page: &Page, dock: NodeId, place: u16, key: Option<&ItemKey>) -> Option<NodeId> {
         let dock: &Dock = &self.docks[self.dock_at(page, dock)?];
         let is_it = |tab: &&DockTab| -> bool { tab.place == place && tab.key.as_ref() == key && tab.tab != NO_NODE };
-        dock.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| is_it(&tab))))?.group()?.tabs.iter().find(is_it).map(|tab| tab.tab)
+        dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| is_it(&tab))))?.group()?.tabs.iter().find(is_it).map(|tab| tab.tab)
     }
 
     /// Keeps in mind that code picked a pane whose item has not come.
@@ -1259,7 +1406,7 @@ impl Runtime {
                 return None;
             }
             for dock in &mut self.docks {
-                let found: Option<u32> = dock.root.find(&|part| part.node == at && part.group().is_some()).map(|part| part.id);
+                let found: Option<u32> = dock.find(&|part| part.node == at && part.group().is_some()).map(|part| part.id);
                 if let Some(id) = found {
                     let was: Option<NodeId> = dock.tab_in_use();
                     dock.note_use(id);
@@ -1281,13 +1428,166 @@ impl Runtime {
             _ => return false,
         };
         for dock in &mut self.docks {
-            if let Some(part) = dock.root.find_mut(&|part| part.node == node) {
+            if let Some(part) = dock.find_mut(&|part| part.node == node) {
                 part.size = size;
                 dock.is_changed = true;
                 return true;
             }
         }
         false
+    }
+
+    /// Moves `pane`, a pane of a Dock, into a pane window of its own, `size`
+    /// large: the host shows it in another window of the program
+    /// (`pane_windows`). The pane stays a pane of its page: its nodes, and
+    /// what code reaches it by.
+    ///
+    /// Needed for a pane that goes to another monitor by a command; a
+    /// pointer that drags its tab out of the Dock ends here too.
+    ///
+    /// Returns the window; `None`, with nothing moved, for a node that is no
+    /// pane with a tab in a Dock, and for the one pane of a pane window.
+    pub fn move_pane_to_window(&mut self, page: &Page, pane: impl NodeName, size: SizeEpx) -> Option<PaneWindowId> {
+        let pane: NodeId = pane.node();
+        let (dock, tab) = self.docks.iter().find_map(|dock| {
+            let part: &Part = dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.tab != NO_NODE)))?;
+            Some((page.docks[dock.plan].dock, part.group()?.tabs.iter().find(|tab| tab.pane == pane)?.tab))
+        })?;
+        self.move_to_pane_window(page, dock, crate::tab_drag::Dragged::Tab(tab), size, None)
+    }
+
+    /// Moves `what`, a tab or a group of the Dock `dock`, into a pane window
+    /// of its own. `held_at`: the point of that window under the pointer
+    /// that dragged it out.
+    ///
+    /// Returns `None`, with nothing moved, for all a pane window holds: its
+    /// window is the one it has.
+    pub(crate) fn move_to_pane_window(&mut self, page: &Page, dock: NodeId, what: crate::tab_drag::Dragged, size: SizeEpx, held_at: Option<PointEpx>) -> Option<PaneWindowId> {
+        let at: usize = self.dock_at(page, dock)?;
+        let source: u32 = match what {
+            crate::tab_drag::Dragged::Tab(tab) => self.docks[at].place_of(tab)?.0,
+            crate::tab_drag::Dragged::Group(strip) => self.docks[at].find(&|part| part.node == page.nodes[strip].parent && part.group().is_some())?.id,
+        };
+        let dock_now: &Dock = &self.docks[at];
+        let root: usize = dock_now.root_of(source);
+        let is_all_of_window: bool = root > 0 && {
+            let mut panes: usize = 0;
+            dock_now.root_at(root).each(&mut |part| panes += part.group().map_or(0, |group| group.tabs.iter().filter(|tab| tab.is_here()).count()));
+            let moved: usize = match what {
+                crate::tab_drag::Dragged::Tab(_) => 1,
+                crate::tab_drag::Dragged::Group(_) => dock_now.group(source).map_or(0, |group| group.tabs.iter().filter(|tab| tab.is_here()).count()),
+            };
+            moved >= panes
+        };
+        if is_all_of_window {
+            return None;
+        }
+        self.next_pane_window += 1;
+        let id: PaneWindowId = PaneWindowId(self.next_pane_window);
+        // The first place beside the page that no pane window of this page
+        // has.
+        let taken = |slot: u32| self.docks.iter().flat_map(|dock| &dock.windows).any(|window| window.place.x == Epx(PANE_WINDOWS_APART_EPX * (slot + 1) as f32));
+        let slot: u32 = (0..).find(|slot| !taken(*slot)).expect("a place is free");
+        let place: RectEpx = RectEpx { x: Epx(PANE_WINDOWS_APART_EPX * (slot + 1) as f32), y: Epx::ZERO, w: size.w, h: size.h };
+        self.drop_in_dock(page, dock, what, crate::tab_drag::TabDrop::Window { id, place, held_at });
+        Some(id)
+    }
+
+    /// The pane windows of the page's Docks, as a host shows them: each in a
+    /// window of the program that draws `place` of this page.
+    pub fn pane_windows(&self, page: &Page) -> Vec<PaneWindowLook> {
+        let look = |dock: &Dock, window: &PaneWindow| {
+            let pane: NodeId = window.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some())).and_then(Part::group).and_then(|group| group.shown().map(|at| group.tabs[at].pane)).unwrap_or(NO_NODE);
+            PaneWindowLook { id: window.id, dock: page.docks[dock.plan].dock, place: window.place, pane }
+        };
+        self.docks.iter().flat_map(|dock| dock.windows.iter().map(move |window| look(dock, window))).collect()
+    }
+
+    /// Whether a pane window came or went since the last call: the host
+    /// reads `pane_windows` again.
+    pub fn take_pane_windows_news(&mut self) -> bool {
+        let mut has_news: bool = false;
+        for dock in &mut self.docks {
+            has_news |= std::mem::take(&mut dock.has_window_news);
+        }
+        has_news
+    }
+
+    /// The point of the pane window `id` that is under the pointer that
+    /// dragged its pane out of the Dock, once: the host opens the window
+    /// there, and has it follow the pointer.
+    pub fn take_held_pane_window(&mut self, id: PaneWindowId) -> Option<PointEpx> {
+        self.docks.iter_mut().flat_map(|dock| &mut dock.windows).find(|window| window.id == id)?.held_at.take()
+    }
+
+    /// Says where the boxes of the pane window `id` lie from now on: its
+    /// window's size, and a corner beside the page that no other page of the
+    /// host's window uses.
+    ///
+    /// Returns false when the page has no such pane window.
+    pub fn set_pane_window_place(&mut self, id: PaneWindowId, place: RectEpx) -> bool {
+        for dock in &mut self.docks {
+            let Some(window) = dock.windows.iter_mut().find(|window| window.id == id) else { continue };
+            if window.place != place {
+                window.place = place;
+                dock.is_stale = true;
+                self.dirty = true;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Closes the pane window `id`: its panes go back into their Dock, each
+    /// where a new pane of its line opens.
+    ///
+    /// Returns false when the page has no such pane window.
+    pub fn close_pane_window(&mut self, page: &Page, id: PaneWindowId) -> bool {
+        let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        let closed: Option<usize> = docks.iter_mut().position(|dock| dock.close_window(page, id));
+        if let Some(at) = closed {
+            docks[at].write_looks_of_panes(self, page);
+            self.dirty = true;
+        }
+        self.docks = docks;
+        closed.is_some()
+    }
+
+    /// The pane window whose boxes lie at `at` of the page's own epx.
+    ///
+    /// Needed by a host that asks which page a point is in: a pane window's
+    /// boxes lie outside the page's own rectangle.
+    pub fn pane_window_at(&self, at: PointEpx) -> Option<PaneWindowId> {
+        self.docks.iter().flat_map(|dock| &dock.windows).find(|window| window.place.contains(at)).map(|window| window.id)
+    }
+
+    /// Moves the boxes of each pane window from where layout put them (the
+    /// page's top left corner) to the window's place beside the page.
+    ///
+    /// Needed after layout, as a Popup's move is: no placement word puts a
+    /// box outside the page, and a move costs no layout. A frame of the
+    /// runtime calls it (`frame_retained`); a host that lays a page out with
+    /// `layout` alone calls it on those rectangles.
+    ///
+    /// WARNING: reads the page's boxes as the runtime's last look has them:
+    /// call it for rectangles of that look.
+    #[cold]
+    #[inline(never)]
+    pub fn seat_pane_windows(&self, rects: &mut [RectEpx]) {
+        for window in self.docks.iter().flat_map(|dock| &dock.windows) {
+            let root: NodeId = window.root.node;
+            if root == NO_NODE || root.index() >= rects.len() {
+                continue;
+            }
+            let step: PointEpx = window.place.origin() - rects[root.index()].origin();
+            if step == PointEpx::ZERO {
+                continue;
+            }
+            for node in self.resolved.tree.subtree(root) {
+                let rect: &mut RectEpx = &mut rects[node.index()];
+                *rect = rect.moved(step);
+            }
+        }
     }
 
     /// Adds every Dock a person changed to a saved layout, by its name.
@@ -1328,10 +1628,46 @@ impl Runtime {
 }
 
 impl Dock {
+    /// Adds the pane window `window`, which a drop just made.
+    pub(crate) fn open_window(&mut self, window: PaneWindow) {
+        self.windows.push(window);
+        self.has_window_news = true;
+    }
+
+    /// Closes the pane window `id`: each of its panes goes back into the
+    /// Dock itself, where a new pane of its line opens.
+    ///
+    /// Returns false when the Dock has no such window.
+    fn close_window(&mut self, page: &Page, id: PaneWindowId) -> bool {
+        let Some(at) = self.windows.iter().position(|window| window.id == id) else { return false };
+        let window: PaneWindow = self.windows.remove(at);
+        let used: Vec<(u16, u32)> = std::mem::take(&mut self.used);
+        self.used = used.into_iter().filter(|(_, id)| self.find(&|part| part.id == *id).is_some()).collect();
+        let mut tabs: Vec<DockTab> = Vec::new();
+        window.root.each(&mut |part| tabs.extend(part.group().into_iter().flat_map(|group| group.tabs.iter().cloned())));
+        for tab in tabs {
+            // Its group in the Dock itself: where a pane of its line was
+            // used last, else where the file writes the line.
+            let into: u32 = match self.group_for_new(page, tab.place).filter(|id| self.root.find(&|part| part.id == *id).is_some()) {
+                Some(id) => id,
+                None => {
+                    let home: u32 = home_of(page, &page.docks[self.plan], tab.place).unwrap_or(NO_PART);
+                    self.group_of_home(page, home)
+                }
+            };
+            if let Some((_, group)) = self.group_mut(|part, _| part.id == into) {
+                group.tabs.push(tab);
+            }
+        }
+        self.prune(page);
+        (self.has_window_news, self.is_changed, self.is_stale) = (true, true, true);
+        true
+    }
+
     /// Shows the picked pane of each group, for code that asks before the
     /// next frame places the boxes.
     pub(crate) fn write_looks_of_panes(&self, rt: &mut Runtime, page: &Page) {
-        self.root.each(&mut |part| {
+        self.each(&mut |part| {
             if let Some(group) = part.group() {
                 show_group(rt, page, NO_NODE, group);
             }

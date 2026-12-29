@@ -5,7 +5,7 @@
 //! the drop will do: a line between two tabs, or a tint of the room the pane
 //! will get. So a step of a drag lays out nothing.
 
-use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, Part, is_strip, strip_in};
+use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, PaneWindow, PaneWindowId, Part, is_strip, strip_in};
 use crate::draw::{Draw, Side, mul_alpha};
 use crate::input::event_action;
 use crate::layout::{RectEpx, laying_kind, rows_box};
@@ -85,8 +85,12 @@ pub(crate) enum TabDrop {
     Join(u32),
     /// Beside a group, which gives it half of its room.
     Beside(u32, Side),
-    /// Beside everything in the Dock, this large.
-    Edge(Side, Epx),
+    /// Beside everything in the Dock, or in a pane window, this large. Last:
+    /// a box of the root it lands in, the Dock's own or that window's.
+    Edge(Side, Epx, u32),
+    /// In a pane window of its own, whose boxes lie in `place`
+    /// (`PaneWindow`).
+    Window { id: PaneWindowId, place: RectEpx, held_at: Option<PointEpx> },
 }
 
 /// What a drop does, and the room its mark shows.
@@ -254,7 +258,7 @@ impl Runtime {
     pub fn move_pane_beside(&mut self, page: &Page, pane: impl NodeName, beside: impl NodeName, side: Side) -> bool {
         let (pane, beside): (NodeId, NodeId) = (pane.node(), beside.node());
         let tab_of = |dock: &Dock, pane: NodeId| {
-            let part = dock.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.tab != NO_NODE)))?;
+            let part = dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.tab != NO_NODE)))?;
             Some((part.id, part.group()?.tabs.iter().find(|tab| tab.pane == pane)?.tab))
         };
         let found = self.docks.iter().find_map(|dock| Some((page.docks[dock.plan].dock, tab_of(dock, pane)?.1, tab_of(dock, beside)?.0)));
@@ -279,11 +283,9 @@ impl Runtime {
 }
 
 impl Dock {
-    /// How many groups have room on screen.
+    /// How many groups have room on screen, those of pane windows too.
     fn group_count(&self, page: &Page) -> usize {
-        let mut count: usize = 0;
-        self.root.each_open(page, &mut |part| count += usize::from(part.group().is_some()));
-        count
+        self.roots().map(|root| groups_open_in(page, root)).sum()
     }
 
     /// The id of the group whose strip of tabs is `strip`.
@@ -291,14 +293,14 @@ impl Dock {
         if !is_strip(page, strip) {
             return None;
         }
-        self.root.find(&|part| part.node == page.nodes[strip].parent && part.group().is_some()).map(|part| part.id)
+        self.find(&|part| part.node == page.nodes[strip].parent && part.group().is_some()).map(|part| part.id)
     }
 
     fn landing_at(&self, page: &Page, res: &Resolved, rects: &[RectEpx], what: Dragged, at: PointEpx) -> Option<Landing> {
-        if self.root.node == NO_NODE {
-            return None;
-        }
-        let whole: RectEpx = rects[self.root.node];
+        // The Dock itself or the pane window the pointer is over: a drop
+        // lands among the boxes of that one.
+        let root: &Part = self.roots().find(|root| root.node != NO_NODE && rects[root.node].contains(at))?;
+        let whole: RectEpx = rects[root.node];
         // Where it comes from: its group, its place there, and whether the
         // group goes with it.
         let (source, from, is_all): (u32, usize, bool) = match what {
@@ -313,7 +315,7 @@ impl Dock {
             }
             Dragged::Group(strip) => (self.group_of_strip(page, strip)?, 0, true),
         };
-        let part: &Part = self.root.find(&|part| part.group().is_some() && part.node != NO_NODE && rects[part.node].contains(at))?;
+        let part: &Part = root.find(&|part| part.group().is_some() && part.node != NO_NODE && rects[part.node].contains(at))?;
         let group: &Group = part.group()?;
         let room: RectEpx = rects[part.node];
         let strip: NodeId = strip_in(page, part.node);
@@ -333,12 +335,12 @@ impl Dock {
         }
         // After the strips: the tabs of the topmost groups lie at the Dock's
         // edge, and a drag along them is for a place between them.
-        if self.group_count(page) > 1 {
+        if groups_open_in(page, root) > 1 {
             let near = [(Side::Left, at.x - whole.x), (Side::Right, whole.right() - at.x), (Side::Top, at.y - whole.y), (Side::Bottom, whole.bottom() - at.y)];
             let nearest = near.into_iter().min_by(|a, b| a.1.0.total_cmp(&b.1.0)).filter(|(_, distance)| *distance < DOCK_EDGE_EPX);
             if let Some((side, _)) = nearest {
                 let mark: RectEpx = side.part_of(whole, DOCK_EDGE_SHARE);
-                return Some(Landing { drop: TabDrop::Edge(side, if side.is_sideways() { mark.w } else { mark.h }), mark, line: None });
+                return Some(Landing { drop: TabDrop::Edge(side, if side.is_sideways() { mark.w } else { mark.h }, root.id), mark, line: None });
             }
         }
         let body: RectEpx = if has_strip { RectEpx { y: rects[strip].bottom(), h: room.bottom() - rects[strip].bottom(), ..room } } else { room };
@@ -377,7 +379,7 @@ impl Dock {
                 // Beside another it stays the group it is (its name in the
                 // file, its `empty` block); joined to another, only its tabs
                 // go.
-                let is_kept: bool = matches!(drop, TabDrop::Beside(..) | TabDrop::Edge(..));
+                let is_kept: bool = matches!(drop, TabDrop::Beside(..) | TabDrop::Edge(..) | TabDrop::Window { .. });
                 let (_, group) = self.group_mut(|part, _| part.id == source)?;
                 let home: u32 = if is_kept { std::mem::replace(&mut group.home, NO_PART) } else { NO_PART };
                 (std::mem::take(&mut group.tabs), std::mem::take(&mut group.picked), 0, home)
@@ -399,12 +401,13 @@ impl Dock {
                 group.tabs.extend(tabs);
                 id
             }
-            TabDrop::Beside(..) | TabDrop::Edge(..) => {
+            TabDrop::Beside(..) | TabDrop::Edge(..) | TabDrop::Window { .. } => {
                 let id: u32 = self.new_id();
                 let made = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home, tabs, picked }) };
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
-                    TabDrop::Edge(side, size) => self.put_at_edge(page, side, size, made),
+                    TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
+                    TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow { id, root: made, place, held_at }),
                     TabDrop::Strip { .. } | TabDrop::Join(_) => {}
                 }
                 // What opened in the group it was opens in the one it is.
@@ -427,11 +430,12 @@ impl Dock {
     /// Puts `made` at the side `side` of the group `id`, which gives it half
     /// of its room.
     fn put_beside(&mut self, page: &Page, id: u32, side: Side, mut made: Part) {
-        if self.root.id == id {
-            self.wrap_root(side.is_sideways());
+        let root: usize = self.root_of(id);
+        if self.root_at(root).id == id {
+            self.wrap_root_at(root, side.is_sideways());
         }
         let next: u32 = self.new_id();
-        let around: Option<&mut Part> = self.root.find_mut(&|part| matches!(&part.holds, Holds::Split { parts, .. } if parts.iter().any(|part| part.id == id)));
+        let around: Option<&mut Part> = self.find_mut(&|part| matches!(&part.holds, Holds::Split { parts, .. } if parts.iter().any(|part| part.id == id)));
         let Some(Holds::Split { is_sideways, parts }) = around.map(|part| &mut part.holds) else { return };
         let Some(at) = parts.iter().position(|part| part.id == id) else { return };
         if *is_sideways == side.is_sideways() {
@@ -453,16 +457,24 @@ impl Dock {
         }
     }
 
-    /// Puts `made`, `size` large, at the side `side` of everything.
-    fn put_at_edge(&mut self, page: &Page, side: Side, size: Epx, mut made: Part) {
-        if !matches!(&self.root.holds, Holds::Split { is_sideways, .. } if *is_sideways == side.is_sideways()) {
-            self.wrap_root(side.is_sideways());
+    /// Puts `made`, `size` large, at the side `side` of everything in the
+    /// root `root` (`Dock::root_at`).
+    fn put_at_edge(&mut self, page: &Page, root: usize, side: Side, size: Epx, mut made: Part) {
+        if !matches!(&self.root_at(root).holds, Holds::Split { is_sideways, .. } if *is_sideways == side.is_sideways()) {
+            self.wrap_root_at(root, side.is_sideways());
         }
-        let Holds::Split { parts, .. } = &mut self.root.holds else { return };
+        let Holds::Split { parts, .. } = &mut self.root_at_mut(root).holds else { return };
         give_rest_to_last(page, parts);
         made.size = Len::Exact(size);
         parts.insert(if side.is_before() { 0 } else { parts.len() }, made);
     }
+}
+
+/// How many groups of `root` have room on screen.
+fn groups_open_in(page: &Page, root: &Part) -> usize {
+    let mut count: usize = 0;
+    root.each_open(page, &mut |part| count += usize::from(part.group().is_some()));
+    count
 }
 
 /// With no `fill` box among those of `parts` that show, the last one is shown
