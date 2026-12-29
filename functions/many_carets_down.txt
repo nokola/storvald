@@ -1,4 +1,4 @@
-# `many_carets_down` at commit c0e97ada6944070801f47183bf5ccd61d37ae09e: instructions by function, 3373527469 in all.
+# `many_carets_down` at commit 6c04e92b40bc2cf085619f31cbfc2fbfaafc556e: instructions by function, 3373528341 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -105,8 +105,8 @@
 33642 <fontique::collection::Inner>::sync_shared
 33375 parley::layout::alignment::align::<u16>
 32574 parley::analysis::analyze_text::<()>
+31533 __memcmp_avx2_movbe
 30705 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
-30661 __memcmp_avx2_movbe
 29904 <parley::layout::run::Clusters<u16>>::new
 29637 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#0}::{closure#0}>
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
