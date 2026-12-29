@@ -28,7 +28,7 @@ use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_program::{LiveProgram, LivePrograms};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain, turbodot_of};
 use crate::live_tests_page::LiveTestsPage;
-use crate::live_words::{HotReload, Words, built_ahead, hot_reload_state, listed, of_another_turbodot};
+use crate::live_words::{HotReload, Words, built_ahead, hot_reload_note, listed, of_another_turbodot};
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::pick_tool::Picking;
@@ -477,7 +477,9 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     host.ui.set_text(NAMES.debug_keys_hint, if look.can_pick() { "Ctrl+click pick, Ctrl+P go to file" } else { "Ctrl+P go to file" });
     host.ui.set_visibility(NAMES.debug_keys_hint, if picks.has_debug_keys { Visibility::Visible } else { Visibility::SpaceOnly });
     host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
-    host.ui.set_text(NAMES.hot_reload_state, hot_reload_state(look.has_hot_reload, runs && look.is_following_page_files));
+    let hot_reload_note: &str = hot_reload_note(look.has_hot_reload, runs && look.is_following_page_files, runs && is_in_own_window);
+    host.ui.set_text(NAMES.hot_reload_note, hot_reload_note);
+    host.ui.set_visible(NAMES.hot_reload_note, !hot_reload_note.is_empty());
     host.ui.set_visible(NAMES.run_without, hot_reload == HotReload::Fails && !is_asleep);
     host.ui.set_visible(NAMES.pick, look.has_shown_itself && another_version.is_none());
 

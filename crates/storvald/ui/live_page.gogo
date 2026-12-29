@@ -94,10 +94,11 @@ View livePage background=$back {
         // Always there, a line tall with no words in it: the program stays
         // where it is as they come and go.
         Row infoLine width=fill {
-            // Which saves show in the program with no new start: "Hot reload:
-            // On", "On for Gogo only" (the switch is off, and the program's
-            // pages follow their files) or "Off" (`live_words::hot_reload_state`).
-            Label hotReloadState text="Hot reload: On", padding=8, padding_left=16, padding_right=0, font_size=12, font_color=$dim
+            // Which saves show in the program, where the switch beside the
+            // tools does not tell it: for a program in a window of its own,
+            // and for one whose pages follow their files with the switch off
+            // (`live_words::hot_reload_note`). Gone with nothing to say.
+            Label hotReloadNote text="", padding=8, padding_left=16, padding_right=0, font_size=12, font_color=$dim, visibility=gone
             // What the person did in the program is gone: this says why.
             Panel width=fill {
                 Document whyAgain width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,

@@ -945,7 +945,7 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     let mut program: Program<AppState> = place.start();
     run_live(&mut program);
     assert!(has_switch_on(&program) && !shows(&program, LIVE.run_without));
-    assert_eq!(live(&program).text_of(LIVE.hot_reload_state), Some("Hot reload: On"));
+    assert!(!shows(&program, LIVE.hot_reload_note), "the switch says it");
     // Cargo stops at a mistake too.
     rinko.say(&mistake(&as_rinko_names(&place, "src/main.rs"), 2, "expected `u32`", true));
     wait_for_now(&mut program, "App will start once you fix this");
@@ -963,7 +963,7 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     assert!(!live(&program).text_of(LIVE.message_note).unwrap_or_default().contains("hot reload"));
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "App is running");
-    assert_eq!(live(&program).text_of(LIVE.hot_reload_state), Some("Hot reload: Off"), "the line under the tools says so");
+    assert!(!shows(&program, LIVE.hot_reload_note), "off, as the switch says");
     assert!(is_off(&program, LIVE.tests) && !shows(&program, LIVE.run_again));
     assert_eq!(tool(&program), "Stop");
 
@@ -1313,7 +1313,7 @@ fn pictures_of_a_run_without_hot_reload() {
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     // The notes example follows its pages' files: it says so, and the line under
     // the tools with it.
-    drawn.save("without_runs", |program| now(program) == "App is running" && live(program).text_of(LIVE.hot_reload_state) == Some("Hot reload: On for Gogo only") && is_at_rest(program));
+    drawn.save("without_runs", |program| now(program) == "App is running" && shows(program, LIVE.hot_reload_note) && live(program).text_of(LIVE.hot_reload_note) == Some("Hot reloading for Gogo UI only") && is_at_rest(program));
     std::fs::write(place.folder.join("src/sky.rs"), "// Four now.\n").expect("the file can be written");
     drawn.program.files_changed(&[place.folder.join("src/sky.rs")]);
     drawn.save("without_outdated", |program| shows(program, LIVE.run_again) && is_at_rest(program));
@@ -1397,9 +1397,9 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     drawn.press(LIVE.output);
 
     drawn.press(LIVE.own_window);
-    drawn.save("own_window", |program| place_of(program) == Some(GuestPlace::InOwnWindow) && shows(program, LIVE.note) && live(program).is_checked(LIVE.own_window));
+    drawn.save("own_window", |program| place_of(program) == Some(GuestPlace::InOwnWindow) && shows(program, LIVE.note) && live(program).is_checked(LIVE.own_window) && live(program).text_of(LIVE.hot_reload_note) == Some("Own window: Hot reloading for Gogo UI and code"));
     drawn.press(LIVE.own_window);
-    drawn.once(|program| place_of(program) == Some(GuestPlace::Inside) && is_at_rest(program) && !live(program).is_checked(LIVE.own_window));
+    drawn.once(|program| place_of(program) == Some(GuestPlace::Inside) && is_at_rest(program) && !live(program).is_checked(LIVE.own_window) && !shows(program, LIVE.hot_reload_note));
 
     rinko.say(r#"{"ended":{"code":3}}"#);
     drawn.save("ended", |program| now(program) == "App ended with code 3");

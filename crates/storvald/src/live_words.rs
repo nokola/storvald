@@ -152,19 +152,24 @@ pub fn listed(names: &[String]) -> Option<String> {
     }
 }
 
-/// What the line under the pane's tools says of hot reload: which saves show in
-/// the app with no new start.
+/// What the line under the pane's tools says of hot reload, where the switch
+/// beside the tools does not tell it. Empty where the switch does.
 ///
-/// Needed beside the switch: with the switch off, an app whose pages follow
-/// their `.gogo` files still shows a saved page, and only the app knows that.
+/// Needed in two cases. The switch is off, and a saved `.gogo` file shows in
+/// the app all the same: its pages follow their files, which only the app
+/// knows. And the app is in a window of its own, away from the switch: the
+/// person there does not see which saves show.
 ///
 /// `has_hot_reload`: the side of the switch. `is_following_page_files`: the app
-/// that runs said so (`Guest::is_following_page_files`).
-pub fn hot_reload_state(has_hot_reload: bool, is_following_page_files: bool) -> &'static str {
-    match (has_hot_reload, is_following_page_files) {
-        (true, _) => "Hot reload: On",
-        (false, true) => "Hot reload: On for Gogo only",
-        (false, false) => "Hot reload: Off",
+/// that runs said so (`Guest::is_following_page_files`). `is_in_own_window`:
+/// the app that runs is in a window of its own.
+pub fn hot_reload_note(has_hot_reload: bool, is_following_page_files: bool, is_in_own_window: bool) -> &'static str {
+    match (is_in_own_window, has_hot_reload, is_following_page_files) {
+        (true, true, _) => "Own window: Hot reloading for Gogo UI and code",
+        (true, false, true) => "Own window: Hot reloading for Gogo UI only",
+        (false, false, true) => "Hot reloading for Gogo UI only",
+        // As the switch says: on in the pane, or off.
+        (false, true, _) | (_, false, false) => "",
     }
 }
 
@@ -248,7 +253,9 @@ mod tests {
             [words.title, words.note.to_string(), words.waits, words.aside]
         };
         assert_eq!(words(at(Stage::Runs)), ["", "", "", "App is running"]);
-        assert_eq!([(true, true), (true, false), (false, true), (false, false)].map(|(has_hot_reload, is_following)| hot_reload_state(has_hot_reload, is_following)), ["Hot reload: On", "Hot reload: On", "Hot reload: On for Gogo only", "Hot reload: Off"]);
+        // In the pane the switch says it, but for pages that follow their files with it off.
+        assert_eq!([(true, true), (true, false), (false, true), (false, false)].map(|(has_hot_reload, is_following)| hot_reload_note(has_hot_reload, is_following, false)), ["", "", "Hot reloading for Gogo UI only", ""]);
+        assert_eq!([(true, true), (true, false), (false, true), (false, false)].map(|(has_hot_reload, is_following)| hot_reload_note(has_hot_reload, is_following, true)), ["Own window: Hot reloading for Gogo UI and code", "Own window: Hot reloading for Gogo UI and code", "Own window: Hot reloading for Gogo UI only", ""]);
         assert_eq!([false, true].map(|is_outdated| Words::of(&Said { is_outdated, ..at(Stage::Runs) }, None, HotReload::Off).again), ["", "Code changed. Run again to see your changes"]);
         assert_eq!([HotReload::On, HotReload::Off].map(|way| Words::before_first_run(way).note), ["Change source code to update your app live on save.", ""]);
         assert_eq!(words(at(Stage::Ended(Some(3))))[..2], ["App ended with code 3", ""]);
