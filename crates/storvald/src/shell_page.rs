@@ -576,6 +576,9 @@ impl Page<AppState> for ShellPage {
             // person's hand.
             Handler::TabDraggedOut(Tab::Project(ItemKey::Str(path)), _) => self.move_project_into_new_window(host, Path::new(&path), Some(HELD_AT)),
             Handler::TabDraggedOut(..) => {}
+            // "Move into new window" in a tab's menu.
+            Handler::TabMovedOut(Tab::Project(ItemKey::Str(path))) => self.move_project_into_new_window(host, Path::new(&path), None),
+            Handler::TabMovedOut(_) => {}
         }
     }
 }

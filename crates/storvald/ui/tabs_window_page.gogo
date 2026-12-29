@@ -24,6 +24,11 @@ View tabsWindowPage background=$space {
                             Image cross source="res://assets/icons/close.svg", width=16, height=16
                         }
                     }
+                    // A right click on the tab.
+                    Menu {
+                        MenuItem text="Move into new window", on:activate=TabMovedOut
+                        MenuItem text="Move back to main window", on:activate=TabMovedBack
+                    }
                     when hovered {
                         background = $tabHover
                         close.visibility = visible

@@ -461,6 +461,16 @@ sub-line.
       Checks: `shell::a_window_of_tabs_opens_again_at_the_next_start` (seen
       red), `shell::where_one_window_shows_a_tab_stays_in_its_strip`.
     - WN19.6 <span style='color:red'>TODO</span>: the panes of a `Dock`.
+    - WN19.7 <span style='color:lightgreen'>DONE</span> 2026-12-29: a right
+      click on a project's tab opens a menu: "Move into new window", and
+      in a window of tabs also "Move back to main window" (the tab goes
+      after the first window's tabs, its page as it is; the window left
+      with no tab closes). Needed because a drag takes a mouse, and until
+      WN19.4 nothing but closing the whole window brought a tab back.
+      A window opened from the menu takes its kept place, not the
+      pointer's. Handlers `TabMovedOut`, `TabMovedBack`
+      (check `shell::a_tabs_menu_moves_it_into_a_window_and_back`, seen
+      red).
 
 ## P2
 

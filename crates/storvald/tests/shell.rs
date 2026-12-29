@@ -15,7 +15,7 @@ use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
 use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page, tabs_window_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::gogo::{Buttons, Key, Kind, Mods, NO_NODE, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart, WindowId, WindowsAsk};
 
@@ -723,6 +723,89 @@ fn where_one_window_shows_a_tab_stays_in_its_strip() {
     }
     assert!(program.take_windows_ask().is_none());
     assert_eq!((tab_folders(&program), shown_project(&program), program.depth()), (vec![lander, rover.clone()], Some(rover), 1));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Picks `words` in the menu that a right click at `at` opens, in the window
+/// whose turn it is, at second `t`.
+#[track_caller]
+fn pick_in_menu_at(program: &mut Program<AppState>, at: PointEpx, words: &str, t: f64) {
+    let click = |program: &mut Program<AppState>, button: Buttons, at: PointEpx, t: f64| {
+        program.mouse_button(button, true, at, t, Mods::NONE);
+        program.mouse_button(button, false, at, t + 0.05, Mods::NONE);
+        for _ in 0..2 {
+            program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0);
+        }
+    };
+    click(program, Buttons::SECONDARY, at, t);
+    let ui: &PageUi = program.ui();
+    assert!(ui.runtime.is_menu_open(), "a right click opens the tab's menu");
+    let look = ui.runtime.resolved();
+    let is_drawn = |node: NodeId| {
+        let mut at: NodeId = node;
+        while at != NO_NODE {
+            if look.gone(&ui.page, at) {
+                return false;
+            }
+            at = ui.page.declared_parent(at);
+        }
+        true
+    };
+    let lines: Vec<(String, RectEpx)> = ui.page.node_ids().filter(|node| ui.page.nodes[node.index()].kind == Kind::MenuItem && is_drawn(*node)).map(|node| (ui.text_of(node).unwrap_or_default().to_string(), ui.layout().expect("laid out").rect(node))).collect();
+    let Some((_, line)) = lines.iter().find(|(of, _)| of == words) else { panic!("no `{words}` in {:?}", lines.iter().map(|(of, _)| of).collect::<Vec<_>>()) };
+    click(program, Buttons::PRIMARY, line.center(), t + 0.5);
+}
+
+/// A right click on a project's tab offers "Move into new window". In the
+/// window the tab moved into, the menu also offers "Move back to main
+/// window": the tab goes back with its page as it is, and the window it
+/// left with no tab closes.
+///
+/// Needed because a drag out of the strip takes a mouse, and nothing but
+/// closing the whole window brought a tab back.
+///
+/// Red when a line of the menu does nothing, when the window opens in the
+/// person's hand as after a drag, or when the project's page is made again.
+#[test]
+fn a_tabs_menu_moves_it_into_a_window_and_back() {
+    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+    let folder: PathBuf = test_folder("tab_menu");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    let page_before: *const ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("Rover's page");
+    let near_left_end = |tab: RectEpx| PointEpx { x: tab.x + Epx(12.0), y: tab.center().y };
+
+    let rovers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
+    pick_in_menu_at(&mut program, near_left_end(rovers_tab), "Move into new window", 9.0);
+    let Some(WindowsAsk::Open { id: window, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!(options.held_at, None, "no hand holds the window: it opens where its kind was last");
+    let frames = |program: &mut Program<AppState>| {
+        for _ in 0..30 {
+            frame(program, 1.0 / 60.0);
+            if program.has_window(window) {
+                program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+            }
+        }
+    };
+    frames(&mut program);
+    assert_eq!(tab_folders(&program), vec![lander.clone()]);
+    let in_window = program.in_window(window, |program| (program.ui().rows(TABS.projects).len(), program.child_page::<ProjectPage>(TABS.content).map(std::ptr::from_ref)));
+    assert_eq!(in_window, Some((1, Some(page_before))), "the new window has the tab, with the page that was in the first window");
+
+    program.in_window(window, |program| {
+        let tab: RectEpx = program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.projects)[0]);
+        pick_in_menu_at(program, near_left_end(tab), "Move back to main window", 12.0);
+    });
+    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, window)), "the window with no tab left asks the loop to close it");
+    frames(&mut program);
+    assert_eq!((tab_folders(&program), shown_project(&program)), (vec![lander.clone(), rover.clone()], Some(lander)), "the tab is back after the first window's tabs, and the picked tab stays");
+    let back: NodeId = project_tab(&program, 1);
+    tap_tab(&mut program, back, 15.0);
+    frames(&mut program);
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page))), Some((rover, page_before)), "with its page as it was");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

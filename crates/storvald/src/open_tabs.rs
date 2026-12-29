@@ -251,6 +251,17 @@ impl OpenTabs {
         folders
     }
 
+    /// Puts the tab of `folder` into the first window, after the tabs there.
+    ///
+    /// Returns false when `folder` has no tab, or its tab is there already.
+    pub fn give_one_back_to_first(&mut self, folder: &Path) -> bool {
+        let Some(from) = self.projects.iter().position(|project| project.folder == folder && project.window != TabsWindowId::FIRST) else { return false };
+        let mut project: OpenProject = self.projects.remove(from);
+        project.window = TabsWindowId::FIRST;
+        self.projects.push(project);
+        true
+    }
+
     /// Puts the tab of `folder` at `place` among the tabs of its window.
     ///
     /// Returns false when `folder` has no tab.

@@ -826,6 +826,17 @@ impl AppState {
         folders
     }
 
+    /// Puts the tab of `folder` into the first window
+    /// (`OpenTabs::give_one_back_to_first`), and keeps that for the next
+    /// start.
+    pub fn give_project_back(&mut self, folder: &Path) -> bool {
+        let is_moved: bool = self.tabs.give_one_back_to_first(folder);
+        if is_moved {
+            self.write_tabs();
+        }
+        is_moved
+    }
+
     /// Writes down which tab is picked in `window`, which is not the first
     /// (`OpenTabs::note_picked_in`), for the next start.
     pub fn note_picked_in(&mut self, window: open_tabs::TabsWindowId, folder: &Path) {

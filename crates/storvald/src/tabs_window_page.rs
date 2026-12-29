@@ -96,6 +96,20 @@ impl TabsWindowPage {
         host.nav.back_to_first(NAMES.content);
     }
 
+    /// Moves the tab of `folder` out of this window into one of its own.
+    /// `held_at`: as `TabsWindowPage::open` takes it. The window's one tab
+    /// stays: the title bar moves the window.
+    fn move_tab_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path, held_at: Option<PointEpx>) {
+        if host.app.tabs.in_window(self.window).count() < 2 {
+            return;
+        }
+        if let Some(window) = host.app.move_project_into_new_window(folder) {
+            let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+            TabsWindowPage::open(host, window, own_box, folder, held_at);
+            self.show_tabs(host);
+        }
+    }
+
     /// Calls `call` with the page of the project whose tab shows here.
     ///
     /// Needed by Storvald's first window, which tells every project in view
@@ -168,15 +182,23 @@ impl Page<AppState> for TabsWindowPage {
             // A tab dragged out of the strip gets a window of its own, in the
             // person's hand. The window's one tab stays: the title bar moves
             // the window.
-            Handler::TabDraggedOut(Tab::Project(ItemKey::Str(path)), _) if host.app.tabs.in_window(self.window).count() > 1 => {
-                let folder: &Path = Path::new(&path);
-                if let Some(window) = host.app.move_project_into_new_window(folder) {
-                    let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
-                    TabsWindowPage::open(host, window, own_box, folder, Some(HELD_AT));
+            Handler::TabDraggedOut(Tab::Project(ItemKey::Str(path)), _) => self.move_tab_into_new_window(host, Path::new(&path), Some(HELD_AT)),
+            Handler::TabDraggedOut(..) => {}
+            // "Move into new window" in a tab's menu.
+            Handler::TabMovedOut(Tab::Project(ItemKey::Str(path))) => self.move_tab_into_new_window(host, Path::new(&path), None),
+            Handler::TabMovedOut(_) => {}
+            // "Move back to main window": the tab goes to Storvald's first
+            // window, after the tabs there, with its page as it is. The last
+            // tab out closes this window.
+            Handler::TabMovedBack(Tab::Project(ItemKey::Str(path))) => {
+                let folder: PathBuf = PathBuf::from(path);
+                if host.app.give_project_back(&folder) {
+                    let from: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+                    host.with_every_page(|shell: &mut ShellPage, host| shell.take_back(host, from, std::slice::from_ref(&folder)));
                     self.show_tabs(host);
                 }
             }
-            Handler::TabDraggedOut(..) => {}
+            Handler::TabMovedBack(_) => {}
         }
     }
 }
