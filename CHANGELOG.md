@@ -242,6 +242,11 @@ What changed in Storvald for the people who use it, newest first.
 - **Ctrl outlines the box under the mouse at once in Live run.** The outline came a fifth of
   a second late whenever the mouse lay still over your app. Storvald now waits only right
   after you typed with the mouse lying there, so that Ctrl+S outlines nothing.
+- **"Own window" in Live run is a switch**, there before your app runs too: turn it on, press
+  "Run", and your app opens in a window of its own. Turn it off to bring the app into the
+  pane. It read "Bring back" while the app was out, and was greyed out with no app running.
+- **A page with a `page_transition` stays still in its preview while "Entrances" is off.** It
+  turned in again at each letter you typed in its file.
 
 ## 0.7.3
 

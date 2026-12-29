@@ -4,8 +4,8 @@
 //!
 //! The program is as good here as in a window of its own: it draws every
 //! picture itself, in the size of its box, and hears the mouse, the fingers, a
-//! pen and every key (`turbodot::inside`). "Own window" gives it one, and it
-//! goes on there as it is.
+//! pen and every key (`turbodot::inside`). "Own window", while it is on, gives
+//! it one, and it goes on there as it is.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -453,12 +453,10 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     let ahead: String = look.built_ahead.map(built_ahead).unwrap_or_default();
     host.ui.set_text(NAMES.ahead, &ahead);
     host.ui.set_visible(NAMES.ahead, !ahead.is_empty());
-    host.ui.set_text(NAMES.own_window, if is_in_own_window { "Bring back" } else { "Own window" });
-    let off: [(NodeId, bool); 6] = [
+    let off: [(NodeId, bool); 5] = [
         (NAMES.run_or_stop, needs_pick),
         // The one that runs is stopped first.
         (NAMES.program, !words.can_run),
-        (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
         // It shows whatever the button says.
         (NAMES.output, is_console || is_asleep),
         (NAMES.tests, is_asleep || !look.has_hot_reload),
@@ -472,6 +470,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
     host.ui.set_checked(NAMES.output, picks.shows_output);
     host.ui.set_checked(NAMES.debug_keys, picks.has_debug_keys);
+    host.ui.set_checked(NAMES.own_window, picks.runs_in_own_window);
     // Nothing of a program that can't be picked in is picked with Ctrl.
     host.ui.set_text(NAMES.debug_keys_hint, if look.can_pick() { "Ctrl+click pick, Ctrl+P go to file" } else { "Ctrl+P go to file" });
     host.ui.set_visibility(NAMES.debug_keys_hint, if picks.has_debug_keys { Visibility::Visible } else { Visibility::SpaceOnly });
@@ -714,7 +713,10 @@ impl Page<AppState> for LivePage {
                 LivePage::keep_pick(host, |picks| picks.orientation = orientation.into());
                 self.size_app(host);
             }
-            Handler::WindowPressed => self.run.borrow_mut().change_window(),
+            Handler::OwnWindowToggled(is_on) => {
+                LivePage::keep_pick(host, |picks| picks.runs_in_own_window = is_on);
+                self.run.borrow_mut().set_own_window(is_on);
+            }
             Handler::RunAgainPressed => self.run(host),
             Handler::RunOrStopPressed => self.run_or_stop(host),
             Handler::ProgramPicked(at) => self.pick_program(host, at),

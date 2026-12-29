@@ -349,8 +349,9 @@ impl LiveRun {
     }
 
     /// Runs the program with the Rinko in the file `rinko`. One that does not
-    /// start says why.
-    pub fn start_with(&mut self, rinko: PathBuf, has_hot_reload: bool) {
+    /// start says why. `runs_in_own_window`: the program opens in a window of
+    /// its own, and never shows in the pane first.
+    pub fn start_with(&mut self, rinko: PathBuf, has_hot_reload: bool, runs_in_own_window: bool) {
         self.has_hot_reload = has_hot_reload;
         let version: u64 = self.said().version;
         let Some(program) = &self.program else { return };
@@ -360,6 +361,9 @@ impl LiveRun {
         match start_rinko(&mut self.app, &rinko, program, has_hot_reload, version, &self.waker) {
             Ok(talk) => (self.talk, self.rinko) = (talk, Some(rinko)),
             Err(why) => self.fail(&why),
+        }
+        if runs_in_own_window {
+            self.set_own_window(true);
         }
     }
 
@@ -483,10 +487,12 @@ impl LiveRun {
         self.talk.ask(&Ask::Quit);
     }
 
-    /// Moves the program into a window of its own, or back into the pane.
-    pub fn change_window(&mut self) {
+    /// Moves the program into a window of its own (`is_own_window`), or back
+    /// into the pane. A program that has not connected yet opens there once it
+    /// does. Nothing with no program started.
+    pub fn set_own_window(&mut self, is_own_window: bool) {
         let Some(guest) = self.app.guest_mut() else { return };
-        if guest.place() == GuestPlace::InOwnWindow { guest.attach() } else { guest.detach() }
+        if is_own_window { guest.detach() } else { guest.attach() }
     }
 
     /// Shows the program's newest picture. For `Page::before_draw` of its pane.

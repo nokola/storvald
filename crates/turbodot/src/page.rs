@@ -1679,7 +1679,8 @@ pub(crate) trait PageObject<A> {
     fn title_bar(&self) -> Option<TitleBar> {
         None
     }
-    /// Whether its boxes' `on:show` entrances play when it shows
+    /// Whether its boxes' `on:show` entrances play when it shows, and its
+    /// `page_transition` when it comes into a box
     /// (`FileOnlyPage::without_entrances`).
     fn plays_entrances(&self) -> bool {
         true
@@ -2525,8 +2526,9 @@ impl FileOnlyPage {
         self
     }
 
-    /// The page, with no `on:show` entrance played when it shows: every
-    /// box is in place at once.
+    /// The page, with no `on:show` entrance played when it shows, and in a
+    /// box (`Nav::set_child_page`) with no `forward_enter` of its
+    /// `page_transition`: every box is in place at once.
     ///
     /// Needed by a tool that makes a page again at each save of its file
     /// and lets the person switch the entrances off.

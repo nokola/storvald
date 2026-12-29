@@ -53,8 +53,10 @@ View livePage background=$back {
                     Radio landscape .ToolPick { Label text="Landscape", font_size=12, font_color=$ink }
                 }
                 Divider height=16, color=$rule
-                // "Bring back" while the program is in a window of its own.
-                Button ownWindow .ToolPick, text="Own window", font_size=12, font_color=$ink, on:activate=WindowPressed
+                // On: the program shows in a window of its own, not in the
+                // pane, and the next one that starts opens there. Kept between
+                // runs. Pressed before "Run" too.
+                Button ownWindow .ToolPick, text="Own window", font_size=12, font_color=$ink, toggle=true, on:change=OwnWindowToggled
                 // On: the mouse points at the program's boxes and presses none;
                 // a click opens the line of a box (`src/live_pick.rs`). For a
                 // program with TurboDot.

@@ -698,7 +698,7 @@ impl AppState {
             if run.waits_for_end(!has_hot_reload) {
                 continue;
             }
-            run.start_with(rinko.clone(), has_hot_reload);
+            run.start_with(rinko.clone(), has_hot_reload, self.settings.live.runs_in_own_window);
             typed.iter().for_each(|(file, text)| run.tell_text(file, Some(text)));
         }
     }

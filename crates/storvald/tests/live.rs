@@ -514,7 +514,7 @@ fn the_pane_follows_the_run_and_ends_it() {
     wait(&mut program, |program| live_ui(program).is_some());
     assert_eq!(page(&program).open_files(), [LIVE_PATH]);
     wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
-    assert_eq!((now(&program).as_str(), tool(&program), is_off(&program, LIVE.own_window)), ("Starting your app…", "Stop", true));
+    assert_eq!((now(&program).as_str(), tool(&program)), ("Starting your app…", "Stop"));
 
     rinko.say(r#"{"step":"building the crates your app uses"}"#);
     wait_for_now(&mut program, "Building the crates your app uses…");
@@ -1125,7 +1125,7 @@ fn the_pane_comes_back_and_starts_nothing() {
         assert!(run.borrow().is_asleep() && run.borrow().rinko.is_none() && rinko.heard().len() == heard);
         assert_eq!((now(&program).as_str(), tool(&program), live(&program).text_of(LIVE.message_note)), ("", "Run", Some("Change source code to update your app live on save.")));
         let off: Vec<bool> = [LIVE.run_or_stop, LIVE.output, LIVE.tests, LIVE.own_window].map(|tool| is_off(&program, tool)).into();
-        assert_eq!(off, [false, true, true, true]);
+        assert_eq!(off, [false, true, true, false]);
         if by_the_pane { press(&mut program, LIVE.run_or_stop) } else { run_live(&mut program) }
         wait_for_now(&mut program, "App is running");
     }
@@ -1136,6 +1136,34 @@ fn the_pane_comes_back_and_starts_nothing() {
     std::fs::remove_file(place.folder.join("Cargo.toml")).expect("it is there");
     let mut program: Program<AppState> = place.start();
     wait(&mut program, |program| page(program).open_files().is_empty());
+}
+
+/// "Own window" is a switch that the person turns before the app runs too: it
+/// is lit, never greyed out, and its side is kept for the next start of
+/// Storvald.
+///
+/// Red when the switch is greyed out with no app running, is not lit after a
+/// press, or is off again at the next start.
+#[test]
+fn own_window_is_picked_before_the_app_runs() {
+    let place: Place = Place::new("live_own_window", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    open_live(&mut program);
+    wait(&mut program, |program| live_ui(program).is_some_and(|_| shows(program, LIVE.how_to_run)));
+    let is_lit = |program: &Program<AppState>| live(program).is_checked(LIVE.own_window);
+    assert_eq!((tool(&program), is_off(&program, LIVE.own_window), is_lit(&program)), ("Run", false, false), "no app runs yet");
+    press(&mut program, LIVE.own_window);
+    assert!(is_lit(&program) && program.app().settings.live.runs_in_own_window);
+    assert!(rinko.heard().is_empty(), "the switch starts nothing");
+
+    program.focus_lost();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    wait(&mut again, |program| live_ui(program).is_some());
+    assert!(is_lit(&again) && !is_off(&again, LIVE.own_window), "kept");
+    press(&mut again, LIVE.own_window);
+    assert!(!is_lit(&again) && !again.app().settings.live.runs_in_own_window);
 }
 
 /// A phone is as large in the pane as it fits, the program has as many pixels,
@@ -1158,7 +1186,7 @@ fn a_screen_picked_is_kept() {
     assert!(on_its_side.w > on_its_side.h, "{on_its_side:?}");
     press(&mut program, LIVE.output);
     assert!(shows(&program, LIVE.printed) && shows(&program, LIVE.room));
-    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None, shows_tests: false, has_debug_keys: true });
+    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None, shows_tests: false, has_debug_keys: true, runs_in_own_window: false });
 
     program.focus_lost();
     drop(program);
@@ -1365,9 +1393,9 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     drawn.press(LIVE.output);
 
     drawn.press(LIVE.own_window);
-    drawn.save("own_window", |program| place_of(program) == Some(GuestPlace::InOwnWindow) && shows(program, LIVE.note));
+    drawn.save("own_window", |program| place_of(program) == Some(GuestPlace::InOwnWindow) && shows(program, LIVE.note) && live(program).is_checked(LIVE.own_window));
     drawn.press(LIVE.own_window);
-    drawn.once(|program| place_of(program) == Some(GuestPlace::Inside) && is_at_rest(program));
+    drawn.once(|program| place_of(program) == Some(GuestPlace::Inside) && is_at_rest(program) && !live(program).is_checked(LIVE.own_window));
 
     rinko.say(r#"{"ended":{"code":3}}"#);
     drawn.save("ended", |program| now(program) == "App ended with code 3");
@@ -1605,6 +1633,29 @@ fn pick_opens_the_line_of_a_box() {
     }
     assert!(shows(&app.drawn.program, LIVE.picker), "held for a moment");
     app.drawn.program.set_mods(Mods::NONE);
+}
+
+/// An app started with "Own window" on opens in a window of its own, and the
+/// switch turned off brings it into the pane.
+///
+/// Red when such an app shows in the pane, or stays in its window with the
+/// switch off.
+#[test]
+#[ignore = "needs a GPU adapter, and the notes example built: run with --include-ignored on a machine that has both"]
+fn an_app_started_with_own_window_on_opens_there() {
+    let place: Place = Place::new("live_own_start", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
+    open_live(&mut drawn.program);
+    drawn.once(|program| live_ui(program).is_some_and(|_| shows(program, LIVE.how_to_run)));
+    drawn.press(LIVE.own_window);
+    drawn.press(LIVE.run_or_stop);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    drawn.once(|program| now(program) == "App is running");
+    rinko.say(&format!("!runs {}", notes_program().display()));
+    drawn.once(|program| place_of(program) == Some(GuestPlace::InOwnWindow) && shows(program, LIVE.note));
+    drawn.press(LIVE.own_window);
+    drawn.once(|program| place_of(program) == Some(GuestPlace::Inside) && is_at_rest(program));
 }
 
 /// The pane of a program with no window, and of one that cannot start, for a

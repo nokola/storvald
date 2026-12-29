@@ -2703,12 +2703,18 @@ impl<A: App> Program<A> {
             self.parent_of[old.index()] = None;
         }
         self.remove_child_page(parent, node);
+        let plays_entrances: bool = page.plays_entrances();
         let id: PageId = self.make(page, true, Some((parent, node)), replaced);
         if let Some(old) = replaced {
             self.end_child_page(old);
         }
         self.child_order.push(id);
-        self.start_way(id, Way::ComesIn, PageSlot::ForwardEnter);
+        // A page with its entrances off (`FileOnlyPage::without_entrances`) is
+        // in place at once: its `page_transition` would turn it in at each
+        // letter typed in its file.
+        if plays_entrances {
+            self.start_way(id, Way::ComesIn, PageSlot::ForwardEnter);
+        }
         if self.stack.is_ordered(parent) {
             self.order_drawn_pages();
         } else {

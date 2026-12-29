@@ -3522,6 +3522,32 @@ fn a_save_keeps_what_was_done_in_the_page() {
     assert!(page_state(&mut program, "ui/menu.gogo").1, "turned on: they play at once");
 }
 
+/// A page whose View names a `page_transition` comes in by it at each save
+/// while "Entrances" is on. Off, the page is in place at once.
+///
+/// Red when a page turns in at each letter typed though "Entrances" is off.
+#[test]
+fn a_page_comes_in_by_its_transition_only_with_entrances_on() {
+    let folder: PathBuf = project("transition_off");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text = |words: &str| format!("View menu page_transition=turnstile {{\n    Column width=fill {{\n        Label hello text=\"{words}\"\n        Button pin text=\"Pin\", toggle=true, width=200, height=60\n    }}\n}}\n");
+    let save = |program: &mut Program<AppState>, words: &str| {
+        std::fs::write(folder.join("ui/menu.gogo"), text(words)).expect("written");
+        assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+        assert_eq!(previewed(program, "ui/menu.gogo", "hello"), (None, Some(words.to_string())));
+    };
+    std::fs::write(folder.join("ui/menu.gogo"), text("One")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("One".to_string())));
+    save(&mut program, "Two");
+    assert!(page_state(&mut program, "ui/menu.gogo").1, "the page turns in");
+    let entrances: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.entrances).center()).expect("the file has a preview");
+    tap_at(&mut program, entrances, 3.0);
+    save(&mut program, "Three");
+    assert!(!page_state(&mut program, "ui/menu.gogo").1, "the switch off: in place at once");
+}
+
 /// A box picked with Pick stays picked, and the toolbar shows it in a
 /// state with no mouse on it: held stays held while the mouse moves over
 /// the page and through a save that keeps the page's boxes; "at rest" lets
