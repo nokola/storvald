@@ -38,6 +38,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 | LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | "Debug keys" is lit, the person holds Ctrl over the app and clicks: no outline, no file opens, no word why |
 | LP2: Pick for an app without hot reload whose pages follow their files | P2 | <span style='color:orange'>LATER</span> | DESIGN | Pick stays greyed out for every app that runs without hot reload |
 | LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
+| LP9: The list behind "…" takes the Toolbar's looks only from the words on its line | P2 | <span style='color:red'>TODO</span> | DESIGN | A Toolbar whose `background=` is in a style, or changes in a `when`: its row has the plate, its list has none or the old one |
 | LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:red'>TODO</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
 | LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
 | LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
@@ -128,17 +129,34 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     with one of the Toolbar. Owed, PROPOSED, the user has not ruled: gogo
     still builds a `Toolbar overflow=more` with no `background=`, whose list
     is see-through; a build warning that says so would make it "always".
-  - DECIDED 2026-12-28 (the user): asked "Should we have teh default gogo
-    Toolbar have a background?" and "from the idea 'toolbar is behavior
-    only' - does B make sense?" (B: a default plate under the list alone).
-    Neither default was taken: the Toolbar draws nothing no word asked for.
-    To a build error that requires the word: "yes".
-  - SHIPPED (2026-12-28): `Toolbar overflow=more` with no `background=` on
-    its own line is G7029 (`crates/gogo-ui/src/compile/toolbar.rs`,
-    `toolbar_lines`); a style's `background=` does not count, the list does
-    not take it. Check: `a_toolbar_says_what_it_does_with_tools_that_do_not_fit`
-    (`crates/gogo-ui/tests/toolbar.rs`). FanRust has no Toolbar. Not built: a
-    `template` line for a list whose plate is not the row's.
+  - CUT 2026-12-28 (the user): a build error for `overflow=more` with no
+    `background=` on the Toolbar's own line was built (`d290f92d`) and taken
+    out again the same day: "let's revert the error. it undoes what style
+    does. Also if toolbar switches at runtime overflow property, then what?"
+    A default plate was turned down before it, from "toolbar is behavior
+    only". What is left is LP9.
+
+- P2 · <span style='color:red'>TODO</span> · **LP9: The list behind "…" takes the Toolbar's looks only from the words on its line.**
+  The build copies ten words of the Toolbar's line onto the list's Column
+  (`crates/gogo-ui/src/compile/toolbar.rs`, `LIST_LOOKS`: `background`,
+  `corner_radius`, the border, the paddings, `spacing`), once, as it builds.
+  A `background=` from a style on the Toolbar is not copied; nor does the
+  list follow a `when` of the Toolbar or code that sets the word while the
+  page runs. `overflow=` itself is refused in a style and in a `when`
+  (G7029), but `prop::OVERFLOW` is a word code can set
+  (`crates/gogo-ui/src/prop.rs:700`): what a Toolbar built for one way does
+  when code sets the other was not tried.
+  USER SEES: a Toolbar styled `.Bar` with the background in the style: the
+  row on its plate, the list behind "…" with none, so the page shows
+  between its tools (as LP8 was).
+  PROPOSED, the user has not ruled: (a) the list's Column takes the
+  Toolbar's looks as they are resolved, each frame it shows, so a style, a
+  `when` and code all reach it; (b) a `template` line for the list, as
+  `template More` is for the button, which the writer styles; (c) leave it:
+  a Toolbar with no `background=` on its line has a list with no plate.
+  Check: a Toolbar with `background=` in a style, its list opened, the
+  Column's background read.
+  DESIGN, confidence high (read in the code), nothing drawn to show it.
 
 ## P3 — a check is owed
 

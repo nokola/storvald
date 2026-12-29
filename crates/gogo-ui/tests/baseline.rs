@@ -115,7 +115,7 @@ fn a_row_is_as_tall_as_its_boxes_on_their_line() {
 /// tallest tool alone.
 #[test]
 fn a_toolbars_tools_on_one_line_are_in_its_middle() {
-    let tools = |words: &str| format!("View v {{\n Toolbar bar {words}, halign=left, valign=top, background=#202020, overflow=more {{\n  template More text=\"m\", font_size=8, padding=0\n  Rectangle mark 24x24, valign=baseline\n  Label title text=\"words\", font_size=20, valign=baseline\n  Button ok text=\"OK\", font_size=12, padding=0, valign=baseline\n  Rectangle dot 10x10\n }}\n}}\n");
+    let tools = |words: &str| format!("View v {{\n Toolbar bar {words}, halign=left, valign=top, overflow=more {{\n  template More text=\"m\", font_size=8, padding=0\n  Rectangle mark 24x24, valign=baseline\n  Label title text=\"words\", font_size=20, valign=baseline\n  Button ok text=\"OK\", font_size=12, padding=0, valign=baseline\n  Rectangle dot 10x10\n }}\n}}\n");
     // 24 over the line (the mark) and 5 under it (the title), in 60.
     let fx: Fx = Fx::new(&tools("width=300, height=60"));
     let line: Epx = Epx((60.0 - 29.0) / 2.0 + 24.0);

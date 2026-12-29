@@ -21,7 +21,8 @@ View livePage background=$back {
     Column width=fill, height=fill {
         Row width=fill, background=$side {
             // `background=` here too, though the Row has it: the list behind
-            // "…" lies on the Toolbar's own, and the build asks for it.
+            // "…" takes the Toolbar's own, and with none what is under the
+            // list shows between its tools and through a greyed-out one.
             Toolbar tools width=fill, padding=4, padding_left=12, spacing=2, background=$side, overflow=more {
                 template More .ToolPick, font_size=12, font_color=$ink
                 // The first, so that a narrow pane never moves it into the list.

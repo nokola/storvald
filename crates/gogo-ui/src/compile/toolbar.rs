@@ -79,8 +79,7 @@ impl Compiler<'_> {
     /// Reads the Toolbar `n`'s line: it says what the Toolbar does with the
     /// tools that do not fit its width (`overflow=`), and a Toolbar that
     /// keeps them in a list (`overflow=more`) gets the boxes for it after
-    /// its tools. Such a one says `background=` on its line too: its list
-    /// lies on it.
+    /// its tools.
     ///
     /// Needed on every Toolbar: a toolbar whose tools run past its edge
     /// hides them with no sign, so the file says on its own line what
@@ -108,12 +107,6 @@ impl Compiler<'_> {
         };
         if n.props.iter().any(|p| p.key == "width" && matches!(&p.value, AstValue::Ident { word, .. } if word == "hug")) {
             self.error_in(n.origin, "G7029", n.line, "`overflow=more` with `width=hug` — a Toolbar that keeps its tools in a list takes the width it is given and no more, so as wide as what it holds is no width at all; write `width=fill` or a number");
-        }
-        // The list lies over the page, on the plate its Column takes from this
-        // line (`LIST_LOOKS`). With none, what is under the list shows
-        // between its tools and through a tool that is drawn see-through.
-        if !n.props.iter().any(|p| p.key == "background") {
-            self.error_in(n.origin, "G7029", n.line, "a `Toolbar overflow=more` says what its list lies on, on its own line: `background=#2C2F38` — the list its \"…\" button opens lies over the page and takes the Toolbar's `background=`; with none, what is under the list shows between its tools. A Toolbar that sits on its parent's plate writes that plate's color; a `background=` in a style does not reach the list");
         }
         let base: String = n.name.clone().unwrap_or_else(|| format!("toolbar{}", n.line));
         let mut diags = Vec::new();

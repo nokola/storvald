@@ -256,9 +256,6 @@ What changed in Storvald for the people who use it, newest first.
   then. Ctrl+P goes on working.
 - **The list behind "…" in Live run's tools has a background.** What was under the list showed
   between its tools, and through a greyed-out one.
-- **gogo: a `Toolbar` with `overflow=more` writes `background=` on its line**, or the build
-  stops with G7029 and shows the line to write. Its list lies on that background; with none
-  the page under the list showed through.
 - **Storvald comes back in front after an update on Windows.** It restarted behind the window
   of another program.
 
