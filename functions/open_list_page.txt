@@ -1,4 +1,4 @@
-# `open_list_page` at commit 2e7477ad90371d81c49da41fcb43ee5c5d13541c: instructions by function, 1798873 in all.
+# `open_list_page` at commit 4ea76405b192f4df7bfb65d3640f2399c92f50b0: instructions by function, 1799169 in all.
 # A function's own code only: what it calls is counted at the called function.
 245031 _int_malloc
 182406 __memcpy_avx_unaligned_erms
@@ -16,7 +16,7 @@
 32886 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
-32297 __memcmp_avx2_movbe
+32593 __memcmp_avx2_movbe
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 27340 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -112,7 +112,7 @@
 176 <gogo_ui::runtime::Runtime>::play_page_slot
 176 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 173 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
-170 0x0000000005268680
+170 0x0000000005269680
 154 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 154 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 152 gogo_ui::input::is_out_of_sight
@@ -222,8 +222,8 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x0000000005268430
-2 0x00000000052684c0
+2 0x0000000005269430
+2 0x00000000052694c0
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::show
 2 gogo_ui::draw::hit
