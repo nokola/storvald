@@ -9,10 +9,11 @@ use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::settings_window_page::SettingsWindowPage;
+use storvald::tabs_window_page::TabsWindowPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
-use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page};
+use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page, tabs_window_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
@@ -557,6 +558,118 @@ fn a_page_over_the_title_bar_leaves_the_window_movable() {
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.center().x, y }), None, "the button's own press");
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y }), Some(TitleBarPart::MovesWindow));
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y: bar.bottom() + Epx(1.0) }), None);
+}
+
+/// A project's tab moves out into a window of its own with its page as it is:
+/// the same page, not one made again. The first window goes on with the tab
+/// before it. The new window, closed, gives the tab back, and the first
+/// window keeps the tab it had picked.
+///
+/// Needed for a tab torn out of its strip (docs/todo-windows.md/WN19): a
+/// project's terminals and chats must not start again as its tab moves.
+///
+/// Red when the project's page is made again, when its tab stays in the first
+/// strip or shows in both, or when the tab is gone after its window closed.
+#[test]
+fn a_projects_tab_moves_into_a_window_of_its_own_and_back() {
+    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+    let folder: PathBuf = test_folder("tab_window");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    assert_eq!(shown_project(&program), Some(rover.clone()));
+    let page_before: *const ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("Rover's page");
+
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover)));
+    let Some(WindowsAsk::Open { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    let frames = |program: &mut Program<AppState>| {
+        for _ in 0..30 {
+            frame(program, 1.0 / 60.0);
+            if program.has_window(window) {
+                program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+            }
+        }
+    };
+    frames(&mut program);
+    assert_eq!((program.ui().rows(SHELL.projects).len(), shown_project(&program)), (1, Some(lander.clone())), "the first window has the tab before it, picked");
+    let in_window = program.in_window(window, |program| {
+        let page: Option<&ProjectPage> = program.child_page::<ProjectPage>(TABS.content);
+        (program.page::<TabsWindowPage>().is_some(), program.ui().rows(TABS.projects).len(), page.map(|page| page.folder().to_path_buf()), page.map(|page| std::ptr::from_ref(page)))
+    });
+    assert_eq!(in_window, Some((true, 1, Some(rover.clone()), Some(page_before))), "the new window has the tab, with the page that was in the first window");
+
+    // The window closes, as the loop closes it: asked first, then closed.
+    assert!(program.may_close_window(window));
+    program.close_window(window);
+    frames(&mut program);
+    assert_eq!((program.window_count(), program.ui().rows(SHELL.projects).len(), shown_project(&program)), (1, 2, Some(lander)), "the tab is back, and the picked tab stays");
+    let back: NodeId = project_tab(&program, 1);
+    tap_tab(&mut program, back, 10.0);
+    frames(&mut program);
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page))), Some((rover, page_before)), "with its page as it was");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The last tab of a window that tabs were moved out into closes: its
+/// project is no open one any more, and the window closes.
+///
+/// Red when the window stays open with no tab.
+#[test]
+fn a_window_of_tabs_closes_with_its_last_tab() {
+    let folder: PathBuf = test_folder("tab_window_last");
+    let rover: PathBuf = project_in(&folder, "Rover");
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &rover, 2.0);
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover)));
+    let Some(WindowsAsk::Open { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    }
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "the first window is on Home");
+    // Ctrl+W in the new window closes its picked tab.
+    program.in_window(window, |program| {
+        program.key(Key::Char('w'), Mods::CTRL);
+        program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0);
+    });
+    assert!(program.app().tabs.projects.is_empty(), "the project is closed");
+    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, window)), "the page asks the loop to close its window");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The window a tab was moved out into is drawn: its tab in the title bar,
+/// the window's buttons, and the project under them.
+///
+/// Needed because the test above reads structs and rows, and a page whose
+/// numbers are right can still draw nothing.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_window_of_tabs_is_drawn() {
+    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+    const INK: [u8; 4] = [0xE8, 0xE8, 0xEC, 0xFF];
+    let folder: PathBuf = test_folder("tab_window_drawn");
+    let rover: PathBuf = project_in(&folder, "Rover");
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &rover, 2.0);
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover)));
+    let Some(WindowsAsk::Open { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    }
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let (picture, tab): (turbodot::Picture, RectEpx) = program
+        .in_window(window, |program| {
+            let tab: NodeId = program.ui().rows(TABS.projects)[0];
+            (gpu.draw_program(program).expect("the window's pages are drawn"), program.ui().layout().expect("laid out").rect(tab))
+        })
+        .expect("the window is open");
+    picture.save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join("tabs_window_page.png")).expect("the picture is saved");
+    let ink: usize = (tab.y.0 as u32..tab.bottom().0 as u32).flat_map(|y| (tab.x.0 as u32..tab.right().0 as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == INK).count();
+    assert!(ink > 5, "the tab draws its project's name: {ink} text-colored pixels in {tab:?}");
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// Where one window alone can show (a PC whose GPU is refused), the Settings

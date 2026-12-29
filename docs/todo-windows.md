@@ -410,9 +410,18 @@ sub-line.
       `Host::child_page_box_id(node)` for `from` (`program/move_page.rs`).
       Check: `windows_test::a_child_page_moves_alive_into_a_box_of_another_window`,
       seen red.
-    - WN19.2 <span style='color:red'>TODO</span>: Storvald: a project's tab
-      in a window of its own (`TabsWindowPage`); the window closed gives
-      its tabs back; its last tab out closes it.
+    - WN19.2 <span style='color:lightgreen'>DONE</span> 2026-12-29: Storvald:
+      a project's tab in a window of its own (`TabsWindowPage`); the window
+      closed gives its tabs back; its last tab out closes it.
+      `ShellPage::move_project_into_new_window` moves a tab out; nothing
+      the person can press calls it yet (WN19.3). A moved page arrives
+      kept and not shown, and its new box shows it (`show_child_page`);
+      `Host::with_every_page` reaches the page of each window. Which window
+      a tab is in: `OpenProject::window`, not kept between runs (WN19.5).
+      Checks: `shell::a_projects_tab_moves_into_a_window_of_its_own_and_back`
+      (the same page by its address; seen red with the move left out),
+      `shell::a_window_of_tabs_closes_with_its_last_tab`,
+      `shell::a_window_of_tabs_is_drawn` (GPU, ignored; picture looked at).
     - WN19.3 <span style='color:red'>TODO</span>: gogo says that a dragged
       tab left its strip (`on:tear_out=`); the new window opens under the
       pointer and follows it.

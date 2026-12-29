@@ -2151,7 +2151,7 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep() });
+        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), ..OpenProject::new(self.folder.clone()) });
     }
 
     /// What the next start shows in "Working on" until its own look: the

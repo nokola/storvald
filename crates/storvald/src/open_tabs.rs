@@ -36,15 +36,36 @@ pub fn folder_beside<'a>(path: &'a str, open: &[&str], always: bool) -> &'a str 
     starts.map(|at| &folder[at..]).find(|last| !is_anothers(last)).unwrap_or(folder)
 }
 
-/// The window's tabs beside Home.
+/// One of Storvald's windows with tabs: its first window, or one a tab was
+/// moved out into (`tabs_window_page`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabsWindowId(u32);
+
+impl TabsWindowId {
+    /// Storvald's first window, which has Home.
+    pub const FIRST: TabsWindowId = TabsWindowId(0);
+
+    /// The name TurboDot knows the window by (`Nav::show_window`). The first
+    /// window has none: it is the program's.
+    pub fn name(self) -> turbodot::WindowName {
+        turbodot::WindowName::from(format!("tabs-{}", self.0))
+    }
+}
+
+/// The tabs beside Home, of all of Storvald's windows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OpenTabs {
-    /// Folder of the project whose tab is picked. `None`: Home is.
+    /// Folder of the project whose tab is picked in the first window.
+    /// `None`: Home is.
     pub picked: Option<PathBuf>,
     /// The projects that have a tab, in the order they were opened, each
-    /// once.
+    /// once. Those of one window are in the order of its strip.
     pub projects: Vec<OpenProject>,
+    /// How many windows tabs were moved out into, in this run: the next one
+    /// gets the next number.
+    #[serde(skip)]
+    windows_made: u32,
 }
 
 /// A project that has a tab, as its page was left.
@@ -52,6 +73,10 @@ pub struct OpenTabs {
 #[serde(default)]
 pub struct OpenProject {
     pub folder: PathBuf,
+    /// The window its tab is in. Not kept: at a start every tab is in the
+    /// first window.
+    #[serde(skip)]
+    pub window: TabsWindowId,
     /// The folders that are open among its files, from the project's
     /// folder (`docs/cards`).
     pub open_folders: Vec<String>,
@@ -157,6 +182,47 @@ impl OpenTabs {
     /// The project in `folder`, if it has a tab.
     pub fn project(&self, folder: &Path) -> Option<&OpenProject> {
         self.projects.iter().find(|project| project.folder == folder)
+    }
+
+    /// The projects whose tabs are in `window`, in its strip's order.
+    pub fn in_window(&self, window: TabsWindowId) -> impl Iterator<Item = &OpenProject> {
+        self.projects.iter().filter(move |project| project.window == window)
+    }
+
+    /// Puts the tab of `folder` into a window of its own.
+    ///
+    /// Returns that window; `None` when `folder` has no tab.
+    pub fn move_into_new_window(&mut self, folder: &Path) -> Option<TabsWindowId> {
+        let project: &mut OpenProject = self.projects.iter_mut().find(|project| project.folder == folder)?;
+        self.windows_made += 1;
+        project.window = TabsWindowId(self.windows_made);
+        Some(project.window)
+    }
+
+    /// Puts every tab of `window` into the first window, after the tabs
+    /// there.
+    ///
+    /// Returns the folders of those projects, in their strip's order.
+    pub fn give_back_to_first(&mut self, window: TabsWindowId) -> Vec<PathBuf> {
+        let (mut back, stay): (Vec<OpenProject>, Vec<OpenProject>) = std::mem::take(&mut self.projects).into_iter().partition(|project| project.window == window && window != TabsWindowId::FIRST);
+        let folders: Vec<PathBuf> = back.iter().map(|project| project.folder.clone()).collect();
+        back.iter_mut().for_each(|project| project.window = TabsWindowId::FIRST);
+        self.projects = stay;
+        self.projects.append(&mut back);
+        folders
+    }
+
+    /// Puts the tab of `folder` at `place` among the tabs of its window.
+    ///
+    /// Returns false when `folder` has no tab.
+    pub fn move_in_its_window(&mut self, folder: &Path, place: usize) -> bool {
+        let Some(from) = self.projects.iter().position(|open| open.folder == folder) else { return false };
+        let project: OpenProject = self.projects.remove(from);
+        // Before the tab that is at `place` in that window now; after all of
+        // them when there is none.
+        let at: usize = self.projects.iter().enumerate().filter(|(_, open)| open.window == project.window).map(|(at, _)| at).nth(place).unwrap_or(self.projects.len());
+        self.projects.insert(at, project);
+        true
     }
 }
 

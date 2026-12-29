@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use turbodot::gogo::Diagnostic;
 use turbodot::gogo::reload::{Refused, Why};
+use turbodot::ChildPageBoxId;
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -36,11 +37,12 @@ use crate::at_work::{AtWork, unsaved_in_words};
 use crate::crash_page::CrashPage;
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::new_project_page::NewProjectPage;
-use crate::open_tabs::OpenProject;
+use crate::open_tabs::{OpenProject, TabsWindowId};
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
 use crate::system_set::{SETS, write_rules_again};
+use crate::tabs_window_page::TabsWindowPage;
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 use crate::what_changed_page::WhatChangedPage;
 use crate::zoom_parts;
@@ -129,10 +131,10 @@ struct Question {
 }
 
 impl ShellPage {
-    /// Hands the strip a tab for each open project, in the order they
-    /// were opened, then shows the picked tab's page.
+    /// Hands the strip a tab for each open project of this window, in the
+    /// order they were opened, then shows the picked tab's page.
     fn show_tabs(&self, host: &mut Host<AppState>) {
-        let rows: Vec<Item> = host.app.tabs.projects.iter().map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
+        let rows: Vec<Item> = host.app.tabs.in_window(TabsWindowId::FIRST).map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
         host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
         self.show_picked_tabs_page(host);
     }
@@ -161,13 +163,81 @@ impl ShellPage {
     /// already. Home calls it
     /// when a project is opened, after the program's state has listed
     /// it (`AppState::open_project`).
+    ///
+    /// A project whose tab is in another window shows there, and that window
+    /// comes to the front.
     pub fn show_project(&mut self, host: &mut Host<AppState>, folder: &Path) {
+        let window: TabsWindowId = host.app.tabs.project(folder).map(|project| project.window).unwrap_or_default();
+        if window != TabsWindowId::FIRST {
+            host.with_every_page(|tabs: &mut TabsWindowPage, host| {
+                if tabs.window() == window {
+                    tabs.show_project(host, folder);
+                }
+            });
+            // The window is open: it comes to the front, and nothing is made.
+            let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+            TabsWindowPage::open(host, window, own_box, folder);
+            return;
+        }
         // Picked before its tab is there: the strip picks it when the
         // tab comes with the list.
         host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(folder.display().to_string())));
         self.show_tabs(host);
         host.nav.back_to_first(NAMES.content);
     }
+}
+
+impl ShellPage {
+    /// Moves the tab of the project in `folder` out into a window of its own,
+    /// with its page as it is: its files, its terminals, its chats.
+    ///
+    /// Does nothing for a project that has no tab in this window.
+    pub fn move_project_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path) {
+        if host.app.tabs.project(folder).is_none_or(|project| project.window != TabsWindowId::FIRST) {
+            return;
+        }
+        let Some(window) = host.app.tabs.move_into_new_window(folder) else { return };
+        let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+        TabsWindowPage::open(host, window, own_box, folder);
+        // The strip loses the tab and picks the one before it.
+        self.show_tabs(host);
+    }
+
+    /// Takes the tabs of the projects in `folders` back from a window that
+    /// closes, with their pages, which box `from` keeps. The tab picked here
+    /// stays picked.
+    ///
+    /// The program's state must say already that the tabs are in this window
+    /// (`OpenTabs::give_back_to_first`).
+    pub fn take_back(&mut self, host: &mut Host<AppState>, from: ChildPageBoxId, folders: &[PathBuf]) {
+        for folder in folders {
+            host.nav.move_child_page_here(NAMES.content, from, folder.display().to_string());
+        }
+        self.show_tabs(host);
+    }
+}
+
+/// Closes the tab of the project in `path`, whose page box `content` of the
+/// page that calls keeps: the project leaves the open ones, and its page goes
+/// with its tab. `is_picked`: its tab shows, so what was typed in it is saved
+/// first.
+///
+/// Returns false, with nothing closed, for a project with a file that cannot
+/// be saved.
+pub(crate) fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path: &str, is_picked: bool) -> bool {
+    if is_picked {
+        host.with_child_page(content, |project: &mut ProjectPage, host| {
+            project.save_files(host);
+        });
+    }
+    if host.app.unsaved_in(Path::new(path)).next().is_some() {
+        return false;
+    }
+    host.app.close_project(Path::new(path));
+    // Storvald's own sources; nothing for any other project.
+    host.files.stop_watching(path);
+    host.nav.close_child_page(content, path.to_string());
+    true
 }
 
 impl ShellPage {
@@ -309,6 +379,12 @@ impl Page<AppState> for ShellPage {
     /// question in view, is a yes.
     fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
         ShellPage::save_shown_project(host);
+        // Those in view in the other windows too: they close with this one.
+        host.with_every_page(|tabs: &mut TabsWindowPage, host| {
+            tabs.with_shown_project(host, |project, host| {
+                project.save_files(host);
+            });
+        });
         // An update stops no program that outlives the restart.
         let at_work: AtWork = if self.is_update_asked && host.app.programs.as_ref().is_some_and(|programs| programs.outlive_a_restart()) { AtWork::default() } else { AtWork::of(host.app) };
         let is_kept: bool = host.app.unsaved_files.is_empty() || host.app.kept_typing.settle();
@@ -347,12 +423,14 @@ impl Page<AppState> for ShellPage {
         if is_stale {
             self.have_page_built(host);
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
+            host.with_every_page(|tabs: &mut TabsWindowPage, host| tabs.with_shown_project(host, |project, host| project.show_own_sources(host)));
         }
         self.follow_page_file_not_shown(host);
         // The page in view says what is missing now, the others when they show.
         if host.app.follow_needed() {
             host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_needed(host));
+            host.with_every_page(|tabs: &mut TabsWindowPage, host| tabs.with_shown_project(host, |project, host| project.show_needed(host)));
             host.with_page(|_: &mut SettingsPage, host| SettingsPage::show_needed(host));
             host.with_child_page(NAMES.content, |new: &mut NewProjectPage, host| new.show_needed(host));
         }
@@ -465,19 +543,13 @@ impl Page<AppState> for ShellPage {
             //
             // One with a file that cannot be saved stays, and shows it.
             Handler::TabClosed(Tab::Project(ItemKey::Str(path))) => {
-                if host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone()))) {
-                    ShellPage::save_shown_project(host);
-                }
-                if host.app.unsaved_in(Path::new(&path)).next().is_some() {
+                let is_picked: bool = host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone())));
+                if close_project_tab(host, NAMES.content, &path, is_picked) {
+                    self.show_tabs(host);
+                } else {
                     self.show_project(host, Path::new(&path));
                     host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
-                    return;
                 }
-                host.app.close_project(Path::new(&path));
-                // Storvald's own sources; nothing for any other project.
-                host.files.stop_watching(&path);
-                host.nav.close_child_page(NAMES.content, path);
-                self.show_tabs(host);
             }
             // Home never closes.
             Handler::TabClosed(_) => {}

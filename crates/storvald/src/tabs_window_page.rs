@@ -1,0 +1,149 @@
+//! A window of Storvald beside its first one: the tabs of the projects the
+//! person moved out into it, and the picked tab's page under them. Picture:
+//! `ui/tabs_window_page.gogo`.
+//!
+//! A project's page moves here alive (`Nav::move_child_page_here`): its
+//! files, its terminals and its chats are as they were in the window it
+//! left. The window that closes gives its tabs back to Storvald's first
+//! window (`ShellPage::take_back`), and one whose last tab leaves closes.
+
+use std::path::{Path, PathBuf};
+
+use turbodot::prelude::*;
+use turbodot::{ChildPageBoxId, StaysOver, WindowOptions};
+
+use crate::AppState;
+use crate::home_page::project_name;
+use crate::open_tabs::{OpenProject, TabsWindowId};
+use crate::project_page::ProjectPage;
+use crate::shell_page::{ShellPage, close_project_tab};
+use crate::ui::tabs_window_page::{Handler, NAMES, PAGE, Tab};
+use crate::zoom_parts;
+
+/// The page of a window that tabs were moved out into. Which tabs it has is
+/// in the program's state (`OpenProject::window`).
+pub struct TabsWindowPage {
+    window: TabsWindowId,
+    /// The project whose tab the window opens with, and the box its page
+    /// is in. Taken when this page is loaded.
+    takes: Option<(ChildPageBoxId, PathBuf)>,
+    tabs_zoom: PageZoom,
+}
+
+impl TabsWindowPage {
+    /// Opens window `window` with the tab of `folder`, whose page box `from`
+    /// keeps. Open already, the window comes to the front.
+    ///
+    /// The program's state must say already that the tab is in `window`
+    /// (`OpenTabs::move_into_new_window`).
+    pub fn open(host: &mut Host<AppState>, window: TabsWindowId, from: ChildPageBoxId, folder: &Path) {
+        // As large as the window it leaves: the project looks the same there.
+        let options: WindowOptions = WindowOptions { title: project_name(folder), size: host.device.screen().view_epx, stays_over: StaysOver::Nothing, remembers_place: false };
+        let folder: PathBuf = folder.to_path_buf();
+        host.nav.show_window(window.name(), options, move || TabsWindowPage { window, takes: Some((from, folder)), tabs_zoom: PageZoom::new(zoom_parts::TABS) });
+    }
+
+    /// The window this page is in.
+    pub fn window(&self) -> TabsWindowId {
+        self.window
+    }
+
+    /// Hands the strip a tab for each project of this window, then shows the
+    /// picked tab's page. With no project left, the window closes.
+    fn show_tabs(&self, host: &mut Host<AppState>) {
+        let rows: Vec<Item> = host.app.tabs.in_window(self.window).map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
+        if rows.is_empty() {
+            host.platform.close_window();
+            return;
+        }
+        host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
+        self.show_picked_tabs_page(host);
+    }
+
+    /// Shows the picked tab's page in the box under the strip. The box keeps
+    /// a page a tab: one that moved here is shown as it was, any other is
+    /// made at its tab's first pick.
+    fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
+        if let Some(Tab::Project(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.tabs) {
+            let folder: PathBuf = PathBuf::from(&path);
+            let left: OpenProject = host.app.tabs.project(&folder).cloned().unwrap_or_else(|| OpenProject::new(folder));
+            host.nav.show_child_page(NAMES.content, path, move || ProjectPage::new(left));
+        }
+    }
+
+    /// Shows the project in `folder`, whose tab is in this window, picked,
+    /// with nothing opened over it.
+    pub fn show_project(&mut self, host: &mut Host<AppState>, folder: &Path) {
+        host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(folder.display().to_string())));
+        self.show_tabs(host);
+        host.nav.back_to_first(NAMES.content);
+    }
+
+    /// Calls `call` with the page of the project whose tab shows here.
+    ///
+    /// Needed by Storvald's first window, which tells every project in view
+    /// what it tells its own (`ShellPage::frame`), and saves each before
+    /// Storvald closes.
+    pub fn with_shown_project(&mut self, host: &mut Host<AppState>, call: impl FnOnce(&mut ProjectPage, &mut Host<AppState>)) {
+        host.with_child_page(NAMES.content, call);
+    }
+}
+
+impl Page<AppState> for TabsWindowPage {
+    const PAGE: &'static BuiltPage = &PAGE;
+    type Handler = Handler;
+
+    /// Takes the page of the tab the window opens with, and shows it.
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        self.tabs_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
+        if let Some((from, folder)) = self.takes.take() {
+            let path: String = folder.display().to_string();
+            host.nav.move_child_page_here(NAMES.content, from, path.clone());
+            // Picked before its tab is there: the strip picks it when the
+            // tab comes with the list.
+            host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(path)));
+        }
+        self.show_tabs(host);
+    }
+
+    /// The window closes: its tabs go back to Storvald's first window, with
+    /// their pages as they are.
+    ///
+    /// Needed here, before the window is closed: a page that is in a window
+    /// as it closes is freed with it.
+    fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
+        let from: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+        let folders: Vec<PathBuf> = host.app.tabs.give_back_to_first(self.window);
+        host.with_every_page(|shell: &mut ShellPage, host| shell.take_back(host, from, &folders));
+        true
+    }
+
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.tabs_zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match event.handler {
+            Handler::TabsZoomed => host.app.take_zoom(zoom_parts::TABS, event.kind),
+            Handler::TabPicked(_) => self.show_picked_tabs_page(host),
+            Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content),
+            // As in Storvald's first window: a project with a file that
+            // cannot be saved stays, and shows it.
+            Handler::TabClosed(Tab::Project(ItemKey::Str(path))) => {
+                let is_picked: bool = host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone())));
+                if close_project_tab(host, NAMES.content, &path, is_picked) {
+                    self.show_tabs(host);
+                } else {
+                    self.show_project(host, Path::new(&path));
+                    host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
+                }
+            }
+            Handler::TabClosed(_) => {}
+            Handler::ProjectMoved(Tab::Project(ItemKey::Str(path)), place) => {
+                host.app.move_project(Path::new(&path), place);
+                self.show_tabs(host);
+            }
+            Handler::ProjectMoved(..) => {}
+        }
+    }
+}

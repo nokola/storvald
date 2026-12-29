@@ -30,6 +30,8 @@
 //!   (`ui/about_page.gogo`).
 //! - [`settings_window_page`]: the Settings window's title bar, with those two
 //!   pages under it (`ui/settings_window_page.gogo`).
+//! - [`tabs_window_page`]: a window that tabs were moved out into
+//!   (`ui/tabs_window_page.gogo`).
 //! - [`settings`]: what is kept between runs: the recent projects, the
 //!   sides of the switches.
 //! - [`open_tabs`]: the tabs and how each project's page was left, kept
@@ -156,6 +158,7 @@ pub mod shell_page;
 pub mod side_rows;
 pub mod skills;
 pub mod system_set;
+pub mod tabs_window_page;
 pub mod template;
 pub mod terminal;
 mod terminal_draw;
@@ -807,12 +810,9 @@ impl AppState {
         self.write_settings()
     }
 
-    /// Puts the tab of `folder` at `place` among the open projects.
+    /// Puts the tab of `folder` at `place` among the tabs of its window.
     pub fn move_project(&mut self, folder: &Path, place: usize) {
-        let projects: &mut Vec<OpenProject> = &mut self.tabs.projects;
-        if let Some(from) = projects.iter().position(|open| open.folder == folder) {
-            let project: OpenProject = projects.remove(from);
-            projects.insert(place.min(projects.len()), project);
+        if self.tabs.move_in_its_window(folder, place) {
             self.write_tabs();
         }
     }
@@ -821,7 +821,8 @@ impl AppState {
     /// a project whose tab is closed.
     pub fn keep_project(&mut self, project: OpenProject) {
         if let Some(kept) = self.tabs.projects.iter_mut().find(|kept| kept.folder == project.folder) {
-            *kept = project;
+            // Its tab stays in the window it is in: a page does not know it.
+            *kept = OpenProject { window: kept.window, ..project };
         }
     }
 

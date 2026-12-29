@@ -1,0 +1,63 @@
+// A window of Storvald beside its first one: the tabs of the projects the
+// person moved out into it, the window's own buttons, and the picked tab's
+// page under them. The room between the tabs and the buttons moves the
+// window. It has no Home: that tab stays in Storvald's first window
+// (`shell_page.gogo`), and so does what the title bar there says of updates.
+//
+// The page's code (`src/tabs_window_page.rs`) hands the strip its tabs. The
+// box under the strip keeps a page a tab, and what a tab's page opens shows
+// in the box too.
+uses "look.gogo"
+
+View tabsWindowPage background=$space {
+    Column width=fill, height=fill {
+        // Where the system draws a title bar it lies over this one, which
+        // stays for its tabs.
+        TitleBar titleBar width=fill, height=hug, background=$back, show_under_system_title_bar_macos_linux=true {
+            // As in Storvald's first window.
+            Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
+                on:close=TabClosed, on:reorder=ProjectMoved, on:zoom=TabsZoomed {
+                template Tab $title="" {
+                    Row spacing=8, padding=10, padding_left=14 {
+                        Label title text=$title, font_size=13, font_color=$ink, valign=center
+                        Button close .TabClose visibility=space_only, valign=center, accessibility_name="Close", on:activate=TabClosed {
+                            Image cross source="res://assets/icons/close.svg", width=16, height=16
+                        }
+                    }
+                    when hovered {
+                        background = $tabHover
+                        close.visibility = visible
+                    }
+                    when selected {
+                        background = $side
+                        close.visibility = visible
+                    }
+                }
+                layout Row {
+                    repeat projects by $item.path {
+                        Tab project title=$item.name
+                    }
+                }
+            }
+            // Tabs that fill the strip leave this much to move the window by.
+            gap 48
+            Row windowButtons height=fill {
+                WindowButton minimize .WindowControl, action=minimize, accessibility_name="Minimize" {
+                    Image source="res://assets/icons/window-minimize.svg", width=16, height=16, halign=center, valign=center
+                }
+                WindowButton maximize .WindowControl, action=maximize, accessibility_name="Maximize" {
+                    Image maximizeSign source="res://assets/icons/window-maximize.svg", width=16, height=16, halign=center, valign=center
+                    // While the window is as large as its screen.
+                    Image restoreSign source="res://assets/icons/window-restore.svg", width=16, height=16, halign=center, valign=center, visibility=gone
+                    when maximized maximizeSign.visibility=gone
+                    when maximized restoreSign.visibility=visible
+                }
+                // The window's tabs go back to Storvald's first window.
+                WindowButton closeWindow .WindowClose, action=close, accessibility_name="Close the window" {
+                    Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
+                }
+            }
+        }
+        ChildPage content width=fill, height=fill, open_pages_inside=true
+    }
+}
