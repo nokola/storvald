@@ -1379,3 +1379,33 @@ fn a_pane_window_of_a_zoomed_page_is_as_large_as_its_window() {
     let pane: RectEpx = fx.rect_of(b);
     assert_eq!((pane.x.0, pane.w.0, pane.bottom().0), (APART, 600.0, 300.0), "{pane:?}");
 }
+
+/// A pane window let go over the Dock lands there, as a group dragged by its
+/// strip does; over another pane window it joins that one; anywhere else it
+/// stays a window.
+///
+/// Red when a pane in its own window can come back into the Dock only by
+/// closing that window, or when two panes cannot share one window.
+#[test]
+fn a_pane_window_let_go_over_the_dock_lands_there() {
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let size = gogo_ui::SizeEpx::new(600.0, 300.0);
+    let of_b = fx.rt.move_pane_to_window(&fx.page, b, size).expect("a window");
+    let of_a = fx.rt.move_pane_to_window(&fx.page, a, size).expect("a second window");
+    fx.frame();
+    assert_eq!(fx.rt.pane_windows(&fx.page).len(), 2);
+    assert!(!fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), of_a, PointEpx::new(450.0, 3000.0)), "beside every window: it stays one");
+    // Over the other pane window: behind its tab.
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), of_a, PointEpx::new(APART + 300.0, 165.0)));
+    fx.frame();
+    let windows = fx.rt.pane_windows(&fx.page);
+    assert_eq!(windows.iter().map(|window| window.id).collect::<Vec<_>>(), vec![of_b], "one window holds both");
+    assert!(fx.rect_of(fx.tab(a)).x > fx.rect_of(fx.tab(b)).x && fx.rect_of(a).x.0 == APART, "{:?}", fx.rect_of(a));
+    // Over the open files of the Dock: both panes are back.
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), of_b, PointEpx::new(450.0, 200.0)));
+    fx.frame();
+    assert!(fx.rt.take_pane_windows_news() && fx.rt.pane_windows(&fx.page).is_empty());
+    let lefts: Vec<f32> = fx.lefts(&["c.rs", "b.rs", "a.rs"]);
+    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2] && lefts[2] < 700.0, "after the tab that stayed: {lefts:?}");
+}

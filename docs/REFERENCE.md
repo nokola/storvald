@@ -4051,6 +4051,9 @@ View page {
     its events. A page shown in it (`ChildPage`) goes along.
   - A pane window has the Dock's places: a tab dragged inside it joins a
     group, splits one, or lies beside everything.
+  - Let go of the new window over another pane window, or over the Dock,
+    and its pane lands there, as a strip dragged there does (Windows). So
+    two panes share one window.
   - The window's close button puts its panes back where a new pane of
     their line opens.
   - The last pane the Dock itself shows stays in it, and so does the one

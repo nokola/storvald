@@ -173,8 +173,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // let go, and this window's pages hear nothing of the lift.
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if self.held_window == Some(self.more_windows[at].id) => {
                 self.held_window = None;
-                // A pane window stays where it was let go.
-                if !self.more_windows[at].is_pane_window {
+                if self.more_windows[at].is_pane_window {
+                    self.held_pane_window_let_go(at);
+                } else {
                     self.held_window_let_go(at);
                 }
                 self.carry_out_asks();
@@ -501,6 +502,48 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// (`WindowOptions::held_at`).
     #[cfg(not(target_os = "windows"))]
     fn held_window_let_go(&mut self, _at: usize) {}
+
+    /// The person let go of the other window at `at`, which shows a pane
+    /// window and which the system moved with the pointer: over the window
+    /// of its page, or over another pane window of that page, its panes land
+    /// there (`Program::drop_pane_window`). Anywhere else it stays a window.
+    /// With the first window in turn.
+    ///
+    /// Needed for a pane dragged out of its Dock to go into a pane window
+    /// that is open already, and back into the Dock.
+    #[cfg(target_os = "windows")]
+    fn held_pane_window_let_go(&mut self, at: usize) {
+        let Some(let_go) = self.more_windows[at].kept.window.clone() else { return };
+        let id: crate::WindowId = self.more_windows[at].id;
+        let Some(view) = self.ui.program.pane_window_view(id) else { return };
+        // Each window that shows a part of the page: the page's own, then
+        // its other pane windows. With the corner of the part it shows, and
+        // its scale.
+        let mut shown: Vec<(Arc<Window>, PointEpx, PxPerEpx)> = Vec::new();
+        let of_page: Option<&LoopWindow> = if view.of == crate::WindowId::FIRST { Some(&self.in_turn) } else { self.more_windows.iter().find(|more| more.id == view.of).map(|more| &more.kept) };
+        if let Some((kept, window)) = of_page.and_then(|kept| Some((kept, kept.window.clone()?))) {
+            shown.push((window, PointEpx::ZERO, kept.screen_service.screen().px_per_epx));
+        }
+        for (other, more) in self.more_windows.iter().enumerate() {
+            if other == at || !more.is_pane_window || more.is_hidden {
+                continue;
+            }
+            let Some(other_view) = self.ui.program.pane_window_view(more.id).filter(|other_view| other_view.of == view.of) else { continue };
+            if let Some(window) = more.kept.window.clone() {
+                shown.push((window, other_view.place.origin(), more.kept.screen_service.screen().px_per_epx));
+            }
+        }
+        let windows: Vec<&Window> = shown.iter().map(|(window, ..)| &**window).collect();
+        let Some((under, pointer)) = crate::window_place::window_under_pointer(&let_go, &windows) else { return };
+        let (_, corner, px_per_epx): &(Arc<Window>, PointEpx, PxPerEpx) = &shown[under];
+        let in_window: PointEpx = pointer / *px_per_epx;
+        let at_page: PointEpx = PointEpx { x: in_window.x + corner.x, y: in_window.y + corner.y };
+        self.ui.program.in_window(view.of, |program| program.drop_pane_window(id, at_page));
+    }
+
+    /// No other system moves a window with the pointer.
+    #[cfg(not(target_os = "windows"))]
+    fn held_pane_window_let_go(&mut self, _at: usize) {}
 
     /// One frame of each other window, after the first window's: its pages'
     /// frame, then its picture. `dt`: the frame's step, the first window's.

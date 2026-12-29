@@ -150,6 +150,27 @@ impl<A: App> Program<A> {
         self.follow_pane_windows();
     }
 
+    /// Lands the pane window that window `id` shows at `at`, where the
+    /// person let go of that window: a point of the page's own window, or of
+    /// the rectangle of the page that another pane window of it shows. Its
+    /// panes go into the Dock or into that pane window, as a group dragged
+    /// there does (`gogo_ui::Runtime::drop_pane_window_at`).
+    ///
+    /// WARNING: call with the page's window in turn (`in_window`).
+    ///
+    /// Returns whether it landed: the program asks the loop to close window
+    /// `id` after the page's next layout.
+    pub fn drop_pane_window(&mut self, id: WindowId, at: PointEpx) -> bool {
+        door!(self.drop_pane_window_body(id: WindowId, at: PointEpx) -> bool)
+    }
+
+    fn drop_pane_window_body(&mut self, id: WindowId, at: PointEpx) -> bool {
+        let Some(view) = self.pane_view(id) else { return false };
+        let page: &mut PageUi = self.stack.get_mut(view.page);
+        let at: PointEpx = page.to_page(at);
+        page.runtime.drop_pane_window_at(&page.page, page.kept.rects(), view.pane_window, at)
+    }
+
     /// Whether the page whose pane window the window `id` shows is drawn
     /// in its own window this frame: the loop hides the window while it is
     /// not, as behind another tab.

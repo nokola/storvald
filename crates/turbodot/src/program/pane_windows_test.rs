@@ -135,6 +135,28 @@ fn a_tab_dragged_out_asks_for_a_window_under_the_pointer() {
     assert!(program.pane_window_view(id).is_some() && program.take_windows_ask().is_none(), "the lift changes nothing");
 }
 
+/// A pane window whose window is let go over its page's Dock lands there:
+/// the pane is a pane of the Dock again, and the program asks the loop to
+/// close the window. Let go beside the page, it stays a window.
+///
+/// Red when a pane in its own window dropped on the program's window stays
+/// in its window.
+#[test]
+fn a_pane_window_let_go_over_its_page_lands_in_the_dock() {
+    let mut program: Program<()> = with_dock();
+    let in_dock: (Epx, Epx, Epx) = inside(&program);
+    let window: WindowId = moved_out(&mut program);
+    assert!(!program.drop_pane_window(window, PointEpx::new(400.0, 5000.0)), "under the window: nothing there takes it");
+    // Over the pane "Files": behind its tab.
+    assert!(program.drop_pane_window(window, PointEpx::new(100.0, 300.0)));
+    program.frame(VIEW, DT);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }));
+    program.frame(VIEW, DT);
+    assert!(program.pane_window_views().is_empty());
+    // The place it left has no pane that shows: "Files" has all of the Dock.
+    assert_eq!(inside(&program), (Epx(0.0), in_dock.1, VIEW.w), "where the pane \"Files\" is");
+}
+
 /// What a window that shows a pane window draws: the pane's tab and the page
 /// in its box, moved so that the pane window's corner is the window's own.
 ///

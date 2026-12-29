@@ -305,6 +305,33 @@ impl Runtime {
         self.move_to_pane_window(page, drag.holder, drag.what, group.size(), Some(held_at))
     }
 
+    /// Lands the pane window `id` at `at` of the page, where the person let
+    /// go of its window: over the Dock, or over another pane window of it.
+    /// Its panes go where a group dragged there by its strip goes: behind
+    /// the tabs of the group under `at`, into half of that group's room, or
+    /// beside everything.
+    ///
+    /// Needed for a pane in a window of its own to come back among the
+    /// others, and for two such panes to share one window.
+    ///
+    /// Gotcha: a pane window whose panes lie in several groups stays a
+    /// window. `rects`: the last frame's.
+    ///
+    /// Returns whether it landed: its window is gone then
+    /// (`take_pane_windows_news`).
+    pub fn drop_pane_window_at(&mut self, page: &Page, rects: &[RectEpx], id: PaneWindowId, at: PointEpx) -> bool {
+        let found = self.docks.iter().find_map(|dock| {
+            let window: &PaneWindow = dock.windows.iter().find(|window| window.id == id)?;
+            // One group: its strip is what a pointer would drag.
+            let strip: NodeId = window.root.group().filter(|_| window.root.node != NO_NODE).map(|_| strip_in(page, window.root.node))?;
+            let landing: Landing = dock.landing_at(page, &self.resolved, rects, Dragged::Group(strip), at)?;
+            Some((page.docks[dock.plan].dock, strip, landing.drop))
+        });
+        let Some((dock, strip, drop)) = found else { return false };
+        self.drop_in_dock(page, dock, Dragged::Group(strip), drop);
+        true
+    }
+
     /// Moves what was dragged in the Dock `holder` to where it was dropped,
     /// and picks it there.
     ///

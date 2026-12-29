@@ -598,6 +598,18 @@ sub-line.
           second pane joins a pane window by the mouse (the loop would
           have to say where the pointer is in the other window's
           rectangle of the page);
+          - landed 2026-12-29: a pane window let go, in the drag that made
+            it, over the Dock or over another pane window lands there
+            (`Runtime::drop_pane_window_at`, `Program::drop_pane_window`,
+            the loop's `held_pane_window_let_go`, Windows). Checks:
+            `dock::a_pane_window_let_go_over_the_dock_lands_there`,
+            `a_pane_window_let_go_over_its_page_lands_in_the_dock` (both
+            seen red). The loop's part, which asks the system where the
+            pointer is, ran in no test. Remaining: a pane window that was
+            let go once comes back only by its close button (to come: its
+            one tab dragged moves the window again); no mark shows where a
+            held window will land; a pane window with panes in several
+            groups does not land.
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
         - a pane window on a monitor of another scale draws the page's
