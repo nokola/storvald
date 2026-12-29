@@ -287,7 +287,7 @@ impl<A: App> Program<A> {
 
     /// Puts page `id` last among the child pages, with its own after it: over
     /// the others of its box, and laid out after its parent page.
-    fn put_last(&mut self, id: PageId) {
+    pub(super) fn put_last(&mut self, id: PageId) {
         self.child_order.retain(|other| *other != id);
         self.child_order.push(id);
         let children: Vec<PageId> = self.child_order.iter().copied().filter(|child| self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id)).collect();

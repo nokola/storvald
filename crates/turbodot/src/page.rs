@@ -356,6 +356,12 @@ impl<'a, A: 'static> Host<'a, A> {
         ui.runtime.place_box(&ui.page, ui.kept.rects(), node, place, &measure)
     }
 
+    /// Box `node` of this page, for a page that takes a child page out of it
+    /// (`Nav::move_child_page_here`).
+    pub fn child_page_box_id(&self, node: impl gogo_ui::NodeName) -> ChildPageBoxId {
+        ChildPageBoxId { page: self.others.own, node: node.node() }
+    }
+
     /// Calls `call` now with child page in box `node` of this page, when
     /// its struct is a `P`. Allocates nothing.
     ///
@@ -2393,6 +2399,21 @@ pub trait IntoPage<A, Kind> {
     fn into_page_object(self) -> PageBox<A>;
 }
 
+/// A `ChildPage` box of a live page (`Host::child_page_box_id`): which page,
+/// and which of its boxes.
+///
+/// Needed so a page in another window can take a page out of that box
+/// (`Nav::move_child_page_here`): a node's name says the box only to the
+/// page it is on.
+///
+/// WARNING: good for as long as its page is alive. Once that page is closed,
+/// a move from the box moves nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChildPageBoxId {
+    pub(crate) page: PageId,
+    pub(crate) node: NodeId,
+}
+
 /// Page on its way into a program.
 #[doc(hidden)]
 pub struct PageBox<A>(pub(crate) Box<dyn PageObject<A>>);
@@ -2720,6 +2741,9 @@ pub(crate) enum Request<A> {
     ShowChildPage { parent: PageId, node: NodeId, key: ItemKey, make: MakePage<A> },
     /// Page to free that box `node` of page `parent` keeps under `key`.
     CloseChildPage { parent: PageId, node: NodeId, key: ItemKey },
+    /// Page that box `from` keeps under `key` to move into box `node` of
+    /// page `parent`.
+    MoveChildPageHere { parent: PageId, node: NodeId, from: ChildPageBoxId, key: ItemKey },
     /// Page for page `keeper` to keep off screen, laid out for `size`.
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, size: SizeEpx },
     /// Ads on or off for the whole program.
@@ -2748,7 +2772,7 @@ impl<A> Request<A> {
     pub(crate) fn asker(&self) -> Option<PageId> {
         match self {
             Request::Go { asker, .. } | Request::Replace { asker, .. } | Request::Back { asker } | Request::Layer { asker, .. } | Request::Backdrop { asker, .. } | Request::ShowWindow { asker, .. } => *asker,
-            Request::OpenInside { parent, .. } | Request::BackToFirst { parent, .. } | Request::SetChildPage { parent, .. } | Request::RemoveChildPage { parent, .. } | Request::ShowChildPage { parent, .. } | Request::CloseChildPage { parent, .. } => Some(*parent),
+            Request::OpenInside { parent, .. } | Request::BackToFirst { parent, .. } | Request::SetChildPage { parent, .. } | Request::RemoveChildPage { parent, .. } | Request::ShowChildPage { parent, .. } | Request::CloseChildPage { parent, .. } | Request::MoveChildPageHere { parent, .. } => Some(*parent),
             Request::ReplayPageTransition { asker, .. } => Some(*asker),
             Request::KeepOffScreen { keeper, .. } => Some(*keeper),
             _ => None,
@@ -2983,6 +3007,33 @@ impl<A: 'static> Nav<A> {
     pub fn close_child_page(&mut self, node: impl gogo_ui::NodeName, key: impl Into<ItemKey>) {
         let parent: PageId = self.caller.expect("`Nav::close_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
         self.requests.push(Request::CloseChildPage { parent, node: node.node(), key: key.into() });
+    }
+
+    /// Moves into box `node` of the page that asks the page that box `from`
+    /// keeps under `key` (`show_child_page`), alive: its struct, its nodes,
+    /// its scroll place, the pages opened over it and its own child pages.
+    /// `from` is a box of any page, in this window or in another one. The box
+    /// here keeps the page under `key` from then on, and shows it.
+    ///
+    /// Needed for a tab that goes to another strip, or out into a window of
+    /// its own: what it shows is not made again, so a terminal keeps its
+    /// program and a text its caret's place.
+    ///
+    /// The page hears `covered` where it was and `show` where it is now, as
+    /// a page of a tab that is not picked does. Its fields let go of the
+    /// keyboard. The box it left shows nothing until its next
+    /// `show_child_page`; what the box here showed goes asleep, or is freed
+    /// when `set_child_page` put it there.
+    ///
+    /// Nothing moves when `from` keeps no page under `key`, when the box here
+    /// keeps one under `key` already, or when the page would move into
+    /// itself.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn move_child_page_here(&mut self, node: impl gogo_ui::NodeName, from: ChildPageBoxId, key: impl Into<ItemKey>) {
+        let parent: PageId = self.caller.expect("`Nav::move_child_page_here` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::MoveChildPageHere { parent, node: node.node(), from, key: key.into() });
     }
 
     /// Opens `page` in box `node` of the page that asks, over the page the

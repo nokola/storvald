@@ -2,6 +2,126 @@
 #[allow(unused_imports)]
 use turbodot::gogo as gogo_ui;
 #[allow(unused_imports, clippy::all)]
+pub mod box_test_page {
+    use super::gogo_ui;
+    use gogo_ui::page::*;
+
+    mod built {
+        use super::gogo_ui;
+        use gogo_ui::page::*;
+        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};
+        use gogo_ui::Epx;
+
+        static NODES: &[gogo_ui::page::Node] = &[Node { kind: View, type_name: StrId::new(3), name: StrId::new(4), children: (1, 1), subtree_end: SubtreeEnd::new(4), props: (8, 0), line: 8, ..Node::EMPTY }, Node { kind: Column, type_name: StrId::new(5), parent: NodeId::new(0), children: (2, 2), subtree_end: SubtreeEnd::new(4), props: (8, 0), line: 9, placement: Placement { width: Fill(1.0), height: Fill(1.0), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: Label, type_name: StrId::new(7), name: StrId::new(8), parent: NodeId::new(1), children: (4, 0), subtree_end: SubtreeEnd::new(4), props: (8, 1), line: 10, placement: Placement { height: Exact(Epx(30.0)), ..Placement::DEFAULT }, ..Node::EMPTY }, Node { kind: ChildPage, type_name: StrId::new(10), name: StrId::new(11), parent: NodeId::new(1), children: (4, 0), subtree_end: SubtreeEnd::new(4), props: (9, 0), line: 11, placement: Placement { width: Fill(1.0), height: Fill(1.0), ..Placement::DEFAULT }, ..Node::EMPTY }];
+        static STRINGS: &[&str] = &["", "dark", "res://tests/loop_page/Roboto Regular.ttf", "View", "boxTestPage", "Column", "fill", "Label", "above", "Above the box", "ChildPage", "content", "Check", "#bold", "#italic", "#bold-italic", "res://tests/loop_page/Roboto Regular.ttf#bold", "res://tests/loop_page/Roboto Regular.ttf#italic", "res://tests/loop_page/Roboto Regular.ttf#bold-italic"];
+        static PROPS: &[gogo_ui::page::Prop] = &[Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Font, value: VText { text: StrId::new(2), key: KeyId::new(4294967295) } }, Prop { key: Text, value: VText { text: StrId::new(9), key: KeyId::new(4294967295) } }, Prop { key: BorderColor, value: VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85])) }, Prop { key: BorderThickness, value: VLen(Epx(2.0)) }];
+        static WHENS: &[gogo_ui::page::When] = &[When { state: Focused, props: (9, 2), of: NodeId::new(4294967295), line: 0 }];
+        pub static PAGE: StaticPage = StaticPage {
+            nodes: NODES,
+            strings: STRINGS,
+            props: PROPS,
+            values: &[],
+            whens: WHENS,
+            handlers: &[],
+            theme: &[],
+            kind_defaults: &[KindDefault { kind: Label, props: (0, 1), variant: StrId::new(0) }, KindDefault { kind: Button, props: (1, 1), variant: StrId::new(0) }, KindDefault { kind: Input, props: (2, 1), variant: StrId::new(0) }, KindDefault { kind: Check, props: (3, 1), variant: StrId::new(0) }, KindDefault { kind: Toggle, props: (4, 1), variant: StrId::new(0) }, KindDefault { kind: Radio, props: (5, 1), variant: StrId::new(0) }, KindDefault { kind: View, props: (6, 1), variant: StrId::new(0) }, KindDefault { kind: Panel, props: (7, 1), variant: StrId::new(0) }],
+            arrangements: &[],
+            widget_arrangement_names: &[],
+            widget_arrangements: &[],
+            widget_anim_names: &[],
+            widget_anims: &[],
+            custom_states: &[],
+            key_claims: &[],
+            popups: &[],
+            menus: &[],
+            toolbar_mores: &[],
+            drop_downs: &[],
+            box_labels: &[],
+            splitters: &[],
+            docks: &[],
+            dock_parts: &[],
+            dock_panes: &[],
+            has_backdrop: false,
+            backdrop_in: None,
+            backdrop_page: StrId::new(0),
+            behaviors: &[],
+            transitions: &[],
+            prop_transitions: &[],
+            anims: &[],
+            calc_steps: &[],
+            anim_heads: &[],
+            page_transitions: &[],
+            choices: &[],
+            repeats: &[],
+            row_types: &[],
+            bind_sites: &[],
+            drivers: &[],
+            value_follows: &[],
+            sentences: &[],
+            sentence_runs: &[],
+            sentence_values: &[],
+            style_formats: &[],
+            style_format_words: &[],
+            text_themes: &[],
+            task_templates: &[],
+            task_tail: StaticTaskTail { first: 4, nodes: &[Node { kind: Check, type_name: StrId::new(12), parent: NodeId::new(0), children: (5, 0), subtree_end: SubtreeEnd::new(5), props: (9, 0), whens: (0, 1), focusable: true, ..Node::EMPTY }], templates: &[NodeId::new(4)], transitions: &[], prop_transitions: &[] },
+            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(13), StrId::new(14), StrId::new(15)], lines: [StrId::new(0), StrId::new(14), StrId::new(14), StrId::new(15), StrId::new(14)] }, FontStyles { font: StrId::new(2), styled: [StrId::new(16), StrId::new(17), StrId::new(18)], lines: [StrId::new(2), StrId::new(17), StrId::new(17), StrId::new(18), StrId::new(17)] }],
+            font_family_rows: &[],
+            has_touch_margin: false,
+            title_bar: None,
+            slices: &super::super::SLICES,
+            reshaped: None,
+        };
+    }
+
+    pub use built::PAGE;
+
+    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first; a `Tabs`' handler and one written in a `Tab`, the tab first.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Handler {
+    }
+
+    impl Handler {
+        /// The variant named `name` that carries no value.
+        pub fn from_name(name: &str) -> Option<Handler> {
+            match name {
+                _ => None,
+            }
+        }
+
+        /// The variant named `name`, with the value `kind` carries when it carries one.
+        pub fn from_event(name: &str, _kind: &gogo_ui::EventKind) -> Option<Handler> {
+            Handler::from_name(name)
+        }
+    }
+
+    impl gogo_ui::HandlerName for Handler {
+        fn from_name(name: &str) -> Option<Handler> {
+            Handler::from_name(name)
+        }
+
+        fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
+            Handler::from_event(name, kind)
+        }
+    }
+
+    /// Every named node, by id; a widget instance by its `<Widget>Names`.
+    #[allow(dead_code)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Names {
+        pub box_test_page: NodeId,
+        pub above: NodeId,
+        pub content: NodeId,
+    }
+
+    pub const NAMES: Names = Names {
+        box_test_page: NodeId::new(0),
+        above: NodeId::new(2),
+        content: NodeId::new(3),
+    };
+}
+
+#[allow(unused_imports, clippy::all)]
 pub mod dialog_test_page {
     use super::gogo_ui;
     use gogo_ui::page::*;
@@ -571,6 +691,7 @@ pub mod gogo_edit_bar {
 
 /// (file stem, page) for every page in `ui/`.
 pub static PAGES: &[(&str, &gogo_ui::page::StaticPage)] = &[
+    ("box_test_page", &box_test_page::PAGE),
     ("dialog_test_page", &dialog_test_page::PAGE),
     ("loop_test_page", &loop_test_page::PAGE),
     ("title_bar_test_page", &title_bar_test_page::PAGE),
@@ -666,6 +787,7 @@ pub static BUILD: gogo_ui::reload::BuildTables<'static> = gogo_ui::reload::Build
     require_keys: false,
     widgets_with_code: &[],
     pages: &[
+        gogo_ui::reload::BuiltPage { file: "box_test_page.gogo", page: &box_test_page::PAGE, uses: &[], text: 675370742481980883 },
         gogo_ui::reload::BuiltPage { file: "dialog_test_page.gogo", page: &dialog_test_page::PAGE, uses: &[], text: 16812938788963968641 },
         gogo_ui::reload::BuiltPage { file: "loop_test_page.gogo", page: &loop_test_page::PAGE, uses: &[], text: 12729070150009129024 },
         gogo_ui::reload::BuiltPage { file: "title_bar_test_page.gogo", page: &title_bar_test_page::PAGE, uses: &[], text: 3346964499695372952 },

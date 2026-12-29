@@ -1,0 +1,13 @@
+// The loop's own tests (`src/program/windows_test.rs`) show this page in two
+// windows and move a page from the box of one into the box of the other.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View boxTestPage {
+    Column width=fill, height=fill {
+        Label above text="Above the box", height=30
+        ChildPage content width=fill, height=fill
+    }
+}

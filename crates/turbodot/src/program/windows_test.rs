@@ -4,7 +4,7 @@ use gogo_ui::{Epx, PointEpx};
 
 use crate::screen::SizeEpx;
 use crate::start::tests::{test_program, ui};
-use crate::{FileOnlyPage, Host, Page, PageEvent, PlatformAsk, Program, StaysOver, WindowId, WindowName, WindowOptions, WindowsAsk};
+use crate::{ChildPageBoxId, FileOnlyPage, Host, Page, PageEvent, PlatformAsk, Program, StaysOver, WindowId, WindowName, WindowOptions, WindowsAsk};
 
 const TOOLS: WindowName = WindowName::new("tools");
 const FIRST_VIEW: SizeEpx = SizeEpx { w: Epx(800.0), h: Epx(600.0) };
@@ -211,4 +211,125 @@ fn a_page_closes_a_window_by_its_name() {
     program.with_page::<FileOnlyPage>(|_, host| host.nav.close_window(&TOOLS));
     assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: tools }));
     assert_eq!(program.window_count(), 1);
+}
+
+/// A page with a box of pages. One made with `taking` moves a page into its
+/// box as it is loaded.
+#[derive(Default)]
+struct BoxPage {
+    takes: Option<(ChildPageBoxId, &'static str)>,
+}
+
+impl Page<()> for BoxPage {
+    const PAGE: &'static crate::BuiltPage = &ui::box_test_page::PAGE;
+    type Handler = ui::box_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        if let Some((from, key)) = self.takes {
+            host.nav.move_child_page_here(ui::box_test_page::NAMES.content, from, key);
+        }
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A page shown in a box, which counts what it hears.
+#[derive(Default)]
+struct CountingPage {
+    shows: u32,
+    covers: u32,
+    lefts: std::rc::Rc<std::cell::Cell<u32>>,
+    view_read: Option<SizeEpx>,
+}
+
+impl Page<()> for CountingPage {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn show(&mut self, host: &mut Host<'_, ()>) {
+        self.shows += 1;
+        self.view_read = Some(host.device.screen().view_epx);
+    }
+
+    fn covered(&mut self, _host: &mut Host<'_, ()>) {
+        self.covers += 1;
+    }
+
+    fn left(&mut self, _host: &mut Host<'_, ()>) {
+        self.lefts.set(self.lefts.get() + 1);
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+}
+
+/// A page moves from a box in the first window into a box in a second one,
+/// and back: the same struct with the text code wrote into it, laid out for
+/// the window it is in, and it reads that window's screen. It hears `covered`
+/// and `show` once a move, and never `left`.
+///
+/// Needed for a tab torn out into a window of its own
+/// (docs/todo-windows.md/WN19): what the tab shows is not made again.
+///
+/// Red when the page is made again, stays in its first window, or is laid
+/// out for the window it left.
+#[test]
+fn a_child_page_moves_alive_into_a_box_of_another_window() {
+    const BOX: ui::box_test_page::Names = ui::box_test_page::NAMES;
+    const WORDS: gogo_ui::NodeId = ui::loop_test_page::NAMES.words;
+    let lefts: std::rc::Rc<std::cell::Cell<u32>> = std::rc::Rc::default();
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), BoxPage::default()).expect("the test page can be shown");
+    program.frame(FIRST_VIEW, DT);
+    let counted: std::rc::Rc<std::cell::Cell<u32>> = lefts.clone();
+    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.show_child_page(BOX.content, "a", move || CountingPage { lefts: counted, ..CountingPage::default() })));
+    program.frame(FIRST_VIEW, DT);
+    assert!(program.with_child_page(BOX.content, |_: &mut CountingPage, host| host.ui.set_text(WORDS, "Kept")));
+    program.frame(FIRST_VIEW, DT);
+    let heard = |program: &Program<()>| program.child_page::<CountingPage>(BOX.content).map(|page| (page.shows, page.covers, page.view_read));
+    assert_eq!(heard(&program), Some((1, 0, Some(FIRST_VIEW))));
+    let width_in_first: Epx = program.child_page_ui(BOX.content).expect("the page in the box").layout().expect("laid out").rect(gogo_ui::NodeId::new(0)).w;
+    assert_eq!(width_in_first, FIRST_VIEW.w);
+
+    // Out into a second window.
+    let mut from: Option<ChildPageBoxId> = None;
+    assert!(program.with_page::<BoxPage>(|_, host| from = Some(host.child_page_box_id(BOX.content))));
+    let from: ChildPageBoxId = from.expect("the box's id");
+    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.show_window(TOOLS, tools_options(), move || BoxPage { takes: Some((from, "a")) })));
+    let Some(WindowsAsk::Open { id: tools, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    frame_both(&mut program, tools);
+    frame_both(&mut program, tools);
+    assert!(program.child_page::<CountingPage>(BOX.content).is_none(), "the box it left shows nothing");
+    let in_tools = program.in_window(tools, |program| {
+        let ui = program.child_page_ui(BOX.content).expect("the page in the second window's box");
+        (heard(program), ui.text_of(WORDS).map(str::to_string), ui.layout().expect("laid out").rect(gogo_ui::NodeId::new(0)).w)
+    });
+    assert_eq!(in_tools, Some((Some((2, 1, Some(TOOLS_VIEW))), Some("Kept".to_string()), TOOLS_VIEW.w)), "the same page, with its text, in the second window's size");
+    assert_eq!(lefts.get(), 0, "the page never left");
+
+    // A touch in the second window reaches it: its field takes the keyboard.
+    let field: PointEpx = program.in_window(tools, |program| program.child_page_ui(BOX.content).expect("the moved page").layout().expect("laid out").rect(ui::loop_test_page::NAMES.field).center()).expect("the window is open");
+    program.in_window(tools, |program| {
+        program.touch(gogo_ui::Phase::Down, field, 1.0);
+        program.touch(gogo_ui::Phase::Up, field, 1.05);
+        program.frame_window_pages(TOOLS_VIEW, DT);
+    });
+    assert_eq!(program.in_window(tools, |program| program.child_page_ui(BOX.content).expect("the moved page").input.focused()), Some(Some(ui::loop_test_page::NAMES.field)));
+
+    // And back into the first window's box, from the second window's.
+    let mut back_from: Option<ChildPageBoxId> = None;
+    program.in_window(tools, |program| assert!(program.with_page::<BoxPage>(|_, host| back_from = Some(host.child_page_box_id(BOX.content)))));
+    let back_from: ChildPageBoxId = back_from.expect("the box's id");
+    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.move_child_page_here(BOX.content, back_from, "a")));
+    frame_both(&mut program, tools);
+    frame_both(&mut program, tools);
+    assert_eq!(heard(&program), Some((3, 2, Some(FIRST_VIEW))));
+    assert_eq!(program.child_page_ui(BOX.content).expect("back in the first box").text_of(WORDS), Some("Kept"));
+    assert_eq!(program.child_page_ui(BOX.content).expect("back in the first box").input.focused(), None, "its field let go of the keyboard as it moved");
+    assert_eq!(program.in_window(tools, |program| program.child_page::<CountingPage>(BOX.content).is_some()), Some(false));
+
+    // The second window closes: the page is not one of its pages any more.
+    program.close_window(tools);
+    program.frame(FIRST_VIEW, DT);
+    assert_eq!((lefts.get(), heard(&program).map(|(shows, ..)| shows)), (0, Some(3)));
 }

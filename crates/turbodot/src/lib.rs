@@ -451,7 +451,7 @@ pub use whole_file::{flush_soon, write_whole};
 #[cfg(feature = "ui")]
 pub use zoom_levels::{PageZoom, WheelStep, ZoomLevels, ZoomPart};
 #[cfg(feature = "ui")]
-pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageDirection, PageEvent, PageGpu, PageKind};
+pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, ChildPageBoxId, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageDirection, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
 pub use pages::{MarkLook, PageFit, PictureFile, TexturePlacement};
 #[cfg(feature = "ui")]
