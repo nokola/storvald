@@ -68,18 +68,6 @@ pub(crate) use values::{HeldValue, Place};
 /// ask to end.
 static HAS_NEWS: AtomicBool = AtomicBool::new(false);
 
-/// Rinko holds the project's code and puts each change into this program.
-static IS_CODE_LIVE: AtomicBool = AtomicBool::new(false);
-
-/// True when a save of the project's Rust code shows in this program: Rinko
-/// started it and hands it each change.
-///
-/// Needed by the title of the program's own window (`own_window_title`), which
-/// says "Hot reload: On" then.
-pub(crate) fn is_code_live() -> bool {
-    IS_CODE_LIVE.load(Ordering::Relaxed)
-}
-
 /// The project's folder, in which Rinko starts the program. Empty when Rinko did
 /// not start it.
 static PROJECT_FOLDER: OnceLock<PathBuf> = OnceLock::new();
@@ -116,10 +104,7 @@ pub(crate) fn place_in(folder: &Path, file: &str) -> Option<String> {
 pub fn run() -> ! {
     note_project_folder();
     let code: i32 = match rinko_player::connect() {
-        Some(player) => {
-            IS_CODE_LIVE.store(true, Ordering::Relaxed);
-            player.serve()
-        }
+        Some(player) => player.serve(),
         // A live program that starts itself again starts this one.
         None => rinko_player::run_alone().unwrap_or_else(|| {
             eprintln!("This program has no code of its own. Start it with `rinko run`, in the project's folder.");

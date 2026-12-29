@@ -120,7 +120,7 @@ impl LiveTemplate {
     /// a change.
     pub fn is_up_to_date(&self) -> bool {
         let now: String = now(&self.drawn.program);
-        now.starts_with("App is running") || now.starts_with("App updated in") || now.starts_with("App restarted") || now == "Hot reload is off"
+        now.starts_with("App is running") || now.starts_with("App updated in") || now.starts_with("App restarted")
     }
 
     /// What a start spends its time with.

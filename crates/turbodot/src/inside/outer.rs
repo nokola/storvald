@@ -58,6 +58,7 @@ pub(crate) struct Outer {
     cursor_told: MouseCursor,
     caret_told: Option<[f32; 4]>,
     holds_mouse_told: bool,
+    is_following_page_files_told: bool,
     is_at_rest_told: bool,
     /// How many counted messages the last picture shows.
     heard_in_picture: Option<u64>,
@@ -132,7 +133,7 @@ impl Outer {
             std::process::exit(1);
         };
         std::thread::Builder::new().name("turbodot-outer".to_string()).spawn(hear).ok()?;
-        Some(Outer { connection, told, heard: 0, is_inside: true, size: None, set: None, new_pictures: None, pictures: None, on_cpu: None, free: Vec::new(), is_waiting_for_picture: false, frames: FrameTurn::default(), cursor_told: MouseCursor::Arrow, caret_told: None, holds_mouse_told: false, is_at_rest_told: false, heard_in_picture: None, is_last_on_cpu: false })
+        Some(Outer { connection, told, heard: 0, is_inside: true, size: None, set: None, new_pictures: None, pictures: None, on_cpu: None, free: Vec::new(), is_waiting_for_picture: false, frames: FrameTurn::default(), cursor_told: MouseCursor::Arrow, caret_told: None, holds_mouse_told: false, is_following_page_files_told: false, is_at_rest_told: false, heard_in_picture: None, is_last_on_cpu: false })
     }
 
     /// Whether this program draws into the outer one's pictures, and not into a
@@ -319,6 +320,18 @@ impl Outer {
         if self.holds_mouse_told != holds_mouse {
             self.holds_mouse_told = holds_mouse;
             self.tell(&FromGuest::HoldsMouse(holds_mouse));
+        }
+    }
+
+    /// Tells whether this program's pages follow their `.gogo` files, when
+    /// that is another answer than the last.
+    ///
+    /// Needed by an outer program that says which saves show in this one
+    /// (Storvald's "Hot reload: On for Gogo only"): only this program knows.
+    pub(crate) fn tell_follows_page_files(&mut self, is_following_page_files: bool) {
+        if self.is_following_page_files_told != is_following_page_files {
+            self.is_following_page_files_told = is_following_page_files;
+            self.tell(&FromGuest::FollowsPageFiles(is_following_page_files));
         }
     }
 

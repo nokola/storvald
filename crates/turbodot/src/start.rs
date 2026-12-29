@@ -2685,7 +2685,16 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
         title_bar::note_place(&self.ui.program);
         self.tell_reader();
+        self.tell_outer_what_follows();
         UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }
+    }
+
+    /// Tells the program that holds this one whether pages follow their files,
+    /// in its pane and in a window of this one's own.
+    fn tell_outer_what_follows(&mut self) {
+        if let Some(outer) = self.outer.as_mut() {
+            outer.tell_follows_page_files(self.ui.program.is_following_page_files());
+        }
     }
 
     /// Tells the window's screen reader what this frame changed.
@@ -3756,7 +3765,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // Windows, where a window made shown is on screen at a size
         // Windows picks before it gets the size asked for here: a
         // start showed a big window, then a smaller one in its place.
-        let mut attrs = Window::default_attributes().with_title(self.window_title()).with_visible(false);
+        let mut attrs = Window::default_attributes().with_title(self.options.title.as_str()).with_visible(false);
         if let Some(shot) = &self.options.shot {
             attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w, shot.size.h)).with_resizable(false);
         } else if let Some(size) = self.options.window_size {

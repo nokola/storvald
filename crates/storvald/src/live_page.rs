@@ -28,7 +28,7 @@ use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_program::{LiveProgram, LivePrograms};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain, turbodot_of};
 use crate::live_tests_page::LiveTestsPage;
-use crate::live_words::{HotReload, Words, built_ahead, listed, of_another_turbodot};
+use crate::live_words::{HotReload, Words, built_ahead, hot_reload_state, listed, of_another_turbodot};
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::pick_tool::Picking;
@@ -78,6 +78,8 @@ struct Look {
     has_shown_itself: bool,
     /// The side of its switch.
     has_hot_reload: bool,
+    /// The program that runs said that its pages follow their `.gogo` files.
+    is_following_page_files: bool,
     /// The program couldn't start with it, and may without.
     may_start_without: bool,
     picks: LiveLook,
@@ -260,7 +262,7 @@ impl LivePage {
             show_programs(host, &run.programs.labels(&run.project), picked);
             self.shown_programs = Some((run.programs.clone(), picked));
         }
-        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), needs_pick: picked.is_none() && run.programs.all.len() > 1, built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
+        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), needs_pick: picked.is_none() && run.programs.all.len() > 1, built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), is_following_page_files: run.app.guest().is_some_and(|guest| guest.is_following_page_files()), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -475,6 +477,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     host.ui.set_text(NAMES.debug_keys_hint, if look.can_pick() { "Ctrl+click pick, Ctrl+P go to file" } else { "Ctrl+P go to file" });
     host.ui.set_visibility(NAMES.debug_keys_hint, if picks.has_debug_keys { Visibility::Visible } else { Visibility::SpaceOnly });
     host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
+    host.ui.set_text(NAMES.hot_reload_state, hot_reload_state(look.has_hot_reload, runs && look.is_following_page_files));
     host.ui.set_visible(NAMES.run_without, hot_reload == HotReload::Fails && !is_asleep);
     host.ui.set_visible(NAMES.pick, look.has_shown_itself && another_version.is_none());
 

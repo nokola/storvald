@@ -74,6 +74,8 @@ pub(super) struct News {
     pub(super) cursor: MouseCursor,
     pub(super) caret: Option<RectPx>,
     pub(super) holds_mouse: bool,
+    /// The program's pages follow their `.gogo` files, as it said last.
+    pub(super) is_following_page_files: bool,
 }
 
 /// A picture that can be shown.
@@ -92,6 +94,7 @@ impl News {
         self.cursor = MouseCursor::Arrow;
         self.caret = None;
         self.holds_mouse = false;
+        self.is_following_page_files = false;
     }
 
     /// A program is inside that has drawn nothing yet: it gets pictures of its
@@ -112,7 +115,7 @@ impl Link {
     ///
     /// Returns why there is no thread for that.
     pub(super) fn start(process: Process, listener: TcpListener, word: String, wake: Waker) -> Result<Arc<Link>, String> {
-        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, another_version: None, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
+        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, another_version: None, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false, is_following_page_files: false };
         let link: Arc<Link> = Arc::new(Link { news: Mutex::new(news), picture_came: Condvar::new(), process: Mutex::new(process), connection: Mutex::new(None), is_dropped: AtomicBool::new(false), has_saved: AtomicBool::new(false), is_over: AtomicBool::new(false), wake });
         let of_thread: Arc<Link> = link.clone();
         std::thread::Builder::new().name("turbodot-guest".to_string()).spawn(move || of_thread.run(listener, &word)).map_err(|why| format!("no thread for the program: {why}"))?;
@@ -288,6 +291,7 @@ impl Link {
             FromGuest::Cursor(cursor) => self.news().cursor = cursor,
             FromGuest::Caret(caret) => self.news().caret = caret.map(|[left, top, width, height]| RectPx { x: Px(left), y: Px(top), w: Px(width), h: Px(height) }),
             FromGuest::HoldsMouse(holds_mouse) => self.news().holds_mouse = holds_mouse,
+            FromGuest::FollowsPageFiles(is_following) => self.news().is_following_page_files = is_following,
             FromGuest::InOwnWindow(is_in_own_window) => self.news().place = if is_in_own_window { GuestPlace::InOwnWindow } else { GuestPlace::Inside },
         }
         self.wake.wake();

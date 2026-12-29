@@ -88,6 +88,9 @@ pub(crate) enum FromGuest {
     HoldsMouse(bool),
     /// It is in a window of its own (true) or inside again.
     InOwnWindow(bool),
+    /// Its pages follow their `.gogo` files (true): a save shows in it with no
+    /// new start (`Program::follow_page_files`).
+    FollowsPageFiles(bool),
     /// It ends, has saved what its user made and writes nothing any more: another
     /// one can start on the same files.
     Saved,

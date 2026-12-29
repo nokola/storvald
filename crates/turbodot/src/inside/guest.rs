@@ -500,6 +500,13 @@ impl Guest {
         self.link.news().cursor
     }
 
+    /// True while the guest's pages follow their `.gogo` files: a save of one
+    /// shows in it with no new start. False for a guest built with a TurboDot
+    /// that does not say.
+    pub fn is_following_page_files(&self) -> bool {
+        self.link.news().is_following_page_files
+    }
+
     /// Whether the guest wants the mouse for itself, hidden and held in place,
     /// as a page does with `capture_mouse=true`.
     pub fn wants_mouse_held(&self) -> bool {

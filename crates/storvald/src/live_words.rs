@@ -62,7 +62,7 @@ impl Words {
             Stage::Prepares(_) if said.trouble.is_some() || (said.is_held && !said.mistakes.is_empty()) => Words::in_middle("App will start once you fix this", ""),
             Stage::Prepares(step) if step.is_empty() => Words::in_middle("Starting your app…", ""),
             Stage::Prepares(step) => Words { step: step_in_words(step), ..Words::in_middle("Starting your app…", if is_off { "First start can take a minute or more." } else { "First start can take a minute or more. Afterwards, hot reload is instant." }) },
-            Stage::Runs if is_off => Words { again: if said.is_outdated { "Code changed. Run again to see your changes".to_string() } else { String::new() }, aside: "Hot reload is off".to_string(), ..Words::default() },
+            Stage::Runs if is_off => Words { again: if said.is_outdated { "Code changed. Run again to see your changes".to_string() } else { String::new() }, aside: how_it_runs(said, place), ..Words::default() },
             Stage::Runs => {
                 let waits: String = what_waits(said);
                 // Both stand over the program's lower edge.
@@ -152,6 +152,22 @@ pub fn listed(names: &[String]) -> Option<String> {
     }
 }
 
+/// What the line under the pane's tools says of hot reload: which saves show in
+/// the app with no new start.
+///
+/// Needed beside the switch: with the switch off, an app whose pages follow
+/// their `.gogo` files still shows a saved page, and only the app knows that.
+///
+/// `has_hot_reload`: the side of the switch. `is_following_page_files`: the app
+/// that runs said so (`Guest::is_following_page_files`).
+pub fn hot_reload_state(has_hot_reload: bool, is_following_page_files: bool) -> &'static str {
+    match (has_hot_reload, is_following_page_files) {
+        (true, _) => "Hot reload: On",
+        (false, true) => "Hot reload: On for Gogo only",
+        (false, false) => "Hot reload: Off",
+    }
+}
+
 fn how_it_runs(said: &Said, place: Option<GuestPlace>) -> String {
     let (is_new, was): (bool, &str) = if said.started_again.is_some() { (true, "App restarted") } else { (false, "App updated") };
     match said.change_ms {
@@ -231,7 +247,8 @@ mod tests {
             let words = Words::of(&said, Some(GuestPlace::Inside), HotReload::Off);
             [words.title, words.note.to_string(), words.waits, words.aside]
         };
-        assert_eq!(words(at(Stage::Runs)), ["", "", "", "Hot reload is off"]);
+        assert_eq!(words(at(Stage::Runs)), ["", "", "", "App is running"]);
+        assert_eq!([(true, true), (true, false), (false, true), (false, false)].map(|(has_hot_reload, is_following)| hot_reload_state(has_hot_reload, is_following)), ["Hot reload: On", "Hot reload: On", "Hot reload: On for Gogo only", "Hot reload: Off"]);
         assert_eq!([false, true].map(|is_outdated| Words::of(&Said { is_outdated, ..at(Stage::Runs) }, None, HotReload::Off).again), ["", "Code changed. Run again to see your changes"]);
         assert_eq!([HotReload::On, HotReload::Off].map(|way| Words::before_first_run(way).note), ["Change source code to update your app live on save.", ""]);
         assert_eq!(words(at(Stage::Ended(Some(3))))[..2], ["App ended with code 3", ""]);

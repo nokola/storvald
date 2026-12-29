@@ -247,8 +247,9 @@ What changed in Storvald for the people who use it, newest first.
   pane. It read "Bring back" while the app was out, and was greyed out with no app running.
 - **A page with a `page_transition` stays still in its preview while "Entrances" is off.** It
   turned in again at each letter you typed in its file.
-- **Your app's own window says in its title which saves show in it**: "Hot reload: On" when
-  Rust and `.gogo` changes do, "Hot reload: On for Gogo only" when only `.gogo` files do.
+- **Live run says which saves show in your app**, on the line under its tools: "Hot reload:
+  On" when Rust and `.gogo` changes do, "Hot reload: On for Gogo only" when hot reload is off
+  and your app's pages follow their `.gogo` files, "Hot reload: Off" when none does.
 - **Storvald comes back in front after an update on Windows.** It restarted behind the window
   of another program.
 
