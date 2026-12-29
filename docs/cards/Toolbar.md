@@ -23,5 +23,8 @@ View page {
   every Toolbar: `more` keeps them in a list a "…" button at its end
   opens, `wrap` puts them on a new line. With `more`, the line `template
   More` in its body says how that button looks, as a Button's words.
+  The list lies on the Toolbar's own plate (`background=`, border,
+  corners, paddings, `spacing=`), from its line, a style, a `when` or
+  code. With no `background=` the page shows between the list's tools.
 - A tool takes a press up and down the whole Toolbar.
 - It draws nothing of its own: its looks are its words.

@@ -194,6 +194,62 @@ fn a_toolbar_says_what_it_does_with_tools_that_do_not_fit() {
     assert_eq!(errors("View v { Row r overflow=more { Button b text=\"b\" } }"), ["G2002"], "a Toolbar's word only");
 }
 
+/// The list behind "…" lies on the Toolbar's own plate, however the Toolbar
+/// got it: from its line, from a style, from a `when` in its body, in a
+/// style or at the page's top, and from code. It is the same Toolbar, with
+/// the tools that did not fit.
+///
+/// Red when a Toolbar whose `background=` is in a style has a list with no
+/// plate (the page under the list showed between its tools), or the list
+/// keeps a plate the Toolbar no longer has.
+#[test]
+fn the_list_lies_on_the_toolbars_plate() {
+    let color = |gray: u8| Some(Color_Straight_Srgb_4xU8_RGBA([gray, gray, gray, 0xFF]));
+    let page = |words: &str, more: &str| format!("style Bar background=#303030, padding=6 {{\n when disabled background=#606060\n}}\narrangement wide\nView v {{\n Toolbar tools {words}, width=fill, height=40, overflow=more {{\n  template More\n  Button cut text=\"Cut\", width=60\n{more} }}\n}}\nwhen wide {{\n tools.spacing = 9\n}}\n");
+    let looks = |fx: &Fx, name: &str| {
+        let node: NodeId = fx.id(name);
+        (fx.kept.look().get(&fx.page, node, gogo_ui::prop::BACKGROUND), fx.kept.look().get(&fx.page, node, gogo_ui::prop::PADDING), fx.kept.look().get(&fx.page, node, gogo_ui::prop::SPACING))
+    };
+    // Its line's.
+    let fx = Fx::new(&page("background=#202020, spacing=4", ""));
+    assert_eq!(looks(&fx, "tools#tools"), looks(&fx, "tools"));
+    assert_eq!(looks(&fx, "tools#tools").0, color(0x20));
+    // A style's, and the line's own word over the style's.
+    let mut fx = Fx::new(&page(".Bar", ""));
+    assert_eq!(looks(&fx, "tools#tools").0, color(0x30), "a style's plate");
+    assert_eq!(looks(&fx, "tools#tools"), looks(&fx, "tools"));
+    // A `when` of the style, in the Toolbar's state.
+    let toolbar: NodeId = fx.id("tools");
+    fx.rt.set_prop_raw(toolbar, PropKey::Disabled, true);
+    fx.frame();
+    assert_eq!((looks(&fx, "tools").0, looks(&fx, "tools#tools").0), (color(0x60), color(0x60)), "a style's `when`");
+    fx.rt.set_prop_raw(toolbar, PropKey::Disabled, false);
+    fx.frame();
+    assert_eq!(looks(&fx, "tools#tools").0, color(0x30));
+    // A `when` in its body, and one at the page's top.
+    let mut fx = Fx::new(&page("background=#202020", "  when disabled background=#707070\n"));
+    let toolbar: NodeId = fx.id("tools");
+    fx.rt.set_prop_raw(toolbar, PropKey::Disabled, true);
+    fx.frame();
+    assert_eq!(looks(&fx, "tools#tools").0, color(0x70), "a `when` in its body");
+    fx.rt.go_id(gogo_ui::page::ArrangementId::new(0));
+    fx.frame();
+    assert_eq!(looks(&fx, "tools#tools").2, looks(&fx, "tools").2, "a `when` at the page's top");
+    assert!(looks(&fx, "tools#tools").2.is_some());
+    // What code writes, and takes back.
+    let mut fx = Fx::new(&page("background=#202020", ""));
+    let toolbar: NodeId = fx.id("tools");
+    fx.rt.set_prop(toolbar, gogo_ui::prop::BACKGROUND, Color_Straight_Srgb_4xU8_RGBA([0x80, 0x80, 0x80, 0xFF]));
+    fx.frame();
+    assert_eq!(looks(&fx, "tools#tools").0, color(0x80), "a write of code");
+    fx.rt.clear_prop(toolbar, gogo_ui::prop::BACKGROUND);
+    fx.frame();
+    assert_eq!(looks(&fx, "tools#tools").0, color(0x20), "taken back");
+    // A Toolbar with no plate has a list with none.
+    let fx = Fx::new(&page("spacing=4", ""));
+    assert_eq!(looks(&fx, "tools#tools").0, None);
+}
+
 /// A Toolbar with `overflow=more` says how its "…" button looks in one
 /// line of its body, `template More`: a Button's words, its styles and its
 /// `when` lines. Its text is "…" until the line writes another. Any other

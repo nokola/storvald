@@ -14,7 +14,7 @@
 //! events and its `when`s are the ones it had there.
 
 use crate::layout::RectEpx;
-use crate::page::{Kind, NO_NODE, NodeId, Page};
+use crate::page::{Kind, NO_NODE, NodeId, Page, PropKey};
 use crate::runtime::{Runtime, SELECTED};
 use crate::units::PointEpx;
 
@@ -67,6 +67,20 @@ impl ToolbarMore {
             out.push((if is_line(page, tool) { self.away } else { self.column }, tool));
         }
     }
+}
+
+/// Whether `key` is a look of a Toolbar that its "…" list takes too: its
+/// plate, its border, its paddings and the space between its tools.
+///
+/// Needed so the tools that do not fit lie on the same plate as the ones
+/// that do, however the Toolbar got it: from its line, a style, a `when`
+/// (the build hands these on, `compile/toolbar.rs`) or from code
+/// (`Runtime::toolbar_list_for`).
+pub(crate) fn is_list_look(key: PropKey) -> bool {
+    matches!(
+        key,
+        PropKey::Background | PropKey::CornerRadius | PropKey::BorderColor | PropKey::BorderThickness | PropKey::Padding | PropKey::PaddingLeft | PropKey::PaddingTop | PropKey::PaddingRight | PropKey::PaddingBottom | PropKey::Spacing
+    )
 }
 
 /// Closes the open Toolbar list `node` is in: a tool in it was used.
@@ -156,9 +170,27 @@ impl Runtime {
         has_moved
     }
 
+    /// The column of the "…" list of the Toolbar `node`, when `key` is a
+    /// look that list takes (`is_list_look`). `None` for every other node
+    /// and key.
+    ///
+    /// Needed by each door code writes a look through: a write to the
+    /// Toolbar's `background=` is one to its list's too, or the list would
+    /// keep the plate the file wrote.
+    #[inline]
+    pub(crate) fn toolbar_list_for(&self, node: NodeId, key: PropKey) -> Option<NodeId> {
+        if self.toolbar_lists.is_empty() || !is_list_look(key) {
+            return None;
+        }
+        self.toolbar_lists.iter().find(|(toolbar, _)| *toolbar == node).map(|(_, column)| *column)
+    }
+
     /// Writes `toolbar_seats` from the cuts: every tool in its row for a
-    /// Toolbar no layout placed yet.
+    /// Toolbar no layout placed yet. Notes each Toolbar's list too
+    /// (`toolbar_lists`).
     pub(crate) fn seat_toolbars(&mut self, page: &Page) {
+        self.toolbar_lists.clear();
+        self.toolbar_lists.extend(page.toolbar_mores.iter().map(|more| (more.toolbar, more.column)));
         self.toolbar_cuts.resize(page.toolbar_mores.len(), u32::MAX);
         let mut seats: Vec<(NodeId, NodeId)> = std::mem::take(&mut self.toolbar_seats);
         seats.clear();

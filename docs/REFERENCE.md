@@ -2450,6 +2450,10 @@ View page {
     is used, at a press beside it, at back, and with its button. While
     every tool fits there is no button. Such a Toolbar takes the width it
     is given: write `width=fill` or a number (`width=hug` is G7029).
+    The list lies on the Toolbar's own plate: its `background=`, border,
+    corners, paddings and `spacing=`, from its line, a style, a `when`
+    or code. A Toolbar with no `background=` has a list with none, and
+    the page shows between the list's tools.
     Its body says how the "…" button looks, in one line `template More`
     (G7029 without it): a Button's words, a style, its `when` lines, and
     what it shows if not "…" (`template More .Tool, text="More" { when

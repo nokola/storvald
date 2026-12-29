@@ -3,16 +3,17 @@
 //! the boxes the build makes after its tools (`crate::toolbar`), the "…"
 //! button as its `template More` line says it looks.
 
-use super::Compiler;
+use super::{Compiler, TmpNode, WhenTmp};
 use crate::ast::{AstItem, AstNode, AstValue};
-use crate::page::{Kind, NodeId, Page};
+use crate::page::{Kind, NO_NODE, NO_STR, NodeId, Page, Prop};
 use crate::parser::parse;
-use crate::toolbar::ToolbarMore;
+use crate::toolbar::{ToolbarMore, is_list_look};
 
 /// The boxes of a `Toolbar overflow=more`, as a file would write them,
 /// with stand-in names (`made_name`). The "…" Button shows the list while
 /// it is on, and wears the Toolbar's `template More` line; the list's
-/// Column takes the Toolbar's looks; `AWAY` is never shown.
+/// Column takes the Toolbar's looks (`give_list_the_toolbars_looks`);
+/// `AWAY` is never shown.
 const MORE_LINES: &str = "Button MORE toggle=true, text=\"…\" {
     Popup LIST side=bottom, align=end, visibility=gone {
         Column TOOLS
@@ -21,10 +22,6 @@ const MORE_LINES: &str = "Button MORE toggle=true, text=\"…\" {
 }
 Layers AWAY visibility=gone
 ";
-
-/// The words of a Toolbar's line its list takes too, so the tools that do
-/// not fit lie on the same plate as the ones that do.
-const LIST_LOOKS: &[&str] = &["background", "corner_radius", "border_color", "border_thickness", "padding", "padding_left", "padding_top", "padding_right", "padding_bottom", "spacing"];
 
 /// Whether a Toolbar's lines are read already (`Compiler::toolbar_lines`).
 pub(super) fn is_read(n: &AstNode) -> bool {
@@ -118,12 +115,6 @@ impl Compiler<'_> {
             }
         }
         if let Some(AstItem::Node(more)) = made.first_mut() {
-            // The list's Column on the Toolbar's plate.
-            if let Some(AstItem::Node(list)) = more.children.first_mut()
-                && let Some(AstItem::Node(column)) = list.children.first_mut()
-            {
-                column.props.extend(n.props.iter().filter(|p| LIST_LOOKS.contains(&p.key.as_str())).cloned());
-            }
             // The button as `template More` says, on the template's own
             // lines: its words after the made ones, so a `text=` of its
             // own wins, its styles, its `when` lines and what it shows.
@@ -133,6 +124,67 @@ impl Compiler<'_> {
         }
         out.children.extend(made);
         out
+    }
+
+    /// Gives the column of the "…" list of the Toolbar `built` the looks
+    /// the Toolbar has at rest (`is_list_look`): those of its line and of
+    /// the styles it takes.
+    ///
+    /// Needed so the tools that do not fit lie on the same plate as the
+    /// ones that do. With the words of the line alone, a Toolbar whose
+    /// `background=` is in a style had its row on a plate and its list on
+    /// none: the page showed between the list's tools.
+    ///
+    /// Gotcha: the looks a `when` writes follow in `toolbar_whens_for_lists`,
+    /// and what code writes in `Runtime::toolbar_list_for`. An `anim` or a
+    /// `transition` of the Toolbar's look does not reach its list.
+    pub(super) fn give_list_the_toolbars_looks(&self, built: &mut TmpNode) {
+        let looks: Vec<Prop> = built.props.iter().filter(|prop| is_list_look(prop.key)).copied().collect();
+        if looks.is_empty() {
+            return;
+        }
+        let page: &Page = &self.page;
+        let Some(more) = built.children.iter_mut().find(|child| child.node.kind == Kind::Button && child.node.name != NO_STR && page.str(child.node.name).ends_with("#more")) else { return };
+        let Some(list) = more.children.iter_mut().find(|child| child.node.kind == Kind::Popup) else { return };
+        if let Some(column) = list.children.first_mut() {
+            column.props.extend(looks);
+        }
+    }
+
+    /// The `when`s that the columns of the "…" lists take from their
+    /// Toolbars: for each `when` on a Toolbar that writes one of its looks
+    /// (`is_list_look`), one that writes the same to the list's column and
+    /// watches what the Toolbar's watches. `whens`, `watched`: each node's
+    /// `when`s, and for each the node whose state it watches (`NO_NODE`:
+    /// its own).
+    ///
+    /// Needed so the list keeps the Toolbar's plate while a state, an
+    /// arrangement or a screen class changes it, whether the `when` is in
+    /// the Toolbar's body, in a style, or at the page's top.
+    ///
+    /// Gotcha: not a `when` written as one to a box inside
+    /// (`when disabled list.background=…`): that one climbs to the press
+    /// surface around the Toolbar and would watch that, not the Toolbar.
+    ///
+    /// Returns (the column, its `when`, the node it watches) for each.
+    pub(super) fn toolbar_whens_for_lists(&self, whens: &[Vec<WhenTmp>], watched: &[Vec<NodeId>]) -> Vec<(NodeId, WhenTmp, NodeId)> {
+        let mut for_lists: Vec<(NodeId, WhenTmp, NodeId)> = Vec::new();
+        for at in 0..self.page.nodes.len() {
+            let toolbar: NodeId = NodeId::from_index(at);
+            if self.page.nodes[toolbar].kind != Kind::Toolbar {
+                continue;
+            }
+            let Some(made) = self.page.toolbar_more_of(toolbar) else { continue };
+            for (when, watches) in whens[at].iter().zip(&watched[at]).filter(|(when, _)| !when.host) {
+                let props: Vec<Prop> = when.props.iter().filter(|prop| is_list_look(prop.key)).copied().collect();
+                if props.is_empty() {
+                    continue;
+                }
+                let copy = WhenTmp { origin: when.origin, state: when.state, line: when.line, props, descendants: Vec::new(), host: false, styled: when.styled, template: when.template, to_row: false };
+                for_lists.push((made.column, copy, if *watches == NO_NODE { toolbar } else { *watches }));
+            }
+        }
+        for_lists
     }
 
     /// Takes the `template` lines out of the Toolbar `out`'s body and
@@ -177,19 +229,22 @@ impl Compiler<'_> {
 }
 
 impl Page {
+    /// The boxes the build made for the Toolbar `toolbar`. `None` for one
+    /// that wraps: it has none.
+    pub(crate) fn toolbar_more_of(&self, toolbar: NodeId) -> Option<ToolbarMore> {
+        let made = |parent: NodeId, kind: Kind, end: &str| self.children(parent).find(|child| self.nodes[*child].kind == kind && self.str(self.nodes[*child].name).ends_with(end));
+        let (more, away): (NodeId, NodeId) = (made(toolbar, Kind::Button, "#more")?, made(toolbar, Kind::Layers, "#away")?);
+        let list: NodeId = self.children(more).find(|child| self.nodes[*child].kind == Kind::Popup)?;
+        let column: NodeId = self.children(list).next()?;
+        Some(ToolbarMore { toolbar, more, list, column, away })
+    }
+
     /// Lists each `Toolbar overflow=more` with the boxes the build made for
     /// it (`Page::toolbar_mores`), once every node has its id. In
     /// `Page::popups` its list comes before what its tools open: that is
     /// placed against a tool, which moves with the list.
     pub(crate) fn list_toolbar_mores(&mut self) {
-        let made = |page: &Page, parent: NodeId, kind: Kind, end: &str| page.children(parent).find(|child| page.nodes[*child].kind == kind && page.str(page.nodes[*child].name).ends_with(end));
-        let mut mores: Vec<ToolbarMore> = Vec::new();
-        for toolbar in self.node_ids().filter(|node| self.nodes[*node].kind == Kind::Toolbar) {
-            let (Some(more), Some(away)) = (made(self, toolbar, Kind::Button, "#more"), made(self, toolbar, Kind::Layers, "#away")) else { continue };
-            let Some(list) = self.children(more).find(|child| self.nodes[*child].kind == Kind::Popup) else { continue };
-            let Some(column) = self.children(list).next() else { continue };
-            mores.push(ToolbarMore { toolbar, more, list, column, away });
-        }
+        let mores: Vec<ToolbarMore> = self.node_ids().filter(|node| self.nodes[*node].kind == Kind::Toolbar).filter_map(|toolbar| self.toolbar_more_of(toolbar)).collect();
         for more in &mores {
             // The list is in the Toolbar itself: `first` is never after `own`.
             let first: Option<usize> = self.popups.iter().position(|popup| self.is_under(*popup, more.toolbar));

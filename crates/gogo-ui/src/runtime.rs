@@ -1226,6 +1226,10 @@ pub struct Runtime {
     /// in the "…" list's column, a line between tools or the "…" button
     /// that shows not in the Toolbar's hidden box (`ToolbarMore::away`).
     pub(crate) toolbar_seats: Vec<(NodeId, NodeId)>,
+    /// Each `Toolbar overflow=more` with the column of its "…" list, as
+    /// `Page::toolbar_mores` has them. Kept here because the doors code
+    /// writes a look through have no page (`toolbar_list_for`).
+    pub(crate) toolbar_lists: Vec<(NodeId, NodeId)>,
     /// The bars between the groups of the Docks.
     pub(crate) dock_bars: Vec<crate::splitter::SplitBar>,
     /// The Splitter the mouse came over, and the seconds until its
@@ -1842,6 +1846,7 @@ impl Runtime {
             dock_seats: Vec::new(),
             toolbar_cuts: Vec::new(),
             toolbar_seats: Vec::new(),
+            toolbar_lists: Vec::new(),
             dock_bars: Vec::new(),
             bar_lights_in: None,
             drop_mark: None,
@@ -2289,6 +2294,7 @@ impl Runtime {
             dock_seats: _,
             toolbar_cuts: _,
             toolbar_seats: _,
+            toolbar_lists: _,
             dock_bars: _,
             bar_lights_in: _,
             drop_mark: _,
@@ -7026,6 +7032,10 @@ impl Runtime {
     /// Stores a code write whose value is of its key's kind: the typed
     /// call's by its key's type, the untyped call's by its check.
     fn write_prop_by_id(&mut self, node: NodeId, key: PropKey, value: Value) {
+        // A Toolbar's plate is its "…" list's too.
+        if let Some(list) = self.toolbar_list_for(node, key) {
+            self.write_prop_by_id(list, key, value);
+        }
         // `disabled` and `selected` are STATES. The file's word is read
         // once, at build, into the node's starting state, so a write that
         // only stored the value changed nothing on screen. The write sets
@@ -7148,6 +7158,11 @@ impl Runtime {
     /// What the two instant writes do, by the id of the node.
     /// `is_checked`: the untyped call's value is checked against its key.
     fn set_prop_instant_by_id(&mut self, node: NodeId, key: PropKey, value: Value, is_checked: bool) {
+        // A Toolbar's plate is its "…" list's too, and lands there at once
+        // as well.
+        if let Some(list) = self.toolbar_list_for(node, key) {
+            self.set_prop_instant_by_id(list, key, value, is_checked);
+        }
         match self.instant_props.iter_mut().find(|(n, k, _)| *n == node && *k == key) {
             Some(e) => e.2 = value,
             None => self.instant_props.push((node, key, value)),
@@ -7181,6 +7196,10 @@ impl Runtime {
 
     /// What `clear_prop` does, by the id of the node.
     fn clear_prop_by_id(&mut self, node: NodeId, key: PropKey) {
+        // A Toolbar's plate is its "…" list's too.
+        if let Some(list) = self.toolbar_list_for(node, key) {
+            self.clear_prop_by_id(list, key);
+        }
         let before = self.writes.len();
         self.writes.retain(|(n, p)| !(*n == node && p.key == key));
         if self.writes.len() != before {

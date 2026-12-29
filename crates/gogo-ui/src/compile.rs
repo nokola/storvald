@@ -8777,7 +8777,9 @@ impl Compiler<'_> {
         // and the "…" button and its list for `overflow=more`.
         if n.type_word == "Toolbar" && !toolbar::is_read(n) {
             let lines: AstNode = self.toolbar_lines(n);
-            return self.node_inner(&lines, parent_kind, instance);
+            let mut built: TmpNode = self.node_inner(&lines, parent_kind, instance);
+            self.give_list_the_toolbars_looks(&mut built);
+            return built;
         }
 
         // A Menu's lines, its items in a Column.
@@ -12619,6 +12621,11 @@ impl Compiler<'_> {
             let host = w.host;
             whens[target].push(w);
             of[target].push(if host { HOST_PENDING } else { of_node });
+        }
+        // A Toolbar's looks are its "…" list's too, in each of its `when`s.
+        for (column, when, watches) in self.toolbar_whens_for_lists(&whens, &of) {
+            whens[column.index()].push(when);
+            of[column.index()].push(watches);
         }
         // GP40 step 4: a live stop write names a DECLARED stop — the
         // count is the `stops=` list's; `stop_3_color` on a two-stop

@@ -256,6 +256,9 @@ What changed in Storvald for the people who use it, newest first.
   then. Ctrl+P goes on working.
 - **The list behind "…" in Live run's tools has a background.** What was under the list showed
   between its tools, and through a greyed-out one.
+- **gogo: the list behind a Toolbar's "…" looks like its Toolbar however the Toolbar got its
+  look.** A `background=` from a style, a `when` or code now reaches the list; before, only
+  the words on the Toolbar's own line did.
 - **Storvald comes back in front after an update on Windows.** It restarted behind the window
   of another program.
 

@@ -38,7 +38,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 | LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | "Debug keys" is lit, the person holds Ctrl over the app and clicks: no outline, no file opens, no word why |
 | LP2: Pick for an app without hot reload whose pages follow their files | P2 | <span style='color:orange'>LATER</span> | DESIGN | Pick stays greyed out for every app that runs without hot reload |
 | LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
-| LP9: The list behind "…" takes the Toolbar's looks only from the words on its line | P2 | <span style='color:red'>TODO</span> | DESIGN | A Toolbar whose `background=` is in a style, or changes in a `when`: its row has the plate, its list has none or the old one |
+| LP9: The list behind "…" takes the Toolbar's looks only from the words on its line | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | A Toolbar whose `background=` is in a style, or changes in a `when`: its row has the plate, its list has none or the old one |
 | LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:red'>TODO</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
 | LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
 | LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
@@ -136,7 +136,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
     A default plate was turned down before it, from "toolbar is behavior
     only". What is left is LP9.
 
-- P2 · <span style='color:red'>TODO</span> · **LP9: The list behind "…" takes the Toolbar's looks only from the words on its line.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **LP9: The list behind "…" takes the Toolbar's looks only from the words on its line.**
   The build copies ten words of the Toolbar's line onto the list's Column
   (`crates/gogo-ui/src/compile/toolbar.rs`, `LIST_LOOKS`: `background`,
   `corner_radius`, the border, the paddings, `spacing`), once, as it builds.
@@ -157,6 +157,23 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   Check: a Toolbar with `background=` in a style, its list opened, the
   Column's background read.
   DESIGN, confidence high (read in the code), nothing drawn to show it.
+  - DECIDED 2026-12-28 (the user): "do a. it does sound correct that toolbar
+    overflow bg should be and behave similar to toolbar's bg. it's still a
+    toolbar, just overflowed".
+  - SHIPPED (2026-12-28): the list's column takes the Toolbar's ten looks
+    (`crates/gogo-ui/src/toolbar.rs`, `is_list_look`) three ways. At rest:
+    the Toolbar's built words, its line's and its styles'
+    (`compile/toolbar.rs`, `give_list_the_toolbars_looks`). In a `when`: a
+    copy on the column that watches what the Toolbar's `when` watches, for a
+    `when` in its body, in a style or at the page's top
+    (`toolbar_whens_for_lists`). From code: `set_prop`, `set_prop_instant`
+    and `clear_prop` on the Toolbar go to the column too
+    (`Runtime::toolbar_list_for`). A Toolbar with no `background=` still has
+    a list with none: (c) for that case, as the user leaned. Check:
+    `the_list_lies_on_the_toolbars_plate` (`crates/gogo-ui/tests/toolbar.rs`),
+    seen red with each of the three taken out. Owed: an `anim` or a
+    `transition` of the Toolbar's look does not reach its list; what a
+    Toolbar does when code sets `overflow` was not tried.
 
 ## P3 — a check is owed
 
