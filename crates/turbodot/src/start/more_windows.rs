@@ -27,6 +27,8 @@ pub(super) struct MoreWindow {
     /// The id winit gives its events. Kept apart from `kept`, which holds the
     /// first window during this one's turn.
     winit_id: WindowId,
+    /// How many pictures of it were shown.
+    frames_drawn: u64,
 }
 
 /// A window's surface, and what the loop knows of it.
@@ -296,7 +298,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             window_place: place,
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
-        self.more_windows.push(MoreWindow { id, name, kept, surface, winit_id: window.id() });
+        self.more_windows.push(MoreWindow { id, name, kept, surface, winit_id: window.id(), frames_drawn: 0 });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
         // The system draws this window's title bar: a page's own buttons for
@@ -328,8 +330,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.is_more_window_moving = false;
         for at in 0..self.more_windows.len() {
             self.turn_to_more(at);
-            let is_moving: bool = self.redraw_window_in_turn(dt);
-            self.is_more_window_moving |= is_moving;
+            let frame: Option<bool> = self.redraw_window_in_turn(dt);
+            self.is_more_window_moving |= frame == Some(true);
             self.show_the_mouse_cursor();
             self.tell_where_letters_are_composed();
             self.turn_to_first();
@@ -339,14 +341,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// The frame and the picture of the window whose turn it is, which is
     /// not the first.
     ///
-    /// Returns true while its pages need another frame.
-    fn redraw_window_in_turn(&mut self, dt: f32) -> bool {
+    /// Returns whether its pages need another frame; `None` when no picture
+    /// was shown: the window is minimized, or its screen had no room for one.
+    fn redraw_window_in_turn(&mut self, dt: f32) -> Option<bool> {
         if self.in_turn.window.as_ref().is_some_and(|window| window.is_minimized() == Some(true)) {
-            return false;
+            return None;
         }
         self.sync_ime_focus();
-        let Some(frame) = self.acquire_window_frame() else { return false };
-        let Some(gfx) = self.gfx.as_ref() else { return false };
+        let frame: wgpu::SurfaceTexture = self.acquire_window_frame()?;
+        let gfx: &Gfx = self.gfx.as_ref()?;
         let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
         let readings: ScreenReadings = self.screen_readings(screen);
         self.in_turn.last_readings = Some(readings);
@@ -371,7 +374,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 gfx.is_surface_colored = true;
             }
         }
-        let Some(gfx) = self.gfx.as_mut() else { return false };
+        let gfx: &mut Gfx = self.gfx.as_mut()?;
         let view: wgpu::TextureView = frame.texture.create_view(&Default::default());
         let target_size: WholeSizePx = WholeSizePx::new(frame.texture.width(), frame.texture.height());
         self.ui.program.gpu_draw(&mut gfx.core.ui_renderer, &gfx.core.program_gpu);
@@ -407,6 +410,71 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         gfx.core.queue.submit([encoder.finish()]);
         gfx.core.queue.present(frame);
-        is_moving
+        if let Some(at) = self.more_in_turn {
+            let more: &mut MoreWindow = &mut self.more_windows[at];
+            if more.frames_drawn == 0 {
+                log::info!("TURBODOT_WINDOW window `{}`: first picture, {}x{} px", more.name.as_str(), screen.w, screen.h);
+            }
+            more.frames_drawn += 1;
+        }
+        Some(is_moving)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use winit::event_loop::EventLoop;
+    use winit::platform::pump_events::EventLoopExtPumpEvents;
+    #[cfg(target_os = "windows")]
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+
+    use super::super::tests::{test_program, ui, NoHooks, KeepsClipboard};
+    use super::*;
+    use crate::screen::SizeEpx;
+    use crate::{FileOnlyPage, StaysOver, WindowName, WindowOptions};
+
+    const TOOLS: WindowName = WindowName::new("tools");
+
+    /// Turns the loop until `is_done` says so, for twenty seconds at most.
+    fn pump(event_loop: &mut EventLoop<()>, app: &mut Loop<(), NoHooks>, what: &str, is_done: impl Fn(&Loop<(), NoHooks>) -> bool) {
+        let started: Instant = Instant::now();
+        while !is_done(app) {
+            assert!(started.elapsed() < Duration::from_secs(20), "waited twenty seconds for {what}");
+            let _ = event_loop.pump_app_events(Some(Duration::from_millis(20)), app);
+            app.ask_for_frame();
+        }
+    }
+
+    /// A page opens a second window: the loop makes a real one, draws the
+    /// window's page into it frame after frame, and closes it when a page of
+    /// it asks.
+    ///
+    /// Red when the window never opens, gets no picture, or stays open.
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn a_second_window_opens_gets_pictures_and_closes() {
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(480.0, 360.0)), ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, test_program(), NoHooks);
+        #[cfg(target_os = "windows")]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        #[cfg(not(target_os = "windows"))]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        assert!(app.ui.program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools, || FileOnlyPage::new(&ui::loop_test_page::PAGE))));
+        pump(&mut event_loop, &mut app, "the second window's pictures", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 3));
+        let first_before: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "both windows drawing on", |app| app.frames_drawn >= first_before + 3);
+        assert_eq!((app.more_windows.len(), app.ui.program.window_count(), app.more_in_turn), (1, 2, None));
+        let id: crate::WindowId = app.more_windows[0].id;
+        // A page of the second window closes its own window.
+        assert_eq!(app.ui.program.in_window(id, |program| program.with_page::<FileOnlyPage>(|_, host| host.platform.close_window())), Some(true));
+        app.carry_out_asks();
+        pump(&mut event_loop, &mut app, "the second window to close", |app| app.more_windows.is_empty());
+        assert_eq!(app.ui.program.window_count(), 1);
+        let first_after: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "the first window drawing on", |app| app.frames_drawn >= first_after + 2);
     }
 }

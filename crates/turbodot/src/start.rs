@@ -4412,7 +4412,7 @@ pub(crate) mod tests {
     /// A device that keeps the text a field copied, as a system
     /// clipboard does.
     #[derive(Default)]
-    struct KeepsClipboard {
+    pub(super) struct KeepsClipboard {
         text: std::sync::Mutex<Option<String>>,
         picture: std::sync::Mutex<Option<crate::Picture>>,
         files: std::sync::Mutex<Vec<PathBuf>>,

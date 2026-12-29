@@ -496,6 +496,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
+    pub use crate::{StaysOver, WindowName, WindowOptions};
     pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, MotionSetting, MotionSettings, Music, OffScreenPage, Os, OsMotion, Page, PageEvent, PageGpu, PageKind, PageTransitionTuning, PageZoom, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar, Waker, WheelStep, ZoomLevels, ZoomPart};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
