@@ -1,9 +1,9 @@
-# `open_code_page` at commit d290f92dae15fbbf2ddd66e3eb9d16b9ec0874e7: instructions by function, 127407122 in all.
+# `open_code_page` at commit 0973b8edc29912046b0bc899dfb0c6ac38292fa5: instructions by function, 127304012 in all.
 # A function's own code only: what it calls is counted at the called function.
 54398831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13807093 __memcmp_avx2_movbe
+13703983 __memcmp_avx2_movbe
 5516953 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
 3240454 core::slice::memchr::memchr_aligned
