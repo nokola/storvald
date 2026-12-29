@@ -2726,6 +2726,9 @@ pub enum HandlerValue {
     ValueTask,
     /// The new place of a tab that was dragged (`on:reorder=`).
     ValuePlace,
+    /// Where the pointer is that dragged a tab out of its strip
+    /// (`on:drag_out=`).
+    ValuePoint,
 }
 
 impl HandlerValue {
@@ -2740,6 +2743,7 @@ impl HandlerValue {
             HandlerValue::ValueLink => Some("gogo_ui::LinkId"),
             HandlerValue::ValueTask => Some("gogo_ui::TaskToggle"),
             HandlerValue::ValuePlace => Some("usize"),
+            HandlerValue::ValuePoint => Some("gogo_ui::PointEpx"),
         }
     }
 

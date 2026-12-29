@@ -24,6 +24,9 @@ const DOCK_EDGE_SHARE: f32 = 1.0 / 3.0;
 /// A group narrower than this has no room for two.
 const SPLIT_ROOM_EPX: Epx = Epx(80.0);
 const LINE_EPX: Epx = Epx(2.0);
+/// How far out of its strip a pointer drags a tab before the tab leaves it
+/// (`on:drag_out=`): nearer, the hand only shook.
+const DRAG_OUT_EPX: Epx = Epx(24.0);
 const TINT_OPACITY: f32 = 0.25;
 
 /// What a pointer drags.
@@ -131,6 +134,13 @@ fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bo
     Some((place, line, if is_down { Side::Top } else { Side::Left }))
 }
 
+/// Whether a pointer at `at` has dragged a tab out of the strip `strip`.
+pub(crate) fn is_dragged_out(strip: RectEpx, at: PointEpx) -> bool {
+    let across: Epx = (strip.x - at.x).max(at.x - strip.right());
+    let down: Epx = (strip.y - at.y).max(at.y - strip.bottom());
+    across.max(down) > DRAG_OUT_EPX
+}
+
 /// Whether the tabs of `strip` lie one under the other.
 fn lies_down(page: &Page, res: &Resolved, strip: NodeId) -> bool {
     rows_box(page, strip).is_some_and(|rows| laying_kind(page, res, rows) == Kind::Column)
@@ -156,7 +166,9 @@ impl Runtime {
             return Some((page.docks[dock.plan].dock, Dragged::Tab(node)));
         }
         let (tabs, rows) = self.movable_tabs(page, node)?;
-        (rows.len() > 1 && event_action(page, node, "reorder").is_some()).then_some((tabs, Dragged::Tab(node)))
+        // One tab alone has no other place in its strip, but can leave it.
+        let can_move: bool = rows.len() > 1 && event_action(page, node, "reorder").is_some();
+        (can_move || event_action(page, node, "drag_out").is_some()).then_some((tabs, Dragged::Tab(node)))
     }
 
     /// The `Tabs` that `tab` is made in by a `repeat`, and all the tabs of

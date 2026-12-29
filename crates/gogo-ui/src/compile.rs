@@ -119,7 +119,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "pointer", "pointer_multi", "hover", "wheel", "zoom", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "pointer", "pointer_multi", "hover", "wheel", "zoom", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect", "drag_out"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -9380,6 +9380,11 @@ impl Compiler<'_> {
                     if action == "reorder" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
                         h.value = HandlerValue::ValuePlace;
                     }
+                    // ... and where the pointer is that dragged a tab out
+                    // of its strip (`Handler::TabDraggedOut(Tab, PointEpx)`).
+                    if action == "drag_out" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
+                        h.value = HandlerValue::ValuePoint;
+                    }
                     // A handler the node's own `on:change=` or `on:edit=`
                     // names carries the value the event gives: a Toggle's
                     // or a Check's new side (`Handler::DarkChanged(bool)`),
@@ -11057,6 +11062,9 @@ impl Compiler<'_> {
             "reorder" if kind != Kind::Tabs => {
                 self.error("G0072", line, format!("`on:reorder` is a `Tabs`': it lets the user drag the tabs its `repeat` makes, and says where one was dropped — a {kind:?} never emits it"));
             }
+            "drag_out" if kind != Kind::Tabs => {
+                self.error("G0072", line, format!("`on:drag_out` is a `Tabs`': it says that the user dragged a tab its `repeat` makes out of the strip, and where the pointer is — a {kind:?} never emits it"));
+            }
             "open" if !matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu) => {
                 self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side (and a `Menu`'s: it is about to show) — a {kind:?} never emits it"));
             }
@@ -11440,6 +11448,11 @@ impl Compiler<'_> {
             && !has_repeat
         {
             self.error_in(p.origin, "G9020", p.line, "`on:reorder=` on a `Tabs` with no `repeat` — the user drags the tabs a `repeat` makes, whose order is your data; a `Tab` line keeps the place the file gives it");
+        }
+        if let Some(p) = n.props.iter().find(|p| p.key == "on:drag_out")
+            && !has_repeat
+        {
+            self.error_in(p.origin, "G9020", p.line, "`on:drag_out=` on a `Tabs` with no `repeat` — the user drags out the tabs a `repeat` makes, which your code takes out of its list; a `Tab` line stays where the file writes it");
         }
     }
 

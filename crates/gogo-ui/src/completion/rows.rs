@@ -151,7 +151,7 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
         (kind == Kind::Button, &["autorepeat"]),
         (matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock), &["close"]),
         (matches!(kind, Kind::Tabs | Kind::Tab), &["reselect"]),
-        (kind == Kind::Tabs, &["reorder"]),
+        (kind == Kind::Tabs, &["reorder", "drag_out"]),
         (matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu), &["open"]),
         (is_rich, &["run_activate", "task_toggle"]),
         (kind == Kind::Document, &["select"]),

@@ -362,6 +362,7 @@ words! {
     "autorepeat" => "Again and again while it is held.",
     "close" => "When the person closes a tab.",
     "reorder" => "When the person drags a tab to another place.",
+    "drag_out" => "When the person drags a tab out of the strip.",
     "reselect" => "When the person presses the tab that is picked already.",
     "open" => "When it opens, or a row of it does.",
     "run_activate" => "When a link in its text is pressed.",

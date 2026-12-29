@@ -215,7 +215,7 @@ fn is_written_under(page: &Page, node: NodeId, root: NodeId) -> bool {
 
 /// The `Tabs` whose tab a handler on `node` under `event` carries: the
 /// `Tabs` itself for its own `on:change=`, `on:close=`,
-/// `on:reorder=`, `on:reselect=`, `on:activate=` and `on:double_click=`
+/// `on:reorder=`, `on:drag_out=`, `on:reselect=`, `on:activate=` and `on:double_click=`
 /// (each is reported on a tab), and the `Tabs` of the innermost `Tab` that `node` is or sits
 /// in.
 ///
@@ -227,7 +227,7 @@ fn is_written_under(page: &Page, node: NodeId, root: NodeId) -> bool {
 /// Returns `None` for a node in no tab.
 fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
     if matches!(page.nodes[node].kind, Kind::Tabs | Kind::Dock) {
-        return matches!(event, "change" | "close" | "activate" | "double_click" | "reorder" | "reselect").then_some(node);
+        return matches!(event, "change" | "close" | "activate" | "double_click" | "reorder" | "drag_out" | "reselect").then_some(node);
     }
     let mut at: NodeId = node;
     while at != NO_NODE {
@@ -558,6 +558,7 @@ fn value_from_event(ty: &str) -> Option<(&'static str, &'static str)> {
         "gogo_ui::LinkId" => Some(("gogo_ui::EventKind::RunActivate(v)", "*v")),
         "gogo_ui::TaskToggle" => Some(("gogo_ui::EventKind::TaskToggle(v)", "*v")),
         "usize" => Some(("gogo_ui::EventKind::Reorder(v)", "*v")),
+        "gogo_ui::PointEpx" => Some(("gogo_ui::EventKind::DragOut(v)", "*v")),
         _ => None,
     }
 }

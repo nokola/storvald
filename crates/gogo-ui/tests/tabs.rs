@@ -346,6 +346,54 @@ fn a_tab_is_dragged_to_another_place() {
 }
 
 /// A Tabs page with `body` as the Tabs' body.
+/// `on:drag_out=`: the mouse drags a tab of the `repeat` far out of the
+/// strip, and the page hears the tab with the pointer's place, once, while
+/// the mouse is still down. The drag is over with it: no mark shows, and the
+/// lift picks and moves nothing. Near the strip the tab stays in it. The one
+/// tab of a `repeat` leaves too; a tab the file writes never does.
+///
+/// Red when a tab cannot leave its strip, leaves at a shake of the hand, or
+/// is told twice.
+#[test]
+fn a_tab_is_dragged_out_of_its_strip() {
+    let src: String = STRIP.replace("on:close=TabClosed {\n", "on:close=TabClosed, on:reorder=TabMoved, on:drag_out=TabDraggedOut {\n");
+    let touch = |fx: &mut Fx, phase: Phase, at: PointEpx| -> Vec<(String, EventKind, NodeId)> {
+        let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at, t: 1.0, id: gogo_ui::MOUSE_ID, tool: gogo_ui::Tool::Mouse, buttons: Buttons::PRIMARY, ..Touch::PLAIN });
+        fx.frame();
+        fx.heard(&events)
+    };
+    for ids in [&[7_i64, 8][..], &[7][..]] {
+        let mut fx: Fx = Fx::new(&src, ids);
+        let rows: Vec<NodeId> = fx.rows();
+        let picked_before: Option<Tab> = fx.picked();
+        let (strip, tab): (RectEpx, RectEpx) = (fx.rect(fx.tabs.node()), fx.rect(rows[1]));
+        let start: PointEpx = PointEpx { x: tab.x + gogo_ui::Epx(3.0), y: tab.y + gogo_ui::Epx(3.0) };
+        let under = |by: f32| PointEpx { x: start.x, y: strip.bottom() + gogo_ui::Epx(by) };
+        assert!(touch(&mut fx, Phase::Down, start).iter().all(|(_, kind, _)| !matches!(kind, EventKind::DragOut(_))));
+        assert_eq!(touch(&mut fx, Phase::Move, under(10.0)), [], "near the strip: the hand shook");
+        let far: PointEpx = under(40.0);
+        assert_eq!(touch(&mut fx, Phase::Move, far), [("TabDraggedOut".to_string(), EventKind::DragOut(far), rows[1])]);
+        assert!(fx.rt.drop_mark(&fx.page).is_none());
+        // The pointer holds nothing: it moves on and lifts over another tab.
+        let over_home: PointEpx = fx.rect(rows[0]).center();
+        assert_eq!(touch(&mut fx, Phase::Move, under(80.0)), []);
+        assert_eq!(touch(&mut fx, Phase::Move, over_home), []);
+        assert_eq!(touch(&mut fx, Phase::Up, over_home), []);
+        assert_eq!((fx.rows(), fx.picked()), (rows, picked_before), "the page's code takes the tab out");
+    }
+    // The tab the file writes.
+    let mut fx: Fx = Fx::new(&src, &[7, 8]);
+    let home: RectEpx = fx.rect(fx.rows()[0]);
+    touch(&mut fx, Phase::Down, home.center());
+    let heard = touch(&mut fx, Phase::Move, PointEpx { x: home.center().x, y: home.bottom() + gogo_ui::Epx(60.0) });
+    assert_eq!(heard, []);
+
+    for (src, part) in [("View v { Button b text=\"b\", on:drag_out=Out }", "G0072"), ("View v { Tabs tabs on:drag_out=Out { layout Row { Tab a { Label text=\"a\" } } } }", "G9020")] {
+        let text: String = messages(src);
+        assert!(text.contains(part) && text.contains("drag_out"), "wanted {part}\n{src}\n{text}");
+    }
+}
+
 fn tabs_page(body: &str) -> String {
     format!("View v {{\n    Tabs tabs width=fill, height=36 {{\n{body}\n    }}\n}}\n")
 }

@@ -22,5 +22,6 @@ What belongs to a tab is written beside the Tabs, not in it. The code hears whic
 
 - `on:close=` hears Ctrl+W and the mouse's middle button. No tab closes by itself: the code takes it out of its list.
 - `on:reorder=` lets the person drag a tab to another place.
+- `on:drag_out=` hears a tab dragged out of the strip, with where the pointer is: the code takes it out of its list, for a window of its own.
 - `on:reselect=` hears a press on the tab that is picked already.
 - Ctrl+Tab goes to the next tab, Ctrl+Shift+Tab to the one before.

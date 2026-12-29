@@ -4,6 +4,10 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **A page moves, alive, into a box of another page, in any window**
+  (`host.nav.move_child_page_here`): its scroll place, its text and its child pages come
+  along. `on:drag_out=` on a `Tabs` hears a tab dragged out of its strip, so a tab can get
+  a window of its own.
 - **Claude offers a todo tracker before a bigger task**, and you choose. A rule Storvald
   carries for every project: `todo-trackers.md`.
 - **Settings opens in a window of its own**, over Storvald's window: change a setting and

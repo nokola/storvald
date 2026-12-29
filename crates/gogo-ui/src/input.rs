@@ -618,6 +618,13 @@ pub enum EventKind {
     /// the tab's item out of its list, puts it back in at that place and
     /// hands the `repeat` its items.
     Reorder(usize),
+    /// A tab of a `Tabs` was dragged out of its strip (`on:drag_out=`), on
+    /// the `Tab`: where the pointer is, in the page's epx. It comes while
+    /// the pointer is still down, once, and the drag is over with it: the
+    /// tab is where it was, and the pointer holds nothing. The page's code
+    /// takes the tab's item out of its list and does what it leaves for: a
+    /// window of its own.
+    DragOut(PointEpx),
     /// Two taps or clicks in a row on one node (`on:double_click=`), right
     /// after the second one's `Activate`: the first tap has raised its own
     /// `Activate` at once, for nothing waits to see if a second one comes.
@@ -676,6 +683,7 @@ impl Event {
             EventKind::Close => event_action(page, node, "close"),
             EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Reorder(_) => event_action(page, node, "reorder"),
+            EventKind::DragOut(_) => event_action(page, node, "drag_out"),
             EventKind::DoubleClick => event_action(page, node, "double_click"),
             EventKind::Reselect => event_action(page, node, "reselect"),
             EventKind::Select => event_action(page, node, "select"),
@@ -786,7 +794,7 @@ impl Page {
             EventKind::Activate if self.nodes[event.node].kind == Kind::Button => self.hears(event.node, "change"),
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick | EventKind::Reselect => true,
+            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DragOut(_) | EventKind::DoubleClick | EventKind::Reselect => true,
             // A List's new selection, told on the row that changed it.
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem | Kind::WindowButton),
@@ -4768,6 +4776,17 @@ impl Input {
         let at: PointEpx = place_in_layout(page, f, drag.holder, t.at);
         let landing: Option<Landing> = rt.landing_at(page, f.look(), f.rects(), &drag, at);
         if t.phase != Phase::Up {
+            // Far enough out of a strip that says `on:drag_out=`: the tab
+            // leaves, and the drag is over.
+            if let Dragged::Tab(tab) = drag.what
+                && page.nodes[drag.holder].kind == Kind::Tabs
+                && let Some(action) = event_action(page, tab, "drag_out")
+                && crate::tab_drag::is_dragged_out(f.rects()[drag.holder], at)
+            {
+                self.let_go_of_tab(rt);
+                self.push_event(page, rt, &mut events, tab, EventKind::DragOut(t.at), Some(action));
+                return events;
+            }
             rt.show_drop_mark(drag.holder, landing);
             self.tell_kept(rt);
             return events;
