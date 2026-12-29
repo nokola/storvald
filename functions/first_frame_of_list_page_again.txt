@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit cc186fd2232e96b499106de657e2bc90ce3a8341: instructions by function, 8487787 in all.
+# `first_frame_of_list_page_again` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 8487784 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -108,11 +108,11 @@
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
-371 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+366 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 338 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 260 <gogo_ui::runtime::Runtime>::resolve_retained
-244 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+246 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 228 <gogo_ui::runtime::Resolved>::follow
 205 <gogo_ui::layout::LayoutCache>::patch
@@ -122,7 +122,7 @@
 198 gogo_ui::runtime::kind_visual_default
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
-176 0x0000000005263680
+176 0x0000000005262680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one

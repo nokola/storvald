@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit cc186fd2232e96b499106de657e2bc90ce3a8341: instructions by function, 62588 in all.
+# `slider_drag_step` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 62589 in all.
 # A function's own code only: what it calls is counted at the called function.
 14609 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -19,8 +19,8 @@
 353 <gogo_ui::input::Input>::tell_kept
 336 <gogo_ui::input::Input>::touch_press
 313 <gogo_ui::runtime::Resolved>::follow
-309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 308 <gogo_ui::runtime::Resolved>::gone_by_id
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 240 <gogo_ui::runtime::Resolved>::snap_slider
 237 <gogo_ui::runtime::Runtime>::frame_retained
 231 <gogo_ui::runtime::Resolved>::color_by_id
@@ -45,9 +45,9 @@
 144 gogo_ui::draw::seen_in_depth
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 136 gogo_ui::layout::mark_differing
-131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+133 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 124 <gogo_ui::runtime::Runtime>::resolve_retained
-122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 108 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 105 <gogo_ui::input::Input>::follow_runtime

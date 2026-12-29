@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit cc186fd2232e96b499106de657e2bc90ce3a8341: instructions by function, 4174336 in all.
+# `first_frame_of_controls_page` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 4174741 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-135224 __memcpy_avx_unaligned_erms
+135632 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 93824 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -276,7 +276,7 @@
 404 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 372 harfrust::plan::features_equivalent
-371 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+366 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 341 <read_fonts::model::font::SharedFont>::kind
 338 <gogo_ui::draw::DrawCache>::patch
 322 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -297,7 +297,7 @@
 248 <parley::resolve::ResolveContext>::features
 248 <parley_engine::analyzer::Analyzer>::analyze
 248 <read_fonts::model::font::SharedFont>::unicode_charmap
-244 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+246 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 <alloc::raw_vec::RawVec<bool>>::grow_one
 228 <gogo_ui::runtime::Resolved>::follow
@@ -336,7 +336,7 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005263680
+74 0x0000000005262680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 73 <gogo_ui::runtime::Runtime>::is_page_slot_playing

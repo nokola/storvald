@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit cc186fd2232e96b499106de657e2bc90ce3a8341: instructions by function, 8704747 in all.
+# `dock_bar_step` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 8704760 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -15,7 +15,7 @@
 81712 <gogo_ui::layout::LookCopy>::diff
 79962 <gogo_ui::layout::Lay>::stack_min'2
 78936 <gogo_ui::layout::Lay>::inner_inset
-76203 __memcpy_avx_unaligned_erms
+76215 __memcpy_avx_unaligned_erms
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 67450 <gogo_ui::layout::Lay>::content_min'2
@@ -106,7 +106,7 @@
 324 <gogo_ui::input::Input>::drag_splitter
 317 <gogo_ui::layout::Lay>::place_alone
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
-309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 280 parley::layout::alignment::align::<u16>
 248 <gogo_ui::runtime::Runtime>::frame_retained
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
@@ -128,11 +128,11 @@
 142 <gogo_text::parley_parts::KeptParley>::breaks
 136 <gogo_ui::layout::Lay>::place_children
 134 gogo_ui::placement::size_of
+133 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
-131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 125 gogo_ui::splitter::limits_of
 124 <gogo_ui::runtime::Runtime>::resolve_retained
-122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <parley::layout::line_break::BreakerState>::reset_to
 111 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert

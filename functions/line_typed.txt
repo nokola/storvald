@@ -1,6 +1,6 @@
-# `line_typed` at commit cc186fd2232e96b499106de657e2bc90ce3a8341: instructions by function, 521374 in all.
+# `line_typed` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 521379 in all.
 # A function's own code only: what it calls is counted at the called function.
-67764 __memcpy_avx_unaligned_erms
+67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -51,7 +51,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2250 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2158 __memcmp_avx2_movbe
+2150 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -145,7 +145,7 @@
 277 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<u16>>::{closure#0}
 276 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 270 <fontique::collection::query::QueryState>::clear
-268 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+266 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 261 <parley::layout::line_break::BreakLines<u16>>::reset_line
 260 <parlance::generic_family::GenericFamily>::parse
 260 <parley::resolve::ResolvedStyle<()> as core::cmp::PartialEq>::eq
@@ -227,9 +227,9 @@
 138 <parley::layout::line_break::BreakLines<()>>::new
 138 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
 135 <gogo_ui::runtime::Resolved>::color_by_id
+133 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 fontique::matching::match_font
-131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 130 <gogo_ui::gap::GapList<gogo_ui::blocks::Block>>::move_gap
 130 <gogo_ui::gap::GapList<gogo_ui::blocks::SourcePiece>>::move_gap
 130 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
@@ -240,8 +240,8 @@
 124 <gogo_ui::runtime::Runtime>::resolve_retained
 123 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
 123 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#0}>
+123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 122 <gogo_ui::gap::GapList<gogo_ui::document::tops::FarEpx>>::move_gap
-122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 121 parley::analysis::analyze_text::<u16>
 120 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
@@ -427,7 +427,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x0000000005263680
+24 0x0000000005262680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>

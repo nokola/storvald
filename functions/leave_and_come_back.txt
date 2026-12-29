@@ -1,9 +1,9 @@
-# `leave_and_come_back` at commit cc186fd2232e96b499106de657e2bc90ce3a8341: instructions by function, 113314 in all.
+# `leave_and_come_back` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 113260 in all.
 # A function's own code only: what it calls is counted at the called function.
 10291 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
 7814 free
-5071 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+5004 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 4998 gogo_ui::runtime::resolve_into
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 3388 <gogo_ui::anim::Player>::apply_at
@@ -60,11 +60,11 @@
 367 <gogo_ui::runtime::Runtime>::start_player
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 348 <gogo_ui::layout::LookCopy>::diff
-321 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
+324 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
 312 <gogo_ui::layout::LookCopy>::follow
 266 <gogo_ui::anim::Easing>::parse
-244 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
-239 <turbodot::program::Program<storvald_perf::AppState>>::back_once
+247 <turbodot::program::Program<storvald_perf::AppState>>::back_once
+246 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 238 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 229 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 228 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
