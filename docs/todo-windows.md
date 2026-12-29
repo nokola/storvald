@@ -45,6 +45,7 @@ sub-line.
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
+| WN16: Storvald closes at a click on Settings | P1 | <span style='color:red'>TODO</span> fixed 2026-12-29; the user's try is left | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 
 ## P1 — the design
 
@@ -276,6 +277,39 @@ sub-line.
   - CORRECTED (2026-12-29): the 2 allocations were `WindowButton`'s rows in
     the theme's table of defaults (WN15). With the rows out the count is
     3,210 again.
+
+- P1 · <span style='color:red'>TODO</span> · **WN16: Storvald closes at a click on Settings.**
+  The user, 2026-12-29, with the release build of `12a57ba`: "tried it.
+  storvald crashes when I click settings". Windows' record: exception
+  `0xc000041d` in `user32.dll`, twice; no `crash.txt`, so no panic.
+  `title_bar/on_windows.rs` keeps ONE procedure to hand a window's
+  messages on to (`PROC_BEFORE`), for every window. The first window
+  (`start.rs`, where the window is made) takes its title bar off first and
+  gets its reader (`WindowReader::new`, AccessKit) after: reader's
+  procedure, then title bar's, then winit's. `open_more_window`
+  (`start/more_windows.rs`) made the reader first: title bar's, then
+  reader's, then winit's, and `PROC_BEFORE` became the reader's
+  procedure. From then on the first window's two procedures called each
+  other without end, and Windows ended the program at the stack's end.
+  Not caught: the real-window test opened a second window with a page's
+  title bar over a first window with Windows' own, never two of them.
+  USER SEES: on Windows, a click on Settings (or any second window whose
+  page draws its title bar, from a window whose page draws its own) ends
+  the program at once.
+  Check: `start::more_windows::tests::two_windows_each_draw_their_title_bar`
+  (ignored: real windows, a GPU).
+  SILENT-DROP, confidence high.
+  - BUILT 2026-12-29: `open_more_window` takes the title bar off first and
+    makes the reader after, as the first window does. `take_title_bar_off`
+    refuses a window that has another procedure than the one kept: that
+    window keeps Windows' title bar, with a line in the log, where it
+    ended the program before. The test, seen red twice: with the old
+    order it ended the test run with a stack overflow, exit code
+    `0xc000041d` as in Windows' record; with the old order and the
+    refusal, its last assertion failed. Passed on Vulkan and on
+    Direct3D 12, as did `a_second_window_opens_gets_pictures_and_closes`.
+    Remaining: the user's click on Settings in a new build. Claude sends
+    no input to the user's windows.
 
 ## P2
 

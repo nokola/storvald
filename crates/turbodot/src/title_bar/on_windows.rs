@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows_sys::Win32::UI::Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, EnableMenuItem, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetSystemMenu, GetWindowLongW, HTCAPTION, HTCLIENT, HTMAXBUTTON, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
+    CallWindowProcW, DefWindowProcW, EnableMenuItem, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetSystemMenu, GetWindowLongPtrW, GetWindowLongW, HTCAPTION, HTCLIENT, HTMAXBUTTON, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetMenuDefaultItem, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD, TrackPopupMenu, WINDOWPOS, WM_DPICHANGED, WM_EXITMENULOOP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
     WM_NCRBUTTONUP, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDPROC, WS_THICKFRAME,
 };
@@ -50,6 +50,10 @@ const HIDDEN_TASKBAR: i32 = 2;
 
 /// The procedure the windows had: winit gives all of its windows the same
 /// one. 0 while every window has Windows' title bar.
+///
+/// WARNING: ONE for every window. A window that has another procedure when
+/// its title bar is taken off keeps Windows' title bar
+/// (`take_title_bar_off`).
 static PROC_BEFORE: AtomicIsize = AtomicIsize::new(0);
 
 /// Each window whose page draws its title bar: where that bar is, and how
@@ -102,9 +106,22 @@ fn take_off_maximize(hwnd: isize) -> bool {
 /// Called before the window is shown, and before `window_color` puts its own
 /// procedure in: that one is taken out again, and leaves this one.
 ///
-/// Returns false when Windows refused: the window has its title bar.
+/// WARNING: also before anything else puts a procedure into the window (a
+/// reader's, `WindowReader::new`). A window that has another procedure than
+/// the windows before it had is refused: handed on to the one procedure
+/// kept, its messages would reach a procedure that is not in this window, or
+/// one that hands them back here without end.
+///
+/// Returns false when Windows refused, or the window was refused as above:
+/// the window has its title bar.
 pub(crate) fn take_title_bar_off(window: &Window) -> bool {
     let Some(hwnd) = hwnd_of(window) else { return false };
+    let kept: isize = PROC_BEFORE.load(Ordering::Relaxed);
+    // SAFETY: `hwnd` is this process's live window.
+    if kept != 0 && unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) } != kept {
+        log::warn!("TURBODOT_TITLE_BAR window keeps the system's title bar: another procedure was put into it before its title bar was taken off");
+        return false;
+    }
     let inside: PhysicalSize<u32> = window.inner_size();
     // SAFETY: `hwnd` is this process's live window; `title_bar_proc` hands
     // every message it does not answer to the procedure that was there.

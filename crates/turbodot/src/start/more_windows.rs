@@ -292,14 +292,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(place) = &place {
             place.settle(&window);
         }
-        // Before the window is filled and shown (`WindowReader::new` says why).
-        let reader: Option<WindowReader> = if self.options.shot.is_none() { WindowReader::new(event_loop, &window, self.wake.clone()) } else { None };
         let size: PhysicalSize<u32> = window.inner_size();
         config.width = size.width.max(1);
         config.height = size.height.max(1);
         let kept: LoopWindow = LoopWindow {
             window: Some(window.clone()),
-            reader,
+            // Made below, once the title bar's procedure is in.
+            reader: None,
             mouse_buttons: Buttons::NONE,
             mods: self.in_turn.mods,
             keys_from_elsewhere: KeysFromElsewhere::default(),
@@ -326,6 +325,16 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // elsewhere the page's own buttons for one are gone.
         if !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(&window)) {
             self.ui.program.keep_systems_title_bar();
+        }
+        // After the title bar's procedure, as in the first window, and
+        // before `window_color::fill` (`WindowReader::new` says why).
+        //
+        // Needed in that order because the title bar's procedure hands
+        // messages on to ONE procedure for every window: with a reader's
+        // under it here and over it in the first window, the first window's
+        // two called each other without end, and Windows ended the program.
+        if self.options.shot.is_none() {
+            self.in_turn.reader = WindowReader::new(event_loop, &window, self.wake.clone());
         }
         // Before the window is shown: Windows erases it as it shows it.
         window_color::fill(&window, self.color_with_no_frame());
@@ -477,6 +486,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 }
 
+// The ignored tests each open real windows. Run them one at a time
+// (`cargo test -p turbodot --lib <name> -- --ignored`): winit makes one event
+// loop a process, and a second test fails at "an event loop".
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
@@ -554,6 +566,40 @@ mod tests {
         println!("TURBODOT_TWO_WINDOWS ms a frame of the first window: alone {alone_ms:.2}, second resting {resting_ms:.2} ({rested} pictures of it), second changing {changing_ms:.2} ({changed} pictures of it)");
         assert!(changed >= FRAMES / 2, "the second window got {changed} pictures in {FRAMES} frames");
         assert!(changing_ms < alone_ms * 1.5, "a second window that changes: {changing_ms:.2} ms a frame, {alone_ms:.2} alone");
+    }
+
+    /// Two windows whose pages each draw their title bar both draw on.
+    ///
+    /// Needed because Storvald closed at a click on Settings: the second
+    /// window got its reader's procedure under its title bar's, the first
+    /// window has them the other way round, and the title bar's procedure
+    /// keeps ONE procedure to hand messages on to. The first window's two
+    /// then called each other without end.
+    ///
+    /// Red, as a test run that ends with no result (stack overflow), when the
+    /// two windows get their procedures in different orders.
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn two_windows_each_draw_their_title_bar() {
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(480.0, 360.0)), ..StartOptions::default() };
+        let program: Program<()> = Program::new(&ui::BUILT, (), HasTitleBar).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        #[cfg(target_os = "windows")]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        #[cfg(not(target_os = "windows"))]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false };
+        assert!(app.ui.program.with_page::<HasTitleBar>(|_, host| host.nav.show_window(TOOLS, tools, || HasTitleBar)));
+        pump(&mut event_loop, &mut app, "the second window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
+        let first_before: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "the first window drawing on", |app| app.frames_drawn >= first_before + 5);
+        assert!(app.in_turn.reader.is_some() && app.more_windows[0].kept.reader.is_some(), "both windows have a reader: the order of the procedures is what this test is for");
+        #[cfg(target_os = "windows")]
+        {
+            let hwnd = |window: Option<&Arc<Window>>| window_color::hwnd_of(window.expect("a window")).expect("its handle");
+            assert!(title_bar::is_on(hwnd(app.in_turn.window.as_ref())) && title_bar::is_on(hwnd(app.more_windows[0].kept.window.as_ref())));
+        }
     }
 
     /// A page opens a second window: the loop makes a real one, draws the
