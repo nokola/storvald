@@ -1,4 +1,4 @@
-# `text_change` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 68400 in all.
+# `text_change` at commit 47b59bf97ac91802b67431005f20761e7c822bbb: instructions by function, 68419 in all.
 # A function's own code only: what it calls is counted at the called function.
 14584 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5701 <gogo_ui::page::Page>::prop_by_id
 5575 <gogo_ui::runtime::Resolved>::prop_as_written
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3117 __memcpy_avx_unaligned_erms
+3119 __memcpy_avx_unaligned_erms
 2230 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
@@ -21,7 +21,7 @@
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
 313 <gogo_ui::runtime::Resolved>::follow
-307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 291 <gogo_ui::layout::Lay>::size_at_flag
 280 <gogo_ui::layout::Lay>::text_extent
 270 gogo_text::parley_parts::layout_key
@@ -39,15 +39,15 @@
 174 <gogo_ui::runtime::Resolved>::font
 170 <turbodot::pages::PageUi>::frame
 160 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
+158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 153 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
-147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 144 gogo_ui::draw::seen_in_depth
 142 gogo_ui::runtime::resolve_into::{closure#47}
 140 <gogo_text::TextEngine>::measured_keyed
 138 <gogo_ui::layout::Lay>::inner_inset
 124 <gogo_ui::runtime::Runtime>::resolve_retained
-123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 gogo_ui::runtime::deref

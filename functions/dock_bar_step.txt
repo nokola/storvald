@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 8704760 in all.
+# `dock_bar_step` at commit 47b59bf97ac91802b67431005f20761e7c822bbb: instructions by function, 8704785 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -95,7 +95,7 @@
 824 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 702 gogo_ui::layout::written_rows_kind
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-448 __memcmp_avx2_movbe
+455 __memcmp_avx2_movbe
 429 <gogo_ui::page::Placement>::write
 414 gogo_ui::layout::list_is_row
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -106,7 +106,7 @@
 324 <gogo_ui::input::Input>::drag_splitter
 317 <gogo_ui::layout::Lay>::place_alone
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
-307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 280 parley::layout::alignment::align::<u16>
 248 <gogo_ui::runtime::Runtime>::frame_retained
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
@@ -122,17 +122,17 @@
 170 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 170 <turbodot::pages::PageUi>::frame
 164 <gogo_ui::draw::DrawCache>::remember
+158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 153 <gogo_ui::layout::LayoutCache>::run
-147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 145 gogo_ui::layout::scroll_axes_of
 142 <gogo_text::parley_parts::KeptParley>::breaks
 136 <gogo_ui::layout::Lay>::place_children
+134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 134 gogo_ui::placement::size_of
-133 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 125 gogo_ui::splitter::limits_of
 124 <gogo_ui::runtime::Runtime>::resolve_retained
-123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <parley::layout::line_break::BreakerState>::reset_to
 111 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert

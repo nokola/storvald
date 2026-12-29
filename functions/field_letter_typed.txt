@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 7256608 in all.
+# `field_letter_typed` at commit 47b59bf97ac91802b67431005f20761e7c822bbb: instructions by function, 7256973 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 150544 harfrust::shape::shape_with_font
-127680 __memcpy_avx_unaligned_erms
+128184 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -94,8 +94,8 @@
 3990 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-3923 __memcmp_avx2_movbe
 3780 <fontique::collection::query::QueryState>::clear
+3766 __memcmp_avx2_movbe
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
@@ -220,7 +220,7 @@
 322 <gogo_ui::field::FieldView>::lay_out
 322 __libc_malloc2
 313 <gogo_ui::runtime::Resolved>::follow
-307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 282 <gogo_ui::input::Input>::key
 252 harfrust::plan::features_equivalent
 248 <gogo_ui::layout::Lay>::field_height
@@ -255,17 +255,17 @@
 168 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 168 <parley::resolve::ResolveContext>::features
 168 <parley_engine::analyzer::Analyzer>::analyze
+158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 153 <gogo_ui::layout::LayoutCache>::run
-147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 146 <gogo_edit::edit::TextEdit>::replace_each
 144 _int_free_maybe_trim
 138 <gogo_ui::layout::Lay>::inner_inset
-133 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 132 gogo_ui::runtime::resolve_into::{closure#47}
 124 <gogo_ui::runtime::Runtime>::resolve_retained
-123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 core::slice::memchr::memrchr_aligned
 120 <alloc::raw_vec::RawVec<(u64, usize)>>::grow_one
 113 <alloc::vec::Vec<gogo_edit::edit::Replace> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_edit::edit::Replace, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_edit::edit::TextEdit>::type_text::{closure#0}>>>::from_iter

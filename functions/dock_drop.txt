@@ -1,4 +1,4 @@
-# `dock_drop` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 2106042 in all.
+# `dock_drop` at commit 47b59bf97ac91802b67431005f20761e7c822bbb: instructions by function, 2106059 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228046 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -94,8 +94,8 @@
 324 <gogo_ui::layout::Lay>::placing_parent_kind
 323 <gogo_ui::layout::Lay>::aspect_drive
 318 <gogo_ui::layout::Lay>::place_alone'2
+312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 307 <gogo_ui::input::Input>::drag_tab
-307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 306 gogo_ui::draw::walk::{closure#3}
 288 gogo_ui::input::is_out_of_sight
 286 <gogo_ui::runtime::Runtime>::light_tab
@@ -123,17 +123,17 @@
 177 <alloc::vec::splice::Splice<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>> as core::ops::drop::Drop>::drop
 170 <turbodot::pages::PageUi>::frame
 164 <gogo_ui::draw::DrawCache>::remember
+158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 156 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::list_seats::{closure#0}>
 149 <gogo_ui::layout::LayoutCache>::run
 148 <gogo_ui::layout::Lay>::place_children
-147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 gogo_ui::draw::walk::{closure#2}
 146 <gogo_ui::runtime::Runtime>::end_state_anims
 141 <gogo_ui::runtime::Runtime>::state_active_by_id
 134 gogo_ui::placement::size_of
 126 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::dock::DockTab>, <gogo_ui::runtime::Runtime>::dock_tabs::{closure#1}>, <gogo_ui::runtime::Runtime>::dock_tabs::{closure#2}>>>::from_iter
 124 <gogo_ui::runtime::Runtime>::resolve_retained
-123 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 122 <gogo_ui::dock::Dock>::leave_folded
 121 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 120 <alloc::raw_vec::RawVecInner>::finish_grow

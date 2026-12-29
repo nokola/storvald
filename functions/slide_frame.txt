@@ -1,11 +1,11 @@
-# `slide_frame` at commit c2f740646fcc2a67b6cba4fc03ab0d22e47f8271: instructions by function, 3051 in all.
+# `slide_frame` at commit 47b59bf97ac91802b67431005f20761e7c822bbb: instructions by function, 3068 in all.
 # A function's own code only: what it calls is counted at the called function.
 497 <gogo_ui::runtime::Runtime>::tick
-360 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+366 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 219 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
 170 <turbodot::pages::PageUi>::frame
-147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+158 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 129 <gogo_ui::anim::Player>::apply_at
 98 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
