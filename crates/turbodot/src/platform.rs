@@ -396,8 +396,9 @@ impl Platform<'_> {
     /// and the window closes when none says no. On a phone the app goes to the
     /// background.
     ///
-    /// Needed by the X of a page that draws the window's title bar
-    /// (`Page::TITLE_BAR`).
+    /// Needed by code that closes the window as its X does: a menu's "Exit",
+    /// a key of the program's own. A title bar's button does it with no code
+    /// (`WindowButton action=close`).
     pub fn ask_to_close_window(&mut self) {
         self.asks.ask_of_window(self.caller, PlatformAsk::AskToCloseWindow);
     }
@@ -405,8 +406,8 @@ impl Platform<'_> {
     /// Puts the window away, into the taskbar. On a phone the app goes to the
     /// background.
     ///
-    /// Needed by a page that draws the window's title bar
-    /// (`Page::TITLE_BAR`).
+    /// Needed by code that does it: a key of the program's own. A title bar's
+    /// button does it with no code (`WindowButton action=minimize`).
     pub fn minimize_window(&mut self) {
         self.asks.ask_of_window(self.caller, PlatformAsk::MinimizeWindow);
     }
@@ -414,8 +415,8 @@ impl Platform<'_> {
     /// Makes the window as large as its screen, or gives it back the size it
     /// had (`DeviceRef::is_window_maximized` says which). Nothing on a phone.
     ///
-    /// Needed by a page that draws the window's title bar
-    /// (`Page::TITLE_BAR`).
+    /// Needed by code that does it: a key of the program's own. A title bar's
+    /// button does it with no code (`WindowButton action=maximize`).
     pub fn maximize_or_restore_window(&mut self) {
         self.asks.ask_of_window(self.caller, PlatformAsk::MaximizeOrRestoreWindow);
     }

@@ -267,8 +267,9 @@ impl<'a> DeviceRef<'a> {
 
     /// Whether the window is as large as its screen (a PC).
     ///
-    /// Needed by a page that draws the window's title bar
-    /// (`Page::TITLE_BAR`): its button shows another picture then. The page
+    /// Needed by a page whose code follows it: one that draws a frame
+    /// around a window that is not. A title bar's button needs no code for
+    /// its other sign (`when maximized` in a `WindowButton`'s block). The page
     /// hears of a change in `Page::screen_changed`, the window's size being
     /// another.
     pub fn is_window_maximized(&self) -> bool {
