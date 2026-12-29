@@ -13,8 +13,8 @@ use crate::cannot::cannot;
 use crate::home_page::project_name;
 use crate::key_folder;
 use crate::needed::{self, Needed};
-use crate::settings::UpdatesFrom;
-use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
+use crate::settings::{GogoPreview, UpdatesFrom};
+use crate::ui::settings_page::{GogoPreview as PreviewPick, Handler, NAMES, PAGE, Updates};
 use crate::zoom_parts;
 
 /// Title of the folder dialog "Signing keys" opens.
@@ -34,6 +34,16 @@ impl SettingsPage {
     fn say(host: &mut Host<AppState>, kept: Result<(), String>) {
         let note: String = kept.err().map(|why| cannot("save this setting", why)).unwrap_or_default();
         host.ui.set_text(NAMES.note, &note);
+    }
+
+    /// Says under "Gogo UI preview" what the picked one does.
+    fn show_gogo_preview(host: &mut Host<AppState>) {
+        let about: &str = match host.app.settings.gogo_preview {
+            GogoPreview::OnForFileOpen => "A .gogo file you open shows its preview. A file that Pick in Run live opens shows its text only",
+            GogoPreview::On => "Every .gogo file you open shows its preview",
+            GogoPreview::Off => "A .gogo file shows its preview after you press Preview over the file",
+        };
+        host.ui.set_text(NAMES.gogo_preview_about, about);
     }
 
     /// Says under "Updates" what the picked one does.
@@ -132,6 +142,13 @@ impl Page<AppState> for SettingsPage {
     fn show(&mut self, host: &mut Host<AppState>) {
         let shows_folder_names: bool = host.app.settings.shows_folder_names_in_tabs;
         host.ui.set_checked(NAMES.folder_names.root, shows_folder_names);
+        let preview: PreviewPick = match host.app.settings.gogo_preview {
+            GogoPreview::OnForFileOpen => PreviewPick::PreviewOnForFileOpen,
+            GogoPreview::On => PreviewPick::PreviewOn,
+            GogoPreview::Off => PreviewPick::PreviewOff,
+        };
+        host.ui.runtime.pick(NAMES.gogo_preview, preview);
+        SettingsPage::show_gogo_preview(host);
         let picked: Updates = match host.app.updates_from() {
             UpdatesFrom::Stable => Updates::Stable,
             UpdatesFrom::PreRelease => Updates::PreRelease,
@@ -164,6 +181,16 @@ impl Page<AppState> for SettingsPage {
         match event.handler {
             Handler::FolderNamesChanged(is_on) => {
                 let kept: Result<(), String> = host.app.set_folder_names_in_tabs(is_on);
+                SettingsPage::say(host, kept);
+            }
+            Handler::GogoPreviewPicked(picked) => {
+                let preview: GogoPreview = match picked {
+                    PreviewPick::PreviewOnForFileOpen => GogoPreview::OnForFileOpen,
+                    PreviewPick::PreviewOn => GogoPreview::On,
+                    PreviewPick::PreviewOff => GogoPreview::Off,
+                };
+                let kept: Result<(), String> = host.app.set_gogo_preview(preview);
+                SettingsPage::show_gogo_preview(host);
                 SettingsPage::say(host, kept);
             }
             Handler::KeyFolderAsked => host.platform.pick_folder(KEY_FOLDER_TITLE),

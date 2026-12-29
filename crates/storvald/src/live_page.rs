@@ -17,7 +17,7 @@ use rinko_talk::MistakeKind;
 use rinko_talk::run::Answer;
 use turbodot::gogo::prop::{Halign, Sizing, Valign};
 use turbodot::gogo::runtime::DISABLED;
-use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx};
+use turbodot::gogo::{EventKind, HoverPhase, Key, Phase, PointEpx, PointPx, Visibility};
 use turbodot::inside::{AnotherVersion, GuestPlace};
 use turbodot::prelude::*;
 
@@ -205,6 +205,12 @@ impl LivePage {
         host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside(host, LIVE_PATH, path, (line > 0).then(|| line.into())));
     }
 
+    /// `go_to`, for the line of a box that Pick picked in the program
+    /// (`ProjectPage::go_beside_live_pick`).
+    fn go_to_picked(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
+        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside_live_pick(host, path, (line > 0).then(|| line.into())));
+    }
+
     /// Has the project's tests run and show, or no more.
     fn show_tests(&self, host: &mut Host<AppState>, is_on: bool) {
         self.run.borrow_mut().run_tests(is_on);
@@ -296,16 +302,16 @@ impl LivePage {
         host.ui.set_checked(NAMES.pick, self.pick.tool.is_on());
     }
 
-    /// Pick is on while Ctrl is held with the mouse over the program, unless its
-    /// button has it on (`PickTool::follow_ctrl`), or the program has the
-    /// keyboard: then Ctrl is a key of the program, as all others are.
+    /// Pick is on while Ctrl is held with the mouse over the program and "Debug
+    /// keys" is on, also while the program has the keyboard. Not while Pick's
+    /// button has it on (`PickTool::follow_ctrl`).
     ///
-    /// Needed so that Ctrl+click works in a program that has it, and a game that
-    /// crouches with Ctrl keeps its mouse. Who writes the program has the
-    /// keyboard in a file or in Claude's session, and gets there by a click.
+    /// Needed with "Debug keys" off so that Ctrl+click works in a program that
+    /// has it, and a game that crouches with Ctrl keeps its mouse: Ctrl is a
+    /// key of the program then, as all others are.
     fn follow_ctrl(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        let is_programs: bool = has_keyboard(host) && self.pick.tool.picking() != Picking::ByCtrl;
-        let over_app: Option<PointEpx> = mouse_over_app(host).filter(|_| self.can_pick() && !is_programs);
+        let has_debug_keys: bool = host.app.settings.live.has_debug_keys;
+        let over_app: Option<PointEpx> = mouse_over_app(host).filter(|_| self.can_pick() && has_debug_keys);
         // At rest the mouse may lie there while the person types: Ctrl can be
         // held for a key.
         if std::mem::replace(&mut self.mouse_before, over_app) == over_app {
@@ -356,7 +362,7 @@ impl LivePage {
         let place: Option<(String, u32)> = picked.map(|LiveBox { written, .. }| (place_in_project(&run.on_disk, &written.file).0, written.line));
         drop(run);
         if let Some((path, line)) = place {
-            self.go_to(host, path, line);
+            self.go_to_picked(host, path, line);
         }
     }
 
@@ -464,6 +470,10 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     host.ui.runtime.pick(NAMES.size, Size::from(picks.size));
     host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
     host.ui.set_checked(NAMES.output, picks.shows_output);
+    host.ui.set_checked(NAMES.debug_keys, picks.has_debug_keys);
+    // Nothing of a program that can't be picked in is picked with Ctrl.
+    host.ui.set_text(NAMES.debug_keys_hint, if look.can_pick() { "Ctrl+click pick, Ctrl+P go to file" } else { "Ctrl+P go to file" });
+    host.ui.set_visibility(NAMES.debug_keys_hint, if picks.has_debug_keys { Visibility::Visible } else { Visibility::SpaceOnly });
     host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
     host.ui.set_visible(NAMES.run_without, hot_reload == HotReload::Fails && !is_asleep);
     host.ui.set_visible(NAMES.pick, look.has_shown_itself && another_version.is_none());
@@ -656,7 +666,15 @@ impl Page<AppState> for LivePage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::App => self.run.borrow_mut().app.handle(event.kind),
+            // With "Debug keys" on, Ctrl+P is Storvald's though the program has
+            // the keyboard: the file picked opens beside the program.
+            Handler::App => match event.kind {
+                EventKind::Key { key: Key::Char('p'), mods } if mods.ctrl && !mods.alt && host.app.settings.live.has_debug_keys => {
+                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to_beside_live(host));
+                }
+                kind => self.run.borrow_mut().app.handle(kind),
+            },
+            Handler::DebugKeysToggled(is_on) => LivePage::keep_pick(host, |picks| picks.has_debug_keys = is_on),
             Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),
             Handler::PickHovered => {
                 let EventKind::Hover(phase, sample) = event.kind else { return };

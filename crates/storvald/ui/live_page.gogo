@@ -65,6 +65,10 @@ View livePage background=$back {
                 // On: the project's tests run too, at each save, and show under
                 // the program. Kept between runs.
                 Button tests .ToolPick, text="Tests", font_size=12, font_color=$ink, toggle=true, on:change=TestsToggled
+                // On: over the program, Ctrl with a click picks a box and Ctrl+P
+                // goes to a file, also while the program has the keyboard. Off:
+                // the program hears those keys. Kept between runs.
+                Button debugKeys .ToolPick, text="Debug keys", font_size=12, font_color=$ink, toggle=true, on:change=DebugKeysToggled
                 // Off: cargo builds the program, and a save changes it only when it
                 // is run again. Kept for each project.
                 Row hotReloadRow spacing=6, padding_left=8, valign=center {
@@ -85,9 +89,19 @@ View livePage background=$back {
             font_size=12, font_color=$warn, text_theme=MistakeText, visibility=gone, on:run_activate=MistakePressed
         Label held text="App keeps running with the old code until you fix this.", width=fill, wrap=true, padding_bottom=8, padding_left=16, padding_right=16,
             font_size=12, font_color=$dim, visibility=gone
-        // What the person did in the program is gone: this says why.
-        Document whyAgain width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
-            font_size=12, font_color=$dim, text_theme=MistakeText, visibility=gone
+        // Always there, a line tall with no words in it: the program stays
+        // where it is as they come and go.
+        Row infoLine width=fill {
+            // What the person did in the program is gone: this says why.
+            Panel width=fill {
+                Document whyAgain width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
+                    font_size=12, font_color=$dim, text_theme=MistakeText, visibility=gone
+            }
+            // What "Debug keys" does over the program while it is on
+            // (`src/live_page.rs`). Off, it keeps its room: the line is as
+            // tall as it.
+            Label debugKeysHint text="Ctrl+P go to file", padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$dim, visibility=space_only
+        }
         // The same words for a program with no window: its output has the room.
         Label outputMessage text="", width=fill, wrap=true, padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$ink, visibility=gone
         Row outputAgain padding=8, padding_left=16, visibility=gone {

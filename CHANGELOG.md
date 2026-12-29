@@ -225,6 +225,19 @@ What changed in Storvald for the people who use it, newest first.
   type in a page's file now shows at once in every app too.
 - **The tour's messages tile flies to the title "messages"** of the page it opens when the
   effect is `continuum`. It flew to the first row and turned into "Anna".
+- **"Debug keys" in Live run**, on at first. While it is on, hold Ctrl and click a box of your
+  running app to open its line, and press Ctrl+P to go to a file, which opens beside the app.
+  Both work while the app has the keyboard: before, the app got Ctrl and Ctrl+P then. Turn
+  "Debug keys" off and the app gets every key. A line under the tools says which keys are on.
+- **"Preview" over a `.gogo` file**, beside "Copy" and "Wrap": press it to hide the page beside
+  the text, for that file. "Go to definition", the colors and the list of words keep working
+  while the page is hidden, and F1 shows the page again with its docs.
+- **Settings has "Gogo UI preview"**: whether a `.gogo` file opens with its preview. "On for
+  file open, off for Run live pick" at first, so a box you pick in your running app opens its
+  line with the text alone. "On" and "Off" are the other two.
+- **A `.gogo` file's preview says "Ctrl+click pick"** on a line under its tools: hold Ctrl and
+  click a box of the page to go to the line that wrote it. Ctrl did that before, and nothing
+  said so.
 
 ## 0.7.3
 

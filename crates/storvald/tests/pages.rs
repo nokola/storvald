@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use storvald::about_page::AboutPage;
-use storvald::settings::{Settings, UpdatesFrom};
+use storvald::settings::{GogoPreview, Settings, UpdatesFrom};
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{about_page, gogo_edit_bar, settings_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
@@ -107,6 +107,40 @@ fn where_updates_come_from_is_kept_for_the_next_start() {
         assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
         assert_eq!(program.ui().layout().expect("laid out").rect(SETTINGS.sources_open).h, Epx::ZERO, "no sources are open");
         (before, said) = (from, says);
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// "Gogo UI preview" opens on its first pick at a first start. Each pick is
+/// kept for the next start, whose list shows it, and the words under the title
+/// say what it does.
+///
+/// Red when a pick writes nothing or another than the one pressed, or the list
+/// opens on another.
+#[test]
+fn how_a_gogo_file_opens_is_kept_for_the_next_start() {
+    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_gogo_preview_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
+    let rows: [(NodeId, GogoPreview, &str); 3] = [
+        (SETTINGS.preview_off, GogoPreview::Off, "A .gogo file shows its preview after you press Preview over the file"),
+        (SETTINGS.preview_on, GogoPreview::On, "Every .gogo file you open shows its preview"),
+        (SETTINGS.preview_on_for_file_open, GogoPreview::OnForFileOpen, "A .gogo file you open shows its preview. A file that Pick in Run live opens shows its text only"),
+    ];
+    let (mut before, mut said): (GogoPreview, &str) = (GogoPreview::OnForFileOpen, rows[2].2);
+    for (row, preview, says) in rows {
+        let mut program: Program<AppState> = shown_with(Some(&folder));
+        assert_eq!((program.app().settings.gogo_preview, program.ui().text_of(SETTINGS.gogo_preview_about)), (before, Some(said)));
+        let shown: NodeId = rows.iter().find(|(_, preview, _)| *preview == before).expect("a row").0;
+        assert!(program.ui().runtime.has(shown, SELECTED), "the list shows {before:?}");
+        program.tap(SETTINGS.gogo_preview, 1.0);
+        frame(&mut program, 0.016);
+        program.tap(row, 1.2);
+        frame(&mut program, 0.016);
+        assert_eq!((program.app().settings.gogo_preview, program.ui().text_of(SETTINGS.gogo_preview_about)), (preview, Some(says)));
+        assert_eq!(Settings::read(&folder.join("settings.json")).gogo_preview, preview, "kept");
+        assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
+        (before, said) = (preview, says);
     }
     let _ = std::fs::remove_dir_all(&folder);
 }

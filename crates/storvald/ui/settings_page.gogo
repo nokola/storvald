@@ -29,6 +29,21 @@ View settingsPage .SlidingPage background=$back {
                         }
                         OnOffSwitch folderNames valign=center, on:changed=FolderNamesChanged
                     }
+                    // Whether a `.gogo` file that opens shows its page beside its text.
+                    // What the picked one does stands under the title
+                    // (`src/settings_page.rs`). "Preview" over an open file turns it
+                    // for that file.
+                    Row width=fill, spacing=24 {
+                        Column width=fill, spacing=2, valign=center {
+                            Label gogoPreviewTitle text="Gogo UI preview", font_size=15, font_color=$ink
+                            Label gogoPreviewAbout text="", width=fill, wrap=true, font_size=13, font_color=$dim
+                        }
+                        DropDown gogoPreview .QuietButton, value=previewOnForFileOpen, valign=center, on:change=GogoPreviewPicked {
+                            Radio previewOnForFileOpen text="On for file open, off for Run live pick"
+                            Radio previewOn text="On"
+                            Radio previewOff text="Off"
+                        }
+                    }
                     // Where new versions of Storvald come from. What the picked one does
                     // stands under the title (`src/settings_page.rs`).
                     Row width=fill, spacing=24 {

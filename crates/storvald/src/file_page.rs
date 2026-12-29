@@ -458,8 +458,14 @@ pub struct FilePage {
     is_read_due: bool,
     /// The read that runs.
     reading: Option<Receiver<Answer>>,
-    /// A `.gogo` file's page shows beside its text (`PreviewPage`).
+    /// A `.gogo` file has the page it makes (`PreviewPage`), shown or not.
     has_preview: bool,
+    /// That page shows beside the text, with the docs under it: "Preview" over
+    /// the file is lit (`show_preview`).
+    shows_preview: bool,
+    /// The page is hidden and has a compile to start or to take in
+    /// (`follow_hidden_preview`).
+    is_hidden_preview_behind: bool,
     /// The file shows as Markdown, as it reads: the find bar looks in
     /// that Document, else in the text's.
     is_markdown: bool,
@@ -541,7 +547,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false, picture_play: None }
+        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, shows_preview: true, is_hidden_preview_behind: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false, picture_play: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -560,6 +566,53 @@ impl FilePage {
     pub fn with_others(mut self, is_with_others: bool) -> FilePage {
         self.is_with_others = is_with_others;
         self
+    }
+
+    /// The page of a `.gogo` file, with the page it makes beside its text
+    /// (`shows`) or its text alone, as "Preview" over it says.
+    pub fn with_preview(mut self, shows: bool) -> FilePage {
+        self.shows_preview = shows;
+        self
+    }
+
+    /// Shows the page that the `.gogo` file makes beside its text, with the docs
+    /// under it, or the text alone: "Preview" over the file.
+    ///
+    /// Gotcha: hidden, the page is still compiled at each change
+    /// (`follow_hidden_preview`).
+    pub fn show_preview(&mut self, host: &mut Host<AppState>, shows: bool) {
+        self.shows_preview = shows;
+        if self.has_preview {
+            host.ui.set_visible(NAMES.split, shows);
+            host.ui.set_visible(NAMES.page_side, shows);
+        }
+    }
+
+    /// Lights "Preview" and shows the page beside the text when it is hidden.
+    ///
+    /// Needed for F1 and "Docs" in the text's menu: the docs are under that
+    /// page, and a key that showed nothing would look broken.
+    fn show_preview_for_docs(&mut self, host: &mut Host<AppState>) {
+        if self.shows_preview {
+            return;
+        }
+        self.show_preview(host, true);
+        let path: String = self.path.clone();
+        host.with_parent_page(|project: &mut ProjectPage, host| project.note_preview(host, path, true));
+    }
+
+    /// Has the page of a `.gogo` file compiled at each change while "Preview"
+    /// is off.
+    ///
+    /// Needed because a page in a hidden box gets no frames, and F12, the
+    /// colors under the text and the words offered at the caret work with the
+    /// names a compile finds.
+    fn follow_hidden_preview(&mut self, host: &mut Host<AppState>) {
+        let mut is_behind: bool = false;
+        if self.has_preview && !self.shows_preview {
+            host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, host| is_behind = preview.follow_while_hidden(host));
+        }
+        self.is_hidden_preview_behind = is_behind;
     }
 
     /// The page of the file, at the place `place` of its text once it shows.
@@ -691,6 +744,8 @@ impl FilePage {
         }
         if self.has_preview {
             host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| preview.file_changed(key));
+            // A hidden one is compiled from this page's frames.
+            self.is_hidden_preview_behind = !self.shows_preview;
         }
     }
 
@@ -994,8 +1049,8 @@ impl FilePage {
     /// text has its page beside it, made at its first show at the latest.
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
         let is_preview: bool = matches!(content, FileContent::Text(..)) && is_gogo(&self.path);
-        host.ui.set_visible(NAMES.split, is_preview);
-        host.ui.set_visible(NAMES.page_side, is_preview);
+        host.ui.set_visible(NAMES.split, is_preview && self.shows_preview);
+        host.ui.set_visible(NAMES.page_side, is_preview && self.shows_preview);
         if is_preview {
             self.make_preview(host, false);
         }
@@ -1151,6 +1206,7 @@ impl Page<AppState> for FilePage {
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         let wait: Duration = self.waits_until.take().map_or(Duration::ZERO, |until| until.saturating_duration_since(Instant::now()));
         self.follow_file(host, wait);
+        self.follow_hidden_preview(host);
         self.find.look_again(host, self.searched());
         self.follow_ctrl(host);
         self.follow_handler(host);
@@ -1201,7 +1257,7 @@ impl Page<AppState> for FilePage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || self.keep_in_secs.is_some() || self.docs.is_due() || self.is_handler_due() || self.picture_play.as_ref().is_some_and(|play| play.is_moving())
+        self.is_reading() || self.is_hidden_preview_behind || self.keep_in_secs.is_some() || (self.shows_preview && self.docs.is_due()) || self.is_handler_due() || self.picture_play.as_ref().is_some_and(|play| play.is_moving())
     }
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
@@ -1218,6 +1274,7 @@ impl Page<AppState> for FilePage {
             return self.go_to_name_at_caret(host);
         }
         if key == Key::F(1) && mods == Mods::NONE && self.has_preview {
+            self.show_preview_for_docs(host);
             self.ask_for_docs(host);
             return true;
         }
@@ -1403,7 +1460,10 @@ impl Page<AppState> for FilePage {
             Handler::CopyText => host.platform.clipboard(ClipboardAct::Copy),
             Handler::PasteText => host.platform.clipboard(ClipboardAct::Paste),
             Handler::GoToDefinition => _ = self.go_to_name_at_caret(host),
-            Handler::DocsOfWord => self.ask_for_docs(host),
+            Handler::DocsOfWord => {
+                self.show_preview_for_docs(host);
+                self.ask_for_docs(host);
+            }
             Handler::TextZoomed => host.app.take_zoom(zoom_parts::TEXT, event.kind),
             Handler::MarkdownZoomed => host.app.take_zoom(zoom_parts::MARKDOWN_PREVIEW, event.kind),
             // A box was picked in the preview: its line, here or in the

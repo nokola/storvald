@@ -2412,6 +2412,97 @@ fn docs_are_drawn() {
     gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
 }
 
+/// "Preview" over a `.gogo` file hides the page the file makes and the docs
+/// under it, for that file alone, and its text takes the room. F12 still goes
+/// to where a name is written, also after more was typed; F1 brings the page
+/// back for its docs. "Gogo UI preview" in Settings says whether a file that
+/// opens shows its page.
+///
+/// Red when the button hides nothing, when a hidden page finds no names any
+/// more, or when a file opens against the settings.
+#[test]
+fn preview_shows_or_hides_the_page_of_a_gogo_file() {
+    const LOOK: &str = "style Card background=#202020\n";
+    const MENU: &str = "uses \"look.gogo\"\n\nView menu {\n    Panel box .Card\n}\n";
+    let mut open: Open = Open::with("typing_preview", &[("menu.gogo", MENU), ("look.gogo", LOOK), ("other.gogo", "View other {\n}\n"), ("third.gogo", "View third {\n}\n"), ("a.txt", "text")]);
+    // Whether "Preview" over the file is lit. `None`: it has none.
+    let preview = |open: &Open, path: &str| -> Option<bool> {
+        let button: NodeId = PROJECT.open_files.at(open.pane(path).expect("an open file")).preview_toggle.node();
+        let page: &PageUi = content(&open.program);
+        (!page.runtime.resolved().gone(&page.page, button)).then(|| page.is_checked(button))
+    };
+    let keep = |open: &mut Open, path: &str| _ = open.program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| project.keep_file(host, path));
+    let press_preview = |open: &mut Open, path: &str| {
+        let button: NodeId = PROJECT.open_files.at(open.pane(path).expect("open")).preview_toggle.node();
+        let at: PointEpx = content(&open.program).layout().expect("laid out").rect(button).center();
+        tap_at(&mut open.program, at);
+        frames_asked_for(&mut open.program);
+    };
+    open.show("menu.gogo");
+    open.read_names("menu.gogo");
+    keep(&mut open, "menu.gogo");
+    let with_page: Epx = open.rect("menu.gogo", FILE.text_side).w;
+    assert_eq!(preview(&open, "menu.gogo"), Some(true), "on at first");
+    assert!(open.rect("menu.gogo", FILE.page_side).w > Epx(100.0));
+    // The line under the page's tools says what Ctrl does over the page.
+    let mut hint: Option<(String, bool)> = None;
+    open.in_file("menu.gogo", |_, host| host.with_child_page(FILE.preview, |_: &mut PreviewPage, host| hint = Some((host.ui.text_of(preview_page::NAMES.pick_hint).unwrap_or_default().to_string(), host.ui.layout().expect("laid out").rect(preview_page::NAMES.pick_hint).h > Epx::ZERO))));
+    assert_eq!(hint, Some(("Ctrl+click pick".to_string(), true)));
+
+    press_preview(&mut open, "menu.gogo");
+    assert_eq!((preview(&open, "menu.gogo"), open.rect("menu.gogo", FILE.page_side).w), (Some(false), Epx::ZERO));
+    assert!(open.rect("menu.gogo", FILE.text_side).w > with_page + Epx(100.0), "the text has the room");
+    // A name typed since is found: the hidden page is compiled on.
+    open.caret_after("menu.gogo", "uses \"look.gogo\"");
+    open.key(Key::Enter, Mods::NONE);
+    open.type_words("style Plate background=#101010");
+    open.caret_after("menu.gogo", ".Card");
+    open.type_words(" { Panel two .Plate }");
+    assert!(open.text("menu.gogo").contains("look.gogo\"\nstyle Plate background=#101010\n") && open.text("menu.gogo").contains(".Card { Panel two .Plate }"), "{}", open.text("menu.gogo"));
+    open.read_names("menu.gogo");
+    frames_asked_for(&mut open.program);
+    open.caret_after("menu.gogo", ".Plate");
+    open.key(Key::F(12), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert_eq!((open.selected("menu.gogo").as_str(), open.open_files()), ("Plate", vec!["menu.gogo".to_string()]), "on the line that writes it");
+    open.caret_after("menu.gogo", ".Card");
+    open.key(Key::F(12), Mods::NONE);
+    open.read("look.gogo");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.selected("look.gogo"), "Card");
+    keep(&mut open, "look.gogo");
+    assert_eq!((preview(&open, "look.gogo"), preview(&open, "menu.gogo")), (Some(true), Some(false)), "for that file alone");
+
+    // The docs are under the page.
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    open.key(Key::F(1), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert_eq!(preview(&open, "menu.gogo"), Some(true));
+    assert!(open.rect("menu.gogo", FILE.page_side).w > Epx(100.0) && open.rect("menu.gogo", FILE.docs_pane).h > Epx::ZERO);
+
+    open.show("a.txt");
+    frames_asked_for(&mut open.program);
+    assert_eq!(preview(&open, "a.txt"), None, "no `.gogo` file");
+    keep(&mut open, "a.txt");
+
+    // A file that opens while Settings say "Off" shows its text alone, and
+    // "Preview" over it shows its page.
+    open.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.app.set_gogo_preview(storvald::settings::GogoPreview::Off).expect("the settings can be written"));
+    open.show("other.gogo");
+    frames_asked_for(&mut open.program);
+    keep(&mut open, "other.gogo");
+    assert_eq!((preview(&open, "other.gogo"), open.rect("other.gogo", FILE.page_side).w), (Some(false), Epx::ZERO));
+    assert_eq!(preview(&open, "menu.gogo"), Some(true), "one that is open stays as it is");
+    press_preview(&mut open, "other.gogo");
+    assert!(preview(&open, "other.gogo") == Some(true) && open.rect("other.gogo", FILE.page_side).w > Epx(100.0));
+    assert_eq!(storvald::settings::Settings::read(&open.place.data.join("settings.json")).gogo_preview, storvald::settings::GogoPreview::Off, "kept");
+    open.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.app.set_gogo_preview(storvald::settings::GogoPreview::On).expect("the settings can be written"));
+    open.show("third.gogo");
+    frames_asked_for(&mut open.program);
+    assert_eq!(preview(&open, "third.gogo"), Some(true));
+}
+
 /// Long lines of a file go on past the edge of its pane, and "Wrap" over it
 /// folds them, in every open file and at the next start; Alt+Z turns it too. It
 /// does not stand over a Markdown file as it reads, whose words always fold, nor

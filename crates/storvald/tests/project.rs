@@ -2769,8 +2769,11 @@ fn a_click_again_reaches_the_line_that_places_a_widget() {
 fn a_line_and_its_boxes_point_at_each_other() {
     let folder: PathBuf = project("pick");
     std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
-    std::fs::write(folder.join("ui/card.gogo"), "widget Card {\n    Column {\n        Label caption text=\"Card\", font_size=40\n    }\n}\n").expect("written");
-    std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Column width=fill {\n        Label hello text=\"Hello\", font_size=40\n        Label bye text=\"Bye\", font_size=40\n        Card first\n    }\n}\n").expect("written");
+    // Small text. Needed so all three labels stay in view over readout of a
+    // picked box (200 epx tall): a click at a label out of view lands on that
+    // readout and picks nothing.
+    std::fs::write(folder.join("ui/card.gogo"), "widget Card {\n    Column {\n        Label caption text=\"Card\", font_size=20\n    }\n}\n").expect("written");
+    std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Column width=fill {\n        Label hello text=\"Hello\", font_size=20\n        Label bye text=\"Bye\", font_size=20\n        Card first\n    }\n}\n").expect("written");
     let mut program: Program<AppState> = opened(&folder);
     // Kept open: the widget's file opens in a tab of its own.
     tap_file(&mut program, "ui", 1.5);

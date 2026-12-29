@@ -928,6 +928,16 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Keeps whether a `.gogo` file that opens shows its page beside its text,
+    /// for the next runs too, and writes the settings. Files that are open stay
+    /// as they are.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_gogo_preview(&mut self, preview: settings::GogoPreview) -> Result<(), String> {
+        self.settings.gogo_preview = preview;
+        self.write_settings()
+    }
+
     /// Keeps `look` as how the next program that runs live shows, for the next
     /// runs too, and writes the settings.
     ///

@@ -774,6 +774,100 @@ fn a_mistake_leads_to_its_line() {
     wait(&mut program, |program| live_ui(program).is_some_and(|_| !shows(program, LIVE.mistakes) && !shows(program, LIVE.held)));
 }
 
+/// "Debug keys" is on at first: over a program that has the keyboard, Ctrl+P
+/// opens the box that goes to a file, and that file opens beside the program.
+/// Off, the program hears the key. The line under the tools is there with no
+/// words in it.
+///
+/// Red when the program swallows Ctrl+P while "Debug keys" is on, when Storvald
+/// takes it while they are off, or when the line's height comes and goes with
+/// its words.
+#[test]
+fn debug_keys_hand_ctrl_p_to_storvald() {
+    let place: Place = Place::new("live_debug_keys", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    // Opened before: the box lists it with no letter typed.
+    tap(&mut program, &RowKey::File("notes.md".to_string()));
+    run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait_for_now(&mut program, "App is running");
+    let hint = |program: &Program<AppState>| (!live(program).runtime.resolved().hidden(&live(program).page, LIVE.debug_keys_hint)).then(|| live(program).text_of(LIVE.debug_keys_hint).unwrap_or_default().to_string());
+    assert!(live(&program).is_checked(LIVE.debug_keys), "on at first");
+    assert_eq!(hint(&program).as_deref(), Some("Ctrl+P go to file"), "a program that has not shown itself has no box to pick");
+    let line_height: Epx = live_rect(&program, LIVE.info_line).h;
+    assert!(line_height >= Epx(28.0) && !shows(&program, LIVE.why_again), "{line_height:?}");
+
+    let give_app_the_keyboard = |program: &mut Program<AppState>| {
+        let app: PointEpx = live_rect(program, LIVE.app).center();
+        tap_at(program, app);
+        assert_eq!(live(program).input.focused(), Some(LIVE.app.node()));
+    };
+    give_app_the_keyboard(&mut program);
+    program.key(Key::Char('p'), Mods::CTRL);
+    frame(&mut program);
+    assert!(is_shown(&program, PROJECT.go_to), "Ctrl+P is Storvald's");
+    program.key(Key::Enter, Mods::NONE);
+    let pane_of = |program: &Program<AppState>, path: &str| content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("it is open");
+    wait(&mut program, |program| !is_shown(program, PROJECT.go_to) && [pane_of(program, "notes.md"), pane_of(program, LIVE_PATH)].iter().all(|pane| content(program).is_pane_shown(*pane)));
+    let (file, app): (RectEpx, RectEpx) = (rect(&program, pane_of(&program, "notes.md")), rect(&program, pane_of(&program, LIVE_PATH)));
+    assert!(file.x >= app.right(), "beside the program: {file:?} {app:?}");
+
+    press(&mut program, LIVE.debug_keys);
+    wait(&mut program, |program| !live(program).is_checked(LIVE.debug_keys) && hint(program).is_none());
+    assert_eq!(live_rect(&program, LIVE.info_line).h, line_height, "the line stays");
+    assert!(!storvald::settings::Settings::read(&place.data.join("settings.json")).live.has_debug_keys, "kept");
+    give_app_the_keyboard(&mut program);
+    program.key(Key::Char('p'), Mods::CTRL);
+    frame(&mut program);
+    assert!(!is_shown(&program, PROJECT.go_to), "Ctrl+P is the program's");
+}
+
+/// A `.gogo` file that Pick opens from the program shows its text alone, with
+/// "Preview" over it not lit: the program beside it is its page. A file opened
+/// any other way from the pane shows its page, and so does a pick while
+/// Settings say "On".
+///
+/// Red when a pick opens the page beside the text and the program, or when a
+/// file opens against the settings.
+#[test]
+fn a_gogo_file_that_pick_opens_shows_its_text_alone() {
+    let place: Place = Place::new("live_pick_preview", &[]);
+    for file in ["menu.gogo", "other.gogo", "third.gogo"] {
+        std::fs::write(place.folder.join(file), "View page {\n    Label words\n}\n").expect("the file can be written");
+    }
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait_for_now(&mut program, "App is running");
+    // Whether "Preview" over the file is lit, and whether its page shows.
+    // `None`: its text does not show yet.
+    let preview = |program: &Program<AppState>, path: &str| -> Option<(bool, bool)> {
+        let ui: &PageUi = content(program);
+        let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(path))?;
+        let button: NodeId = PROJECT.open_files.at(pane).preview_toggle.node();
+        let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
+        (!ui.runtime.resolved().gone(&ui.page, button)).then(|| (ui.is_checked(button), !file.runtime.resolved().gone(&file.page, file_page::NAMES.page_side)))
+    };
+    let project = |program: &mut Program<AppState>, call: &dyn Fn(&mut storvald::project_page::ProjectPage, &mut turbodot::prelude::Host<'_, AppState>)| _ = program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| call(project, host));
+
+    project(&mut program, &|project, host| project.go_beside_live_pick(host, "menu.gogo".to_string(), None));
+    wait(&mut program, |program| preview(program, "menu.gogo").is_some());
+    assert_eq!(preview(&program, "menu.gogo"), Some((false, false)), "picked: the text alone");
+
+    project(&mut program, &|project, host| project.go_beside(host, LIVE_PATH, "other.gogo".to_string(), None));
+    wait(&mut program, |program| preview(program, "other.gogo").is_some());
+    assert_eq!(preview(&program, "other.gogo"), Some((true, true)), "opened: with its page");
+
+    project(&mut program, &|project, host| {
+        host.app.set_gogo_preview(storvald::settings::GogoPreview::On).expect("the settings can be written");
+        project.go_beside_live_pick(host, "third.gogo".to_string(), None);
+    });
+    wait(&mut program, |program| preview(program, "third.gogo").is_some());
+    assert_eq!(preview(&program, "third.gogo"), Some((true, true)), "Settings say \"On\"");
+}
+
 /// A program built with another version of TurboDot opens its own window, and
 /// the pane says which of the two to update: the app with an older TurboDot,
 /// Storvald with a newer one. Nothing of that is there after it has ended.
@@ -1064,7 +1158,7 @@ fn a_screen_picked_is_kept() {
     assert!(on_its_side.w > on_its_side.h, "{on_its_side:?}");
     press(&mut program, LIVE.output);
     assert!(shows(&program, LIVE.printed) && shows(&program, LIVE.room));
-    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None, shows_tests: false });
+    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None, shows_tests: false, has_debug_keys: true });
 
     program.focus_lost();
     drop(program);
@@ -1410,23 +1504,33 @@ fn pick_opens_the_line_of_a_box() {
     app.wait();
     assert_eq!(last_asked(&app.rinko), asked);
 
-    // The program has the keyboard after a press in it: Ctrl is its own key.
+    // With "Debug keys" off, Ctrl is a key of the program that has the keyboard,
+    // after a press in it.
+    assert_eq!(live(&app.drawn.program).text_of(LIVE.debug_keys_hint), Some("Ctrl+click pick, Ctrl+P go to file"));
+    app.drawn.press(LIVE.debug_keys);
+    app.drawn.press(LIVE.fill);
     let at: PointEpx = app.spot(200.0, 250.0);
     tap_at(&mut app.drawn.program, at);
     assert_eq!(live(&app.drawn.program).input.focused(), Some(LIVE.app.node()));
+    app.move_mouse(60.0, 70.0);
     app.drawn.program.set_mods(Mods::CTRL);
     app.wait();
     assert!(!shows(&app.drawn.program, LIVE.picker));
     app.drawn.program.set_mods(Mods::NONE);
 
-    // Any other time Ctrl has Pick on. A click opens the line beside the program.
+    // On, Ctrl has Pick on though the program has the keyboard. A click opens
+    // the line beside the program, with the text alone: the program is its page.
     let of_menu: Option<SourceByte> = MENU.find("Button").map(SourceByte);
-    app.drawn.press(LIVE.fill);
+    app.drawn.press(LIVE.debug_keys);
+    tap_at(&mut app.drawn.program, at);
+    assert_eq!(live(&app.drawn.program).input.focused(), Some(LIVE.app.node()));
     app.move_mouse(60.0, 70.0);
     app.drawn.program.set_mods(Mods::CTRL);
     app.once(|program| shows(program, LIVE.picker) && outline(program, false) == button);
     app.click_with_ctrl(60.0, 70.0);
     app.once(|program| caret_in(program, "menu.gogo") == of_menu && outline(program, true) == button);
+    let menu_pane: NodeId = content(&app.drawn.program).row_for_key(PROJECT.panes, &ItemKey::from("menu.gogo")).expect("the file has a pane");
+    assert!(!content(&app.drawn.program).is_checked(PROJECT.open_files.at(menu_pane).preview_toggle.node()), "\"Preview\" is not lit");
     // A message over the lower edge takes nothing from it.
     app.rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
     app.once(|program| shows(program, LIVE.waits) && outline(program, true).is_some());

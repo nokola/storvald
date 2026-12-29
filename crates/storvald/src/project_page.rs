@@ -149,6 +149,9 @@ struct GoTo {
     /// The box showed in this frame: its field takes the keyboard after
     /// the layout that shows it (`Host::focus`).
     is_focus_due: bool,
+    /// Ctrl+P was pressed over the program that runs live: the file picked
+    /// opens beside it.
+    is_beside_live: bool,
 }
 
 /// A row of the side pane as the tree takes it. `progress` is what its file
@@ -379,6 +382,12 @@ pub struct ProjectPage {
     files_of_lines: Vec<String>,
     /// "Wrap" is lit, as `Settings::wraps_lines` said last.
     is_wrap_lit: bool,
+    /// The open `.gogo` files that show their text alone: "Preview" over them
+    /// is not lit.
+    files_without_preview: Vec<String>,
+    /// A box picked in the program that runs live opens a file now
+    /// (`go_beside_live_pick`).
+    is_opening_for_live_pick: bool,
     /// A file to open ready to type in, until its page is made
     /// (`open_own_file`).
     typing_due: Option<String>,
@@ -465,6 +474,8 @@ impl ProjectPage {
             unsaved_shown: Vec::new(),
             files_of_lines: Vec::new(),
             is_wrap_lit: false,
+            files_without_preview: Vec::new(),
+            is_opening_for_live_pick: false,
             typing_due: None,
             file_in_use: None,
             jumps: Jumps::default(),
@@ -490,8 +501,21 @@ impl ProjectPage {
     fn open_go_to(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.go_to_text, "");
         host.ui.set_visible(NAMES.go_to, true);
-        self.go_to = Some(GoTo { is_focus_due: true });
+        self.go_to = Some(GoTo { is_focus_due: true, is_beside_live: false });
         self.show_go_to(host);
+    }
+
+    /// Shows the Ctrl+P box for the pane of the program that runs live, which
+    /// has the keyboard: the file picked opens beside the program
+    /// (`go_beside`).
+    ///
+    /// Needed because the program hears every key, Ctrl+P too: its pane hands
+    /// that one on while "Debug keys" is on (`live_page`).
+    pub fn open_go_to_beside_live(&mut self, host: &mut Host<AppState>) {
+        self.open_go_to(host);
+        if let Some(go_to) = &mut self.go_to {
+            go_to.is_beside_live = true;
+        }
     }
 
     /// Lists in the Ctrl+P box the files that answer the letters in its
@@ -537,8 +561,11 @@ impl ProjectPage {
     /// Opens the file at `path` from the Ctrl+P box, as a press on its row
     /// in the tree does, and closes the box.
     fn go_to_file(&mut self, host: &mut Host<AppState>, path: String) {
+        let is_beside_live: bool = self.go_to.as_ref().is_some_and(|go_to| go_to.is_beside_live);
         self.close_go_to(host);
-        if self.can_open(&path) {
+        if is_beside_live {
+            self.go_beside(host, LIVE_PATH, path, None);
+        } else if self.can_open(&path) {
             self.open_file(host, path.clone());
             self.show_in_tree(host, &path);
         }
@@ -1383,6 +1410,8 @@ impl ProjectPage {
 
     /// Hands the Dock a pane for each open file.
     fn show_open_files(&mut self, host: &mut Host<AppState>) {
+        // A file that opens again shows its page as the settings say then.
+        self.files_without_preview.retain(|path| self.open_files.contains(path));
         // A chat and a terminal are called by their session: no name of theirs
         // is a file's.
         let files: Vec<&str> = self.open_files.iter().map(String::as_str).filter(|path| PaneKind::of(path) == PaneKind::File).collect();
@@ -1414,9 +1443,11 @@ impl ProjectPage {
                 let carried: Option<String> = carried_words(path, self.ai_files.beside.iter().any(|(file, _)| file == path));
                 let copy_shows: &str = if carried.is_some() { "gone" } else { "visible" };
                 let wrap_shows: &str = if self.files_of_lines.contains(path) { "visible" } else { "gone" };
+                let preview_shows: &str = if is_gogo(path) && self.files_of_lines.contains(path) { "visible" } else { "gone" };
+                let is_previewed: bool = !self.files_without_preview.contains(path);
                 // A dot, until what was typed is on the disk.
                 let (saved, not_saved): (&str, &str) = if self.unsaved_shown.contains(path) { ("gone", "visible") } else { ("visible", "gone") };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("preview_shows".to_string(), ItemValue::Str(preview_shows.to_string())), ("is_previewed".to_string(), ItemValue::Bool(is_previewed)), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -1468,7 +1499,8 @@ impl ProjectPage {
                     }
                     PaneKind::File => {
                         let place: Option<PlaceLeft> = self.places_due.iter().position(|(due, _)| due == path).map(|at| self.places_due.swap_remove(at).1);
-                        host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).showing(line).at_place(place).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start));
+                        let shows_preview: bool = !self.files_without_preview.contains(path);
+                        host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).showing(line).at_place(place).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start).with_preview(shows_preview));
                     }
                 }
                 self.files_with_page.insert(path.clone());
@@ -1556,6 +1588,35 @@ impl ProjectPage {
             self.files_of_lines.push(path);
         }
         self.show_open_files(host);
+    }
+
+    /// Notes whether the `.gogo` file at `path`, which opens now, shows its
+    /// page beside its text: as "Gogo UI preview" in Settings says, for a file
+    /// the person opens or for one that Pick opens from Run live.
+    fn decide_preview(&mut self, host: &Host<AppState>, path: &str) {
+        self.files_without_preview.retain(|without| without != path);
+        if is_gogo(path) && !host.app.settings.gogo_preview.shows(self.is_opening_for_live_pick) {
+            self.files_without_preview.push(path.to_string());
+        }
+    }
+
+    /// The page of the open `.gogo` file at `path` shows beside its text now,
+    /// or does not any more (`shows`): "Preview" over it is lit so.
+    pub fn note_preview(&mut self, host: &mut Host<AppState>, path: String, shows: bool) {
+        self.files_without_preview.retain(|without| *without != path);
+        if !shows {
+            self.files_without_preview.push(path);
+        }
+        self.show_open_files(host);
+    }
+
+    /// Shows the page of the open `.gogo` file at `path` beside its text, or
+    /// the text alone: "Preview" over it was pressed.
+    fn set_preview(&mut self, host: &mut Host<AppState>, path: String, shows: bool) {
+        if let Some((_, content)) = ProjectPage::box_of(host, &path).filter(|_| self.files_with_page.contains(&path)) {
+            host.with_child_page(content, |file: &mut FilePage, host| file.show_preview(host, shows));
+        }
+        self.note_preview(host, path, shows);
     }
 
     /// Lights "Wrap" as the settings say now: Alt+Z in a file, or "Wrap" over
@@ -1700,6 +1761,7 @@ impl ProjectPage {
                 None => self.open_files.push(path.clone()),
             }
             self.temporary_files.push(path.clone());
+            self.decide_preview(host, &path);
             self.show_open_files(host);
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
@@ -1765,11 +1827,24 @@ impl ProjectPage {
             if !is_open {
                 self.open_files.push(path.clone());
                 self.temporary_files.push(path.clone());
+                self.decide_preview(host, &path);
                 self.show_open_files(host);
             }
             self.move_beside(host, &path, beside);
         }
         self.go_to(host, path, line);
+    }
+
+    /// `go_beside` the program that runs live, for the line of a box that Pick
+    /// picked in it.
+    ///
+    /// Needed apart from `go_beside` because a `.gogo` file that opens for a
+    /// pick shows its text alone unless Settings say otherwise
+    /// (`GogoPreview`): the program beside it is the page already.
+    pub fn go_beside_live_pick(&mut self, host: &mut Host<AppState>, path: String, line: Option<PlaceToShow>) {
+        self.is_opening_for_live_pick = true;
+        self.go_beside(host, LIVE_PATH, path, line);
+        self.is_opening_for_live_pick = false;
     }
 
     /// Opens the file at `path` that Storvald wrote just now, picks its row
@@ -2156,6 +2231,9 @@ impl Page<AppState> for ProjectPage {
             // The tree comes back on the file it was left on: a press in
             // that file's pane leaves it there.
             self.file_in_use = left.selected.as_deref().map(left_key).and_then(|key| key.path().map(str::to_string));
+            for path in self.open_files.clone() {
+                self.decide_preview(host, &path);
+            }
             self.show_open_files(host);
             self.show_file_pages(host, true);
         }
@@ -2486,6 +2564,13 @@ impl Page<AppState> for ProjectPage {
             Handler::WrapToggled(_, wraps) => {
                 if let Err(why) = host.app.set_wraps_lines(wraps) {
                     self.say(host, &why);
+                }
+            }
+            // For the file whose pane the button is in: its row's key.
+            Handler::PreviewToggled(_, shows) => {
+                if let Some(ItemKey::Str(path)) = host.ui.runtime.item_key(&host.ui.page, event.node) {
+                    let path: String = path.clone();
+                    self.set_preview(host, path, shows);
                 }
             }
             // A tap or Enter on a row: a file opens. A row that holds others

@@ -62,6 +62,10 @@ pub struct Settings {
     /// How a `.gogo` file's page is tried, as picked last on a preview's
     /// toolbar: a preview opened next starts so.
     pub preview: PreviewLook,
+    /// Whether a `.gogo` file that opens shows its page beside its text
+    /// ("Gogo UI preview" in Settings). "Preview" over the file turns it for
+    /// that file from then on.
+    pub gogo_preview: GogoPreview,
     /// How a program that runs live shows (`live_page`), as picked last on its
     /// tools: the next one starts so.
     pub live: LiveLook,
@@ -116,7 +120,7 @@ impl UpdatesFrom {
 /// each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), projects_without_hot_reload: Vec::new(), programs_picked: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
+        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), projects_without_hot_reload: Vec::new(), programs_picked: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), gogo_preview: GogoPreview::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
     }
 }
 
@@ -159,9 +163,34 @@ impl Default for PreviewLook {
     }
 }
 
-/// How a program that runs live shows in its pane. A first one: as large as
-/// the pane, with what it prints out of the way.
+/// Whether a `.gogo` file that opens shows its page beside its text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GogoPreview {
+    /// It does, but for a file that Run live opens: the program that runs is
+    /// beside its text already.
+    #[default]
+    OnForFileOpen,
+    On,
+    Off,
+}
+
+impl GogoPreview {
+    /// Whether a file that opens now shows its page. `is_from_run_live`: Pick
+    /// or a link of the live pane opens it.
+    pub fn shows(self, is_from_run_live: bool) -> bool {
+        match self {
+            GogoPreview::OnForFileOpen => !is_from_run_live,
+            GogoPreview::On => true,
+            GogoPreview::Off => false,
+        }
+    }
+}
+
+/// How a program that runs live shows in its pane. A first one: as large as
+/// the pane, with what it prints out of the way, and Storvald's own keys heard
+/// over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LiveLook {
     pub size: PreviewSize,
@@ -175,6 +204,16 @@ pub struct LiveLook {
     /// Side of the "Tests" button: whether the project's tests run too, and
     /// show.
     pub shows_tests: bool,
+    /// Side of the "Debug keys" button: whether Ctrl with a click picks a box
+    /// of the program and Ctrl+P goes to a file while the program has the
+    /// keyboard. Off, the program hears those keys as every other.
+    pub has_debug_keys: bool,
+}
+
+impl Default for LiveLook {
+    fn default() -> LiveLook {
+        LiveLook { size: PreviewSize::default(), orientation: PreviewOrientation::default(), shows_output: false, output_height: None, shows_tests: false, has_debug_keys: true }
+    }
 }
 
 /// The screen a preview lays a page out on: the pane's own size, or a
@@ -327,7 +366,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(zoom_parts::TEXT, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], projects_without_hot_reload: vec![PathBuf::from("D:/apps/notes")], programs_picked: vec![ProgramPicked { project: PathBuf::from("D:/apps/notes"), program: LiveProgram { folder: PathBuf::from("D:/apps/notes/rust"), name: "notes".to_string() } }], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], projects_without_hot_reload: vec![PathBuf::from("D:/apps/notes")], programs_picked: vec![ProgramPicked { project: PathBuf::from("D:/apps/notes"), program: LiveProgram { folder: PathBuf::from("D:/apps/notes/rust"), name: "notes".to_string() } }], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, gogo_preview: GogoPreview::Off, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true, has_debug_keys: false }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");
@@ -348,6 +387,10 @@ mod tests {
         let older: PathBuf = folder.join("older.json");
         std::fs::write(&older, "{ \"recent_projects\": [\"a\"] }").unwrap();
         assert_eq!(Settings::read(&older), Settings { recent_projects: vec![PathBuf::from("a")], ..Settings::default() });
+        // One with no "Debug keys" and no "Gogo UI preview" yet: both as at a
+        // first start.
+        std::fs::write(&older, "{ \"live\": { \"shows_output\": true } }").unwrap();
+        assert_eq!(Settings::read(&older), Settings { live: LiveLook { shows_output: true, has_debug_keys: true, ..LiveLook::default() }, gogo_preview: GogoPreview::OnForFileOpen, ..Settings::default() });
         // A laptop's window picked in an older one: a tablet on its side.
         std::fs::write(&older, "{ \"recent_projects\": [\"a\"], \"preview\": { \"size\": \"window\", \"orientation\": \"landscape\" } }").unwrap();
         let on_its_side: PreviewLook = PreviewLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, ..PreviewLook::default() };

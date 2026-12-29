@@ -284,6 +284,11 @@ View projectPage background=$back {
                                 // too. Not over Markdown as it reads, which
                                 // always does, nor over a picture.
                                 Button wrapLines .ToolPick, visibility=$item.wrap_shows, text="Wrap", font_size=11, font_color=$ink, padding=2, padding_left=8, padding_right=8, toggle=true, selected=$item.is_wrapped, valign=baseline, on:change=WrapToggled
+                                // Over a `.gogo` file. Lit: the page it makes
+                                // shows beside its text. For this file alone;
+                                // "Gogo UI preview" in Settings says how a file
+                                // opens.
+                                Button previewToggle .ToolPick, visibility=$item.preview_shows, text="Preview", font_size=11, font_color=$ink, padding=2, padding_left=8, padding_right=8, toggle=true, selected=$item.is_previewed, valign=baseline, on:change=PreviewToggled
                                 gap fill
                                 // What a tracker's items say, every status
                                 // of them.

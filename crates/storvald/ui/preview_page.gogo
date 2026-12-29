@@ -117,6 +117,13 @@ page {
                 // through saves.
                 Button longerTexts .ToolPick, text="Longer text", font_size=12, font_color=$ink, toggle=true, on:change=LongerTextsToggled
             }
+            // What Ctrl does over the page, for who never tried it: the line
+            // under the tools of a program that runs live says the same
+            // (`ui/live_page.gogo`).
+            Row statusLine width=fill {
+                gap fill
+                Label pickHint text="Ctrl+click pick", padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$dim
+            }
             // The mistake and its line, as a build prints it: words the
             // reader selects and copies (a press and a drag, Ctrl+A,
             // Ctrl+C), as tall as they are, to a cap, then it scrolls.

@@ -61,7 +61,8 @@ View filePage background=$back {
         Layers width=fill, height=fill {
             // A file that shows as text. Beside a `.gogo` file's text, the page
             // it makes, drawn by gogo (`src/preview_page.rs`); the bar between
-            // them trades their room.
+            // them trades their room. "Preview" over the file hides the bar and
+            // that side, and the text has all the room.
             Row text width=fill, height=fill, visibility=gone {
                 Column textSide width=fill, height=fill, min_width=200 {
                     // Ctrl+F, over the text alone.

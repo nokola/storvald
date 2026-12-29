@@ -93,7 +93,8 @@ impl FilePage {
     /// Keeps the docs with the settings and with the caret. Asked in each frame:
     /// "Docs" pressed in one file is on in every open one.
     pub(super) fn follow_docs(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        if !self.has_preview {
+        // They are under the file's page, and hidden with it ("Preview").
+        if !self.has_preview || !self.shows_preview {
             return;
         }
         let PreviewLook { shows_docs, docs_height, .. } = host.app.settings.preview;

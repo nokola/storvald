@@ -575,6 +575,20 @@ impl PreviewPage {
         is_ours
     }
 
+    /// Starts a compile that is due and takes in one that ended, while the
+    /// page's box is hidden ("Preview" over the file is off). The file's page
+    /// calls it in each of its frames.
+    ///
+    /// Needed because a page in a hidden box gets no `frame`, and the file's
+    /// text works with the names a compile finds (`names`).
+    ///
+    /// Returns whether a compile is still to start or to end.
+    pub fn follow_while_hidden(&mut self, host: &mut Host<AppState>) -> bool {
+        self.follow_typing(&host.app.typed_gogo, None);
+        self.follow_file(host, Duration::ZERO);
+        self.is_compiling()
+    }
+
     /// Whether what shows may not be the page the file makes now.
     pub fn is_compiling(&self) -> bool {
         self.due.is_some() || self.compiling.is_some()
