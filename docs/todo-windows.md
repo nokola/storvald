@@ -45,10 +45,10 @@ sub-line.
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
-| WN16: Storvald closes at a click on Settings | P1 | <span style='color:red'>TODO</span> fixed 2026-12-29; the user's try is left | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
+| WN16: Storvald closes at a click on Settings | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, the user tried it | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
-| WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> proposed 2026-12-29, in discussion | DESIGN | a tab or a pane cannot go to a second monitor |
+| WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
 
@@ -294,7 +294,7 @@ sub-line.
     the theme's table of defaults (WN15). With the rows out the count is
     3,210 again.
 
-- P1 · <span style='color:red'>TODO</span> · **WN16: Storvald closes at a click on Settings.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **WN16: Storvald closes at a click on Settings.**
   The user, 2026-12-29, with the release build of `12a57ba`: "tried it.
   storvald crashes when I click settings". Windows' record: exception
   `0xc000041d` in `user32.dll`, twice; no `crash.txt`, so no panic.
@@ -333,6 +333,7 @@ sub-line.
     (`open_more_window`). The order can no longer differ between them.
     The three real-window tests pass, one at a time, and the new one on
     Direct3D 12 too.
+  - TRIED 2026-12-29 (the user): "WN16 - no longer crashes, I tried it".
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **WN18: Storvald closes when a page of a window is saved with no title bar.**
   The user, 2026-12-29 09:47: "looks like storvald crashed?". `crash.txt`:
@@ -397,6 +398,11 @@ sub-line.
   pointer while dragged or opens at the drop.
   Check: none yet.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-29 (the user), on the three open points: "1. all tabs
+    2. yes go back 3. yes, let's try. build it". So: project tabs and the
+    panes of a `Dock` both; a torn-out window that closes gives its tabs
+    back to the main window; the new window follows the pointer at once,
+    by the system's own window move.
 
 ## P2
 
