@@ -254,6 +254,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Live run says why Ctrl+click picks nothing while hot reload is off**: "Turn hot reload on
   to pick with Ctrl+click", at the right of the line under its tools. "Debug keys" is not lit
   then. Ctrl+P goes on working.
+- **The list behind "…" in Live run's tools has a background.** What was under the list showed
+  between its tools, and through a greyed-out one.
 - **Storvald comes back in front after an update on Windows.** It restarted behind the window
   of another program.
 

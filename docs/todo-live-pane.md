@@ -37,7 +37,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 |---|---|---|---|---|
 | LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | "Debug keys" is lit, the person holds Ctrl over the app and clicks: no outline, no file opens, no word why |
 | LP2: Pick for an app without hot reload whose pages follow their files | P2 | <span style='color:orange'>LATER</span> | DESIGN | Pick stays greyed out for every app that runs without hot reload |
-| LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:red'>TODO</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
+| LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
 | LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:red'>TODO</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
 | LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
 | LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
@@ -99,7 +99,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   on, the file opens at the line.
   DESIGN, confidence medium: not designed in detail, nothing measured.
 
-- P2 · <span style='color:red'>TODO</span> · **LP8: A greyed-out tool in the list behind "…" lets the words under it show through.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **LP8: A greyed-out tool in the list behind "…" lets the words under it show through.**
   A Toolbar with `overflow=more` draws nothing of its own
   (`docs/cards/Toolbar.md`): the tools in its list lie over what is under
   them, each on its own plate. A greyed-out tool is its style at
@@ -117,6 +117,17 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   `opacity=`: one line of Storvald's, and the list still has no edge.
   Check: the picture above, looked at.
   DESIGN, confidence high.
+  - DECIDED 2026-12-28 (the user): "update the ... overflow to always have
+    solid background under so it doesn't run into UI below".
+  - SHIPPED (2026-12-28): gogo already gives the list the Toolbar's own
+    `background=` (`crates/gogo-ui/src/compile/toolbar.rs`, `LIST_LOOKS`); the
+    pane's Toolbar had none, its Row had it. `background=$side` is on the
+    Toolbar's line now (`crates/storvald/ui/live_page.gogo`). The preview's
+    Toolbar had it already; no other Toolbar of Storvald has a list. Check:
+    `pictures_of_a_run_without_hot_reload` compares a drawn pixel of the list
+    with one of the Toolbar. Owed, PROPOSED, the user has not ruled: gogo
+    still builds a `Toolbar overflow=more` with no `background=`, whose list
+    is see-through; a build warning that says so would make it "always".
 
 ## P3 — a check is owed
 

@@ -1336,6 +1336,15 @@ fn pictures_of_a_run_without_hot_reload() {
     let more: NodeId = live(&drawn.program).page.find("tools#more").expect("the pane is narrow");
     drawn.press(more);
     drawn.save("without_more", |program| shows(program, LIVE.hot_reload.root));
+    // The list lies on the Toolbar's own plate: a greyed-out tool in it is drawn
+    // see-through, and the hint under the list showed through it.
+    let column: NodeId = live(&drawn.program).page.find("tools#tools").expect("the list's column");
+    let picture: Picture = drawn.once(|program| shows(program, LIVE.hot_reload.root));
+    let corner_of = |node: NodeId| {
+        let rect: RectEpx = live_rect(&drawn.program, node);
+        picture.at(rect.x.0 as u32 + 2, rect.y.0 as u32 + 2)
+    };
+    assert_eq!(corner_of(column), corner_of(LIVE.tools.node()), "the list has the Toolbar's background");
 }
 
 /// The notes example in the pane, in each state it has, for a look by eye:
