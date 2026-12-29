@@ -4938,13 +4938,13 @@ impl<A: App> Program<A> {
     /// had the call since it came on top. A page opened in a box, or shown
     /// there again, gets it alone.
     ///
-    ///
-    /// Inlined: every frame asks, and nearly none has an arrival to tell.
-    /// Out of line, it and `carry_out_asked` cost a still frame 5
-    /// instructions (GitHub's perf job at Storvald `d7278b9`).
+    /// Inlined by force: every frame asks, and nearly none has an arrival
+    /// to tell. With plain `#[inline]` compiler kept it and
+    /// `carry_out_asked` out of line: 5 instructions more a still frame
+    /// (GitHub's perf job at Storvald `a9095d8`).
     ///
     /// Returns true when it made the call.
-    #[inline]
+    #[inline(always)]
     fn tell_arrival(&mut self) -> bool {
         let top: PageId = self.top();
         if self.is_page_arriving_or_leaving() {
@@ -5004,9 +5004,9 @@ impl<A: App> Program<A> {
     /// Does what pages asked of `Nav` since the last call, in the order
     /// asked, and has each page hear the signals raised for it.
     ///
-    /// Inlined, as `tell_arrival`: every frame asks, and nearly none has
-    /// anything to carry out.
-    #[inline]
+    /// Inlined by force, as `tell_arrival`: every frame asks, and nearly
+    /// none has anything to carry out.
+    #[inline(always)]
     fn carry_out_asked(&mut self) {
         if self.platform_asks.is_unchecked {
             self.check_asking_page();
