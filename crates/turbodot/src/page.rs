@@ -299,7 +299,7 @@ impl<'a, A: 'static> Host<'a, A> {
 
     /// Gives the keyboard to `node` of this page, as a tap on it does: a
     /// text field's caret lands at the end of its text, and every other
-    /// page lets go of the keyboard.
+    /// page of its window lets go of the keyboard.
     ///
     /// Needed when a page shows a field to type in at once, with no tap:
     /// a find bar Ctrl+F opens, a box Ctrl+P opens. Keys go to the topmost
@@ -311,8 +311,17 @@ impl<'a, A: 'static> Host<'a, A> {
     /// next layout (`Page::after_layout`). A field of another page that
     /// lets go is not heard (its `on:change`), nor this page's own.
     pub fn focus(&mut self, node: impl gogo_ui::NodeName) {
-        for other in self.others.before.iter_mut().chain(self.others.after.iter_mut()).flatten() {
-            if other.input.focused().is_some() {
+        // The pages of this page's window: each window has a keyboard focus
+        // of its own, which a field of another window leaves as it is.
+        let facts: &crate::device_facts::ProgramFacts = self.device.facts;
+        let own: PageId = self.device.page;
+        let is_in_own_window = |index: usize| facts.has_one_window() || facts.window_id_of(PageId::from_index(index)) == facts.window_id_of(own);
+        let first_after: usize = self.others.before.len() + 1;
+        let before = self.others.before.iter_mut().enumerate();
+        let after = self.others.after.iter_mut().enumerate().map(|(place, other)| (first_after + place, other));
+        for (index, other) in before.chain(after) {
+            let Some(other) = other else { continue };
+            if other.input.focused().is_some() && is_in_own_window(index) {
                 let _ = other.input.focus_on(&other.page, &mut other.runtime, other.kept.frame(), None);
             }
         }

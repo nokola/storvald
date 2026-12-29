@@ -39,9 +39,9 @@ sub-line.
 | WN7: The order to build it in | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | — |
 | WN8: The gogo words for a title bar are not built | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29; three points are Claude's call, for the user to confirm | DESIGN | a page that draws a title bar still writes a const and handlers in Rust |
 | WN9: A window but the first is drawn again in every frame | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | with Settings open, each frame of Storvald's window costs a second picture |
-| WN10: About covers the Settings window's title bar | P2 | <span style='color:red'>TODO</span> | DESIGN | with About open in the Settings window, no close button shows |
-| WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:red'>TODO</span> | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
-| WN12: No recipe and no tour page for a second window | DOC | <span style='color:red'>TODO</span> | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
+| WN10: About covers the Settings window's title bar | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, another way than proposed | DESIGN | with About open in the Settings window, no close button shows |
+| WN11: A field in one window loses the keyboard to the other window's | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | the caret of a field is gone after a field of the other window was pressed |
+| WN12: No recipe and no tour page for a second window | DOC | <span style='color:lightgreen'>DONE</span> 2026-12-29 | STALE-DOC | `Nav::show_window` is found only in the code's own comments |
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 
@@ -295,7 +295,7 @@ sub-line.
     its page's text changed; seen red with the rule off; passed on Vulkan
     and Direct3D 12.
 
-- P2 · <span style='color:red'>TODO</span> · **WN10: About covers the Settings window's title bar.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN10: About covers the Settings window's title bar.**
   `settings_page.rs`: `Handler::OpenAbout => host.nav.go(AboutPage)` opens
   About over the whole Settings page, its title bar too. The strip still
   moves the window.
@@ -304,6 +304,22 @@ sub-line.
   PROPOSED: About opens under the title bar, in a box of the Settings page.
   Check: the close button's place in the window with About open.
   DESIGN, confidence medium.
+  - SHIPPED (2026-12-29), another way than proposed, Claude's call: About
+    has a title bar of its own ("About" and a close button,
+    `ui/about_page.gogo`), which is the window's while About covers the one
+    of Settings. Not taken: About in a box under Settings' bar. That needs
+    Settings split into a page with the bar and a page in a box under it,
+    and each test of a setting reads that page as a child page.
+    USER SEES: with About open, the Settings window says "About", moves by
+    that bar and closes by its button; Back and Esc go back to Settings.
+    Check: `shell::settings_opens_in_a_window_of_its_own` (About's bar moves
+    the window, its button asks to close the Settings window).
+    With it: a page that a stand-in page goes on to stands in for the same
+    window (WN14), so About's close button in the one window goes back and
+    closes nothing. Checks:
+    `program::windows_test::a_page_that_stands_in_for_a_window_closes_by_a_step_back`
+    and Storvald's `shell::where_one_window_shows_settings_closes_by_a_step_back`,
+    both seen red.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN6: macOS and Linux.**
   On Windows a window can be owned by another: it stays over it and is
@@ -373,7 +389,7 @@ sub-line.
 
 ## P3
 
-- P3 · <span style='color:red'>TODO</span> · **WN11: A field in one window loses the keyboard to the other window's.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **WN11: A field in one window loses the keyboard to the other window's.**
   `page.rs`, `Host::focus`: a page that takes the keyboard has every other
   page let go of it, the pages of other windows too.
   USER SEES: a field of Storvald's window has no caret after a field of the
@@ -381,16 +397,32 @@ sub-line.
   Check: two windows, a field pressed in each: both keep their caret, and the
   keys go to the window in front.
   SILENT-DROP, confidence medium.
+  - CORRECTED (2026-12-29): a press does not do it
+    (`Program::take_focus_from_the_rest` asks only pages in each other).
+    Code does: `Host::focus`, as a find bar that Ctrl+F opens.
+    USER SEES: Ctrl+F in a project took the caret out of a field of the
+    Settings window.
+  - SHIPPED (2026-12-29): `Host::focus` has only the pages of its own
+    window let go. Check:
+    `program::windows_test::a_field_focused_in_one_window_keeps_the_other_windows`,
+    seen red. Not checked: which window's caret blinks while the other has
+    the keyboard.
 
 ## STALE-DOC
 
-- DOC · <span style='color:red'>TODO</span> · **WN12: No recipe and no tour page for a second window.**
+- DOC · <span style='color:lightgreen'>DONE</span> · **WN12: No recipe and no tour page for a second window.**
   `Nav::show_window` is said in its own comment and in CHANGELOG.md. The
   COOKBOOK has no recipe, and `examples/tour` opens no window.
   USER SEES: an author who wants a second window finds no page that shows
   how.
   Check: the recipe's example is compiled with the docs' other examples.
   STALE-DOC, confidence high.
+  - SHIPPED (2026-12-29): COOKBOOK "How do I open a second window?", its
+    Rust lines cut from the tour (`examples/tour/src/lib.rs`, module
+    `windows`; pages `ui/windows_page.gogo`, `ui/palette_page.gogo`; the
+    list's "Windows" button). Check:
+    `tests::a_page_opens_a_second_window_and_hears_its_page`, seen red.
+    Not run: the tour's real window with its palette open.
 
 ## Verified clean
 

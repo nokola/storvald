@@ -5441,7 +5441,7 @@ pub(crate) mod tests {
 
     /// A page that draws its window's title bar
     /// (`tests/loop_page/title_bar_test_page.gogo`).
-    pub(super) struct HasTitleBar;
+    pub(crate) struct HasTitleBar;
 
     impl crate::Page<()> for HasTitleBar {
         const PAGE: &'static crate::BuiltPage = &ui::title_bar_test_page::PAGE;

@@ -34,6 +34,7 @@ use crate::tree::TreePage;
 use crate::tree_counts::TreeCountsPage;
 use crate::text::TextPage;
 use crate::ui::tour_list_page::{Handler, PAGE};
+use crate::windows::WindowsPage;
 use crate::world::WorldPage;
 
 /// List of the tour's pages, a button each (`ui/tour_list_page.gogo`).
@@ -69,6 +70,7 @@ impl Page<AppState> for TourListPage {
             Handler::Downloads => host.nav.go(DownloadsPage::default()),
             Handler::Zoom => host.nav.go(ZoomPage::default()),
             Handler::Transitions => host.nav.go(TransitionsPage),
+            Handler::Windows => host.nav.go(WindowsPage),
         }
     }
 
@@ -158,6 +160,7 @@ mod tests {
         assert_opens::<TextPage>(&mut program, LIST.text, 14.0);
         assert_opens::<FindPage>(&mut program, LIST.find, 15.0);
         assert_opens::<TransitionsPage>(&mut program, LIST.transitions, 16.0);
+        assert_opens::<WindowsPage>(&mut program, LIST.windows, 17.0);
     }
 
     #[test]

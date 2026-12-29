@@ -1,0 +1,22 @@
+// The page of the tour's second window (recipe "How do I open a second
+// window?"). It draws its window's title bar: a title, and a button that
+// closes the window. Its two buttons tell the first window's page.
+uses "look.gogo"
+
+View palettePage background=$back {
+    Column width=fill, height=fill {
+        // Gone where the system draws the title bar: that one shows the
+        // window's title and closes it.
+        TitleBar bar width=fill, height=hug, background=$plate, under_system_title_bar=gone {
+            Label barTitle text="Palette", width=fill, font_color=$ink, padding=8, padding_left=12, valign=center
+            WindowButton closeWindow .Plain, action=close, text="×"
+        }
+        Column spacing=10, padding=16, width=fill {
+            Label about text="Pick a color for the first window.", font_color=$ink, wrap=true, width=fill
+            Row spacing=8 {
+                Button red .Plain text="Red", on:activate=RedPicked
+                Button green .Plain text="Green", on:activate=GreenPicked
+            }
+        }
+    }
+}

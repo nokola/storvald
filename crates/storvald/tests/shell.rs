@@ -11,7 +11,7 @@ use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
-use storvald::ui::{crash_page, home_page, project_page, settings_page, shell_page};
+use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
@@ -29,6 +29,8 @@ const HOME: home_page::Names = home_page::NAMES;
 const PROJECT: project_page::Names = project_page::NAMES;
 /// Nodes of the settings page.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
+/// Nodes of the About page.
+const ABOUT: about_page::Names = about_page::NAMES;
 
 /// One frame at size window opens at, `dt` seconds after last.
 ///
@@ -411,6 +413,17 @@ fn settings_opens_in_a_window_of_its_own() {
     press_in_settings(&mut program, SETTINGS.about_button, 8.0);
     assert!(in_settings(&mut program, |program| program.page::<AboutPage>().is_some()));
     assert_eq!(shown_project(&program), Some(lander.clone()), "nothing opened in the tab");
+    // About covers the title bar of Settings and has its own: the window
+    // still moves by it, and its button closes the window.
+    let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the Settings window is open");
+    let (moves, asked) = in_settings(&mut program, |program| {
+        let rect = |program: &Program<AppState>, node: NodeId| program.ui().layout().expect("laid out").rect(node);
+        let moves: Option<TitleBarPart> = program.title_bar_part_at(rect(program, ABOUT.bar_title).center());
+        let at: PointEpx = rect(program, ABOUT.close_window).center();
+        tap_at(program, at, 9.0);
+        (moves, program.take_platform_ask_of_window())
+    });
+    assert_eq!((moves, asked), (Some(TitleBarPart::MovesWindow), Some((PlatformAsk::AskToCloseWindow, settings))));
     assert!(in_settings(&mut program, |program| program.back()), "Esc");
     assert!(in_settings(&mut program, |program| program.page::<SettingsPage>().is_some()));
     assert!(in_settings(&mut program, |program| program.back()), "Esc on the window's first page");
@@ -516,17 +529,48 @@ fn a_project_opened_again_shows_the_project() {
 fn a_page_over_the_title_bar_leaves_the_window_movable() {
     let mut program: Program<AppState> = shown();
     let bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
-    program.with_page(|_: &mut ShellPage, host| host.nav.go(AboutPage));
+    program.with_page(|_: &mut ShellPage, host| host.nav.go(CrashPage));
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);
     }
-    assert!(program.page::<AboutPage>().is_some(), "over the window");
-    let back: RectEpx = program.ui().layout().expect("laid out").rect(storvald::ui::about_page::NAMES.back_button);
+    assert!(program.page::<CrashPage>().is_some(), "over the window");
+    let back: RectEpx = program.ui().layout().expect("laid out").rect(CRASH.back_button);
     assert!(back.y < bar.bottom(), "the button reaches into the strip");
     let y: Epx = bar.bottom() - Epx(1.0);
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.center().x, y }), None, "the button's own press");
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y }), Some(TitleBarPart::MovesWindow));
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y: bar.bottom() + Epx(1.0) }), None);
+}
+
+/// Where one window alone can show (a PC whose GPU is refused), Settings is
+/// a page under the tabs. Its own bar is no window's title bar, and its close
+/// button goes back to the page that opened it.
+///
+/// Red when that button asks to close Storvald's window, or Settings' bar
+/// takes the place of the window's title bar.
+#[test]
+fn where_one_window_shows_settings_closes_by_a_step_back() {
+    let mut program: Program<AppState> = shown();
+    program.set_shows_one_window(true);
+    assert!(program.with_child_page(SHELL.content, |_: &mut HomePage, host| SettingsPage::show_in_window(host)));
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert_eq!(program.window_count(), 1);
+    assert!(program.with_child_page(SHELL.content, |_: &mut SettingsPage, _| ()), "Settings is the page under the tabs");
+    let shell_bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
+    let beside_the_buttons: Epx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons).x - Epx(4.0);
+    assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: shell_bar.center().y }), Some(TitleBarPart::MovesWindow), "the window's title bar is the shell's");
+    let own_title: PointEpx = content(&program).layout().expect("laid out").rect(SETTINGS.settings_title).center();
+    assert!(own_title.y > shell_bar.bottom());
+    assert_eq!(program.title_bar_part_at(own_title), None, "the bar of Settings moves no window");
+
+    press_in_page(&mut program, SETTINGS.close_window, 5.0);
+    assert_eq!(program.take_platform_ask(), None, "no ask to close Storvald's window");
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(program.with_child_page(SHELL.content, |_: &mut HomePage, _| ()), "back on Home");
 }
 
 /// The window's own buttons ask for what they show, and the middle one shows

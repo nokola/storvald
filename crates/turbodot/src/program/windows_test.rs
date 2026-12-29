@@ -176,9 +176,32 @@ fn a_page_that_stands_in_for_a_window_closes_by_a_step_back() {
     assert!(program.with_page::<FileOnlyPage>(|_, host| host.nav.close_window(&TOOLS)));
     assert_eq!(program.depth(), 1, "closed by the window's name");
 
+    // A page it goes on to closes with it: both stand in for the window.
+    show(&mut program);
+    assert!(program.with_page::<ToolsPage>(|_, host| host.nav.go(crate::start::tests::HasTitleBar)));
+    assert_eq!(program.depth(), 3);
+    assert!(program.with_page::<crate::start::tests::HasTitleBar>(|_, host| host.platform.ask_to_close_window()));
+    assert_eq!((program.take_platform_ask_of_window(), program.depth()), (None, 1), "both pages left");
+
     // The first window's own ask is still the host's.
     assert!(program.with_page::<FileOnlyPage>(|_, host| host.platform.ask_to_close_window()));
     assert_eq!(program.take_platform_ask_of_window(), Some((crate::PlatformAsk::AskToCloseWindow, WindowId::FIRST)));
+}
+
+/// A field that code gives the keyboard in one window leaves the field of
+/// another window its caret: each window has a keyboard focus of its own.
+///
+/// Red when a find bar opened in one window takes the caret out of a field
+/// of the other window.
+#[test]
+fn a_field_focused_in_one_window_keeps_the_other_windows() {
+    const NAMES: ui::loop_test_page::Names = ui::loop_test_page::NAMES;
+    let (mut program, tools) = with_tools();
+    assert!(program.with_page::<FileOnlyPage>(|_, host| host.focus(NAMES.field)));
+    program.in_window(tools, |program| assert!(program.with_page::<ToolsPage>(|_, host| host.focus(NAMES.second_field))));
+    frame_both(&mut program, tools);
+    assert_eq!(program.ui().input.focused(), Some(NAMES.field), "the first window's field keeps the keyboard");
+    assert_eq!(program.in_window(tools, |program| program.ui().input.focused()), Some(Some(NAMES.second_field)));
 }
 
 /// Red when a page asks to close a window by its name and nothing happens.

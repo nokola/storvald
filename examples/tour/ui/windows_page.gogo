@@ -1,0 +1,11 @@
+// Recipe "How do I open a second window?": a button that opens the palette
+// in a window of its own, and a line that says what was picked there.
+uses "look.gogo"
+
+View windowsPage background=$back, padding=16 {
+    Column spacing=10, width=fill {
+        Label windowsTitle text="A second window", font_size=24, font_color=$ink
+        Button openPalette .Plain text="Open the palette", on:activate=PaletteOpened
+        Label picked text="Nothing picked yet", font_color=$ink
+    }
+}

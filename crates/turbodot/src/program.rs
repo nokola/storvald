@@ -5019,10 +5019,14 @@ impl<A: App> Program<A> {
         // In the window of the page that asked, which may not have the turn.
         let turn_before: Option<WindowId> = self.turn_to_asker(request.asker());
         match request {
-            Request::Go { page, asker } => match self.box_for_pages_of(asker).filter(|_| !page.is_overlay()) {
-                Some((parent, node)) => self.open_inside(parent, node, page),
-                None => self.open_over_top(page, Arrival::Plays),
-            },
+            Request::Go { page, asker } => {
+                self.note_go_from_stand_in(asker);
+                match self.box_for_pages_of(asker).filter(|_| !page.is_overlay()) {
+                    Some((parent, node)) => self.open_inside(parent, node, page),
+                    None => self.open_over_top(page, Arrival::Plays),
+                }
+                self.forget_stand_in_due();
+            }
             Request::Replace { page, asker } => match self.box_for_pages_of(asker) {
                 Some((parent, node)) => self.replace_inside(parent, node, page),
                 None => self.replace(page),

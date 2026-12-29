@@ -55,6 +55,9 @@ View tourListPage background=$back, padding=16 {
                 Button find .Plain text="Find: Ctrl+F over a text"
                 Button transitions .Plain text="Transitions: a page turns in and out"
             }
+            row {
+                Button windows .Plain text="Windows: a palette in a window of its own"
+            }
         }
     }
 }

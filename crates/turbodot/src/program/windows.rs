@@ -205,8 +205,44 @@ impl<A: App> Program<A> {
         }
     }
 
-    /// Goes back from the page that stands in for a window, when page `asker`
-    /// is that page or a child page in it: what closing its window means
+    /// The name of the window that page `asker` stands in for: `asker`
+    /// itself, or a page it is a child page of. `None` for a page of a real
+    /// window.
+    fn stand_in_name_of(&self, asker: PageId) -> Option<WindowName> {
+        if self.windows.stand_ins.is_empty() {
+            return None;
+        }
+        let mut at: Option<PageId> = Some(asker);
+        while let Some(id) = at {
+            if let Some((name, _)) = self.windows.stand_ins.iter().find(|(_, page)| *page == id) {
+                return Some(name.clone());
+            }
+            at = self.parent_of.get(id.index()).copied().flatten().map(|(parent, _)| parent);
+        }
+        None
+    }
+
+    /// Before a page that `asker` goes on to is made: when `asker` stands in
+    /// for a window, the new page stands in for that window too.
+    ///
+    /// Needed so the pages a window's page opens close with it, and none of
+    /// them is taken for a page of the first window.
+    /// A name that waits already stays: `show_window` wrote it for this page.
+    #[inline]
+    pub(super) fn note_go_from_stand_in(&mut self, asker: Option<PageId>) {
+        if !self.windows.stand_ins.is_empty() && self.windows.stand_in_due.is_none() {
+            self.windows.stand_in_due = asker.and_then(|asker| self.stand_in_name_of(asker));
+        }
+    }
+
+    /// After the page `Nav::go` asked for is made: no name waits for a page.
+    #[inline]
+    pub(super) fn forget_stand_in_due(&mut self) {
+        self.windows.stand_in_due = None;
+    }
+
+    /// Goes back from the pages that stand in for a window, when page `asker`
+    /// is one of them or a child page in one: what closing its window means
     /// where there is none.
     ///
     /// Needed because a page's ask to close its window means the window it
@@ -218,15 +254,17 @@ impl<A: App> Program<A> {
     #[cold]
     #[inline(never)]
     pub(super) fn close_stand_in_of(&mut self, asker: PageId) -> bool {
-        let mut at: Option<PageId> = Some(asker);
-        while let Some(id) = at {
-            if self.is_stand_in(id) {
-                self.carry_out_body(Request::Back { asker: Some(id) });
-                return true;
+        let Some(name) = self.stand_in_name_of(asker) else { return false };
+        // One step back a page; a page that says no to back stays, and the
+        // steps end.
+        for _ in 0..self.windows.stand_ins.len() {
+            let Some(top) = self.windows.stand_ins.iter().rev().find(|(of, _)| *of == name).map(|(_, page)| *page) else { break };
+            self.carry_out_body(Request::Back { asker: Some(top) });
+            if self.is_stand_in(top) {
+                break;
             }
-            at = self.parent_of.get(id.index()).copied().flatten().map(|(parent, _)| parent);
         }
-        false
+        true
     }
 
     /// A number that changes when the pages of the window whose turn it is
@@ -272,7 +310,6 @@ impl<A: App> Program<A> {
             }
             self.windows.stand_in_due = Some(name);
             self.carry_out_one(Request::Go { page: make(), asker });
-            self.windows.stand_in_due = None;
             return;
         }
         let opener: WindowId = asker.map_or(self.facts.window_in_turn, |page| self.facts.window_id_of(page));

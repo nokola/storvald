@@ -5323,6 +5323,74 @@ bar. Storvald's, named below, is built and tested.)
 Storvald's own window is made this way
 (`crates/storvald/ui/shell_page.gogo`, `src/shell_page.rs`).
 
+## How do I open a second window?
+
+A page asks for it: `host.nav.show_window(name, options, make)`. The window
+gets a page of its own, and the pages of both windows are in the one program.
+
+```rust
+    /// The palette's window: its name, the same at every start.
+    pub const PALETTE_WINDOW: WindowName = WindowName::new("palette");
+```
+
+```rust
+                windows_page::Handler::PaletteOpened => {
+                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true };
+                    // Opens the window with a new page, or brings the open one to the front.
+                    host.nav.show_window(PALETTE_WINDOW, options, PalettePage::default);
+                }
+```
+
+The window's page draws its title bar as the recipe above does:
+
+```gogo
+View palettePage background=#17181C {
+    Column width=fill, height=fill {
+        TitleBar bar width=fill, height=hug, background=#2C2F38, under_system_title_bar=gone {
+            Label barTitle text="Palette", width=fill, padding=8, padding_left=12, valign=center
+            WindowButton closeWindow action=close, text="×"
+        }
+        Row spacing=8, padding=16 {
+            Button red text="Red", on:activate=RedPicked
+            Button green text="Green", on:activate=GreenPicked
+        }
+    }
+}
+```
+
+Its code reaches the first window's page as it reaches any page:
+
+```rust
+            // The pages of every window are in the one program.
+            host.with_page(|_: &mut WindowsPage, host| host.ui.set_text(windows_page::NAMES.picked, color));
+```
+
+- **A name, no handle.** A second `show_window` with the name of an open
+  window brings that window to the front and makes no page. The window's
+  place on the screen is kept under its name (`remembers_place: true`), so
+  the name stays the same at every start.
+- **A page's calls mean its own window.** `host.nav.go` and `host.nav.back`
+  in it leave the other window's pages alone, `host.device.screen()` is its
+  own window's, and `host.platform.close_window()` closes it. Back or Esc on a
+  window's first page closes that window. Any page closes it by its name:
+  `host.nav.close_window(&PALETTE_WINDOW)`.
+- **`StaysOver::Opener`** keeps the window over the window that opened it, and
+  it is minimized and closed with that one. On Windows only: on macOS and
+  Linux it opens as any other window, as with `StaysOver::Nothing`.
+- **Closing the first window** ends the program, and its other windows with
+  it.
+- **Where one window alone can show** (a phone, a PC whose graphics card
+  TurboDot cannot use, a program shown inside another), the page opens over
+  the page that asked, as `host.nav.go` opens one, and closing "its window" is
+  a step back from it.
+- **A window that rests is not drawn again** while the other one draws.
+- **In a test** with no window, `program.take_windows_ask()` gives
+  `WindowsAsk::Open { id, .. }`, and `program.in_window(id, |program| …)` runs
+  a frame (`frame_window_pages`), a tap or a read in that window.
+
+The tour's "Windows" page is this recipe (`examples/tour/ui/windows_page.gogo`,
+`palette_page.gogo`).
+
 ## How do I show another program inside mine?
 
 Any TurboDot program runs in a box of your page, with no change to its code. It

@@ -2130,6 +2130,54 @@ pub mod drawer {
     }
 }
 
+/// Recipe "How do I open a second window?": a page that opens the palette
+/// in a window of its own (`ui/windows_page.gogo`), and the palette's page
+/// (`ui/palette_page.gogo`).
+pub mod windows {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::{palette_page, windows_page};
+
+    /// The palette's window: its name, the same at every start.
+    pub const PALETTE_WINDOW: WindowName = WindowName::new("palette");
+
+    #[derive(Default)]
+    pub struct WindowsPage;
+
+    impl Page<AppState> for WindowsPage {
+        const PAGE: &'static BuiltPage = &windows_page::PAGE;
+        type Handler = windows_page::Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<windows_page::Handler>) {
+            match event.handler {
+                windows_page::Handler::PaletteOpened => {
+                    let options: WindowOptions = WindowOptions { title: "Palette".to_string(), size: SizeEpx::new(320.0, 200.0), stays_over: StaysOver::Opener, remembers_place: true };
+                    // Opens the window with a new page, or brings the open one to the front.
+                    host.nav.show_window(PALETTE_WINDOW, options, PalettePage::default);
+                }
+            }
+        }
+    }
+
+    #[derive(Default)]
+    pub struct PalettePage;
+
+    impl Page<AppState> for PalettePage {
+        const PAGE: &'static BuiltPage = &palette_page::PAGE;
+        type Handler = palette_page::Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<palette_page::Handler>) {
+            let color: &str = match event.handler {
+                palette_page::Handler::RedPicked => "Red",
+                palette_page::Handler::GreenPicked => "Green",
+            };
+            // The pages of every window are in the one program.
+            host.with_page(|_: &mut WindowsPage, host| host.ui.set_text(windows_page::NAMES.picked, color));
+        }
+    }
+}
+
 /// The reference's "Widgets with code": the code of widget
 /// `CustomStepperWithInt32` (`ui/custom_stepper_with_int32.gogo`). Page
 /// `counter` places one.
@@ -2407,6 +2455,7 @@ mod tests {
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
     use crate::ui::{LampAnim, LampNames, OptionSwitchArrangement, OptionSwitchNames};
+    use crate::windows::{PALETTE_WINDOW, PalettePage, WindowsPage};
     use crate::world::{TURN_RAD_PER_COUNT, WorldPage};
     use crate::zoom::ZoomPage;
 
@@ -2420,6 +2469,8 @@ mod tests {
     const SCREEN: ui::screen_page::Names = ui::screen_page::NAMES;
     const WORLD: ui::world_page::Names = ui::world_page::NAMES;
     const DRAWER: ui::drawer_page::Names = ui::drawer_page::NAMES;
+    const WINDOWS: ui::windows_page::Names = ui::windows_page::NAMES;
+    const PALETTE: ui::palette_page::Names = ui::palette_page::NAMES;
     const COUNTER: ui::counter_page::Names = ui::counter_page::NAMES;
     const MENU: ui::menu::Names = ui::menu::NAMES;
     const CHANGES: ui::changes_page::Names = ui::changes_page::NAMES;
@@ -2460,6 +2511,38 @@ mod tests {
         let mut program: Program<AppState> = program(None).expect("the pages can be shown");
         frame(&mut program, 0.0);
         program
+    }
+
+    /// Recipe "How do I open a second window?": the button opens a window
+    /// with the palette's page, once; a press in that window reaches the
+    /// first window's page; the palette's own button asks to close its
+    /// window, not the first.
+    ///
+    /// Red when the press opens no window or two, or the two pages cannot
+    /// reach each other.
+    #[test]
+    fn a_page_opens_a_second_window_and_hears_its_page() {
+        let mut program: Program<AppState> = started();
+        program.go(WindowsPage);
+        let_the_slides_end(&mut program);
+        program.tap(WINDOWS.open_palette, 1.0);
+        let Some(turbodot::WindowsAsk::Open { id, name, .. }) = program.take_windows_ask() else { panic!("the press asks for a window") };
+        assert_eq!((name, program.window_count()), (PALETTE_WINDOW, 2));
+        program.tap(WINDOWS.open_palette, 2.0);
+        assert!(matches!(program.take_windows_ask(), Some(turbodot::WindowsAsk::BringToFront { .. })), "the open window comes to the front");
+        assert_eq!(program.window_count(), 2);
+
+        let palette_view: SizeEpx = SizeEpx::new(320.0, 200.0);
+        let asked = program.in_window(id, |program| {
+            program.frame_window_pages(palette_view, 0.016);
+            assert!(program.page::<PalettePage>().is_some());
+            program.tap(PALETTE.green, 3.0);
+            program.tap(PALETTE.close_window, 4.0);
+            program.take_platform_ask_of_window()
+        });
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().text_of(WINDOWS.picked), Some("Green"), "the first window's page heard the palette");
+        assert_eq!(asked, Some(Some((turbodot::PlatformAsk::AskToCloseWindow, id))), "the palette's button asks to close its own window");
     }
 
     /// The tour's program on its tabs page, with a tab for each of
