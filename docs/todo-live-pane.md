@@ -35,8 +35,9 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why | P1 | <span style='color:red'>TODO</span> | DESIGN | "Debug keys" is lit, the person holds Ctrl over the app and clicks: no outline, no file opens, no word why |
+| LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | "Debug keys" is lit, the person holds Ctrl over the app and clicks: no outline, no file opens, no word why |
 | LP2: Pick for an app without hot reload whose pages follow their files | P2 | <span style='color:orange'>LATER</span> | DESIGN | Pick stays greyed out for every app that runs without hot reload |
+| LP8: A greyed-out tool in the list behind "…" lets the words under it show through | P2 | <span style='color:red'>TODO</span> | DESIGN | Narrow pane, hot reload off, "…" pressed: "Debug keys" lies over the hint of the line under the tools, and both can be read at once |
 | LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:red'>TODO</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
 | LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
 | LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
@@ -45,7 +46,7 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
 
 ## P1 — the person sees it today
 
-- P1 · <span style='color:red'>TODO</span> · **LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why.**
   The user, 2026-12-28: "when hot reload is off, the debug keys don't work -
   why? and let's discuss UI changes, if any, befoer implementing UI to better
   inform".
@@ -70,6 +71,16 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   gogo word; (c) LP2, so that it works.
   Check: a windowless test of the hint's words with the switch off.
   DESIGN, confidence high (cause), the fix is the user's call.
+  - DECIDED 2026-12-28 (the user): "do 1, debug keys is unlit if only Ctrl+P
+    works."
+  - SHIPPED (2026-12-28): with the switch off the hint says "Ctrl+P go to
+    file. Turn hot reload on to pick with Ctrl+click", and "Debug keys" is not
+    lit and greyed out; its side is kept for when hot reload is on again.
+    Ctrl+P is Storvald's as the button was left. Greyed out is Claude's
+    choice: a press could not light it. Check:
+    `an_app_runs_without_hot_reload_until_it_is_switched_on`
+    (`crates/storvald/tests/live.rs`), which also presses Ctrl+P without hot
+    reload. Owed: nothing; a tooltip on a greyed-out tool waits for gogo.
 
 ## P2 — narrower reach
 
@@ -87,6 +98,25 @@ PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
   Check: the notes example started without hot reload, a click with Pick
   on, the file opens at the line.
   DESIGN, confidence medium: not designed in detail, nothing measured.
+
+- P2 · <span style='color:red'>TODO</span> · **LP8: A greyed-out tool in the list behind "…" lets the words under it show through.**
+  A Toolbar with `overflow=more` draws nothing of its own
+  (`docs/cards/Toolbar.md`): the tools in its list lie over what is under
+  them, each on its own plate. A greyed-out tool is its style at
+  `opacity=0.4` (`crates/storvald/ui/look.gogo:68`, `ToolPick`), so what is
+  under it shows through. Since 2026-12-28 the line under the pane's tools
+  has a hint at its right, where the list opens, and "Debug keys" is greyed
+  out while hot reload is off (LP1).
+  USER SEES: in a narrow pane with hot reload off, "…" pressed: "Debug keys"
+  lies over "Ctrl+P go to file. Turn hot reload on to pick with Ctrl+click",
+  and both can be read at once (`target/pictures/live_without_more.png`,
+  drawn by `pictures_of_a_run_without_hot_reload`). Before the hint, a
+  greyed-out "Tests" in the list lay over the app's picture the same way.
+  PROPOSED: the list gets a plate of its own, as a Menu has: a word of gogo's
+  Toolbar, so a design round. Or `ToolPick` greys out with colors, not with
+  `opacity=`: one line of Storvald's, and the list still has no edge.
+  Check: the picture above, looked at.
+  DESIGN, confidence high.
 
 ## P3 — a check is owed
 

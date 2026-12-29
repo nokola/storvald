@@ -455,7 +455,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     let ahead: String = look.built_ahead.map(built_ahead).unwrap_or_default();
     host.ui.set_text(NAMES.ahead, &ahead);
     host.ui.set_visible(NAMES.ahead, !ahead.is_empty());
-    let off: [(NodeId, bool); 5] = [
+    let off: [(NodeId, bool); 6] = [
         (NAMES.run_or_stop, needs_pick),
         // The one that runs is stopped first.
         (NAMES.program, !words.can_run),
@@ -463,6 +463,9 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
         (NAMES.output, is_console || is_asleep),
         (NAMES.tests, is_asleep || !look.has_hot_reload),
         (NAMES.pick, !look.can_pick()),
+        // Without hot reload the program answers nothing of its boxes: Ctrl
+        // picks none, and the hint says so.
+        (NAMES.debug_keys, !look.has_hot_reload),
     ];
     let of_screen = NAMES.orientation.radios().iter().map(|radio| (*radio, picks.size == PreviewSize::Fill));
     for (node, is_off) in off.into_iter().chain(of_screen) {
@@ -471,10 +474,16 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     host.ui.runtime.pick(NAMES.size, Size::from(picks.size));
     host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
     host.ui.set_checked(NAMES.output, picks.shows_output);
-    host.ui.set_checked(NAMES.debug_keys, picks.has_debug_keys);
+    host.ui.set_checked(NAMES.debug_keys, picks.has_debug_keys && look.has_hot_reload);
     host.ui.set_checked(NAMES.own_window, picks.runs_in_own_window);
-    // Nothing of a program that can't be picked in is picked with Ctrl.
-    host.ui.set_text(NAMES.debug_keys_hint, if look.can_pick() { "Ctrl+click pick, Ctrl+P go to file" } else { "Ctrl+P go to file" });
+    // Nothing of a program that can't be picked in is picked with Ctrl. With
+    // hot reload off the person can change that, so the hint says how.
+    let hint: &str = match (look.can_pick(), look.has_hot_reload) {
+        (true, _) => "Ctrl+click pick, Ctrl+P go to file",
+        (false, true) => "Ctrl+P go to file",
+        (false, false) => "Ctrl+P go to file. Turn hot reload on to pick with Ctrl+click",
+    };
+    host.ui.set_text(NAMES.debug_keys_hint, hint);
     host.ui.set_visibility(NAMES.debug_keys_hint, if picks.has_debug_keys { Visibility::Visible } else { Visibility::SpaceOnly });
     host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
     let hot_reload_note: &str = hot_reload_note(look.has_hot_reload, runs && look.is_following_page_files, runs && is_in_own_window);

@@ -946,6 +946,8 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     run_live(&mut program);
     assert!(has_switch_on(&program) && !shows(&program, LIVE.run_without));
     assert!(!shows(&program, LIVE.hot_reload_note), "the switch says it");
+    let debug_keys = |program: &Program<AppState>| (live(program).is_checked(LIVE.debug_keys), is_off(program, LIVE.debug_keys), live(program).text_of(LIVE.debug_keys_hint).unwrap_or_default().to_string());
+    assert_eq!(debug_keys(&program), (true, false, "Ctrl+P go to file".to_string()));
     // Cargo stops at a mistake too.
     rinko.say(&mistake(&as_rinko_names(&place, "src/main.rs"), 2, "expected `u32`", true));
     wait_for_now(&mut program, "App will start once you fix this");
@@ -964,6 +966,19 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "App is running");
     assert!(!shows(&program, LIVE.hot_reload_note), "off, as the switch says");
+    assert_eq!(debug_keys(&program), (false, true, "Ctrl+P go to file. Turn hot reload on to pick with Ctrl+click".to_string()), "Ctrl picks nothing without hot reload, and the pane says how to change that");
+    assert!(program.app().settings.live.has_debug_keys, "the button's side is kept for when hot reload is on again");
+    // Ctrl+P goes on as the button was left: Storvald's, over an app that has
+    // the keyboard.
+    let app: PointEpx = live_rect(&program, LIVE.app).center();
+    tap_at(&mut program, app);
+    assert_eq!(live(&program).input.focused(), Some(LIVE.app.node()));
+    program.key(Key::Char('p'), Mods::CTRL);
+    frame(&mut program);
+    assert!(is_shown(&program, PROJECT.go_to), "Ctrl+P without hot reload");
+    program.back();
+    frame(&mut program);
+    assert!(!is_shown(&program, PROJECT.go_to));
     assert!(is_off(&program, LIVE.tests) && !shows(&program, LIVE.run_again));
     assert_eq!(tool(&program), "Stop");
 
@@ -995,6 +1010,7 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     press(&mut program, LIVE.hot_reload.root);
     wait(&mut program, |_| runs(&rinko) == [WITH, WITHOUT, WITHOUT, WITH]);
     assert!(has_switch_on(&program) && !is_off(&program, LIVE.tests));
+    assert!(debug_keys(&program).0, "lit again with hot reload");
 
     // Where nothing runs the switch starts nothing.
     press_stop(&mut program);

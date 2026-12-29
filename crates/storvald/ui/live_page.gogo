@@ -69,7 +69,9 @@ View livePage background=$back {
                 Button tests .ToolPick, text="Tests", font_size=12, font_color=$ink, toggle=true, on:change=TestsToggled
                 // On: over the program, Ctrl with a click picks a box and Ctrl+P
                 // goes to a file, also while the program has the keyboard. Off:
-                // the program hears those keys. Kept between runs.
+                // the program hears those keys. Kept between runs. Not lit and
+                // greyed out while hot reload is off: Ctrl picks nothing then,
+                // and Ctrl+P goes on as the button was left.
                 Button debugKeys .ToolPick, text="Debug keys", font_size=12, font_color=$ink, toggle=true, on:change=DebugKeysToggled
                 // Off: cargo builds the program, and a save changes it only when it
                 // is run again. Kept for each project.

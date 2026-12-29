@@ -251,6 +251,9 @@ What changed in Storvald for the people who use it, newest first.
   its tools: "Hot reloading for Gogo UI only" when hot reload is off and your app's pages
   still follow their `.gogo` files, and "Own window: Hot reloading for Gogo UI and code" (or
   "for Gogo UI only") while your app is in a window of its own.
+- **Live run says why Ctrl+click picks nothing while hot reload is off**: "Turn hot reload on
+  to pick with Ctrl+click", at the right of the line under its tools. "Debug keys" is not lit
+  then. Ctrl+P goes on working.
 - **Storvald comes back in front after an update on Windows.** It restarted behind the window
   of another program.
 
