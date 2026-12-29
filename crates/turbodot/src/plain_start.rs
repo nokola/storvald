@@ -90,6 +90,8 @@ pub(crate) fn run_in_window<A: App>(options: StartOptions, program: Program<A>, 
     #[cfg(not(target_os = "android"))]
     {
         let mut program: Program<A> = program;
+        #[cfg(all(feature = "updates", windows))]
+        crate::updates::note_started_again();
         #[cfg(feature = "updates")]
         if std::env::args_os().skip(1).eq([crate::updates::SELF_CHECK]) {
             let size: SizeEpx = options.window_size.unwrap_or(SizeEpx::new(960.0, 640.0));

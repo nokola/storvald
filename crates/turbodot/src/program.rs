@@ -1325,6 +1325,12 @@ impl<A: App> Program<A> {
         door!(self.follow_page_files_in_body(folder: &Path))
     }
 
+    /// True while pages follow their `.gogo` files: a save shows in the open
+    /// window (`follow_page_files`).
+    pub fn is_following_page_files(&self) -> bool {
+        self.reload.is_on()
+    }
+
     fn follow_page_files_in_body(&mut self, folder: &Path) {
         if self.page_folder.as_deref() == Some(folder) {
             return;

@@ -224,7 +224,46 @@ pub fn is_restart_asked() -> bool {
 pub(crate) fn start_again() -> Result<(), String> {
     let program: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
     let words: Vec<OsString> = std::env::args_os().skip(1).collect();
-    Command::new(&program).args(words).spawn().map(drop).map_err(|e| format!("the new version did not start: {}: {e}", program.display()))
+    let mut command: Command = Command::new(&program);
+    command.args(words);
+    #[cfg(windows)]
+    command.env(STARTED_AGAIN, "1");
+    command.spawn().map(drop).map_err(|e| format!("the new version did not start: {}: {e}", program.display()))
+}
+
+/// Environment variable `start_again` sets for the program it starts.
+#[cfg(windows)]
+const STARTED_AGAIN: &str = "TURBODOT_STARTED_AGAIN";
+
+/// Set in a program that `start_again` started (`note_started_again`).
+#[cfg(windows)]
+static WAS_STARTED_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// Notes whether an update started this program in place of the one before,
+/// and takes the mark out of the environment.
+///
+/// Needed on Windows so the new version puts its window in front
+/// (`was_started_again`): the window of the version before has closed by
+/// then, Windows lets only the program in front open a window in front, and
+/// the new one opened behind another program's.
+///
+/// WARNING: call before the program starts another one, which would inherit
+/// the mark and come to front too.
+#[cfg(windows)]
+pub(crate) fn note_started_again() {
+    if std::env::var_os(STARTED_AGAIN).is_some() {
+        WAS_STARTED_AGAIN.store(true, Ordering::Release);
+        // SAFETY: on Windows the environment is changed behind the system's
+        // own lock, with other threads running too.
+        unsafe { std::env::remove_var(STARTED_AGAIN) };
+    }
+}
+
+/// True in a program that an update started in place of the one before
+/// (`note_started_again`).
+#[cfg(windows)]
+pub(crate) fn was_started_again() -> bool {
+    WAS_STARTED_AGAIN.load(Ordering::Acquire)
 }
 
 #[cfg(test)]
@@ -232,6 +271,20 @@ mod tests {
     use std::time::SystemTime;
 
     use super::*;
+
+    /// Red when a program that an update started does not know it, so its
+    /// window opens behind, or leaves the mark for the programs it starts.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_started_again_knows_it_and_drops_the_mark() {
+        note_started_again();
+        assert!(!was_started_again(), "started by a person");
+        // SAFETY: on Windows the environment is changed behind the system's own lock.
+        unsafe { std::env::set_var(STARTED_AGAIN, "1") };
+        note_started_again();
+        assert!(was_started_again());
+        assert!(std::env::var_os(STARTED_AGAIN).is_none(), "a program it starts is no such one");
+    }
 
     /// A folder of this test's own in the system's temporary folder.
     fn test_folder(name: &str) -> PathBuf {

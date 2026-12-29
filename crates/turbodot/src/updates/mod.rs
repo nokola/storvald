@@ -26,4 +26,6 @@ pub use check::{ReleasePart, UpdateCheck};
 pub(crate) use in_loop::LoopUpdates;
 pub use program_file::{ProgramFile, RunningProgram, SELF_CHECK, delete_old_programs, is_restart_asked, restart_when_closed, starts_line};
 pub(crate) use program_file::start_again;
+#[cfg(windows)]
+pub(crate) use program_file::{note_started_again, was_started_again};
 pub use release::{Published, PublishedChanges, PublishedFile, this_system};

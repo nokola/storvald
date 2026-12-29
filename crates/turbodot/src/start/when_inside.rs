@@ -17,6 +17,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.outer.as_ref().is_some_and(|outer| outer.is_inside())
     }
 
+    /// Title of the program's window. For a program another one holds, which
+    /// is in a window of its own beside that one: with which saves show in it
+    /// (`own_window_title`).
+    pub(super) fn window_title(&self) -> String {
+        if self.outer.is_none() {
+            return self.options.title.clone();
+        }
+        #[cfg(feature = "live")]
+        let is_code_live: bool = crate::live::is_code_live();
+        #[cfg(not(feature = "live"))]
+        let is_code_live: bool = false;
+        own_window_title(&self.options.title, is_code_live, self.ui.program.is_following_page_files())
+    }
+
     /// The outer program, while this one shows in it.
     pub(super) fn outer_if_inside(&mut self) -> Option<&mut Outer> {
         self.outer.as_mut().filter(|outer| outer.is_inside())
@@ -273,11 +287,39 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 }
 
+/// Title of the window that a program held by another one opens for itself:
+/// its own `title`, and which saves show in it with no new start.
+///
+/// Needed because that window is away from the pane that says so: the person
+/// then saves a Rust file and waits for a change that never comes.
+///
+/// `is_code_live`: Rinko puts each change of the Rust code into the program.
+/// `is_following_page_files`: a save of a `.gogo` file shows in it.
+///
+/// Returns `title` alone for a program that no save changes.
+fn own_window_title(title: &str, is_code_live: bool, is_following_page_files: bool) -> String {
+    match (is_code_live, is_following_page_files) {
+        (true, _) => format!("{title} - Hot reload: On"),
+        (false, true) => format!("{title} - Hot reload: On for Gogo only"),
+        (false, false) => title.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{NoHooks, SIZE_PX, test_program, test_screen, ui};
     use super::*;
     use crate::guest_input::{ForGuest, GuestInput};
+
+    /// Red when the title promises a reload that does not come, or says none
+    /// where a save shows.
+    #[test]
+    fn the_own_windows_title_says_which_saves_show() {
+        assert_eq!(own_window_title("Notes", true, true), "Notes - Hot reload: On");
+        assert_eq!(own_window_title("Notes", true, false), "Notes - Hot reload: On", "live code has its pages follow their files");
+        assert_eq!(own_window_title("Notes", false, true), "Notes - Hot reload: On for Gogo only");
+        assert_eq!(own_window_title("Notes", false, false), "Notes");
+    }
 
     /// What the outer program tells of the person reaches the page: here a page
     /// that shows a program in its turn, which is told all of it again.

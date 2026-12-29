@@ -3756,7 +3756,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // Windows, where a window made shown is on screen at a size
         // Windows picks before it gets the size asked for here: a
         // start showed a big window, then a smaller one in its place.
-        let mut attrs = Window::default_attributes().with_title(self.options.title.as_str()).with_visible(false);
+        let mut attrs = Window::default_attributes().with_title(self.window_title()).with_visible(false);
         if let Some(shot) = &self.options.shot {
             attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w, shot.size.h)).with_resizable(false);
         } else if let Some(size) = self.options.window_size {
@@ -3819,6 +3819,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             if is_cloaked {
                 let on_screen_at: Instant = window_color::uncloak(&window);
                 log::info!("TURBODOT_BOOT on screen at {} ms", on_screen_at.duration_since(self.boot).as_millis());
+            }
+            // An update started this program in place of the one before, whose
+            // window has closed: Windows would open this one behind the window
+            // of another program.
+            #[cfg(feature = "updates")]
+            if crate::updates::was_started_again() {
+                window.focus_window();
             }
         }
         // Dead keys / IME composition reach the pages as commits.
