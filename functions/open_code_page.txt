@@ -1,9 +1,9 @@
-# `open_code_page` at commit 1bb4e37e7f3f60be87bfaca1e762f0b7086dcede: instructions by function, 127614859 in all.
+# `open_code_page` at commit 5426ce8a8d61b702b5b20433f6c52daf5342f36e: instructions by function, 127479909 in all.
 # A function's own code only: what it calls is counted at the called function.
 54612831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13800541 __memcmp_avx2_movbe
+13665579 __memcmp_avx2_movbe
 5517031 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
 3240408 core::slice::memchr::memchr_aligned
@@ -401,6 +401,7 @@
 128 gogo_ui::runtime::resolve_into::{closure#47}
 127 <read_fonts::tables::gpos::PairPosFormat2>::coverage
 125 <parley::layout::line_break::BreakerState as core::default::Default>::default
+125 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 124 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gsub::SingleSubst1>
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 123 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
@@ -414,7 +415,6 @@
 117 core::ptr::drop_glue::<parlance::font_family::FontFamily>
 117 gogo_text::parley_parts::rich_faces
 114 <gogo_ui::layout::Lay>::show_all
-113 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 112 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::head
 112 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::hhea
 112 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::maxp

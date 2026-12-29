@@ -1,4 +1,4 @@
-# `open_list_page` at commit 1bb4e37e7f3f60be87bfaca1e762f0b7086dcede: instructions by function, 1802088 in all.
+# `open_list_page` at commit 5426ce8a8d61b702b5b20433f6c52daf5342f36e: instructions by function, 1799256 in all.
 # A function's own code only: what it calls is counted at the called function.
 245069 _int_malloc
 182434 __memcpy_avx_unaligned_erms
@@ -12,11 +12,11 @@
 41690 free
 41300 alloc::fmt::format::format_inner
 39985 <gogo_ui::runtime::Runtime>::grow
-35108 __memcmp_avx2_movbe
 33600 core::fmt::write
 32886 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
+32267 __memcmp_avx2_movbe
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 27340 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -116,9 +116,9 @@
 162 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 152 gogo_ui::input::is_out_of_sight
 150 <gogo_ui::runtime::Runtime>::start_player
+147 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 144 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 140 <gogo_ui::runtime::Runtime>::pool_of
-138 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 133 core::slice::sort::unstable::ipnsort::<u64, <[u64]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::take_items::{closure#5}>::{closure#0}>
 132 <gogo_ui::anim::Easing>::parse
 129 core::slice::sort::shared::pivot::median3_rec::<u64, <[u64]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::take_items::{closure#5}>::{closure#0}>'2

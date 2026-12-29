@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 1bb4e37e7f3f60be87bfaca1e762f0b7086dcede: instructions by function, 146649 in all.
+# `open_controls_page` at commit 5426ce8a8d61b702b5b20433f6c52daf5342f36e: instructions by function, 146635 in all.
 # A function's own code only: what it calls is counted at the called function.
 72253 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
@@ -24,9 +24,9 @@
 668 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 616 <gogo_ui::runtime::Resolved>::gone_by_id
 599 <gogo_ui::input::Input>::touch_press
-590 __memcmp_avx2_movbe
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
+567 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
@@ -52,8 +52,8 @@
 162 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 152 gogo_ui::input::is_out_of_sight
 150 <gogo_ui::runtime::Runtime>::start_player
+147 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 144 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
-138 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_one
 132 <gogo_ui::anim::Easing>::parse
 128 <turbodot::program::Program<storvald_perf::AppState>>::start_way
 120 <turbodot::pages::PageUi>::covers

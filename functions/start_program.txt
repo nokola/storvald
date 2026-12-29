@@ -1,4 +1,4 @@
-# `start_program` at commit 1bb4e37e7f3f60be87bfaca1e762f0b7086dcede: instructions by function, 814232 in all.
+# `start_program` at commit 5426ce8a8d61b702b5b20433f6c52daf5342f36e: instructions by function, 814224 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 103934 __memcpy_avx_unaligned_erms
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-697 __memcmp_avx2_movbe
+689 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
