@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 6b34e7126cc01a32b3fd1598451329462ff1917e: instructions by function, 113384 in all.
+# `leave_and_come_back` at commit 64e3bdcb7c1956e311a029686c619ee5514b776c: instructions by function, 113388 in all.
 # A function's own code only: what it calls is counted at the called function.
 10378 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -8,7 +8,7 @@
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 3388 <gogo_ui::anim::Player>::apply_at
 3144 _int_free_maybe_trim
-3100 __memcpy_avx_unaligned_erms
+3104 __memcpy_avx_unaligned_erms
 3069 <gogo_ui::input::Input>::tell_kept
 2856 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
