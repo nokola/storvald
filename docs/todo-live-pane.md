@@ -1,0 +1,169 @@
+# Live run's pane — its tools, what they do and what they say (2026-12-28)
+
+This file exists because the user decided a row of design points about the
+pane of a program that runs live on 2026-12-28, in one long talk, and one of
+them is still open. It serves the rule that a design point goes into a
+tracker the turn it is said, so it survives a long conversation.
+
+How it was produced: from that talk and a read of the code it changed
+(`crates/storvald/src/live_page.rs`, `live_words.rs`, `live_run.rs`,
+`crates/turbodot/src/inside/`, `crates/rinko/src/session/as_built.rs`). The
+tests ran with a made-up Rinko and with the notes example. NOT run: a real
+Rinko, a real update of Storvald, and nothing was seen in the user's own
+window by Claude.
+
+Sources of truth it sums up:
+[live_page.rs](../crates/storvald/src/live_page.rs),
+[live_page.gogo](../crates/storvald/ui/live_page.gogo),
+[live_words.rs](../crates/storvald/src/live_words.rs),
+[pick_tool.rs](../crates/storvald/src/pick_tool.rs),
+[inside.rs](../crates/turbodot/src/inside.rs),
+[as_built.rs](../crates/rinko/src/session/as_built.rs),
+[program_file.rs](../crates/turbodot/src/updates/program_file.rs).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+PROPOSED in an entry: Claude's suggestion, which the user has not ruled on.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why | P1 | <span style='color:red'>TODO</span> | DESIGN | "Debug keys" is lit, the person holds Ctrl over the app and clicks: no outline, no file opens, no word why |
+| LP2: Pick for an app without hot reload whose pages follow their files | P2 | <span style='color:orange'>LATER</span> | DESIGN | Pick stays greyed out for every app that runs without hot reload |
+| LP3: Storvald in front after an update was not seen in a real update | P3 | <span style='color:red'>TODO</span> | DECLARED-NO-CHECK | After "update", Storvald may still open behind another program's window |
+| LP4: The app's own window is the app as it runs alone | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded so nobody adds Storvald's tools to that window |
+| LP5: The line under the tools says of hot reload only what the switch does not | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
+| LP6: "Debug keys": what Ctrl and Ctrl+P do over the app | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
+| LP7: "Own window" is a switch, there before the app runs | P4 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Nothing: recorded |
+
+## P1 — the person sees it today
+
+- P1 · <span style='color:red'>TODO</span> · **LP1: Ctrl+click picks nothing while hot reload is off, and the pane does not say why.**
+  The user, 2026-12-28: "when hot reload is off, the debug keys don't work -
+  why? and let's discuss UI changes, if any, befoer implementing UI to better
+  inform".
+  Why: Pick asks the running app which box is at a place. The part of
+  TurboDot that answers is in its cargo feature `live`
+  (`crates/turbodot/src/live/ask.rs:506`, `boxes_text`), which only a
+  program that Rinko runs with hot reload has. Without hot reload cargo
+  builds the program, and Rinko answers for it "The program runs without
+  hot reload, and answers nothing." (`crates/rinko/src/session/as_built.rs:32`).
+  So `Look::can_pick` asks for the switch to be on
+  (`crates/storvald/src/live_page.rs:124`).
+  What the pane does with the switch off: "Pick" is greyed out
+  (`live_page.rs:465`), "Tests" too (`:464`), and the hint at the right of
+  the line under the tools drops "Ctrl+click pick" and says "Ctrl+P go to
+  file" alone (`:477`). "Debug keys" stays lit. Ctrl+P has no such
+  condition in the code; Claude did not try it in a run without hot reload.
+  USER SEES: "Debug keys" lit, Ctrl held over the app, a click: no outline,
+  no file opens. Nothing says that hot reload is what is missing.
+  PROPOSED, for the talk: (a) the hint names the reason, such as "Ctrl+P go
+  to file. Turn hot reload on to pick with Ctrl+click"; (b) gogo has no
+  tooltip, so a greyed-out "Pick" or "Tests" cannot say why without a new
+  gogo word; (c) LP2, so that it works.
+  Check: a windowless test of the hint's words with the switch off.
+  DESIGN, confidence high (cause), the fix is the user's call.
+
+## P2 — narrower reach
+
+- P2 · <span style='color:orange'>LATER</span> · **LP2: Pick for an app without hot reload whose pages follow their files.**
+  PROPOSED. An app built with TurboDot's cargo feature `hot-reload`, whose
+  pages follow their `.gogo` files, knows the line of each box: it is the
+  app for which the pane says "Hot reloading for Gogo UI only" (LP5). It
+  could answer "which box is here" over the connection it has with Storvald
+  (`crates/turbodot/src/inside/message.rs`), with no Rinko between.
+  Cost: the code that answers moves out of `live` into what every debug
+  build with `hot-reload` carries; one or two new messages; an app without
+  `hot-reload` still answers nothing.
+  USER SEES today: "Pick" greyed out for every app that runs without hot
+  reload.
+  Check: the notes example started without hot reload, a click with Pick
+  on, the file opens at the line.
+  DESIGN, confidence medium: not designed in detail, nothing measured.
+
+## P3 — a check is owed
+
+- P3 · <span style='color:red'>TODO</span> · **LP3: Storvald in front after an update was not seen in a real update.**
+  The user, 2026-12-28: "after I click the self update, storvald restarts
+  but does not come to foreground".
+  Built: the version that closes starts the new one with the environment
+  variable `TURBODOT_RESTART_FOR_UPDATE` (the user's name for it;
+  `crates/turbodot/src/updates/program_file.rs:224`, `start_again`); the
+  new one notes it, deletes it from its environment so no program it starts
+  inherits it (`:253`), and calls `focus_window()` once its window shows
+  (`crates/turbodot/src/start.rs`, `open_window`). Windows only.
+  A flag on the command line was weighed and not taken: the user, "yes, I
+  like the env var".
+  USER SEES without it: the new Storvald opens behind the window of another
+  program.
+  Check owed: the user watches an update from a version that has this to a
+  version that has it. By hand: `$env:TURBODOT_RESTART_FOR_UPDATE = 1`, then
+  start Storvald and click another window while it starts.
+  DECLARED-NO-CHECK: the test covers the mark, not which window is in front.
+
+## P4 — decided, recorded
+
+- P4 · <span style='color:deepskyblue'>DECIDED</span> · **LP4: The app's own window is the app as it runs alone.**
+  In the pane the app draws into pictures it shares with Storvald and keeps
+  Storvald's pace; in its own window it draws to its window at its own pace
+  and hears the mouse and the keys from the OS (`crates/turbodot/src/inside.rs`).
+  The user, 2026-12-28, on Ctrl+click there: "no need for Ctrl+click in own
+  window"; on the window's title, which said "Hot reload: On" for a few
+  hours: "remove title change".
+  So: no Pick, no outline and no word of Storvald's in that window. To pick,
+  turn "Own window" off.
+  USER SEES: the app's own title, and every click goes to the app.
+
+- P4 · <span style='color:deepskyblue'>DECIDED</span> · **LP5: The line under the tools says of hot reload only what the switch does not.**
+  The user, 2026-12-28: "no need to repeat it in the status line actually.
+  It's only useful when it differs from expectations", and for the own
+  window: "let's change the message 'Own window: Hot reloading for Gogo UI
+  and code' etc etc. no need for Own Window: off".
+  Built (`crates/storvald/src/live_words.rs:166`, `hot_reload_note`): in the
+  pane, "Hot reloading for Gogo UI only" when the switch is off and the app
+  says its pages follow their files (`FromGuest::FollowsPageFiles`); in its
+  own window, "Own window: Hot reloading for Gogo UI and code" or "Own
+  window: Hot reloading for Gogo UI only"; nothing in every other case.
+  The two texts with "only" are Claude's words, from the user's "etc etc".
+  Beside the tools, a running app with the switch off says "App is
+  running", no longer "Hot reload is off".
+  USER SEES: a note at the left of the line, only where it tells something.
+
+- P4 · <span style='color:deepskyblue'>DECIDED</span> · **LP6: "Debug keys": what Ctrl and Ctrl+P do over the app.**
+  The user, 2026-12-28: "debug keys toggle in live view ... On the
+  right-most side of it with debug on, show 'Ctrl+click pick, Ctrl+P go to
+  file' and make them work in that mode. debug keys is on by default."
+  On: Ctrl over the app is Pick, also while the app has the keyboard; Ctrl+P
+  opens the box to go to a file, and the file opens beside the app. Off: the
+  app hears both, and Ctrl never picks.
+  The user on the wait after Ctrl: "I want instant." Pick is on in the frame
+  after Ctrl goes down, but for 0.2 s after a key typed in a file or in the
+  app with the mouse lying where it lay then (`pick_tool.rs`,
+  `PICK_AFTER_CTRL_SECS`; `live_page.rs:314`): Ctrl+S outlines nothing.
+  USER SEES: the hint at the right of the line under the tools.
+
+- P4 · <span style='color:deepskyblue'>DECIDED</span> · **LP7: "Own window" is a switch, there before the app runs.**
+  The user, 2026-12-28: "own window - make it a toggle, not a 'bring back'
+  text. Have it always available even if app off so I can choose what to do
+  before it starts".
+  Built: `LiveLook::runs_in_own_window`, kept between runs, one for every
+  project; an app started with it on opens in its own window
+  (`LiveRun::start_with`).
+  USER SEES: "Own window" lit while on, never greyed out.
+
+## Verified clean
+
+- Ctrl+P while the app has the keyboard and "Debug keys" is on: test
+  `debug_keys_hand_ctrl_p_to_storvald` (`crates/storvald/tests/live.rs`),
+  with hot reload on.
+- The hot reload note's eight cases: `a_program_without_hot_reload_waits_for_a_press`
+  (`crates/storvald/src/live_words.rs`), and with the notes example
+  `pictures_of_a_run_without_hot_reload`.
+- An app started with "Own window" on: `an_app_started_with_own_window_on_opens_there`.
