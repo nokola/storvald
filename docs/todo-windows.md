@@ -46,6 +46,7 @@ sub-line.
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:red'>TODO</span> fixed 2026-12-29; the user's try is left | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
+| WN17: A window's title bar is written in each page it shows | P2 | <span style='color:red'>TODO</span> proposed 2026-12-29, waits for the user's go | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 
 ## P1 — the design
 
@@ -472,6 +473,32 @@ sub-line.
     Linux and macOS; `still_frame` 2,512 to 2,504, `slide_frame` 3,066 to
     3,059, as at `877be0c`. What is left of a still frame's cost is WN13's
     7 instructions.
+
+- P2 · <span style='color:red'>TODO</span> · **WN17: A window's title bar is written in each page it shows.**
+  The user, 2026-12-29, on WN10's outcome ("About has a title bar of its
+  own"): "I thought the structure would be \"window created, with buttons,
+  pages hosted inside and page makes sure it doesn't run into the buttons
+  either by having whoever made the window write the page underneath or
+  the page take care of it if it needs UI in the title bar\" thoughts?"
+  Today: Storvald's first window has that structure. `ui/shell_page.gogo`
+  writes the `TitleBar` with the tabs and the buttons, and under it
+  `ChildPage content open_pages_inside=true`: a page opened from inside
+  shows in that box, under the bar. The Settings window has not:
+  `ui/settings_page.gogo` and `ui/about_page.gogo` each write a `TitleBar`
+  of their own, and About covers all of Settings.
+  USER SEES: the Settings window's bar changes with the page ("Settings",
+  then "About"); each further page of that window would need its own copy
+  of the bar and the close button.
+  PROPOSED (Claude), from words that build today: one page for such a
+  window, with the `TitleBar` (title, close button) and a
+  `ChildPage … open_pages_inside=true` under it. `show_window` opens that
+  page, and it opens Settings in its box; About opens in the same box, as
+  `Nav::go` from a page in a box already does. Settings and About lose
+  their bars.
+  Open: whether TurboDot makes that page for a window itself
+  (`WindowOptions`), which tabs torn out into a window will want.
+  Check: the close button's place and the bar's text with About open.
+  DESIGN, confidence medium.
 
 ## P3
 
