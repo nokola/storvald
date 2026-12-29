@@ -48,6 +48,7 @@ sub-line.
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:red'>TODO</span> fixed 2026-12-29; the user's try is left | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
+| WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> proposed 2026-12-29, in discussion | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
 
@@ -357,6 +358,45 @@ sub-line.
     no window reached it until a window's page could lose its bar.
     Until Storvald is built again, the running one has the defect: a save
     of a page's file with no title bar can end it.
+
+- P1 · <span style='color:red'>TODO</span> · **WN19: A tab torn out into a window of its own.**
+  The user, 2026-12-28: "eventually will support tear out tabs to second
+  monitor". 2026-12-29: "then let's discuss the tab tearout. goals are
+  like usual - perf/easy to use/read/write/manage/dev ergo/rust-y".
+  Earlier note: `docs/todo-dock.md`, DK14 (two ways; the user: "later").
+  Today: a window shows a stack of pages (`Nav::show_window`). What a tab
+  shows is a child page in a box, with its own nodes, layout, scroll and
+  caret: a project under Storvald's tabs (`Nav::show_child_page`, a key a
+  project), and a file, a chat or a terminal in a `Pane` of a project's
+  `Dock` (`ChildPage content` in the pane). A child page cannot change
+  its box, its parent or its window, and a `Tabs` or a `Dock` does not
+  say that a dragged tab left it.
+  USER SEES: a tab dragged out of its strip stays in it.
+  PROPOSED (Claude), not agreed:
+  1. The page moves, alive: TurboDot gives the child page (its struct, its
+     nodes, scroll, caret, its own child pages) to a box of a page in
+     another window. Nothing is built again; the next frame lays it out at
+     that window's scale. Not taken: one page drawn in two windows
+     (DK14's first way), which needs a layout with two roots and two
+     scales in gogo's core.
+  2. gogo says when a dragged tab leaves: a new event word on `Tabs` and
+     `Dock` (`on:tear_out=`, the word open), with the tab and where the
+     pointer is. Without the word a drag stays inside, as today.
+  3. Each window that holds tabs has a page with the title bar, the strip
+     and the box (WN17's open point): in Storvald a second `ShellPage`
+     with its own tabs.
+  4. A command "Move into new window" in the tab's menu: the way with the
+     keyboard, and the only one where the system tells no program where
+     its windows are (Wayland).
+  Order proposed: 1 with 4 for project tabs; then 2 (a drop outside opens
+  the window at the pointer); then a drop on another window's strip, the
+  last tab out closes the window, the windows kept between runs; then the
+  panes of a `Dock`.
+  Open, the user's: which tabs first (projects, panes, both); what closing
+  a torn-out window does to its tabs; whether the window follows the
+  pointer while dragged or opens at the drop.
+  Check: none yet.
+  DESIGN, confidence medium.
 
 ## P2
 
