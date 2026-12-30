@@ -159,6 +159,7 @@ pub mod settings_window_page;
 pub mod shell_page;
 pub mod side_rows;
 pub mod skills;
+pub mod show_in_folder;
 mod strip_widths;
 pub mod system_set;
 pub mod template;

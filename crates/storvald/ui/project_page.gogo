@@ -6,6 +6,7 @@
 // tab (`file_page.gogo`). The person sizes the panes; the page opens with
 // them as they were left (`src/project_page.rs`).
 uses "look.gogo"
+uses "tab_icon.gogo"
 uses "tab_sheet.gogo"
 uses "window_buttons.gogo"
 
@@ -22,12 +23,12 @@ View projectPage background=$back {
         // the folder it lies in: two files may have one name. What is typed in
         // it and not saved yet shows a dot in the place of the cross, until
         // the mouse is on the tab.
-        template Tab $title="", $folder="", $folder_shows=gone, $icon="", $close_button=visible, $saved=visible, $not_saved=gone, $is_temporary=false {
+        template Tab $title="", $folder="", $folder_shows=gone, $icon="", $icon_shows=visible, $busy_shows=gone, $asks_shows=gone, $close_button=visible, $saved=visible, $not_saved=gone, $is_temporary=false {
             Layers height=fill {
                 // Blue on its upper edge while picked.
                 TabSheet left="res://assets/tabs/file-left.svg", right="res://assets/tabs/file-right.svg", slant=13, end_width=27, light=$accent, light_height=2, light_top=0
                 Row spacing=7, height=fill, padding_left=18, padding_right=10 {
-                    Image icon source=$icon, width=16, height=16, valign=center
+                    TabIcon icon=$icon, icon_shows=$icon_shows, busy_shows=$busy_shows, asks_shows=$asks_shows
                     Row spacing=6, valign=center {
                         Label title text=$title, italic=$is_temporary, font_size=12.5, font_color=$tabInk, valign=baseline
                         Label folder text=$folder, visibility=$folder_shows, font_size=11, font_color=$dim, valign=baseline
@@ -80,7 +81,7 @@ View projectPage background=$back {
             }
             Tabs editors {
                 repeat openFiles by $item.path {
-                    Pane file title=$item.name, folder=$item.folder, folder_shows=$item.folder_shows, icon=$item.icon, saved=$item.saved, not_saved=$item.not_saved, is_temporary=$item.is_temporary, min_width=200 {
+                    Pane file title=$item.name, folder=$item.folder, folder_shows=$item.folder_shows, icon=$item.icon, icon_shows=$item.icon_shows, busy_shows=$item.busy_shows, asks_shows=$item.asks_shows, saved=$item.saved, not_saved=$item.not_saved, is_temporary=$item.is_temporary, min_width=200 {
                         Column width=fill, height=fill {
                             // Over a file, not over a chat.
                             Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4, visibility=$item.path_line {

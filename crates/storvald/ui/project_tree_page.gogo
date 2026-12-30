@@ -165,7 +165,7 @@ View projectTree background=$back {
                         ProgressBar bar value=$percent, height=3, width=fill
                     }
                 }
-                FileMenu can_change=$can_change, has_path=$has_path, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile, on:copy_path=CopyPath
+                FileMenu can_change=$can_change, has_path=$has_path, on:show_in_folder=ShowInFolder, on:copy_path=CopyPath, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile
                 when hovered background=$hover
                 when selected background=$pick
                 when held background=$pick
@@ -203,7 +203,7 @@ View projectTree background=$back {
                     openIcon.visibility = visible
                 }
                 when leaf arrow.visibility=space_only
-                FileMenu can_change=$can_change, has_path=$has_path, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile, on:copy_path=CopyPath
+                FileMenu can_change=$can_change, has_path=$has_path, on:show_in_folder=ShowInFolder, on:copy_path=CopyPath, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile
                 // The row's own looks, from edge to edge. A press
                 // looks picked at once.
                 when hovered background=$hover

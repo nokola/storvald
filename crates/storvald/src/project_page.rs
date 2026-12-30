@@ -36,6 +36,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use turbodot::ChildPageBoxId;
@@ -72,7 +73,7 @@ use crate::sessions::{Session, chat_path, make_session, session_of_chat, session
 use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
 use crate::shell_page::ShellPage;
-use crate::side_rows::{List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::side_rows::{ASKS, BUSY, List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
@@ -82,7 +83,7 @@ use crate::ui::project_page::{Handler, NAMES, PAGE, Pane, Theme};
 use crate::ui::project_tree_page::{Handler as TreeHandler, NAMES as TREE};
 use crate::zoom_parts;
 use crate::{AppState, ShownIn, UnsavedFile};
-use file_menu::{DeleteQuestion, Deleting, Naming};
+use file_menu::{DeleteQuestion, Deleting, Naming, shown};
 use jumps::Jumps;
 use tree_button::TreeButton;
 
@@ -234,6 +235,16 @@ pub(crate) struct GivenPane {
     is_temporary: bool,
 }
 
+/// What moves on a chat's tab in the place of its icon
+/// (`ui/tab_icon.gogo`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabSign {
+    /// Claude, or an agent of its, is at work.
+    Busy,
+    /// Claude waits for the person's answer.
+    Asks,
+}
+
 /// What the tab of a pane says. The project the pane is of knows it, also
 /// where the pane lies in another project's page.
 #[derive(Clone, Debug, PartialEq)]
@@ -241,6 +252,8 @@ pub(crate) struct PaneLook {
     /// The file's name, or what a chat, a terminal or a program is called.
     title: String,
     icon: ImageKey,
+    /// Shows in the place of the icon. `None`: the icon does.
+    sign: Option<TabSign>,
     /// The name of the project the pane is of: small beside its title where
     /// panes of several projects lie in one page.
     project: String,
@@ -306,6 +319,9 @@ pub struct ProjectPage {
     /// The page shows: no other tab is picked.
     is_in_view: bool,
     tree_button: TreeButton,
+    /// A tab is new whose chat is at work: its sign shows after the layout that
+    /// shows the tab (`TabSign`).
+    is_sign_due: bool,
     /// The rows that were open in the tree when the page was left.
     ///
     /// Needed until the tree's page is made, which may be in another
@@ -438,6 +454,8 @@ pub struct ProjectPage {
     delete_question: Option<DeleteQuestion>,
     /// The deletes that run.
     deleting: Vec<Deleting>,
+    /// How "Show in Explorer" ended, while its thread runs.
+    showing_in_folder: Option<Receiver<Result<(), String>>>,
     /// Where the person was in the open files that were renamed, by their new
     /// paths, until their pages are made.
     places_due: Vec<(String, PlaceLeft)>,
@@ -458,6 +476,7 @@ impl ProjectPage {
             are_todo_rows_stale: false,
             is_earlier_empty: false,
             tree_button: TreeButton::new(left.is_tree_hidden),
+            is_sign_due: false,
             left: Some(left),
             rows: Vec::new(),
             files_note: READING_NOTE,
@@ -515,6 +534,7 @@ impl ProjectPage {
             naming: None,
             delete_question: None,
             deleting: Vec::new(),
+            showing_in_folder: None,
             places_due: Vec::new(),
             files_moved: HashSet::new(),
         }
@@ -966,8 +986,9 @@ impl ProjectPage {
             self.chats = chats;
             let in_use: Option<String> = self.file_in_use.as_deref().and_then(session_of_chat).map(str::to_string);
             let row_before: Option<RowKey> = in_use.as_deref().and_then(|session| self.row_of_session(session));
-            // Its tab has its name too.
             self.show_rows(host);
+            // Its tab has its name too, and says what it does.
+            self.show_open_files(host);
             // The chat in use got a row, or another one: it is picked. One
             // that stays leaves the pick where the person put it.
             if let Some(session) = in_use
@@ -1588,6 +1609,10 @@ impl ProjectPage {
         let is_mixed: bool = !self.guests.is_empty();
         // A chat and a terminal are called by their session: no name of theirs
         // is a file's.
+        // Gotcha: gogo plays `on:show=` where a box of a row comes to show, not
+        // in a row that shows it from its start: a new tab gets its sign once
+        // it is there, or the sign would stand still.
+        let mut is_sign_due: bool = false;
         let files: Vec<(&Path, &str)> = self.open_files.iter().map(|path| project_and_path(path, &self.folder)).filter(|(_, own)| PaneKind::of(own) == PaneKind::File).collect();
         let items: Vec<Item> = self
             .open_files
@@ -1596,6 +1621,9 @@ impl ProjectPage {
                 // The project the pane is of, and its path there.
                 let (of, own): (&Path, &str) = project_and_path(path, &self.folder);
                 let look: PaneLook = self.guests.get(path).cloned().unwrap_or_else(|| self.look_of(host, path));
+                let is_new: bool = host.ui.row_for_key(NAMES.panes, &ItemKey::from(path.as_str())).is_none();
+                is_sign_due |= is_new && look.sign.is_some();
+                let sign: Option<TabSign> = look.sign.filter(|_| !is_new);
                 // The pane of a chat or of a terminal has no line for a
                 // path: nobody looks for that file.
                 let is_file: bool = PaneKind::of(own) == PaneKind::File;
@@ -1621,10 +1649,11 @@ impl ProjectPage {
                 let is_previewed: bool = !self.files_without_preview.contains(path);
                 // A dot, until what was typed is on the disk.
                 let (saved, not_saved): (&str, &str) = if self.unsaved_shown.contains(path) { ("gone", "visible") } else { ("visible", "gone") };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(look.title)), ("folder".to_string(), ItemValue::Str(folder)), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| own.to_string()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("preview_shows".to_string(), ItemValue::Str(preview_shows.to_string())), ("is_previewed".to_string(), ItemValue::Bool(is_previewed)), ("icon".to_string(), ItemValue::Picture(look.icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(look.progress)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(look.title)), ("folder".to_string(), ItemValue::Str(folder)), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| own.to_string()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("preview_shows".to_string(), ItemValue::Str(preview_shows.to_string())), ("is_previewed".to_string(), ItemValue::Bool(is_previewed)), ("icon".to_string(), ItemValue::Picture(look.icon)), ("icon_shows".to_string(), shown(sign.is_none())), ("busy_shows".to_string(), shown(sign == Some(TabSign::Busy))), ("asks_shows".to_string(), shown(sign == Some(TabSign::Asks))), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(look.progress)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
+        self.is_sign_due = is_sign_due;
         self.tree_button.panes = std::iter::once(NAMES.side_pane).chain(host.ui.rows(NAMES.open_files)).collect();
         // The tab of the pane "Project" is no row of them.
         let name_on_tab: String = if is_mixed { project_name(&self.folder) } else { String::new() };
@@ -1662,11 +1691,17 @@ impl ProjectPage {
     fn look_of(&self, host: &Host<AppState>, path: &str) -> PaneLook {
         let project: String = project_name(&self.folder);
         if path == TREE_PATH {
-            return PaneLook { title: "Project".to_string(), icon: icons::FOLDER, project, progress: String::new() };
+            return PaneLook { title: "Project".to_string(), icon: icons::FOLDER, sign: None, project, progress: String::new() };
         }
         let (title, icon): (Option<String>, ImageKey) = self.tab_of(host, path);
         let progress: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
-        PaneLook { title: title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string()), icon, project, progress }
+        let status: Option<&str> = session_of_chat(path).and_then(|session| self.chats.iter().find(|(chat, _)| chat == session)).map(|(_, status)| *status);
+        let sign: Option<TabSign> = match status {
+            Some(ASKS) => Some(TabSign::Asks),
+            Some(BUSY) => Some(TabSign::Busy),
+            _ => None,
+        };
+        PaneLook { title: title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string()), icon, sign, project, progress }
     }
 
     /// What the tab of the guest at `path` says, as the page of its own
@@ -3170,6 +3205,7 @@ impl ProjectPage {
         self.follow_naming(host);
         self.follow_question(host);
         self.follow_deletes(host);
+        self.follow_show_in_folder(host);
         self.follow_unsaved(host);
         self.follow_wrap(host);
         self.follow_guests(host);
@@ -3380,6 +3416,9 @@ impl Page<AppState> for ProjectPage {
 
     fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
         self.fit_tree_button(host, layout);
+        if self.is_sign_due {
+            self.show_open_files(host);
+        }
     }
 
     /// Back (Esc) closes the Ctrl+P box, the question before a delete, or the
@@ -3694,6 +3733,7 @@ impl ProjectPage {
             TreeHandler::NewFolder(key) => self.ask_for_new(host, &key, Made::Folder),
             TreeHandler::RenameFile(key) => self.ask_to_rename(host, &key),
             TreeHandler::DeleteFile(key) => self.ask_to_delete(host, &key),
+            TreeHandler::ShowInFolder(key) => self.show_in_folder(host, &key),
             TreeHandler::CopyPath(key) => self.copy_path(host, &key),
             TreeHandler::NameTyped(_) => self.check_name(host),
             TreeHandler::NameKey(_) => self.name_key(host, kind),

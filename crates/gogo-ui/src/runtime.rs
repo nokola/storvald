@@ -3167,12 +3167,30 @@ impl Runtime {
         page.anim_in(control, anim).is_some_and(|name| self.is_playing_id(name))
     }
 
+    /// The anim that `anim`, as a line of the file on `node` names it, is for
+    /// that node: in a row of a repeat the row's own copy (`grow_pool`), which
+    /// moves its own boxes.
+    ///
+    /// Needed because a row has the lines of the template it is a copy of: a
+    /// picture in a row that is to move with `on:show=play(turn)` stood still,
+    /// and the template's moved, which never shows.
+    fn anim_for(&self, page: &Page, node: NodeId, anim: StrId) -> StrId {
+        let Some((row, _)) = page.row_around(node) else { return anim };
+        // The template itself is no row.
+        let Some((_, number)) = self.row_made_at(row) else { return anim };
+        let repeat: &str = page.str(page.nodes[page.declared_parent(row)].name);
+        // An anim of the page is no row's.
+        let Some(of_row) = page.str(anim).strip_prefix(repeat).and_then(|rest| rest.strip_prefix("/item/")) else { return anim };
+        let own: StrId = page.intern_lookup(&format!("{repeat}/{number}/{of_row}"));
+        if own == NO_STR { anim } else { own }
+    }
+
     fn play_action(&mut self, page: &Page, node: NodeId, event: &str, finish: Finish) -> bool {
         let n = &page.nodes[node];
         let id = page.intern_lookup(event);
         let action = page.handlers[n.handlers.0 as usize..(n.handlers.0 + n.handlers.1) as usize].iter().find(|h| h.event == id).map(|h| h.action);
         if let Some(Action::Play(anim)) = action {
-            self.play_id(page, anim, finish);
+            self.play_id(page, self.anim_for(page, node, anim), finish);
             return true;
         }
         false
@@ -3254,7 +3272,9 @@ impl Runtime {
     /// build). A node the page does not DRAW at boot — `gone`,
     /// `space_only`/`hidden`, or a `when` posing either in the boot state,
     /// on it or an ancestor — gets none: its anim would burn off-screen
-    /// (GPAR56).
+    /// (GPAR56). Nor does a node of a repeat's template, which its rows are
+    /// copies of: with `repeat=forever` a page asked for frames without end,
+    /// and nothing on the screen moved.
     ///
     /// A page none of whose nodes has an `on:show` costs one walk of its
     /// handlers. Else the look kept from the last frame says which nodes
@@ -3275,7 +3295,7 @@ impl Runtime {
             for i in 0..page.nodes.len() {
                 let node: NodeId = NodeId::from_index(i);
                 let n = &page.nodes[node];
-                if !page.handlers[n.handlers.0 as usize..(n.handlers.0 + n.handlers.1) as usize].iter().any(plays) {
+                if !page.handlers[n.handlers.0 as usize..(n.handlers.0 + n.handlers.1) as usize].iter().any(plays) || page.is_in_template(node) {
                     continue;
                 }
                 // Placed parents: a node seated under a hidden host is
@@ -3324,7 +3344,7 @@ impl Runtime {
     fn is_event_anim_playing_by_id(&self, page: &Page, node: NodeId, event: &str) -> bool {
         let n = &page.nodes[node];
         let event: StrId = page.intern_lookup(event);
-        page.handlers[n.handlers.0 as usize..(n.handlers.0 + n.handlers.1) as usize].iter().any(|h| h.event == event && matches!(h.action, Action::Play(anim) if self.is_playing_id(anim)))
+        page.handlers[n.handlers.0 as usize..(n.handlers.0 + n.handlers.1) as usize].iter().any(|h| h.event == event && matches!(h.action, Action::Play(anim) if self.is_playing_id(self.anim_for(page, node, anim))))
     }
 
     /// True for an anim lane host draws itself (`is_root_posed_by_host`).
@@ -10441,7 +10461,7 @@ impl Runtime {
             Action::ToggleArrangement(a) => self.toggle_id(a),
             Action::GoInWidget(place) => self.act_in_widget(page, node, place, false),
             Action::ToggleInWidget(place) => self.act_in_widget(page, node, place, true),
-            Action::Play(anim) => self.play_id(page, anim, Finish::Nothing),
+            Action::Play(anim) => self.play_id(page, self.anim_for(page, node, anim), Finish::Nothing),
             Action::Named(_) | Action::Emit(_) => {}
         }
     }
@@ -13878,10 +13898,11 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         }
         if let Some(state) = *to && let Some(rule) = find_rule(page, *who, *from, *to) && rule.anim != NO_STR {
             rt.end_state_anims(*who, state);
-            rt.play_id(page, rule.anim, Finish::Nothing);
+            let anim: StrId = rt.anim_for(page, *who, rule.anim);
+            rt.play_id(page, anim, Finish::Nothing);
             let displaced = rt.players.last().map(|p| p.owned_bases()).unwrap_or_default();
             let displaced_props = rt.players.last().map(|p| p.owned_bases_props()).unwrap_or_default();
-            rt.state_anims.push(StateAnim { who: *who, state, anim: rule.anim, displaced, displaced_props });
+            rt.state_anims.push(StateAnim { who: *who, state, anim, displaced, displaced_props });
         }
     }
     let n = page.nodes.len();

@@ -49,4 +49,4 @@ Button saveButton text="Save", on:activate=play(nudge)
 - **What can move**: the place (`translate`), the size (`scale`), the turn (`rotate`), `opacity`, and the numbers and colors of a box.
 - **On the `anim` line**, for all steps: `duration_each=`, `easing=`, `autoreverse=true`. What a step says itself counts more. `repeat=forever` and `speed=` are for the whole.
 - **More steps**: `group { }` holds some that belong together, `play other` plays another anim, `delay=` waits.
-- **In a widget** each one placed has its own: `play(x)` in it plays that one, `Runtime::play_in` does it from code.
+- **In a widget** each one placed has its own: `play(x)` in it plays that one, `Runtime::play_in` does it from code. So has each row of a `repeat`.

@@ -1,4 +1,4 @@
-At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. As a step of an anim, `play badgeIntro` plays another one in it.
+At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. A new row of a `repeat` that has the box from its start does not play it. As a step of an anim, `play badgeIntro` plays another one in it.
 
 ```gogo
 anim badgeIntro {

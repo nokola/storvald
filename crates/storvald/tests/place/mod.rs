@@ -129,6 +129,8 @@ pub struct StandIn {
     pub deleted: Mutex<Vec<(String, bool)>>,
     /// Why nothing can be deleted. Empty: it can.
     pub no_delete: Mutex<String>,
+    /// What was shown in the PC's file manager.
+    pub shown_in_folder: Mutex<Vec<PathBuf>>,
     /// Why no template can be fetched. Empty: it can.
     pub no_template: Mutex<String>,
     /// The programs Storvald needs that the PC has not.
@@ -472,6 +474,12 @@ impl Programs for StandIn {
 
     fn delete_for_good(&self, place: &Path) -> Result<(), String> {
         self.delete(place, true)
+    }
+
+    fn show_in_folder(&self, place: &Path) -> Result<(), String> {
+        place.symlink_metadata().map_err(|_| "Cannot show it. It is gone.".to_string())?;
+        self.shown_in_folder.lock().unwrap().push(place.to_path_buf());
+        Ok(())
     }
 }
 

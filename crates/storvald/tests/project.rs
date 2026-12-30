@@ -4124,7 +4124,7 @@ fn a_menu_shows_open() {
         items
     })
     .expect("the file has a preview");
-    assert_eq!(items.iter().map(|(words, _)| words.as_str()).collect::<Vec<_>>(), ["New file", "New folder", "Rename", "Delete", "Copy path"]);
+    assert_eq!(items.iter().map(|(words, _)| words.as_str()).collect::<Vec<_>>(), ["Show in Explorer", "Copy path", "New file", "New folder", "Rename", "Delete"]);
     assert!(items.iter().all(|(_, item)| item.h > Epx(15.0) && item.w > Epx(80.0)) && items.windows(2).all(|two| two[0].1.bottom() <= two[1].1.y), "one under another: {items:?}");
 }
 

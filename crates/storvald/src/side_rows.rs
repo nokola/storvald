@@ -227,6 +227,9 @@ const STARTING: &str = "starting";
 /// What a chat says while Claude waits for the person's answer.
 pub const ASKS: &str = "asks";
 
+/// What a chat says while Claude, or an agent of its, is at work.
+pub const BUSY: &str = "busy";
+
 /// What the line of the project's program is called, and its tab.
 pub const RUN_LIVE: &str = "Run live";
 

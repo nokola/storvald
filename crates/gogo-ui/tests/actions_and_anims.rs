@@ -11,7 +11,7 @@ use gogo_ui::compile;
 use gogo_ui::input::{EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{ArrangementId, BASE, Kind, NodeId, Page, StrId};
-use gogo_ui::runtime::{Resolved, Runtime, resolve, resolve_animated};
+use gogo_ui::runtime::{Item, ItemValue, Resolved, Runtime, resolve, resolve_animated};
 use gogo_ui::{Epx, PointEpx};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -135,6 +135,58 @@ fn show_and_hide_hooks_take_play_only() {
 fn on_uncover_names_the_slot_that_took_its_place() {
     let said: String = messages("anim a { p.opacity to=1, duration=1 }\nView v on:uncover=play(a) { Panel p width=10, height=10 }");
     assert!(said.contains("G0049") && said.contains("`back_enter` slot") && said.contains("`page_transition`"), "{said}");
+}
+
+/// The entrance of a box in a `repeat` is its rows', not that of the line they
+/// are copies of, which never shows.
+///
+/// Red when a page with a looping anim in a row asks for frames without end
+/// while it has no row, or none that shows the box.
+#[test]
+fn the_line_a_repeat_copies_plays_no_entrance() {
+    let mut fx = Fx::new("widget Spinner $shows=gone {\n anim turn repeat=forever { ring.rotate from=0, to=360, duration=1 }\n Layers { Rectangle ring width=10, height=10, visibility=$shows, on:show=play(turn) }\n}\nView v { Column { repeat rows by $item.key { Spinner shows=$item.shows } } }");
+    fx.look();
+    fx.rt.play_entrances(&fx.page);
+    assert!(!fx.rt.is_moving() && fx.rt.players.is_empty(), "no row: nothing plays");
+    let rows = |shows: &str| [Item::Record(vec![("key".to_string(), ItemValue::Int(1)), ("shows".to_string(), ItemValue::Str(shows.to_string()))])];
+    let list: NodeId = fx.node("rows");
+    fx.rt.set_items(&mut fx.page, list, &rows("gone")).expect("one row");
+    fx.look();
+    fx.tick(0.1);
+    fx.look();
+    assert!(fx.rt.players.is_empty(), "a row that does not show the box");
+    fx.rt.set_items(&mut fx.page, list, &rows("visible")).expect("the same row");
+    fx.look();
+    assert_eq!(fx.rt.players.len(), 1, "the row's own plays as the box shows");
+}
+
+/// An anim that a line in a `repeat` plays moves the boxes of its own row: as
+/// a box shows, at a press, and as a state changes.
+///
+/// Red when a press on one row moves nothing, as the line all rows are copies
+/// of moves, or moves another row's box.
+#[test]
+fn an_anim_in_a_row_moves_that_rows_boxes() {
+    let mut fx = Fx::new("widget Spinner $shows=gone {\n anim turn repeat=forever { ring.rotate from=0, to=360, duration=1 }\n anim nudge { dot.translate.x to=9, duration=1 }\n anim grow { bar.scale to=2, duration=1 }\n style Grows background=#202020FF {\n  transition any -> held anim=grow\n }\n Column { Rectangle ring width=10, height=10, visibility=$shows, on:show=play(turn); Button push width=40, height=20, on:activate=play(nudge); Rectangle dot width=4, height=4; Button flag .Grows width=40, height=20 { Panel bar width=4, height=4 } }\n}\nView v { Column { repeat rows by $item.key { Column { Spinner shows=$item.shows } } } }");
+    let list: NodeId = fx.node("rows");
+    let rows = |shows: [&str; 2]| [0, 1].map(|key: usize| Item::Record(vec![("key".to_string(), ItemValue::Int(key as i64)), ("shows".to_string(), ItemValue::Str(shows[key].to_string()))]));
+    fx.rt.set_items(&mut fx.page, list, &rows(["gone", "gone"])).expect("two rows");
+    fx.look();
+    fx.rt.set_items(&mut fx.page, list, &rows(["gone", "visible"])).expect("the same rows");
+    fx.look();
+    let moved = |fx: &Fx| -> Vec<String> { fx.rt.players.iter().flat_map(|player| player.owns.iter().map(|(node, _)| fx.page.str(fx.page.nodes[*node].name).to_string())).collect() };
+    let of_second_row = |moved: &[String], name: &str| moved.iter().all(|node| node.starts_with("rows/1/")) && moved.iter().any(|node| node.ends_with(name));
+    assert!(of_second_row(&moved(&fx), "/ring"), "as it shows: {:?}", moved(&fx));
+
+    let named = |fx: &Fx, end: &str| fx.page.node_ids().find(|node| { let name: &str = fx.page.str(fx.page.nodes[*node].name); name.starts_with("rows/1/") && name.ends_with(end) }).unwrap_or_else(|| panic!("no {end}"));
+    for (press, moves) in [("/push", "/dot"), ("/flag", "/bar")] {
+        let node: NodeId = named(&fx, press);
+        let at: PointEpx = fx.rect(node).center();
+        fx.touch(Phase::Down, at.x, at.y, 1.0);
+        fx.look();
+        fx.touch(Phase::Up, at.x, at.y, 1.05);
+        assert!(of_second_row(&moved(&fx), moves), "a press on {press}: {:?}", moved(&fx));
+    }
 }
 
 /// `is_on_hide_playing` and `is_on_show_playing` say whether the anim

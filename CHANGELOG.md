@@ -16,14 +16,17 @@ What changed in Storvald for the people who use it, newest first.
   running into its page. Projects' tabs in the title bar are larger; a picked file's tab has a
   blue upper edge. Over the tabs there is always room to move the window by. Pages, strips and
   buttons have new colors to go with them.
-- **A small animation plays under a chat's last words while Claude thinks**, in Claude's
-  orange, with a line of its own ("Fishing for the cause…"). Another one takes its place
-  every few seconds. A tool's line shows without one. Before, the line said "Claude is
-  thinking…".
-- **The line under a chat says how long it has taken**, right after its words: a command
-  since it began ("Bash: cargo test 1m 23s"), thinking and writing since Claude began on
-  your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
-  one animation plays until Claude is done.
+- **A small animation plays under a chat's last words while Claude works**, with a line of its
+  own and what Claude does: "Fishing for the cause… Thinking 2s", "Juggling options… Writing
+  3s". Another one takes its place every few seconds. A tool's line shows without one. Before,
+  the line said "Claude is thinking…".
+- **The line under a chat says how long each step has taken**: "Bash: cargo test 1m 23s",
+  "Thinking 2s", "Compacting… 23s". While Claude compacts, one animation plays until Claude is
+  done.
+- **A chat's tab shows what Claude does**: a ring turns in the place of Claude's icon while
+  Claude is at work, and a hand waves while Claude waits for your answer.
+- **"Show in Explorer" in the menu of a file or a folder**, in Finder on a Mac, in the file
+  manager on Linux. "Copy path" is beside it, over "New file".
 - **An animation knocks beside what Claude asks** until you answer.
 - **Esc in a chat no longer stops Claude at once.** The first Esc shows "Press Esc again to
   stop, any other key to dismiss", and the second one stops Claude. The "Stop" button stops at
@@ -40,6 +43,8 @@ What changed in Storvald for the people who use it, newest first.
 - **An arrow over a chat's last lines jumps to its end**, while you read further up.
 - **Fixed: of two pictures dropped on a chat at once, one could show twice** and the other was
   lost.
+- **Fixed, for a gogo page of your own: an anim in a row of a `repeat` moved nothing**, played
+  with `on:show=`, `on:activate=` or a `transition`. Each row now moves its own boxes.
 - **Fixed, for a gogo page of your own: a `Gradient` with your theme's colors drew nothing**
   (`stops=[$top, $foot]`).
 - **Fixed: a message Claude did not have yet was lost when Storvald closed**: one you sent

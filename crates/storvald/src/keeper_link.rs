@@ -460,6 +460,10 @@ impl Programs for KeptPrograms {
         self.os.delete_for_good(place)
     }
 
+    fn show_in_folder(&self, place: &Path) -> Result<(), String> {
+        self.os.show_in_folder(place)
+    }
+
     fn outlive_a_restart(&self) -> bool {
         true
     }

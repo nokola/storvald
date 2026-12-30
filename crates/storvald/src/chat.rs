@@ -29,6 +29,7 @@ use crate::remote_control;
 use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 use crate::settings::write_whole;
+use crate::side_rows::{ASKS, BUSY};
 
 /// The chat's file in its session's folder.
 pub const FILE_NAME: &str = "chat.jsonl";
@@ -155,15 +156,27 @@ pub enum Doing {
     Nothing,
     /// Its program starts, while a message waits for it.
     Starting,
-    Thinking,
-    Writing,
-    /// It uses a tool since `since`: what the tool does, in words
-    /// (`chat_text::doing`).
+    Thinking { since: Instant },
+    Writing { since: Instant },
+    /// It uses a tool: what the tool does, in words (`chat_text::doing`).
     Uses { what: String, since: Instant },
-    /// It sums the conversation up, since `since`.
+    /// It sums the conversation up.
     Compacting { since: Instant },
     /// The person pressed Stop, and the turn is not over yet.
-    Stopping,
+    Stopping { since: Instant },
+}
+
+impl Doing {
+    /// Since when it goes on, for the time beside its words. After a restart:
+    /// since this window hears it.
+    ///
+    /// Returns `None` where the line says no time.
+    pub fn since(&self) -> Option<Instant> {
+        match self {
+            Doing::Nothing | Doing::Starting => None,
+            Doing::Thinking { since } | Doing::Writing { since } | Doing::Uses { since, .. } | Doing::Compacting { since } | Doing::Stopping { since } => Some(*since),
+        }
+    }
 }
 
 /// The words that have Claude Code sum a chat up.
@@ -229,9 +242,6 @@ struct State {
     /// says is not heard.
     program: u32,
     is_working: bool,
-    /// Since when it works on what the person said. For a turn that began
-    /// before a restart: since this window hears it.
-    turn_since: Option<Instant>,
     /// The person pressed Stop, and the turn is not over yet.
     is_stopping: bool,
     doing: Doing,
@@ -276,6 +286,31 @@ struct State {
 }
 
 impl State {
+    /// Claude thinks: since now, or for as long as it did already.
+    ///
+    /// Needed because the agent says so again and again, and the time beside
+    /// "Thinking" would start anew at each.
+    fn thinks(&mut self) {
+        if !matches!(self.doing, Doing::Thinking { .. }) {
+            self.doing = Doing::Thinking { since: Instant::now() };
+        }
+    }
+
+    /// Claude writes, as `thinks` has it: each word that comes says so.
+    fn writes(&mut self) {
+        if !matches!(self.doing, Doing::Writing { .. }) {
+            self.doing = Doing::Writing { since: Instant::now() };
+        }
+    }
+
+    /// A tool ended: another one that is still in use shows, or Claude thinks.
+    fn goes_on_after_tool(&mut self, project: &Path) {
+        match self.uses.values().next() {
+            Some((call, since)) => self.doing = Doing::Uses { what: doing(call, project), since: *since },
+            None => self.thinks(),
+        }
+    }
+
     /// Its program runs, or is about to.
     fn is_running(&self) -> bool {
         self.agent.is_some() || self.is_starting
@@ -391,9 +426,6 @@ pub struct Look {
     pub more: String,
     pub is_working: bool,
     pub doing: Doing,
-    /// Since when Claude works on what the person said. `None` while it
-    /// waits for the person.
-    pub turn_since: Option<Instant>,
     /// What it asks first, and how many more it asks.
     pub question: Option<Question>,
     pub more_questions: usize,
@@ -500,7 +532,6 @@ impl Chat {
         let Some((agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         (state.is_working, state.is_stopping, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.said, note.is_nameless, note.answered);
-        state.turn_since = state.is_working.then(Instant::now);
         (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
         if matches!(state.remote_control, RemoteControl::On(_) | RemoteControl::Reconnecting(_)) {
             // The window before may be of a Storvald that did not keep it.
@@ -509,7 +540,8 @@ impl Chat {
         state.name = note.name.or(state.name.take());
         state.queued.splice(0..0, note.queued);
         if state.is_working {
-            state.doing = if state.is_stopping { Doing::Stopping } else { Doing::Thinking };
+            let since: Instant = Instant::now();
+            state.doing = if state.is_stopping { Doing::Stopping { since } } else { Doing::Thinking { since } };
         }
         self.take_agent(state, agent);
         true
@@ -752,7 +784,6 @@ impl Chat {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             is_working: state.is_working,
             doing,
-            turn_since: state.turn_since,
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
             queued: state.queued.clone(),
@@ -830,9 +861,9 @@ impl Chat {
         let state = self.state();
         state.is_running().then(|| {
             if !state.questions.is_empty() {
-                "asks"
+                ASKS
             } else if state.is_working || state.background.agents() > 0 || (state.is_starting && !state.queued.is_empty()) {
-                "busy"
+                BUSY
             } else {
                 "idle"
             }
@@ -966,8 +997,7 @@ impl Chat {
             }
         }
         (state.has_begun, state.is_working) = (true, true);
-        state.turn_since = Some(Instant::now());
-        state.doing = Doing::Thinking;
+        state.doing = Doing::Thinking { since: Instant::now() };
         // A picture alone gives no name, and neither does a command of Claude
         // Code (`/compact`): the next words do.
         let is_named_now: bool = state.is_nameless && !said.words.is_empty() && !said.words.starts_with('/');
@@ -1011,7 +1041,7 @@ impl Chat {
             return;
         }
         state.is_stopping = true;
-        state.doing = Doing::Stopping;
+        state.doing = Doing::Stopping { since: Instant::now() };
         let questions: VecDeque<Question> = std::mem::take(&mut state.questions);
         if let Some(agent) = &mut state.agent {
             for question in &questions {
@@ -1081,10 +1111,9 @@ impl Chat {
         match event {
             AgentEvent::TurnBegan => {
                 state.is_working = true;
-                // Said from here, the turn began with the words.
-                state.turn_since.get_or_insert_with(Instant::now);
                 if !state.is_stopping {
-                    state.doing = Doing::Thinking;
+                    // Said from here, it thinks since the words.
+                    state.thinks();
                 }
             }
             // What was said here may be heard back too.
@@ -1094,9 +1123,9 @@ impl Chat {
                     self.keep(&mut state, Author::You, words);
                 }
             }
-            AgentEvent::Thinks => state.doing = Doing::Thinking,
+            AgentEvent::Thinks => state.thinks(),
             AgentEvent::Words(words) => {
-                state.doing = Doing::Writing;
+                state.writes();
                 if state.arriving.is_none() {
                     let State { markdown, last, .. } = &mut *state;
                     begin(markdown, last, Author::Claude);
@@ -1124,7 +1153,7 @@ impl Chat {
                     let text: String = used(&call, &end, &self.project);
                     self.keep(&mut state, Author::Tool, text);
                 }
-                state.doing = state.uses.values().next().map_or(Doing::Thinking, |(call, since)| Doing::Uses { what: doing(call, &self.project), since: *since });
+                state.goes_on_after_tool(&self.project);
             }
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1146,7 +1175,7 @@ impl Chat {
             // next reply.
             AgentEvent::Compacted(tokens) => {
                 self.keep(&mut state, Author::Storvald, format!("Compacted {} tokens: Claude goes on from a summary of the conversation.", short_number(tokens)));
-                state.doing = Doing::Thinking;
+                state.thinks();
             }
             AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, cannot("compact the conversation", why)),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) => state.hear_about_itself(event, &self.models),
@@ -1215,9 +1244,9 @@ impl Chat {
     /// person began after these lines does not show in them.
     fn hear_again(&self, state: &mut State, event: AgentEvent) {
         match event {
-            AgentEvent::Thinks | AgentEvent::TurnBegan => state.doing = Doing::Thinking,
+            AgentEvent::Thinks | AgentEvent::TurnBegan => state.thinks(),
             AgentEvent::Words(words) => {
-                state.doing = Doing::Writing;
+                state.writes();
                 state.unfinished.push_str(&words);
             }
             AgentEvent::Said(_) => state.unfinished.clear(),
@@ -1228,7 +1257,7 @@ impl Chat {
             }
             AgentEvent::Used(id, _) => {
                 state.uses.remove(&id);
-                state.doing = state.uses.values().next().map_or(Doing::Thinking, |(call, since)| Doing::Uses { what: doing(call, &self.project), since: *since });
+                state.goes_on_after_tool(&self.project);
             }
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1236,7 +1265,7 @@ impl Chat {
             AgentEvent::ConversationIs(id) => state.conversation = Some(id),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) => state.hear_about_itself(event, &self.models),
             AgentEvent::Compacts => state.doing = Doing::Compacting { since: Instant::now() },
-            AgentEvent::Compacted(_) => state.doing = Doing::Thinking,
+            AgentEvent::Compacted(_) => state.thinks(),
             // The note has them as they were last.
             AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) | AgentEvent::SaidElsewhere(_) => {}
             AgentEvent::TurnEnded(_) => {
@@ -1259,7 +1288,8 @@ impl Chat {
             self.write(state, Author::Claude, words);
         }
         (state.is_working, state.is_stopping) = (false, false);
-        state.turn_since = None;
+        // A next turn thinks since it began, not since this one did.
+        state.doing = Doing::Nothing;
         state.uses.clear();
         state.questions.clear();
     }
@@ -1401,6 +1431,10 @@ mod tests {
         }
 
         fn delete_for_good(&self, _place: &Path) -> Result<(), String> {
+            Err(String::new())
+        }
+
+        fn show_in_folder(&self, _place: &Path) -> Result<(), String> {
             Err(String::new())
         }
 

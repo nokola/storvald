@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 
 use place::*;
 use storvald::file_page::FilePage;
+use storvald::show_in_folder;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::file_page;
 use storvald::{AppState, WINDOW_SIZE_EPX};
@@ -256,7 +257,7 @@ fn each_row_offers_what_can_be_done_with_it() {
     let mut open = Open::with("menu_rows", &[("a.md", "words"), ("docs/plan.md", "words"), ("todo-a.md", TRACKER)]);
     for path in ["a.md", "docs", "todo-a.md"] {
         open.right_click(&file(path));
-        assert_eq!(open.menu_words(), ["New file", "New folder", "Rename", "Delete", "Copy path"], "{path}");
+        assert_eq!(open.menu_words(), [show_in_folder::words().as_str(), "Copy path", "New file", "New folder", "Rename", "Delete"], "{path}");
     }
     open.right_click(&FILES_ROW);
     assert_eq!(open.menu_words(), ["New file", "New folder"], "in the project's own folder");
@@ -268,7 +269,7 @@ fn each_row_offers_what_can_be_done_with_it() {
     let todos: PointEpx = open.middle_of(&RowKey::List(List::Todos));
     open.click(Buttons::PRIMARY, todos);
     open.right_click(&RowKey::Todo("todo-a.md".to_string()));
-    assert_eq!(open.menu_words(), ["Copy path"], "its row in Todos");
+    assert_eq!(open.menu_words(), [show_in_folder::words().as_str(), "Copy path"], "its row in Todos");
     assert!(open.open_files().is_empty(), "a right click opens no file");
 }
 
@@ -501,6 +502,31 @@ fn copy_path_gives_the_whole_path() {
     assert_eq!(text.contains('/'), !cfg!(windows), "{text}");
 }
 
+/// "Show in Explorer", as this PC calls it: the file manager gets the whole path
+/// of a file, and of a folder. One that is gone is said in the side pane.
+///
+/// Red when the line shows another file, or nothing happens and nobody says why.
+#[test]
+fn the_file_manager_shows_a_file() {
+    let mut open = Open::with("menu_show", &[("docs/a b.md", "words"), ("c.md", "words")]);
+    open.press_row("docs");
+    let words: String = show_in_folder::words();
+    assert!(words.starts_with("Show in "), "{words}");
+    let programs = open.place.programs.clone();
+    let shown = || programs.shown_in_folder.lock().unwrap().clone();
+    for path in ["docs/a b.md", "docs"] {
+        open.pick(&file(path), &words);
+        open.until(|_| !shown().is_empty());
+        let [place]: [std::path::PathBuf; 1] = std::mem::take(&mut *programs.shown_in_folder.lock().unwrap()).try_into().expect("one place");
+        assert_eq!(place, open.place.folder.join(path));
+    }
+    assert_eq!(open.notice(), "");
+    std::fs::remove_file(open.place.folder.join("c.md")).expect("deleted by another program");
+    open.pick(&file("c.md"), &words);
+    open.until(|open| !open.notice().is_empty());
+    assert!(open.notice().contains("gone") && shown().is_empty(), "{}", open.notice());
+}
+
 /// Red when a turn of the wheel ends the name, takes it, or loses its letters:
 /// the row is out of view then, and the tree makes rows for what is in view.
 #[test]
@@ -535,7 +561,7 @@ fn the_last_row_has_its_menu_in_view() {
     let last: String = page(&open.program).side_rows().iter().filter_map(|row| row.key.path()).filter(|path| open.row(&file(path)).is_some_and(|row| open.rect(row).bottom() <= WINDOW_SIZE_EPX.h)).last().expect("a row in view").to_string();
     open.right_click(&file(&last));
     let menu: Vec<(String, RectEpx)> = open.menu();
-    assert_eq!(menu.len(), 5);
+    assert_eq!(menu.len(), 6);
     assert!(menu.iter().all(|(_, item)| item.bottom() <= WINDOW_SIZE_EPX.h && item.h > Epx::ZERO), "{menu:?}");
 }
 

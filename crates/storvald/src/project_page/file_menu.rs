@@ -124,7 +124,7 @@ fn name_of(path: &str) -> &str {
 }
 
 /// `visibility=` of what shows or does not.
-fn shown(is_shown: bool) -> ItemValue {
+pub(super) fn shown(is_shown: bool) -> ItemValue {
     ItemValue::Str(if is_shown { "visible" } else { "gone" }.to_string())
 }
 
@@ -490,6 +490,35 @@ impl ProjectPage {
             if let Err(why) = answer {
                 self.say(host, &why);
             }
+        }
+    }
+
+    /// "Show in Explorer" in the menu of the row with the key `key`, on a thread:
+    /// a file manager that has to start first may keep who asks waiting.
+    pub(super) fn show_in_folder(&mut self, host: &mut Host<AppState>, key: &ItemKey) {
+        let (Some(key), Some(programs)) = (RowKey::of(key), host.app.programs.clone()) else { return };
+        let Some(path) = key.path() else { return };
+        self.say(host, "");
+        let (to_page, answer) = mpsc::channel();
+        let (place, waker): (PathBuf, _) = (PathBuf::from(on_disk(&self.folder, path)), host.waker());
+        // An error: the OS has no thread to give, and the answer never comes.
+        let _ = std::thread::Builder::new().name("storvald-show-in-folder".to_string()).spawn(move || {
+            // An error: the page is gone.
+            let _ = to_page.send(programs.show_in_folder(&place));
+            waker.wake();
+        });
+        self.showing_in_folder = Some(answer);
+    }
+
+    /// Says why the file manager did not show what was asked for last.
+    pub(super) fn follow_show_in_folder(&mut self, host: &mut Host<AppState>) {
+        let Some(answer) = &self.showing_in_folder else { return };
+        let ended: Result<Result<(), String>, TryRecvError> = answer.try_recv();
+        if ended != Err(TryRecvError::Empty) {
+            self.showing_in_folder = None;
+        }
+        if let Ok(Err(why)) = ended {
+            self.say(host, &why);
         }
     }
 

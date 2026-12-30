@@ -54,9 +54,11 @@ pub const DRAFT_FILE_NAME: &str = "draft.md";
 /// letters typed in it.
 const KEEP_DRAFT_AFTER_SECS: f32 = 1.0;
 
-/// What Claude does, for the line under a chat. While it thinks, the line
-/// has the words of the animation beside it (`ClaudeAnim::caption`).
-const WRITING: &str = "Claude is writing…";
+/// What Claude does, for the line under a chat. While it thinks or writes, the
+/// line has the words of the animation beside it (`ClaudeAnim::caption`), then
+/// one of these two.
+const THINKING: &str = "Thinking";
+const WRITING: &str = "Writing";
 const STOPPING: &str = "Stopping…";
 const COMPACTING: &str = "Compacting…";
 /// While a message waits for it.
@@ -322,14 +324,13 @@ impl ChatPage {
         let anim_for: Option<AnimFor> = match look.doing {
             Doing::Nothing | Doing::Starting => None,
             Doing::Compacting { .. } => Some(AnimFor::Compacting),
-            Doing::Thinking | Doing::Writing | Doing::Uses { .. } | Doing::Stopping => Some(AnimFor::Work),
+            Doing::Thinking { .. } | Doing::Writing { .. } | Doing::Uses { .. } | Doing::Stopping { .. } => Some(AnimFor::Work),
         };
         if self.anim.show_for(anim_for) {
             ChatPage::play_anim(host, &self.anim);
         }
-        let since: Option<Instant> = ChatPage::counts_since(&look);
-        self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing, since);
-        let ticks_since: Option<Instant> = since.filter(|_| !ChatPage::is_beside_anim(&look.doing));
+        self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing);
+        let ticks_since: Option<Instant> = look.doing.since().filter(|_| !ChatPage::is_beside_anim(&look.doing));
         if self.ticker.as_ref().map(SecondsTicker::since) != ticks_since {
             self.ticker = ticks_since.map(|since| SecondsTicker::start(host.waker(), since));
         }
@@ -338,7 +339,7 @@ impl ChatPage {
         }
         host.ui.set_visible(NAMES.stop, look.is_working);
         // The turn is over, or "Stop" was pressed: nothing is left to ask.
-        if !look.is_working || look.doing == Doing::Stopping {
+        if !look.is_working || matches!(look.doing, Doing::Stopping { .. }) {
             self.ask_to_stop(host, false);
         }
         if look.question != self.look.question {
@@ -497,44 +498,36 @@ impl ChatPage {
     /// Whether the animation shows beside what Claude does: not beside a
     /// tool's line, and not while Claude does nothing.
     fn is_beside_anim(doing: &Doing) -> bool {
-        matches!(doing, Doing::Thinking | Doing::Writing | Doing::Compacting { .. } | Doing::Stopping)
-    }
-
-    /// Since when the time on the line under the chat counts: a tool and
-    /// compacting since they began, thinking, writing and stopping since
-    /// Claude began to work on what the person said. `None`: the line
-    /// says no time.
-    fn counts_since(look: &Look) -> Option<Instant> {
-        match &look.doing {
-            Doing::Uses { since, .. } | Doing::Compacting { since } => Some(*since),
-            Doing::Thinking | Doing::Writing | Doing::Stopping => look.turn_since,
-            Doing::Nothing | Doing::Starting => None,
-        }
+        matches!(doing, Doing::Thinking { .. } | Doing::Writing { .. } | Doing::Compacting { .. } | Doing::Stopping { .. })
     }
 
     /// Says what Claude does on the line under the chat, which takes no
-    /// room while Claude does nothing: beside the animation in Claude's
-    /// color, a tool's line and a program that starts in words alone. While
-    /// Claude thinks, the words are the animation's. After the words, in
-    /// their size and color: how long it has taken since `since`
-    /// (`counts_since`), from the first second on.
+    /// room while Claude does nothing: beside the animation, a tool's line and
+    /// a program that starts in words alone. While Claude thinks or writes,
+    /// the words are the animation's, and which of the two it does comes after
+    /// them. Last, how long that has taken (`Doing::since`), from the first
+    /// second on.
     ///
     /// Returns the seconds the line says, 0 with no time.
-    fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing, since: Option<Instant>) -> u64 {
-        let words: &str = match doing {
-            Doing::Nothing => "",
-            Doing::Starting => STARTING,
-            Doing::Thinking => shown.anim().map_or("", |anim| anim.caption),
-            Doing::Writing => WRITING,
-            Doing::Uses { what, .. } => what,
-            Doing::Compacting { .. } => COMPACTING,
-            Doing::Stopping => STOPPING,
+    fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing) -> u64 {
+        let caption: &str = shown.anim().map_or("", |anim| anim.caption);
+        let (words, step): (&str, &str) = match doing {
+            Doing::Nothing => ("", ""),
+            Doing::Starting => (STARTING, ""),
+            Doing::Thinking { .. } => (caption, THINKING),
+            Doing::Writing { .. } => (caption, WRITING),
+            Doing::Uses { what, .. } => (what, ""),
+            Doing::Compacting { .. } => (COMPACTING, ""),
+            Doing::Stopping { .. } => (STOPPING, ""),
         };
         let is_beside_anim: bool = ChatPage::is_beside_anim(doing);
         host.ui.set_visible(NAMES.claude_anim, is_beside_anim);
         ChatPage::say(host, NAMES.doing_beside_anim, if is_beside_anim { words } else { "" });
+        // No room of its own beside a tool's line.
+        host.ui.set_visible(NAMES.doing_step_line, is_beside_anim);
+        ChatPage::say(host, NAMES.doing_step, step);
         ChatPage::say(host, NAMES.doing, if is_beside_anim { "" } else { words });
-        let seconds: u64 = since.map_or(0, |since| since.elapsed().as_secs());
+        let seconds: u64 = doing.since().map_or(0, |since| since.elapsed().as_secs());
         let time: String = if seconds == 0 { String::new() } else { time_spent(seconds) };
         ChatPage::say(host, NAMES.doing_beside_anim_time, if is_beside_anim { &time } else { "" });
         ChatPage::say(host, NAMES.doing_time, if is_beside_anim { "" } else { &time });
@@ -806,10 +799,9 @@ impl Page<AppState> for ChatPage {
         if is_anim_new {
             ChatPage::play_anim(host, &self.anim);
         }
-        let since: Option<Instant> = ChatPage::counts_since(&self.look);
-        let is_second_new: bool = since.is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
+        let is_second_new: bool = self.look.doing.since().is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
         if is_anim_new || is_second_new {
-            self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing, since);
+            self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing);
         }
         if let Some(secs) = &mut self.keep_draft_in_secs {
             *secs -= dt_sec;
@@ -871,7 +863,7 @@ impl Page<AppState> for ChatPage {
             return Back::Stay;
         }
         match &self.chat {
-            Some(_) if self.look.doing == Doing::Stopping => Back::Stay,
+            Some(_) if matches!(self.look.doing, Doing::Stopping { .. }) => Back::Stay,
             Some(chat) if self.look.is_working => {
                 let chat: Arc<Chat> = chat.clone();
                 let is_asked: bool = self.is_stop_asked;

@@ -56,10 +56,10 @@ View chatPage background=$back {
                             accessibility_name="Chat",
                             on:run_activate=LinkPressed
                         // While the person reads further up: back to the end.
-                        Button toEnd 32x32, halign=center, valign=bottom, margin_bottom=8, padding=8, corner_radius=16,
+                        Button toEnd 32x32, halign=center, valign=bottom, margin_bottom=8, corner_radius=16,
                             background=$side, border_color=$dim, border_thickness=1, visibility=gone,
                             accessibility_name="Jump to bottom", on:activate=EndPressed {
-                            Image source="res://assets/icons/arrow-down.svg", width=16, height=16
+                            Image source="res://assets/icons/arrow-down.svg", width=16, height=16, halign=center, valign=center
                             when hovered background=$hover
                             when held background=$pick
                         }
@@ -68,15 +68,20 @@ View chatPage background=$back {
                     // animation, so what was said does not move between the two.
                     Row doingLine width=fill, height=40, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {
                         // While Claude thinks, writes or compacts: an animation, whose
-                        // picture code picks (`src/claude_anims.rs`), and words in
-                        // Claude's color, as large as what was said.
+                        // picture code picks (`src/claude_anims.rs`), and words that
+                        // look as what Claude said. `padding_top=`: most pictures
+                        // stand on a line at their foot, so the words sit lower than
+                        // the picture's middle.
                         //
-                        // Right after the words: how long it has taken, in their
-                        // size and color. A narrow pane cuts the words and keeps
-                        // the time.
+                        // After the words: whether it thinks or writes, and how long
+                        // that has taken. A narrow pane cuts the words and keeps the
+                        // rest.
                         Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$claude, valign=center, visibility=gone
-                        Label doingBesideAnim text="", clip_text=end, valign=center, font_size=14, font_color=$claude, visibility=gone
-                        Label doingBesideAnimTime text="", valign=center, font_size=14, font_color=$claude, visibility=gone
+                        Label doingBesideAnim text="", clip_text=end, valign=center, padding_left=6, padding_top=6, font_size=14, font_color=$ink, visibility=gone
+                        Row doingStepLine valign=center, spacing=4, padding_top=6, visibility=gone {
+                            Label doingStep text="", padding_left=6, font_size=14, font_color=$ink, visibility=gone
+                            Label doingBesideAnimTime text="", font_size=14, font_color=$ink, visibility=gone
+                        }
                         // A tool's line, and a program that starts: words alone,
                         // with their time as the words are.
                         Label doing text="", clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone

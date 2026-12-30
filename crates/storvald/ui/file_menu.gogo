@@ -3,17 +3,22 @@
 // (`src/project_page/file_menu.rs`).
 uses "look.gogo"
 
+// "Show in Explorer" as this PC calls it; the page's code writes it
+// (`src/show_in_folder.rs`).
+$showInFolder = "Show in Explorer"
+
 // `can_change`: the row is one of the project's own files and folders, in
 // Files. A file in another list has its path alone.
 widget FileMenu $can_change=gone, $has_path=gone {
-    signal new_file, new_folder, rename, delete, copy_path
+    signal show_in_folder, copy_path, new_file, new_folder, rename, delete
     Menu .MenuLook {
+        MenuItem text=$showInFolder, visibility=$has_path, on:activate=emit(show_in_folder)
+        MenuItem text="Copy path", visibility=$has_path, on:activate=emit(copy_path)
+        Divider visibility=$can_change
         MenuItem text="New file", visibility=$can_change, on:activate=emit(new_file)
         MenuItem text="New folder", visibility=$can_change, on:activate=emit(new_folder)
         Divider visibility=$can_change
         MenuItem text="Rename", keys=F2, visibility=$can_change, on:activate=emit(rename)
         MenuItem text="Delete", keys=Delete, visibility=$can_change, on:activate=emit(delete)
-        Divider visibility=$can_change
-        MenuItem text="Copy path", visibility=$has_path, on:activate=emit(copy_path)
     }
 }

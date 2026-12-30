@@ -15,7 +15,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::project_page::ProjectPage;
-use crate::ui::project_tree_page::{Handler, NAMES, PAGE};
+use crate::ui::project_tree_page::{Handler, NAMES, PAGE, Theme};
 use crate::zoom_parts;
 
 /// What the tree shows from its start, before its project's page reaches it.
@@ -207,6 +207,7 @@ impl Page<AppState> for ProjectTreePage {
     /// Writes the project's name and its folder's path, and opens the rows
     /// that were open.
     fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_theme_text(Theme::ShowInFolder, &crate::show_in_folder::words());
         if let Some(start) = self.start.take() {
             host.ui.set_text(NAMES.project_name, &start.name);
             host.ui.set_text(NAMES.project_path, &start.path);

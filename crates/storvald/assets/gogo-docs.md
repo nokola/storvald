@@ -1968,7 +1968,7 @@ Button saveButton text="Save", on:activate=play(nudge)
 - **What can move**: the place (`translate`), the size (`scale`), the turn (`rotate`), `opacity`, and the numbers and colors of a box.
 - **On the `anim` line**, for all steps: `duration_each=`, `easing=`, `autoreverse=true`. What a step says itself counts more. `repeat=forever` and `speed=` are for the whole.
 - **More steps**: `group { }` holds some that belong together, `play other` plays another anim, `delay=` waits.
-- **In a widget** each one placed has its own: `play(x)` in it plays that one, `Runtime::play_in` does it from code.
+- **In a widget** each one placed has its own: `play(x)` in it plays that one, `Runtime::play_in` does it from code. So has each row of a `repeat`.
 
 <!-- line any, state any -->
 In a `transition`: every state. `any -> held` is for each way into `held`, `held -> any` for each way out of it. A `transition` with no arrow is for every change.
@@ -2583,7 +2583,7 @@ View page page_transition=slide {
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.
 
 <!-- line play, state play -->
-At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. As a step of an anim, `play badgeIntro` plays another one in it.
+At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. A new row of a `repeat` that has the box from its start does not play it. As a step of an anim, `play badgeIntro` plays another one in it.
 
 ```gogo
 anim badgeIntro {

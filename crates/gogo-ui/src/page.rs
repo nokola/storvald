@@ -5519,11 +5519,19 @@ impl Page {
     /// the same order.
     #[cfg(feature = "hot-reload")]
     pub(crate) fn in_template(&self, node: NodeId) -> NodeId {
-        let template_of = |row: NodeId| self.repeats.iter().find(|repeat| repeat.node == self.nodes[row].parent).map(|repeat| (row, repeat.template));
-        match self.node_and_around(node).take_while(|at| at.index() != 0).find_map(template_of) {
+        match self.row_around(node) {
             Some((row, template)) => NodeId::from_index(template.index() + node.index() - row.index()),
             None => node,
         }
+    }
+
+    /// The row of a repeat that `node` is in, with the template it is a copy of
+    /// (a repeat in a row is refused, G9018). For a box of a template both are
+    /// that template.
+    ///
+    /// Returns `None` for a box in no repeat.
+    pub(crate) fn row_around(&self, node: NodeId) -> Option<(NodeId, NodeId)> {
+        self.node_and_around(node).take_while(|at| at.index() != 0).find_map(|row| self.repeats.iter().find(|repeat| repeat.node == self.nodes[row].parent).map(|repeat| (row, repeat.template)))
     }
 
     /// Whether `node` is part of a repeat's template, which never shows: its rows

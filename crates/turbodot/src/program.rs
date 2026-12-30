@@ -2481,8 +2481,10 @@ impl<A: App> Program<A> {
                 self.follow_page_in_pane_window(id, parent, node);
             }
             let moves: bool = self.frame_child_page(id, parent, node, rect, window, dt, size_px);
-            // What moves where nobody sees it asks for no frame.
-            is_moving |= moves && !is_box_hidden;
+            // What moves where nobody sees it asks for no frame: nor a page in
+            // a page whose box is not drawn, as a chat of a project behind
+            // another tab.
+            is_moving |= moves && !is_box_hidden && !self.is_in_hidden_box(id);
         }
         if !self.windows.pages_behind.is_empty() {
             self.put_asleep_behind();

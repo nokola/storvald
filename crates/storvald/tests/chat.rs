@@ -70,9 +70,37 @@ fn is_one_of(anims: &[ClaudeAnim], anim: &ClaudeAnim) -> bool {
 }
 
 /// Whether the line under the chat says that Claude thinks: one of the
-/// animations for work shows, with its words beside it.
+/// animations for work shows, with its words beside it, and "Thinking".
 fn says_claude_thinks(program: &Program<AppState>, session: &str) -> bool {
-    shown_anim(program, session).is_some_and(|anim| is_one_of(AT_WORK, anim) && label(program, session, CHAT.doing_beside_anim) == anim.caption)
+    says_claude_does(program, session, "Thinking")
+}
+
+fn says_claude_does(program: &Program<AppState>, session: &str, step: &str) -> bool {
+    label(program, session, CHAT.doing_step) == step && shown_anim(program, session).is_some_and(|anim| is_one_of(AT_WORK, anim) && label(program, session, CHAT.doing_beside_anim) == anim.caption)
+}
+
+/// What moves on the chat's tab in the place of Claude's icon: "busy", "asks".
+/// "": the icon shows.
+///
+/// Red here when two of the three show, or the one that shows stands still.
+#[track_caller]
+fn sign_on_tab(program: &Program<AppState>, session: &str) -> &'static str {
+    let ui: &PageUi = content(program);
+    // Its own path is in a guest's.
+    let path: String = chat_path(session);
+    let is_its = |key: &ItemKey| matches!(key, ItemKey::Str(key) if key.contains(&path));
+    let pane: NodeId = ui.rows(PROJECT.open_files).into_iter().find(|row| ui.row_key(*row).is_some_and(is_its)).expect("the chat has a pane");
+    let strip: NodeId = ui.strip_of_pane(pane).expect("its strip");
+    let row: NodeId = ui.runtime.picked_tab_row(&ui.page, strip).expect("its tab, the picked one");
+    let shown: Vec<&str> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && ui.layout().expect("laid out").rect(*node).w > Epx::ZERO).map(|node| ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next().unwrap_or_default()).filter(|name| ["icon", "busy", "asks"].contains(name)).collect();
+    let &[shown] = &shown[..] else { panic!("one of the three: {shown:?}") };
+    let plays: bool = ui.runtime.players.iter().any(|player| !player.is_clock_standing() && ui.page.str(player.anim).to_lowercase().ends_with(&format!("play{shown}")));
+    assert_eq!(plays, shown != "icon", "{shown} moves");
+    match shown {
+        "busy" => "busy",
+        "asks" => "asks",
+        _ => "",
+    }
 }
 
 /// What the line under the chat says that Claude does: beside the animation,
@@ -424,7 +452,7 @@ fn a_recorded_talk_shows_and_is_kept() {
     assert!(talk(&program, &session).ends_with("\n\n- Bash `echo hello`\n\n```\nhello\n```\n\nThe command printed `hello`."), "{}", talk(&program, &session));
 
     say(&mut program, &count);
-    until(&mut program, |program| doing_words(program, &session) == "Claude is writing…");
+    until(&mut program, |program| says_claude_does(program, &session, "Writing"));
     assert!(program.back() && program.back(), "Esc twice stops Claude");
     until(&mut program, is_at_rest);
     let said: String = talk(&program, &session);
@@ -1891,6 +1919,9 @@ fn an_arrow_jumps_to_the_end_of_a_chat() {
     settle(&mut program);
     assert!(scrolled(&program).0 < scrolled(&program).1 && is_there(&program, &session, CHAT.to_end), "{:?}", scrolled(&program));
     let arrow: RectEpx = place_of(&program, &session, CHAT.to_end);
+    let picture: NodeId = chat_ui(&program, &session).page.descendants(CHAT.to_end).find(|node| chat_ui(&program, &session).page.nodes[node.index()].kind == Kind::Image).expect("the arrow's picture");
+    let from_middle: PointEpx = { let (at, middle) = (place_of(&program, &session, picture).center(), arrow.center()); PointEpx { x: at.x - middle.x, y: at.y - middle.y } };
+    assert!(from_middle.x.0.abs() < 0.1 && from_middle.y.0.abs() < 0.1, "in the middle of its button: {from_middle:?}");
     assert!(talk.contains(arrow.origin()) && (arrow.center().x - talk.center().x).0.abs() < 1.0 && arrow.bottom() < talk.bottom(), "{arrow:?} in {talk:?}");
 
     press(&mut program, &session, CHAT.to_end);
@@ -2091,6 +2122,10 @@ fn a_chat_is_drawn() {
     let place: Place = Place::new("chat_drawn_queued", &["boss.rs"]);
     let (mut program, session) = with_chat(&place);
     say(&mut program, "Make the sky darker");
+    // What it does and for how long, beside the animation; its tab's ring turns.
+    std::thread::sleep(Duration::from_millis(1100));
+    frame(&mut program);
+    draw(&mut program, "chat_thinking.png");
     let two: [PathBuf; 2] = [("red.png", picture(300, 200, [200, 60, 60])), ("green.png", picture(200, 300, [60, 160, 90]))].map(|(name, picture)| {
         picture.save_png(&place.folder.join(name)).expect("written");
         place.folder.join(name)
@@ -2214,6 +2249,58 @@ fn every_control_has_a_name() {
     });
 }
 
+/// A chat's tab shows a ring that turns while Claude is at work and a hand that
+/// waves while Claude asks, in the place of Claude's icon. So does the tab of a
+/// chat that is a guest in another project. A chat at rest, and one whose
+/// project lies behind another tab, keep no frames coming.
+///
+/// Red when a person cannot tell from the tabs which chat waits for them, when
+/// the sign stands still, or when the window draws on with nothing that moves.
+#[test]
+fn a_chats_tab_says_what_claude_does() {
+    let place: Place = Place::new("chat_tab_sign", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let comes_to_rest = |program: &mut Program<AppState>| (0..600).any(|_| !program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    assert_eq!(sign_on_tab(&program, &session), "");
+    assert!(comes_to_rest(&mut program), "a chat at rest");
+
+    say(&mut program, "Work");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    frame(&mut program);
+    assert_eq!(sign_on_tab(&program, &session), "busy");
+    claude.say(json!({ "type": "control_request", "request_id": "r", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo run" } } }));
+    until(&mut program, |program| is_there(program, &session, CHAT.allow));
+    frame(&mut program);
+    assert_eq!(sign_on_tab(&program, &session), "asks");
+    press(&mut program, &session, CHAT.allow);
+    frame(&mut program);
+    frame(&mut program);
+    assert_eq!(sign_on_tab(&program, &session), "busy", "answered");
+
+    // Behind another project's tab nothing of it is drawn.
+    show_project(&mut program, &rover);
+    assert!(comes_to_rest(&mut program), "the chat works on, out of view");
+    show_project(&mut program, &place.folder);
+    frame(&mut program);
+    assert_eq!(sign_on_tab(&program, &session), "busy", "in view again");
+
+    // Its tab among Rover's: a new one there, and busy from its start.
+    let pane: String = chat_path(&session);
+    crate::guests::let_go_pane_over(&mut program, |ui| ui.row_for_key(PROJECT.panes, &ItemKey::from(pane.as_str())).expect("the chat's pane"), &rover);
+    frame(&mut program);
+    assert_eq!(sign_on_tab(&program, &session), "busy", "a guest");
+
+    claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    until(&mut program, |program| program.app().chats[0].status() == Some("idle"));
+    frame(&mut program);
+    frame(&mut program);
+    assert_eq!(sign_on_tab(&program, &session), "");
+    assert!(comes_to_rest(&mut program), "at rest again");
+}
+
 /// While Claude thinks, an animation plays beside its own words. A tool's line
 /// is words alone, and the animation goes on after it. Another takes its place
 /// once it was shown for its time. While Claude compacts, one of those for
@@ -2285,12 +2372,19 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(doing_time(&program, &session).ends_with('s'), "{:?}", doing_time(&program, &session));
     claude.say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "auto", "pre_tokens": 480_000, "post_tokens": 36_000 } }));
     until(&mut program, |program| says_claude_thinks(program, &session));
-    // Beside the animation, right after its words and as large as they are:
-    // how long Claude has worked on what was said, which is more than a
-    // second by now.
-    let (words, time): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing_beside_anim), place_of(&program, &session, CHAT.doing_beside_anim_time));
-    assert!(doing_time(&program, &session).ends_with('s') && (time.x.0 - (words.x.0 + words.w.0) - 8.0).abs() < 1.0, "{:?} {words:?} {time:?}", doing_time(&program, &session));
-    assert!(time.h > Epx::ZERO && time.h == words.h, "the time is as large as the words: {words:?} {time:?}");
+    // It thinks since now, not since it was asked: no time yet. Then, after the
+    // animation's words, on one line with them: "Thinking 1s".
+    assert_eq!(doing_time(&program, &session), "");
+    std::thread::sleep(Duration::from_millis(1100));
+    frame(&mut program);
+    assert!(says_claude_thinks(&program, &session));
+    let [words, step, time] = [CHAT.doing_beside_anim, CHAT.doing_step, CHAT.doing_beside_anim_time].map(|node| place_of(&program, &session, node));
+    assert!(["1s", "2s"].contains(&doing_time(&program, &session).as_str()), "{:?}", doing_time(&program, &session));
+    assert!((step.x - words.right()).0 >= 8.0 && ((time.x - step.right()).0 - 4.0).abs() < 1.0, "{words:?} {step:?} {time:?}");
+    assert!(time.bottom() == step.bottom() && (step.bottom() - words.bottom()).0.abs() < 1.0, "on one line: {words:?} {step:?} {time:?}");
+    claude.say(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "So" } } }));
+    until(&mut program, |program| says_claude_does(program, &session, "Writing"));
+    assert_eq!(doing_time(&program, &session), "", "it writes since now");
 
     claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
     until(&mut program, |program| !is_there(program, &session, CHAT.stop));
