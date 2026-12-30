@@ -2779,13 +2779,11 @@ impl Page<AppState> for ProjectPage {
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| left_key(&left.top_row.as_ref()?.key).path().map(str::to_string));
         self.reading = Some((Reading::shown(self.ai_folders.clone(), open_folders, top, self.todos_before.clone(), asked_about), self.reads_of_rows));
-        // The tree, a page of its own, in place of the tree's lines in this
-        // page's own file (docs/todo-windows.md/WN22.10). It is made once
-        // this function has returned, so it starts with what is known now.
+        // The tree's page (`project_tree_page`), in the pane "Project". It
+        // is made once this function has returned, so it starts with what
+        // is known now.
         let (home, start): (turbodot::ChildPageBoxId, TreeStart) = (host.child_page_box_id(NAMES.tree), TreeStart { name: project_name(&self.folder), path: self.folder.display().to_string(), open: open_rows });
         host.nav.show_child_page(NAMES.tree, TREE_KEY, move || ProjectTreePage::new(home, start));
-        host.ui.set_visible(NAMES.side, false);
-        host.ui.set_visible(NAMES.tree, true);
         host.files.watch(&self.folder);
         for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
             host.files.watch(folder);
@@ -3142,11 +3140,6 @@ impl Page<AppState> for ProjectPage {
             Handler::PaneClosed(_) => {}
             // A pane of another project's page, let go over these panes.
             Handler::PanesArrived => self.take_panes_from_outside(host),
-            // Of the tree's lines in this page's own file, which the page
-            // hides: the tree's own page hears what the person does in it
-            // (`take_tree_note`).
-            Handler::RowOpened(..) | Handler::RowPressed(_) | Handler::RowKept(_) | Handler::NewFile(_) | Handler::NewFolder(_) | Handler::RenameFile(_) | Handler::DeleteFile(_) | Handler::CopyPath(_) | Handler::NameTyped(_) | Handler::NameKey(_) => {}
-            Handler::ProjectPathCopied | Handler::DeleteAnswered | Handler::DeleteDropped | Handler::SettingsOpened | Handler::RunPressed | Handler::NeededGot | Handler::NeededLookedFor | Handler::MemoryKeptInside | Handler::MemoryLeftOutside | Handler::TreeZoomed => {}
         }
     }
 }

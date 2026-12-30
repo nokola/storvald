@@ -1265,7 +1265,7 @@ sub-line.
         before the rest": the tree becomes a page of its own first, then
         all four kinds move.
       - The steps of that, in this order (Claude's plan, 2026-12-30):
-        - WN22.10 <span style='color:red'>TODO</span>: the tree is a page of
+        - WN22.10 <span style='color:lightgreen'>DONE</span>: the tree is a page of
           its own (`ProjectTreePage`, `ui/project_tree_page.gogo`) in a
           box of the pane "Project". The project's page keeps every
           list and rule; it writes into the tree's page, and what the
@@ -1296,6 +1296,14 @@ sub-line.
             (`Column side`, hidden by the page's code) and their handler
             arms in `ProjectPage::handle` leave once the user runs a build
             with the tree's page.
+          - Landed 2026-12-30, the remaining part (the user, of the build
+            with the tree's page: "1. done"): the old tree's lines, the
+            old question before a delete and their handler arms are out
+            of `ui/project_page.gogo` and `ProjectPage::handle`, in one
+            save of the file. Tried first with no window: a build from
+            before this save refuses the file ("a changed node list needs
+            a rebuild") and keeps its page, so the Storvald that runs
+            shows no change until it is built again.
         - WN22.11 <span style='color:red'>TODO</span>: a terminal, a chat
           and what runs live are guests in another project's panes or
           floating window: the page moves as it is, its tab says its
@@ -1372,6 +1380,8 @@ sub-line.
             needs a call in TurboDot that brings a pane's window to the
             front: `WindowsAsk::BringToFront` exists, no page can ask for
             it by a pane), Ctrl+P over a guest program.
+          - DECIDED 2026-12-30 (the user, asked whether to add that call
+            to TurboDot): "4. yes".
         - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).
@@ -1384,6 +1394,8 @@ sub-line.
             a guest chat's links follow already. (b) In the tree's own
             project: its tab is picked, and its page shows without its
             tree, which is elsewhere.
+          - DECIDED 2026-12-30 (the user): "2. a". What a press in a
+            guest tree opens shows where the tree is.
           - Engine part, Claude's to choose: the Dock tells the page that
             gives panes of a pane the file writes by itself (today
             `Host::with_page_of_outside_panes` hands over the keys of a
@@ -1405,6 +1417,9 @@ sub-line.
             nothing more, and until then the guest's place is empty.
             Until this is built a guest opens in its own project at the
             next start (`open_files_to_keep`).
+          - 2026-12-30 (the user): "3. explain with example". Explained
+            with a chat of one project beside another project's file;
+            the choice between (a) and (b) is still open.
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.
