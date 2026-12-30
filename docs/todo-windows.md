@@ -54,7 +54,7 @@ sub-line.
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
 | WN21: A project whose tab was closed opens as new | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user: "go with: Recommended") | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
 | WN23: A tab closed in a window of tabs closes its project | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user) | DESIGN | the cross on a project's tab in a second window closes the project, while that window's own cross puts its tabs back |
-| WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> landed 2026-12-30: every pane moves between projects, Ctrl+P finds files of all; remaining: WN22.16, for the user to decide | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
+| WN22: Panes of two projects in one place | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-30: every pane moves between projects, each tab says its project, Ctrl+P finds files of all; whole projects side by side: WN27 | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
 | WN27: Projects side by side in one window | P2 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
@@ -1032,7 +1032,7 @@ sub-line.
     "In same window but not on top": nothing puts a project's tab there
     yet.
 
-- P2 · <span style='color:red'>TODO</span> · **WN22: Panes of two projects in one place.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN22: Panes of two projects in one place.**
   The user, 2026-12-29: "I would like to also have storvald project open
   side-by-side with say PaintTest1, or even have PaintTest1 files dragged
   into Storvald pane etc. how would that design look like?"
