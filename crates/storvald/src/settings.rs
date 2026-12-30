@@ -205,8 +205,8 @@ pub struct LiveLook {
     /// show.
     pub shows_tests: bool,
     /// Side of the "Debug keys" button: whether Ctrl with a click picks a box
-    /// of the program and Ctrl+P goes to a file while the program has the
-    /// keyboard. Off, the program hears those keys as every other.
+    /// of the program while the program has the keyboard. Off, the program
+    /// hears Ctrl as every other key.
     pub has_debug_keys: bool,
     /// Side of the "Own window" button: whether the program shows in a window
     /// of its own, not in the pane. The next program that starts does too.

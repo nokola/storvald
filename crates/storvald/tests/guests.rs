@@ -26,7 +26,7 @@ fn guest_tree<'a>(program: &'a Program<AppState>, guest: &str) -> &'a PageUi {
 }
 
 /// Presses the row `key` of the tree in the pane with the path `guest`.
-fn tap_in_guest_tree(program: &mut Program<AppState>, guest: &str, key: &RowKey) {
+pub fn tap_in_guest_tree(program: &mut Program<AppState>, guest: &str, key: &RowKey) {
     let ui: &PageUi = guest_tree(program, guest);
     let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}` there"));
     let rect: RectEpx = ui.layout().expect("laid out").rect(row);
@@ -37,7 +37,7 @@ fn tap_in_guest_tree(program: &mut Program<AppState>, guest: &str, key: &RowKey)
 /// The pane `pane` of the project whose tab shows goes into a window of
 /// its own. The tab of the project in `to` is picked, and the window is let
 /// go over that project's panes.
-fn let_go_pane_over(program: &mut Program<AppState>, pane: impl Fn(&PageUi) -> NodeId, to: &std::path::Path) -> WindowId {
+pub fn let_go_pane_over(program: &mut Program<AppState>, pane: impl Fn(&PageUi) -> NodeId, to: &std::path::Path) -> WindowId {
     while program.take_windows_ask().is_some() {}
     assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
         let pane: NodeId = pane(host.ui);
@@ -169,11 +169,11 @@ fn a_guest_tree_let_go_over_its_own_projects_panes_is_its_pane_again() {
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "Rover has no guest left");
 }
 
-const FILE: file_page::Names = file_page::NAMES;
+pub const FILE: file_page::Names = file_page::NAMES;
 
 /// Moon Lander with `files`, a path and its text each, and Rover with
 /// `notes.txt`: both open, Moon Lander's tab picked.
-fn two_projects(name: &str, files: &[(&str, &str)]) -> (Place, PathBuf, Program<AppState>) {
+pub fn two_projects(name: &str, files: &[(&str, &str)]) -> (Place, PathBuf, Program<AppState>) {
     let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
     let place: Place = Place::new(name, &paths);
     for (path, text) in files {
@@ -189,7 +189,7 @@ fn two_projects(name: &str, files: &[(&str, &str)]) -> (Place, PathBuf, Program<
 }
 
 /// Opens the file at `path` of the project whose tab shows, and keeps it.
-fn open_and_keep(program: &mut Program<AppState>, path: &str) {
+pub fn open_and_keep(program: &mut Program<AppState>, path: &str) {
     assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| {
         page.open_link(host, path.to_string());
         page.keep_file(host, path);
@@ -197,13 +197,13 @@ fn open_and_keep(program: &mut Program<AppState>, path: &str) {
     read(program, path);
 }
 
-fn pane_of(program: &Program<AppState>, path: &str) -> NodeId {
+pub fn pane_of(program: &Program<AppState>, path: &str) -> NodeId {
     content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"))
 }
 
 /// Calls `call` with the page of the open file at `path`, of the project whose
 /// tab shows.
-fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
+pub fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
     let pane: NodeId = pane_of(program, path);
     let mut answer: Option<R> = None;
     program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
@@ -213,7 +213,7 @@ fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mu
 }
 
 /// Frames until the page of the open file at `path` knows what the disk holds.
-fn read(program: &mut Program<AppState>, path: &str) {
+pub fn read(program: &mut Program<AppState>, path: &str) {
     let started: std::time::Instant = std::time::Instant::now();
     frames(program);
     while in_file(program, path, |file, _| file.is_reading()) {
@@ -237,7 +237,7 @@ fn type_at_start(program: &mut Program<AppState>, path: &str, words: &str) {
 }
 
 /// How many places of the page of the project whose tab shows say `words`.
-fn count_of(program: &Program<AppState>, words: &str) -> usize {
+pub fn count_of(program: &Program<AppState>, words: &str) -> usize {
     let ui: &PageUi = content(program);
     (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.text_of(*node) == Some(words) && rect(program, *node).w > Epx::ZERO).count()
 }
@@ -432,7 +432,7 @@ fn alt_left_passes_over_a_file_of_a_closed_project() {
 }
 
 /// Storvald closed, and started again on the same data.
-fn started_again(place: &Place, mut program: Program<AppState>) -> Program<AppState> {
+pub fn started_again(place: &Place, mut program: Program<AppState>) -> Program<AppState> {
     program.quitting();
     drop(program);
     let mut again: Program<AppState> = place.start();

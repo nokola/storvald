@@ -836,16 +836,14 @@ fn a_program_that_runs_live_is_a_guest_in_another_projects_panes() {
     wait(&mut program, |_| run.borrow().said().stage == Stage::Over);
 }
 
-/// "Debug keys" is on at first: over a program that has the keyboard, Ctrl+P
-/// opens the box that goes to a file, and that file opens beside the program.
-/// Off, the program hears the key. The line under the tools is there with no
-/// words in it.
+/// Over a program that has the keyboard, Ctrl+P opens the box that goes to a
+/// file, and that file opens beside the program: with "Debug keys" on, as it
+/// is at first, and off. The line under the tools says the key either way.
 ///
-/// Red when the program swallows Ctrl+P while "Debug keys" is on, when Storvald
-/// takes it while they are off, or when the line's height comes and goes with
-/// its words.
+/// Red when the program swallows Ctrl+P, or when the line's height comes and
+/// goes with its words.
 #[test]
-fn debug_keys_hand_ctrl_p_to_storvald() {
+fn ctrl_p_is_storvalds_over_a_program_that_runs_live() {
     let place: Place = Place::new("live_debug_keys", &["notes.md"]);
     let rinko: FakeRinko = FakeRinko::on(&place);
     let mut program: Program<AppState> = place.start();
@@ -868,21 +866,22 @@ fn debug_keys_hand_ctrl_p_to_storvald() {
     give_app_the_keyboard(&mut program);
     program.key(Key::Char('p'), Mods::CTRL);
     frame(&mut program);
-    assert!(is_shown(&program, PROJECT.go_to), "Ctrl+P is Storvald's");
+    assert!(go_to_ui(&program).is_some(), "Ctrl+P is Storvald's");
     program.key(Key::Enter, Mods::NONE);
     let pane_of = |program: &Program<AppState>, path: &str| content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("it is open");
-    wait(&mut program, |program| !is_shown(program, PROJECT.go_to) && [pane_of(program, "notes.md"), pane_of(program, LIVE_PATH)].iter().all(|pane| content(program).is_pane_shown(*pane)));
+    wait(&mut program, |program| go_to_ui(program).is_none() && [pane_of(program, "notes.md"), pane_of(program, LIVE_PATH)].iter().all(|pane| content(program).is_pane_shown(*pane)));
     let (file, app): (RectEpx, RectEpx) = (rect(&program, pane_of(&program, "notes.md")), rect(&program, pane_of(&program, LIVE_PATH)));
     assert!(file.x >= app.right(), "beside the program: {file:?} {app:?}");
 
     press(&mut program, LIVE.debug_keys);
-    wait(&mut program, |program| !live(program).is_checked(LIVE.debug_keys) && hint(program).is_none());
+    wait(&mut program, |program| !live(program).is_checked(LIVE.debug_keys));
+    assert_eq!(hint(&program).as_deref(), Some("Ctrl+P go to file"));
     assert_eq!(live_rect(&program, LIVE.info_line).h, line_height, "the line stays");
     assert!(!storvald::settings::Settings::read(&place.data.join("settings.json")).live.has_debug_keys, "kept");
     give_app_the_keyboard(&mut program);
     program.key(Key::Char('p'), Mods::CTRL);
     frame(&mut program);
-    assert!(!is_shown(&program, PROJECT.go_to), "Ctrl+P is the program's");
+    assert!(go_to_ui(&program).is_some(), "Ctrl+P is Storvald's either way");
 }
 
 /// A `.gogo` file that Pick opens from the program shows its text alone, with
@@ -1034,17 +1033,16 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     assert!(!shows(&program, LIVE.hot_reload_note), "off, as the switch says");
     assert_eq!(debug_keys(&program), (false, true, "Ctrl+P go to file. Turn hot reload on to pick with Ctrl+click".to_string()), "Ctrl picks nothing without hot reload, and the pane says how to change that");
     assert!(program.app().settings.live.has_debug_keys, "the button's side is kept for when hot reload is on again");
-    // Ctrl+P goes on as the button was left: Storvald's, over an app that has
-    // the keyboard.
+    // Ctrl+P is Storvald's, over an app that has the keyboard too.
     let app: PointEpx = live_rect(&program, LIVE.app).center();
     tap_at(&mut program, app);
     assert_eq!(live(&program).input.focused(), Some(LIVE.app.node()));
     program.key(Key::Char('p'), Mods::CTRL);
     frame(&mut program);
-    assert!(is_shown(&program, PROJECT.go_to), "Ctrl+P without hot reload");
+    assert!(go_to_ui(&program).is_some(), "Ctrl+P without hot reload");
     program.back();
     frame(&mut program);
-    assert!(!is_shown(&program, PROJECT.go_to));
+    assert!(go_to_ui(&program).is_none());
     assert!(is_off(&program, LIVE.tests) && !shows(&program, LIVE.run_again));
     assert_eq!(tool(&program), "Stop");
 

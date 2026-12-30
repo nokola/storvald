@@ -133,13 +133,18 @@ fn a_terminal_is_a_pane_that_hears_every_key() {
     for letter in "dir".chars() {
         program.key(Key::Char(letter), Mods::NONE);
     }
-    for (key, mods) in [(Key::Enter, Mods::NONE), (Key::Tab, Mods::NONE), (Key::Escape, Mods::NONE), (Key::Char('w'), Mods::CTRL), (Key::Char('p'), Mods::CTRL), (Key::Char('c'), Mods::CTRL), (Key::Enter, Mods::SHIFT), (Key::Up, Mods::NONE)] {
+    for (key, mods) in [(Key::Enter, Mods::NONE), (Key::Tab, Mods::NONE), (Key::Escape, Mods::NONE), (Key::Char('w'), Mods::CTRL), (Key::Char('c'), Mods::CTRL), (Key::Enter, Mods::SHIFT), (Key::Up, Mods::NONE)] {
         program.key(key, mods);
     }
     frame(&mut program);
-    assert_eq!(shell.take_heard(), "dir\r\t\x1b\x17\x10\x03\x1b\r\x1b[A");
+    assert_eq!(shell.take_heard(), "dir\r\t\x1b\x17\x03\x1b\r\x1b[A");
     assert_eq!(shown_terminal(&program), Some(0), "it stays");
-    assert!(!is_shown(&program, PROJECT.go_to), "Ctrl+P is the shell's");
+    program.key(Key::Char('p'), Mods::CTRL);
+    frame(&mut program);
+    assert!(go_to_ui(&program).is_some() && shell.take_heard().is_empty(), "Ctrl+P is Storvald's");
+    assert!(program.back(), "Esc closes the box");
+    frame(&mut program);
+    assert!(go_to_ui(&program).is_none());
 
     let before: (u16, u16) = *shell.sizes.lock().unwrap().last().expect("a size");
     for _ in 0..3 {
@@ -315,9 +320,7 @@ fn a_program_that_asks_hears_the_mouse() {
     program.key(Key::Char('p'), Mods::CTRL);
     frame(&mut program);
     assert_eq!(shell.take_heard(), "\x1b[O", "the side pane has the keyboard, and Ctrl+P is Storvald's");
-    assert!(is_shown(&program, PROJECT.go_to));
-    let files: &PageUi = content(&program);
-    assert!(files.rows(PROJECT.go_to_rows).iter().all(|row| *files.row_key(*row).expect("a file") != ItemKey::from(terminal_path(0).as_str())), "a terminal is no file to go to");
+    assert!(files_to_go_to(&program).iter().all(|(_, path)| *path != terminal_path(0)), "a terminal is no file to go to");
     assert!(program.back());
     frame(&mut program);
     tap(&mut program, &RowKey::Terminal(0));

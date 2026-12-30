@@ -70,11 +70,11 @@ View livePage background=$back {
                 // On: the project's tests run too, at each save, and show under
                 // the program. Kept between runs.
                 Button tests .ToolPick, text="Tests", font_size=12, font_color=$ink, toggle=true, on:change=TestsToggled
-                // On: over the program, Ctrl with a click picks a box and Ctrl+P
-                // goes to a file, also while the program has the keyboard. Off:
-                // the program hears those keys. Kept between runs. Not lit and
-                // greyed out while hot reload is off: Ctrl picks nothing then,
-                // and Ctrl+P goes on as the button was left.
+                // On: over the program, Ctrl with a click picks a box, also
+                // while the program has the keyboard. Off: the program hears
+                // Ctrl. Kept between runs. Not lit and greyed out while hot
+                // reload is off: Ctrl picks nothing then. Ctrl+P goes to a file
+                // either way.
                 Button debugKeys .ToolPick, text="Debug keys", font_size=12, font_color=$ink, toggle=true, on:change=DebugKeysToggled
                 // Off: cargo builds the program, and a save changes it only when it
                 // is run again. Kept for each project.
@@ -114,10 +114,10 @@ View livePage background=$back {
                 Document whyAgain width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
                     font_size=12, font_color=$dim, text_theme=MistakeText, visibility=gone
             }
-            // What "Debug keys" does over the program while it is on
-            // (`src/live_page.rs`). Off, it keeps its room: the line is as
+            // The keys that are Storvald's over the program: Ctrl with a click
+            // while "Debug keys" is on (`src/live_page.rs`). The line is as
             // tall as it.
-            Label debugKeysHint text="Ctrl+P go to file", padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$dim, visibility=space_only
+            Label debugKeysHint text="Ctrl+P go to file", padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$dim
         }
         // The same words for a program with no window: its output has the room.
         Label outputMessage text="", width=fill, wrap=true, padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$ink, visibility=gone

@@ -54,7 +54,7 @@ sub-line.
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
 | WN21: A project whose tab was closed opens as new | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user: "go with: Recommended") | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
 | WN23: A tab closed in a window of tabs closes its project | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user) | DESIGN | the cross on a project's tab in a second window closes the project, while that window's own cross puts its tabs back |
-| WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> the user 2026-12-29: by a drag between windows, no menu; the engine's part to agree | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
+| WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> landed 2026-12-30: every pane moves between projects, Ctrl+P finds files of all; remaining: WN22.16, for the user to decide | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1306,7 +1306,7 @@ sub-line.
             before this save refuses the file ("a changed node list needs
             a rebuild") and keeps its page, so the Storvald that runs
             shows no change until it is built again.
-        - WN22.11 <span style='color:red'>TODO</span>: a terminal, a chat
+        - WN22.11 <span style='color:lightgreen'>DONE</span>: a terminal, a chat
           and what runs live are guests in another project's panes or
           floating window: the page moves as it is, its tab says its
           project, its row stays in its own tree and a press there shows
@@ -1396,6 +1396,7 @@ sub-line.
             (seen red). The reference and the card of
             `can_drag_pane_to_new_window` say it. Not run: a real window.
             Remaining: Ctrl+P over a guest program.
+          - Landed 2026-12-30, the remaining part, with WN22.15.
         - WN22.12 <span style='color:lightgreen'>DONE</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).
@@ -1556,7 +1557,7 @@ sub-line.
           no names for the parts of `template Tab`). The tree's own first
           line says the name. To decide with the user: a way in gogo to
           set such a pane's `$params` from code.
-        - WN22.15 <span style='color:red'>TODO</span>: Ctrl+P over every
+        - WN22.15 <span style='color:lightgreen'>DONE</span>: Ctrl+P over every
           open project, from anywhere. The user, 2026-12-30: "Ctrl+p -
           make it search in any project showing for each match it's
           project name and ctrl+p is always available anywhere. If Ctrl p
@@ -1567,6 +1568,24 @@ sub-line.
           - DECIDED 2026-12-30 (the user, dialog), Ctrl+P in a terminal
             and in an app that runs live: "Storvald, always
             (Recommended)".
+          - Landed 2026-12-30. The box is a page of its own
+            (`go_to_page.rs`, `ui/go_to_page.gogo`), shown by a project's
+            page, by the window's own page while Home shows, and by the
+            Settings window's page; in a pane's own window it lies over
+            that window (`ProjectPage::lay_go_to_over`). Order: a file's
+            own name with the letters side by side, its name with them in
+            their order, then its path the same two ways; in each of the
+            four, files of the project in use come first. Projects not
+            seen in this run are looked through when the box asks.
+            Checks, each seen red: `crates/storvald/tests/go_to.rs`, two in
+            `go_to_page.rs`, and those of a terminal and of Run live.
+            In no test: real windows with a real keyboard.
+          - Not as asked, the user may change it: the project's name shows
+            only while more than one project is open; a file that is open
+            shows where it is and does not move here; over an app that
+            runs live the file opens beside the app; from the Settings
+            window the file opens in Storvald's first window, and the
+            keyboard stays in Settings.
     - WN22.3 <span style='color:lightgreen'>DONE</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.

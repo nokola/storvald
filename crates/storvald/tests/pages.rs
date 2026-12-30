@@ -256,7 +256,7 @@ fn the_pages_are_drawn_as_their_files_say() {
     }
 
     // The Settings window as it shows: its title bar, and Settings under it.
-    let mut window: Program<AppState> = storvald::program_on(SettingsWindowPage, Start::default()).expect("the pages can be shown");
+    let mut window: Program<AppState> = storvald::program_on(SettingsWindowPage::default(), Start::default()).expect("the pages can be shown");
     frame(&mut window, 0.0);
     let_the_slides_end(&mut window);
     let picture: Picture = gpu.draw_program(&mut window).expect("the Settings window's page is drawn");

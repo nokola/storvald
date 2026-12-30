@@ -27,7 +27,7 @@
 
 use std::path::{Path, PathBuf};
 
-use turbodot::gogo::Diagnostic;
+use turbodot::gogo::{Diagnostic, Key, Mods};
 use turbodot::gogo::reload::{Refused, Why};
 use turbodot::ChildPageBoxId;
 use turbodot::prelude::*;
@@ -35,6 +35,7 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
 use crate::crash_page::CrashPage;
+use crate::go_to_page::{GO_TO_KEY, GoToPage, is_go_to_key};
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::new_project_page::NewProjectPage;
 use crate::open_tabs::{OpenProject, OpenTabs, TabsWindowId};
@@ -69,12 +70,14 @@ pub struct ShellPage {
     /// last said (`BuildLook::is_gogo_changed`): what this program calls a
     /// mistake in a page file may be a word the new gogo knows.
     is_gogo_changed: bool,
+    /// The Ctrl+P box shows over Home, or over what was opened from there.
+    shows_go_to: bool,
     tabs_zoom: PageZoom,
 }
 
 impl Default for ShellPage {
     fn default() -> ShellPage {
-        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, is_gogo_changed: false, tabs_zoom: PageZoom::new(zoom_parts::TABS) }
+        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, is_gogo_changed: false, shows_go_to: false, tabs_zoom: PageZoom::new(zoom_parts::TABS) }
     }
 }
 
@@ -161,6 +164,33 @@ impl ShellPage {
         }
     }
 
+    /// Shows the Ctrl+P box, over Home or what was opened from there.
+    pub(crate) fn open_go_to(&mut self, host: &mut Host<AppState>) {
+        self.shows_go_to = true;
+        host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, || GoToPage::new(None));
+        host.ui.set_visible(NAMES.go_to, true);
+    }
+
+    /// Hides the Ctrl+P box. Returns false when it does not show.
+    pub(crate) fn close_go_to(&mut self, host: &mut Host<AppState>) -> bool {
+        let shows: bool = std::mem::take(&mut self.shows_go_to);
+        if shows {
+            host.ui.set_visible(NAMES.go_to, false);
+            host.nav.close_child_page(NAMES.go_to, GO_TO_KEY);
+        }
+        shows
+    }
+
+    /// Opens the file at `path` of the project in `of`, which the person took
+    /// in the Ctrl+P box, and closes the box: where the file is open, else in
+    /// its own project.
+    pub(crate) fn go_to_found(&mut self, host: &mut Host<AppState>, of: &Path, path: &str) {
+        self.close_go_to(host);
+        let (shown_in, pane): (PathBuf, String) = ProjectPage::where_open(host, of, path).unwrap_or_else(|| (of.to_path_buf(), path.to_string()));
+        self.show_project(host, &shown_in);
+        ProjectPage::with_project_page(host, &shown_in, |page, host| page.open_in_tree(host, pane));
+    }
+
     /// Shows the project in `folder` in its tab, picked, with nothing opened
     /// over it: a new tab after the others, or the tab the project has
     /// already. Home calls it
@@ -182,6 +212,7 @@ impl ShellPage {
             TabsWindowPage::open(host, window, own_box, folder, None);
             return;
         }
+        self.close_go_to(host);
         // Picked before its tab is there: the strip picks it when the
         // tab comes with the list.
         host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(folder.display().to_string())));
@@ -584,13 +615,23 @@ impl Page<AppState> for ShellPage {
         }
     }
 
-    /// Esc keeps the window open.
+    /// Esc keeps the window open, or closes the Ctrl+P box.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
         if self.question.is_none() {
-            return Back::Leave;
+            return if self.close_go_to(host) { Back::Stay } else { Back::Leave };
         }
         self.keep_open(host);
         Back::Stay
+    }
+
+    /// Ctrl+P: a file of any open project by letters of its name. Asked while
+    /// no project shows: the page of one takes the key first.
+    fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        let is_go_to: bool = is_go_to_key(key, mods) && self.question.is_none();
+        if is_go_to {
+            self.open_go_to(host);
+        }
+        is_go_to
     }
 
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
@@ -644,6 +685,7 @@ impl Page<AppState> for ShellPage {
             // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
             // another project goes on working.
             Handler::TabPicked(_) => {
+                self.close_go_to(host);
                 self.show_picked_tabs_page(host);
                 if self.question.is_some() {
                     self.keep_open(host);

@@ -108,11 +108,13 @@ impl<A: App> Program<A> {
     }
 
     /// Whether the box `node` of page `parent` lies in a pane window of
-    /// that page which a window shows.
+    /// that page which a window shows: in a pane of it, or over it, where the
+    /// page's code laid the box (a box that finds a file, at the top of the
+    /// window the person types in).
     ///
     /// Needed for a page in such a box while the box of `parent` itself is
     /// not drawn, as a project's behind another tab: the window still shows
-    /// the page, so it goes on getting frames and keys.
+    /// the page, so it goes on getting frames, keys and presses.
     #[cold]
     #[inline(never)]
     pub(super) fn is_box_in_pane_window(&self, parent: PageId, node: gogo_ui::NodeId) -> bool {
@@ -120,8 +122,13 @@ impl<A: App> Program<A> {
             return false;
         }
         let page: &PageUi = self.stack.get(parent);
-        let Some(window) = page.runtime.pane_window_of(&page.page, node) else { return false };
-        self.windows.pane_views.iter().any(|view| view.page == parent && view.pane_window == window)
+        let mut views = self.windows.pane_views.iter().filter(|view| view.page == parent);
+        if let Some(window) = page.runtime.pane_window_of(&page.page, node) {
+            return views.any(|view| view.pane_window == window);
+        }
+        // No other box of the page lies out there.
+        let corner: Option<PointEpx> = page.layout().and_then(|layout| layout.try_rect(node)).map(|place| place.origin());
+        corner.is_some_and(|corner| views.any(|view| view.place.contains(corner)))
     }
 
     /// The child page `id`, in the box `node` of `parent` whose own box is

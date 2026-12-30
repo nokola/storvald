@@ -124,7 +124,7 @@ pub(crate) fn count(folder: &Path, path: &str) -> Option<Progress> {
 ///
 /// Needed for the percent a folder's row shows: it is of every todo file
 /// in the folder, at any depth, and a closed folder's files have no rows.
-/// And for Ctrl+P, which finds any file of the project by its name.
+/// And for Ctrl+P, which finds any file of every open project by its name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TodoFiles {
     /// Every folder that was looked into, the project's own as "".

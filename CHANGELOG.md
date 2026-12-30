@@ -22,6 +22,11 @@ What changed in Storvald for the people who use it, newest first.
   you typed in its panes and closes them with it.
 - **While panes of several projects lie together, each tab names its project.** With one
   project's panes, no tab does.
+- **Ctrl+P finds files of every open project**, each with its project's name; those of the
+  project you are in come first among files that match alike. It works everywhere: on Home, in
+  Settings, in a pane's own window, in a terminal and over your app in Run live. The file opens
+  where you are, or shows where it is open already. Before, Ctrl+P knew one project's files,
+  and did nothing on Home and in a terminal.
 - **Storvald starts with every pane where you left it**, whichever tab is picked: a file of
   one project among another's, and each pane in its own window. Before, a pane's window came
   back once you picked its project's tab.
@@ -327,9 +332,9 @@ What changed in Storvald for the people who use it, newest first.
 - **The tour's messages tile flies to the title "messages"** of the page it opens when the
   effect is `continuum`. It flew to the first row and turned into "Anna".
 - **"Debug keys" in Live run**, on at first. While it is on, hold Ctrl and click a box of your
-  running app to open its line, and press Ctrl+P to go to a file, which opens beside the app.
-  Both work while the app has the keyboard: before, the app got Ctrl and Ctrl+P then. Turn
-  "Debug keys" off and the app gets every key. A line under the tools says which keys are on.
+  running app to open its line, also while the app has the keyboard: before, the app got Ctrl
+  then. Turn "Debug keys" off and the app gets Ctrl. Ctrl+P goes to a file either way, and
+  opens the file beside the app. A line under the tools says which keys are on.
 - **"Preview" over a `.gogo` file**, beside "Copy" and "Wrap": press it to hide the page beside
   the text, for that file. "Go to definition", the colors and the list of words keep working
   while the page is hidden, and F1 shows the page again with its docs. Each open file comes

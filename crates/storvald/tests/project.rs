@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use storvald::file_page::FilePage;
+use storvald::pane_kind::project_and_path;
 use storvald::preview_page::PreviewPage;
 use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
@@ -2513,6 +2514,14 @@ fn caret_line(program: &mut Program<AppState>, path: &str) -> Option<usize> {
     })
 }
 
+const GO_TO: storvald::ui::go_to_page::Names = storvald::ui::go_to_page::NAMES;
+
+/// The page of the Ctrl+P box over the project's page. `None`: the box does not
+/// show.
+fn go_to_box(program: &Program<AppState>) -> Option<&PageUi> {
+    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.go_to.node()])
+}
+
 /// Ctrl+P with the keyboard in a file's text shows a box over the project
 /// whose field takes the keys. With no letters typed it lists the files
 /// opened, the last one first. Typed letters list the files whose path has
@@ -2542,14 +2551,10 @@ fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     open(&mut program, "readme.md");
     open(&mut program, "src/main.rs");
     read_file_to_the_end(&mut program, "src/main.rs");
+    let path_of = |key: &ItemKey| if let ItemKey::Str(key) = key { project_and_path(key, Path::new("")).1.to_string() } else { String::new() };
     let listed = |program: &mut Program<AppState>| -> (bool, Vec<String>) {
-        let ui: &PageUi = content(program);
-        let is_shown: bool = ui.layout().expect("laid out").rect(PROJECT.go_to).h > Epx::ZERO;
-        let paths: Vec<String> = ui.rows(PROJECT.go_to_rows).into_iter().filter_map(|row| match ui.runtime.item_key(&ui.page, row) {
-            Some(ItemKey::Str(path)) => Some(path.clone()),
-            _ => None,
-        }).collect();
-        (is_shown, paths)
+        let Some(ui) = go_to_box(program) else { return (false, Vec::new()) };
+        (true, ui.rows(GO_TO.rows).into_iter().filter_map(|row| ui.row_key(row).map(path_of)).collect())
     };
     // A press in the text of the file open: the keyboard is there.
     let text: PointEpx = in_file(&mut program, "src/main.rs", |_, host| rect(host.ui, FILE.code).center());
@@ -2572,13 +2577,13 @@ fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     }
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(listed(&mut program).1, ["docs/plan.md", "pln/a.txt", "planets/moon.txt"], "its name's letters first, then the letters closest; no file git ignores");
-    let picked = |program: &mut Program<AppState>| content(program).runtime.selected_keys(&content(program).page, PROJECT.go_to_files.node());
-    assert_eq!(picked(&mut program), [ItemKey::from("docs/plan.md")], "the first picked");
+    let picked = |program: &mut Program<AppState>| go_to_box(program).expect("the box").selected_keys(GO_TO.files).iter().map(path_of).collect::<Vec<String>>();
+    assert_eq!(picked(&mut program), ["docs/plan.md"], "the first picked");
     for key in [Key::Down, Key::Down, Key::Up] {
         program.key(key, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
     }
-    assert_eq!(picked(&mut program), [ItemKey::from("pln/a.txt")], "Down, Down, Up: the second");
+    assert_eq!(picked(&mut program), ["pln/a.txt"], "Down, Down, Up: the second");
     program.key(Key::Enter, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     frame(&mut program, 1.0 / 60.0);
@@ -4364,8 +4369,8 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
     assert!(is_near(icon_color(&picture, px, tab_icon, (3.0, 8.0)), 0x8466E6), "gogo's icon on the tab: {:?}", icon_color(&picture, px, tab_icon, (3.0, 8.0)));
     program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program, 1.0 / 60.0);
-    let found = icons_in(content(&program), PROJECT.go_to_rows);
-    let (_, icons) = found.iter().find(|(path, _)| path == "menu.gogo").unwrap_or_else(|| panic!("menu.gogo, opened last, in Ctrl+P: {found:?}"));
+    let found = icons_in(go_to_box(&program).expect("the box"), GO_TO.rows);
+    let (_, icons) = found.iter().find(|(key, _)| project_and_path(key, Path::new("")).1 == "menu.gogo").unwrap_or_else(|| panic!("menu.gogo, opened last, in Ctrl+P: {found:?}"));
     let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
     assert!(is_near(icon_color(&picture, px, icons[0], (3.0, 8.0)), 0x8466E6), "gogo's icon in Ctrl+P: {:?}", icon_color(&picture, px, icons[0], (3.0, 8.0)));
 }

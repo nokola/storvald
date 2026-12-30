@@ -106,34 +106,8 @@ View projectPage background=$back {
             }
         }
     }
-    // Ctrl+P: a file of the project by letters of its name. With none
-    // typed, the files opened last; typed, the files whose path has the
-    // letters in their order, those with them in their own name first.
-    // Enter opens the first, a press or Enter on a row that one; Esc
-    // closes it.
-    Column goTo width=560, halign=center, valign=top, margin_top=48, padding=8, spacing=6, background=$side,
-        border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
-        // Up, Down and the page keys, which the field does not use, pick
-        // a row of the list; Enter opens the row picked, letters typed or
-        // not.
-        Input goToText width=fill, placeholder_text="Type part of a file name", font_size=13,
-            unused_keys_to=goToFiles, on:edit=GoToTyped, on:key=GoToPicked
-        List goToFiles width=fill, height=340, select=one, on:activate=GoToFile {
-            empty {
-                Label goToNone text="No matching files", padding=8, font_size=12, font_color=$dim
-            }
-            repeat goToRows by $item.path {
-                ListItem padding=4, padding_left=8, padding_right=8 {
-                    Row width=fill, spacing=10 {
-                        Image source=$item.icon, width=16, height=16, valign=center
-                        Label text=$item.name, font_size=13, font_color=$ink, valign=baseline
-                        // Its folder: two files may have one name.
-                        Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=baseline
-                    }
-                    when hovered background=$hover
-                    when selected background=$pick
-                }
-            }
-        }
-    }
+    // Ctrl+P: the box that goes to a file of any open project. The page's
+    // code lays it over the window the person is in: this one, or that of a
+    // pane.
+    ChildPage goTo page="go_to_page.gogo", width=560, height=392, halign=center, valign=top, margin_top=48, visibility=gone
 }

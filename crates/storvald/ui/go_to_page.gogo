@@ -1,0 +1,37 @@
+// The box of Ctrl+P: a file of any open project, found by letters of its
+// name. With none typed it lists the files opened, the last one first; typed,
+// the files whose path has the letters in their order, those with them in
+// their own name first, and in each case those of the project the person is
+// in before those of the others (`src/go_to_page.rs`). Enter opens the one
+// picked, a press on a row that one; Esc closes the box.
+uses "look.gogo"
+
+View goToPage {
+    Column box width=fill, height=fill, padding=8, spacing=6, background=$side,
+        border_color=$rule, border_thickness=1, corner_radius=6 {
+        // Up, Down and the page keys, which the field does not use, pick
+        // a row of the list; Enter opens the row picked, letters typed or
+        // not.
+        Input letters width=fill, placeholder_text="Type part of a file name", font_size=13,
+            unused_keys_to=files, on:edit=LettersTyped, on:key=FilePicked
+        List files width=fill, height=fill, select=one, on:activate=FilePressed {
+            empty {
+                Label nothing text="No matching files", padding=8, font_size=12, font_color=$dim
+            }
+            repeat rows by $item.key {
+                ListItem padding=4, padding_left=8, padding_right=8 {
+                    Row width=fill, spacing=10 {
+                        Image source=$item.icon, width=16, height=16, valign=center
+                        Label text=$item.name, font_size=13, font_color=$ink, valign=baseline
+                        // Its folder: two files may have one name.
+                        Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=baseline
+                        // With several projects open.
+                        Label text=$item.project, visibility=$item.project_shows, font_size=11, font_color=$ink, valign=baseline
+                    }
+                    when hovered background=$hover
+                    when selected background=$pick
+                }
+            }
+        }
+    }
+}

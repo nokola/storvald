@@ -23,7 +23,8 @@ use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Run, terminal_of_path};
 use storvald::update::{OwnProgram, Releases};
-use storvald::ui::{project_page, project_tree_page, shell_page};
+use storvald::pane_kind::project_and_path;
+use storvald::ui::{go_to_page, project_page, project_tree_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::{Program, WindowId, WindowsAsk};
 use turbodot::gogo::{Buttons, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx};
@@ -37,6 +38,22 @@ pub const SHELL: shell_page::Names = shell_page::NAMES;
 pub const PROJECT: project_page::Names = project_page::NAMES;
 /// The names of the tree's page, in the pane "Project" of a project's page.
 pub const TREE: project_tree_page::Names = project_tree_page::NAMES;
+
+pub const GO_TO: go_to_page::Names = go_to_page::NAMES;
+
+/// The page of the Ctrl+P box over the project's page under the tabs, or over
+/// Home. `None`: the box does not show.
+pub fn go_to_ui(program: &Program<AppState>) -> Option<&PageUi> {
+    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.go_to.node()]).filter(|_| page_of_project(program).is_some()).or_else(|| program.child_page_ui(SHELL.go_to))
+}
+
+/// The files the Ctrl+P box lists, each with its project's folder; the box
+/// shows.
+pub fn files_to_go_to(program: &Program<AppState>) -> Vec<(PathBuf, String)> {
+    let ui: &PageUi = go_to_ui(program).expect("the Ctrl+P box shows");
+    let of = |row: NodeId| if let Some(ItemKey::Str(key)) = ui.row_key(row) { Some(project_and_path(key, Path::new(""))) } else { None };
+    ui.rows(GO_TO.rows).into_iter().filter_map(of).map(|(project, path)| (project.to_path_buf(), path.to_string())).collect()
+}
 
 /// The programs beside Storvald, as a test says they are.
 #[derive(Default)]
@@ -559,7 +576,12 @@ pub fn until(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>)
 }
 
 pub fn page(program: &Program<AppState>) -> &ProjectPage {
-    program.child_page::<ProjectPage>(SHELL.content).expect("the project's page")
+    page_of_project(program).expect("the project's page")
+}
+
+/// The page of the project whose tab shows. `None`: Home does.
+pub fn page_of_project(program: &Program<AppState>) -> Option<&ProjectPage> {
+    program.child_page::<ProjectPage>(SHELL.content)
 }
 
 pub fn content(program: &Program<AppState>) -> &PageUi {

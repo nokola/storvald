@@ -12,6 +12,8 @@ use turbodot::gogo::{Buttons, HoverPhase, Key, Mods, Phase, PointEpx, PointerSam
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::go_to_page::is_go_to_key;
+use crate::project_page::ProjectPage;
 use crate::terminal::{Run, Terminal};
 use crate::terminal_keys::MouseAct;
 use crate::ui::terminal_page::{Handler, NAMES, PAGE};
@@ -146,6 +148,8 @@ impl TerminalPage {
             // With Shift it copies alone: it never stops a program.
             (_, Some('c')) if is_ctrl && (self.copy(host) || mods.shift) => {}
             (_, Some('v')) if is_ctrl => host.platform.paste_text(),
+            // Storvald's everywhere: it goes to a file of any open project.
+            _ if is_go_to_key(key, mods) => _ = host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to(host)),
             (Key::Insert, _) if mods.shift => host.platform.paste_text(),
             (Key::PageUp | Key::PageDown, _) if mods.shift && self.terminal.scroll_a_view(key == Key::PageUp) => {}
             _ => self.terminal.key(key, mods),

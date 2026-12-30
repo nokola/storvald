@@ -107,6 +107,9 @@ View shellPage background=$space {
         }
         Layers width=fill, height=fill {
             ChildPage content width=fill, height=fill, open_pages_inside=true
+            // Ctrl+P while no project shows: the box that goes to a file of any
+            // open one. Over a project's page, that page has it.
+            ChildPage goTo page="go_to_page.gogo", width=560, height=392, halign=center, valign=top, margin_top=48, visibility=gone
             // Over the page, when the person closes the window while Claude or
             // a command in a terminal is at work. Enter and Esc keep it open,
             // and so does a pick of a tab; the window's X pressed again closes

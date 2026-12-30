@@ -12,8 +12,13 @@ View settingsWindowPage background=$back {
                 Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
             }
         }
-        // Settings, and About over it: a page that Settings opens shows
-        // here, under the title bar.
-        ChildPage content width=fill, height=fill, open_pages_inside=true
+        Layers width=fill, height=fill {
+            // Settings, and About over it: a page that Settings opens shows
+            // here, under the title bar.
+            ChildPage content width=fill, height=fill, open_pages_inside=true
+            // Ctrl+P: the box that goes to a file of any open project. The file
+            // opens in Storvald's first window.
+            ChildPage goTo page="go_to_page.gogo", width=fill, max_width=560, height=392, halign=center, valign=top, margin=16, visibility=gone
+        }
     }
 }

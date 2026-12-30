@@ -17,13 +17,14 @@ use rinko_talk::MistakeKind;
 use rinko_talk::run::Answer;
 use turbodot::gogo::prop::{Halign, Sizing, Valign};
 use turbodot::gogo::runtime::DISABLED;
-use turbodot::gogo::{EventKind, HoverPhase, Key, Phase, PointEpx, PointPx, Visibility};
+use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx};
 use turbodot::inside::{AnotherVersion, GuestPlace};
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
+use crate::go_to_page::is_go_to_key;
 use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_program::{LiveProgram, LivePrograms};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain, turbodot_of};
@@ -482,15 +483,15 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look, project: &Path) {
     host.ui.set_checked(NAMES.output, picks.shows_output);
     host.ui.set_checked(NAMES.debug_keys, picks.has_debug_keys && look.has_hot_reload);
     host.ui.set_checked(NAMES.own_window, picks.runs_in_own_window);
-    // Nothing of a program that can't be picked in is picked with Ctrl. With
-    // hot reload off the person can change that, so the hint says how.
-    let hint: &str = match (look.can_pick(), look.has_hot_reload) {
+    // Nothing of a program that can't be picked in is picked with Ctrl, nor
+    // with "Debug keys" off. With hot reload off the hint says how to change
+    // that. Ctrl+P is always Storvald's.
+    let hint: &str = match (look.can_pick() && picks.has_debug_keys, look.has_hot_reload) {
         (true, _) => "Ctrl+click pick, Ctrl+P go to file",
         (false, true) => "Ctrl+P go to file",
         (false, false) => "Ctrl+P go to file. Turn hot reload on to pick with Ctrl+click",
     };
     host.ui.set_text(NAMES.debug_keys_hint, hint);
-    host.ui.set_visibility(NAMES.debug_keys_hint, if picks.has_debug_keys { Visibility::Visible } else { Visibility::SpaceOnly });
     host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
     let hot_reload_note: &str = hot_reload_note(look.has_hot_reload, runs && look.is_following_page_files, runs && is_in_own_window);
     host.ui.set_text(NAMES.hot_reload_note, hot_reload_note);
@@ -686,12 +687,11 @@ impl Page<AppState> for LivePage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            // With "Debug keys" on, Ctrl+P is Storvald's though the program has
-            // the keyboard: the file picked opens beside the program.
+            // Ctrl+P is Storvald's though the program has the keyboard: the
+            // file picked opens beside the program.
             Handler::App => match event.kind {
-                EventKind::Key { key: Key::Char('p'), mods } if mods.ctrl && !mods.alt && host.app.settings.live.has_debug_keys => {
-                    let of: PathBuf = self.run.borrow().project.clone();
-                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to_beside_live(host, &of));
+                EventKind::Key { key, mods } if is_go_to_key(key, mods) => {
+                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to(host));
                 }
                 kind => {
                     // A key typed in the program with the mouse lying over it:

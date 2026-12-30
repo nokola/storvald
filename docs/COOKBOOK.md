@@ -2603,7 +2603,8 @@ the page on top and before a selection is dropped. Return `Back::Stay`
 when it closed something.
 
 For Ctrl+F itself, gogo has a bar: the next recipe. Storvald's project page
-does all of this for Ctrl+P (`src/project_page.rs`).
+does all of this for Ctrl+P (`src/project_page.rs`, and
+`src/go_to_page.rs` for the box).
 
 ---
 
@@ -2689,7 +2690,7 @@ Right, Home, End and Enter stay its own.
 Your code does the rest. At each `Typed` it fills the list and picks
 the first row (`set_selected`), so Enter alone takes the best match. At
 `Opened` it reads the row picked (`selected_keys`) and opens it.
-Storvald's Ctrl+P box does both (`src/project_page.rs`).
+Storvald's Ctrl+P box does both (`src/go_to_page.rs`).
 
 `on:key=` hears every Enter. `on:change=` would hear Enter only when
 the text is new since the last Enter: someone who picks a row with
