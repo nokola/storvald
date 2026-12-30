@@ -792,6 +792,23 @@ impl PageUi {
         self.runtime.move_pane_beside(&self.page, pane, beside, side)
     }
 
+    /// Shows the line of a drop among `among`, tabs of the `Tabs` `tabs`:
+    /// where what is let go at `at` of the page goes
+    /// (`gogo_ui::Runtime::show_drop_line`). `None` takes the line away.
+    ///
+    /// Needed by a page whose strip takes the tabs of a window held over it
+    /// (`Page::window_held_here`): the person sees where they land.
+    ///
+    /// Returns the place among `among` the line is at. `None` with no line:
+    /// no `at`, no tab, or a page not laid out yet.
+    pub fn show_drop_line(&mut self, tabs: impl NodeName, among: &[NodeId], at: Option<gogo_ui::PointEpx>) -> Option<usize> {
+        let rects: &[RectEpx] = self.kept.rects();
+        if rects.is_empty() {
+            return None;
+        }
+        self.runtime.show_drop_line(&self.page, rects, tabs.node(), among, at)
+    }
+
     /// Moves `pane`, a pane of a Dock, into a pane window of its own, `size`
     /// large: a window of the program shows it from the next frame on, and
     /// the pane stays a pane of this page

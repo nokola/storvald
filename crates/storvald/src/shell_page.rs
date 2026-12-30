@@ -254,6 +254,21 @@ pub(crate) fn place_of_drop(ui: &PageUi, bar: NodeId, tabs: &[NodeId], at: Point
     layout.rect(bar).contains(at).then(|| tabs.iter().filter(|tab| layout.rect(**tab).center().x < at.x).count())
 }
 
+/// Shows where in a strip the tabs of a window go while the pointer holds
+/// that window at `at`: a line between two of `tabs`, the tabs of projects
+/// in `strip` (`place_of_drop` says which place a drop takes). `None`, or a
+/// point off `bar`, the title bar the strip is in: no line.
+///
+/// Needed because the held window covers the strip: the person sees where
+/// its tab lands before letting go.
+///
+/// Returns whether a drop at `at` goes into the strip.
+pub(crate) fn show_place_of_drop(ui: &mut PageUi, bar: NodeId, strip: NodeId, tabs: &[NodeId], at: Option<PointEpx>) -> bool {
+    let over: Option<PointEpx> = at.filter(|at| place_of_drop(ui, bar, tabs, *at).is_some());
+    ui.show_drop_line(strip, tabs, over);
+    over.is_some()
+}
+
 /// Closes the tab of the project in `path`, whose page box `content` of the
 /// page that calls keeps: the project leaves the open ones, and its page goes
 /// with its tab. How its page is now is kept: opened again, the project shows
@@ -476,6 +491,14 @@ impl Page<AppState> for ShellPage {
         if let Some(from) = host.app.tabs.windows().into_iter().find(|of| of.name() == *window) {
             self.take_dropped_window(host, from, at);
         }
+    }
+
+    /// A window of tabs held over this window: the strip shows where its
+    /// tabs go when the person lets go.
+    fn window_held_here(&mut self, host: &mut Host<AppState>, window: &turbodot::WindowName, at: Option<PointEpx>) -> bool {
+        let is_of_tabs: bool = host.app.tabs.windows().into_iter().any(|of| of.name() == *window);
+        let tabs: Vec<NodeId> = host.ui.rows(NAMES.projects);
+        show_place_of_drop(host.ui, NAMES.title_bar, NAMES.tabs.node(), &tabs, at.filter(|_| is_of_tabs))
     }
 
     /// Follows Storvald's own sources once they are found among the open

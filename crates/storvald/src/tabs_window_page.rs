@@ -18,7 +18,7 @@ use crate::AppState;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TabsWindowId};
 use crate::project_page::ProjectPage;
-use crate::shell_page::{ShellPage, place_of_drop};
+use crate::shell_page::{ShellPage, place_of_drop, show_place_of_drop};
 use crate::ui::tabs_window_page::{Handler, NAMES, PAGE, Tab};
 use crate::zoom_parts;
 
@@ -165,6 +165,14 @@ impl Page<AppState> for TabsWindowPage {
         let from: ChildPageBoxId = host.child_page_box_id(NAMES.content);
         let folders: Vec<PathBuf> = host.app.give_projects_back(self.window);
         host.with_every_page(|shell: &mut ShellPage, host| shell.take_back(host, from, &folders));
+    }
+
+    /// Another window of tabs held over this window: the strip shows where
+    /// its tabs go when the person lets go.
+    fn window_held_here(&mut self, host: &mut Host<AppState>, window: &turbodot::WindowName, at: Option<PointEpx>) -> bool {
+        let is_of_tabs: bool = host.app.tabs.windows().into_iter().any(|of| of.name() == *window);
+        let tabs: Vec<NodeId> = host.ui.rows(NAMES.projects);
+        show_place_of_drop(host.ui, NAMES.title_bar, NAMES.tabs.node(), &tabs, at.filter(|_| is_of_tabs))
     }
 
     /// Another window of tabs let go over this window's strip: its tabs go

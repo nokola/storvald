@@ -219,6 +219,24 @@ impl Runtime {
         }
     }
 
+    /// Shows the line of a drop among `tabs`, tabs of the strip `holder` (a
+    /// `Tabs`): where what is let go at `at` goes. `None` takes the line
+    /// away.
+    ///
+    /// Needed for what comes to a strip from outside it, as the tabs of a
+    /// window dropped on another window's strip: gogo drags no tab then, and
+    /// only the page's code knows that a drop lands.
+    ///
+    /// `rects`: the last frame's. `at`: in the page's epx.
+    ///
+    /// Returns the place among `tabs` the line is at, `tabs.len()` after the
+    /// last one. `None` with no line: no `at`, or no tab.
+    pub fn show_drop_line(&mut self, page: &Page, rects: &[RectEpx], holder: NodeId, tabs: &[NodeId], at: Option<PointEpx>) -> Option<usize> {
+        let found = at.and_then(|at| place_between(rects, rects[holder], tabs, lies_down(page, &self.resolved, holder), at));
+        self.show_drop_mark(holder, found.map(|(place, mark, side)| Landing { drop: TabDrop::Strip { group: 0, at: place }, mark, line: Some(side) }));
+        found.map(|(place, ..)| place)
+    }
+
     /// The mark of a tab that is dragged: where it goes when the pointer
     /// lifts, in the page's `accent`: a line between two tabs, one
     /// thickness in pixels wherever it sits (`Draw::Line`), or a tint over

@@ -23,7 +23,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Drag a project's tab out of the strip and it gets a window of its own**, which follows
   the pointer until you let go (Windows). The project goes on as it is: its files, its
   terminals, its chats. Close that window and its tabs go back to Storvald's first window.
-  Let go of it over another window's tabs and its tabs join them, where the pointer is.
+  Let go of it over another window's tabs and its tabs join them, where the pointer is:
+  a line shows that place while you hold the window there, and the held window is
+  see-through meanwhile.
   A window that is open when you close Storvald opens again at the next start, where it was.
   Right-click a tab for **Move into new window**; in that window, also **Move back to main window**.
 - **A page moves, alive, into a box of another page, in any window**

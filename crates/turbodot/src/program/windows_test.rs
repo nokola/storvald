@@ -388,6 +388,8 @@ fn a_mouse_press_that_is_cancelled_is_over() {
 #[derive(Default)]
 struct HearsDrops {
     drops: Vec<(WindowName, PointEpx)>,
+    /// Each call of `window_held_here`.
+    held: Vec<(WindowName, Option<PointEpx>)>,
 }
 
 impl Page<()> for HearsDrops {
@@ -397,6 +399,12 @@ impl Page<()> for HearsDrops {
     fn window_dropped_here(&mut self, host: &mut Host<'_, ()>, window: &WindowName, at: PointEpx) {
         self.drops.push((window.clone(), at));
         host.nav.close_window(window);
+    }
+
+    /// A drop lands in the left half of the page.
+    fn window_held_here(&mut self, _host: &mut Host<'_, ()>, window: &WindowName, at: Option<PointEpx>) -> bool {
+        self.held.push((window.clone(), at));
+        at.is_some_and(|at| at.x.0 < 100.0)
     }
 
     fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
@@ -426,4 +434,28 @@ fn a_window_let_go_over_another_is_told_to_the_pages_under_it() {
     program.window_dropped_here(tools, at);
     assert_eq!(program.page::<HearsDrops>().expect("the page").drops, [(TOOLS, at)]);
     assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: tools }), "what the page asked is carried out");
+}
+
+/// A window the pointer holds over another one is told to the pages of the
+/// window under it, with where the pointer is, and the program hands back
+/// whether one of them takes a drop there. The pages of the held window
+/// hear nothing.
+///
+/// Needed for the mark a strip of tabs shows under a tab's window that is
+/// held over it (`Page::window_held_here`).
+///
+/// Red when a window held over a strip that takes it shows no mark there
+/// and stays solid.
+#[test]
+fn a_window_held_over_another_is_told_to_the_pages_under_it() {
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HearsDrops::default()).expect("the test page can be shown");
+    program.frame(FIRST_VIEW, DT);
+    assert!(program.with_page::<HearsDrops>(|_, host| host.nav.show_window(TOOLS, tools_options(), HearsDrops::default)));
+    let Some(WindowsAsk::Open { id: tools, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    frame_both(&mut program, tools);
+    let (lands, beside): (PointEpx, PointEpx) = (PointEpx::new(30.0, 12.0), PointEpx::new(300.0, 12.0));
+    let in_tools: Option<(bool, usize)> = program.in_window(tools, |program| (program.window_held_here(tools, Some(lands)), program.page::<HearsDrops>().expect("the tools window's page").held.len()));
+    assert_eq!(in_tools, Some((false, 0)), "a window is not held over itself");
+    assert_eq!([program.window_held_here(tools, Some(lands)), program.window_held_here(tools, Some(beside)), program.window_held_here(tools, None)], [true, false, false]);
+    assert_eq!(program.page::<HearsDrops>().expect("the page").held, [(TOOLS, Some(lands)), (TOOLS, Some(beside)), (TOOLS, None)]);
 }

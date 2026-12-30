@@ -1101,6 +1101,28 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = (host, window, at);
     }
 
+    /// Called while the system moves a window the pointer holds
+    /// (`WindowOptions::held_at`): on each page drawn in the window the
+    /// pointer is over, with `at` where the pointer is there; and with
+    /// `None` once the pointer is over this window no more, or the window
+    /// was let go. `window`: the held window, by the name a page opened it
+    /// with.
+    ///
+    /// Needed by a page that takes a window dropped on it
+    /// (`window_dropped_here`): it shows where the drop lands, as a line
+    /// between two tabs (`PageUi::show_drop_line`), and takes that mark
+    /// away at `None`.
+    ///
+    /// Gotcha: as `window_dropped_here`, called wherever in the window the
+    /// pointer is. Windows only.
+    ///
+    /// Returns whether a drop at `at` lands here: the loop then makes the
+    /// held window see-through, so the mark shows under it.
+    fn window_held_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: Option<gogo_ui::PointEpx>) -> bool {
+        let _ = (host, window, at);
+        false
+    }
+
     /// Called when program goes to background (a phone), on every live
     /// page, BEFORE program's state (`App::paused`).
     ///
@@ -1556,6 +1578,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = (host, window, at);
     }
 
+    /// As `Page::window_held_here`.
+    fn window_held_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: Option<gogo_ui::PointEpx>) -> bool {
+        let _ = (host, window, at);
+        false
+    }
+
     /// As `Page::paused`.
     fn paused(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
@@ -1783,6 +1811,7 @@ pub(crate) trait PageObject<A> {
     fn screen_changed(&mut self, host: &mut Host<'_, A>);
     fn window_closing(&mut self, host: &mut Host<'_, A>);
     fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx);
+    fn window_held_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: Option<gogo_ui::PointEpx>) -> bool;
     fn paused(&mut self, host: &mut Host<'_, A>);
     fn resumed(&mut self, host: &mut Host<'_, A>);
     fn may_close(&mut self, host: &mut Host<'_, A>) -> bool;
@@ -2136,6 +2165,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx) {
         self.0.window_dropped_here(host, window, at);
     }
+    fn window_held_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: Option<gogo_ui::PointEpx>) -> bool {
+        self.0.window_held_here(host, window, at)
+    }
     fn paused(&mut self, host: &mut Host<'_, A>) {
         self.0.paused(host);
     }
@@ -2341,6 +2373,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn window_dropped_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: gogo_ui::PointEpx) {
         self.0.window_dropped_here(host, window, at);
+    }
+    fn window_held_here(&mut self, host: &mut Host<'_, A>, window: &WindowName, at: Option<gogo_ui::PointEpx>) -> bool {
+        self.0.window_held_here(host, window, at)
     }
     fn paused(&mut self, host: &mut Host<'_, A>) {
         self.0.paused(host);
@@ -2746,6 +2781,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn screen_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn window_closing(&mut self, _host: &mut Host<'_, A>) {}
     fn window_dropped_here(&mut self, _host: &mut Host<'_, A>, _window: &WindowName, _at: gogo_ui::PointEpx) {}
+    fn window_held_here(&mut self, _host: &mut Host<'_, A>, _window: &WindowName, _at: Option<gogo_ui::PointEpx>) -> bool {
+        false
+    }
     fn paused(&mut self, _host: &mut Host<'_, A>) {}
     fn resumed(&mut self, _host: &mut Host<'_, A>) {}
     fn may_close(&mut self, _host: &mut Host<'_, A>) -> bool {

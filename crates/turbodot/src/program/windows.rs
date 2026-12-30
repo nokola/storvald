@@ -441,6 +441,35 @@ impl<A: App> Program<A> {
         self.carry_out_requests();
     }
 
+    /// Tells the pages drawn in the window whose turn it is that the pointer
+    /// holds window `window` over that window, at `at` of it
+    /// (`Page::window_held_here`); `None`: the pointer left the window in
+    /// turn, or `window` was let go. Called by the loop at each move of a
+    /// window the pointer holds, and by a test.
+    ///
+    /// Returns whether a page said that a drop there lands. False when
+    /// `window` is the one in turn, or no page named it.
+    pub fn window_held_here(&mut self, window: WindowId, at: Option<PointEpx>) -> bool {
+        door!(self.window_held_here_body(window: WindowId, at: Option<PointEpx>) -> bool)
+    }
+
+    fn window_held_here_body(&mut self, window: WindowId, at: Option<PointEpx>) -> bool {
+        if window == self.facts.window_in_turn {
+            return false;
+        }
+        let Some(name) = self.windows.names.iter().find(|(id, _)| *id == window).map(|(_, name)| name.clone()) else { return false };
+        let mut lands: bool = false;
+        for i in 0..self.stack.order.len() {
+            let page: PageId = self.stack.order[i];
+            if self.sleeper_count != 0 && self.is_in_hidden_box(page) {
+                continue;
+            }
+            self.call(page, |page, host| lands |= page.window_held_here(host, &name, at));
+        }
+        self.carry_out_requests();
+        lands
+    }
+
     /// Closes window `id`: each of its pages hears `window_closing`, then
     /// `left`, and is freed, and the window is no more. Does nothing for the first window and for one
     /// that is not open. No ask is left for the loop: it called.

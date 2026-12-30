@@ -684,6 +684,21 @@ sub-line.
             moves a real pointer. Remaining: the title bar (the user's
             go); "small picture" in place of the window, if the
             see-through window does not please.
+          - TRIED (2026-12-29, the user): "I can't test it. Moved Scribefu
+            project out without dropping mouse, then moved back over tab
+            but scribefu stayed solid window". A project's tab was dragged:
+            its window is a window of tabs, which showed no mark and was
+            never see-through; only a pane's window was.
+          - landed 2026-12-29: a held window of tabs over a strip that
+            takes it shows a line where its tab goes, and is see-through
+            meanwhile. The pages under the pointer hear each move
+            (`Page::window_held_here`, `Program::window_held_here`, the
+            loop's `held_window_moved`), and Storvald's two strips show the
+            line (`shell_page::show_place_of_drop`,
+            `PageUi::show_drop_line`, `Runtime::show_drop_line`). Checks:
+            `shell::a_window_of_tabs_held_over_a_strip_shows_where_its_tab_goes`,
+            `a_window_held_over_another_is_told_to_the_pages_under_it`
+            (both seen red). The loop's part ran in no test.
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
         - a pane window on a monitor of another scale draws the page's

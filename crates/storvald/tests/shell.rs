@@ -1060,6 +1060,49 @@ fn a_window_of_tabs_dropped_on_a_strip_joins_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// While a window of tabs is held over another window's strip, that strip
+/// shows a line where its tab goes, and says that a drop there lands. Under
+/// the strip, and once the window is let go or moved off, no line shows.
+///
+/// Red when a person who moves a project's window back over the strip sees
+/// nothing of where its tab lands, and the window stays solid over it.
+#[test]
+fn a_window_of_tabs_held_over_a_strip_shows_where_its_tab_goes() {
+    use turbodot::gogo::draw::Draw;
+    let folder: PathBuf = test_folder("tab_window_held");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
+    let Some(WindowsAsk::Open { id: rovers, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+        program.in_window(rovers, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    }
+    let line = |program: &Program<AppState>| -> Option<RectEpx> {
+        match program.ui().runtime.drop_mark(&program.ui().page) {
+            Some(Draw::Line { rect, .. }) => Some(rect),
+            _ => None,
+        }
+    };
+    let landers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
+    let right_of_tab: PointEpx = PointEpx { x: landers_tab.right() - Epx(4.0), y: landers_tab.center().y };
+    assert_eq!(line(&program), None);
+    assert!(program.window_held_here(rovers, Some(right_of_tab)), "a drop there goes into the strip");
+    let at: RectEpx = line(&program).expect("a line where the tab goes");
+    assert!((at.center().x - landers_tab.right()).0.abs() <= 2.0, "at the right of Moon Lander's tab: {at:?} {landers_tab:?}");
+    // Under the strip: the window would stay a window.
+    assert!(!program.window_held_here(rovers, Some(PointEpx { x: Epx(200.0), y: Epx(300.0) })));
+    assert_eq!(line(&program), None);
+    // Moved off, or let go.
+    assert!(program.window_held_here(rovers, Some(right_of_tab)));
+    assert!(!program.window_held_here(rovers, None));
+    assert_eq!(line(&program), None);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The last tab of a window that tabs were moved out into closes: the tab
 /// is back in Storvald's first window, after the tabs there, with its
 /// project open, and the window closes.

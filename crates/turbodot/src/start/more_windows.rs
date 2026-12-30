@@ -173,8 +173,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 Self::note_place_of(&mut self.more_windows[at]);
                 if self.more_windows[at].is_pane_window {
                     self.tell_pane_window_desktop_place(at);
-                    if self.held_window == Some(self.more_windows[at].id) {
+                }
+                if self.held_window == Some(self.more_windows[at].id) {
+                    if self.more_windows[at].is_pane_window {
                         self.held_pane_window_moved(at);
+                    } else {
+                        self.held_window_moved(at);
                     }
                 }
             }
@@ -296,6 +300,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 WindowsAsk::Close { id } => {
                     if self.held_window == Some(id) {
                         self.held_window = None;
+                        self.tell_held_window_left(id);
                     }
                     if let Some(at) = self.more_windows.iter().position(|more| more.id == id) {
                         let mut more: MoreWindow = self.more_windows.remove(at);
@@ -506,16 +511,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// it, as a strip of tabs takes a tab's window.
     #[cfg(target_os = "windows")]
     fn held_window_let_go(&mut self, at: usize) {
-        let Some(let_go) = self.more_windows[at].kept.window.clone() else { return };
         let id: crate::WindowId = self.more_windows[at].id;
-        // The first window, then each other one: with its place among
-        // `more_windows`, `None` for the first.
-        let first = self.in_turn.window.iter().map(|window| (None, window.clone()));
-        let more = self.more_windows.iter().enumerate().filter(|(other, _)| *other != at).filter_map(|(other, more)| Some((Some(other), more.kept.window.clone()?)));
-        let others: Vec<(Option<usize>, Arc<Window>)> = first.chain(more).collect();
-        let windows: Vec<&Window> = others.iter().map(|(_, window)| &**window).collect();
-        let Some((under, pointer)) = crate::window_place::window_under_pointer(&let_go, &windows) else { return };
-        let under: Option<usize> = others[under].0;
+        self.tell_held_window_left(id);
+        self.set_see_through(at, false);
+        let Some((under, pointer)) = self.window_under_held(at) else { return };
         if let Some(under) = under {
             self.turn_to_more(under);
         }
@@ -524,6 +523,86 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if under.is_some() {
             self.turn_to_first();
         }
+    }
+
+    /// Which window of the program the pointer is over, under the other
+    /// window at `at`, which the pointer holds: its place among
+    /// `more_windows`, `None` for the first window, and where the pointer is
+    /// in it, in its pixels.
+    ///
+    /// Returns `None` when the pointer is over no other window of the
+    /// program.
+    #[cfg(target_os = "windows")]
+    fn window_under_held(&self, at: usize) -> Option<(Option<usize>, gogo_ui::PointPx)> {
+        let held: Arc<Window> = self.more_windows[at].kept.window.clone()?;
+        // The first window, then each other one: with its place among
+        // `more_windows`, `None` for the first.
+        let first = self.in_turn.window.iter().map(|window| (None, window.clone()));
+        let more = self.more_windows.iter().enumerate().filter(|(other, _)| *other != at).filter_map(|(other, more)| Some((Some(other), more.kept.window.clone()?)));
+        let others: Vec<(Option<usize>, Arc<Window>)> = first.chain(more).collect();
+        let windows: Vec<&Window> = others.iter().map(|(_, window)| &**window).collect();
+        let (under, pointer) = crate::window_place::window_under_pointer(&held, &windows)?;
+        Some((others[under].0, pointer))
+    }
+
+    /// The system moved the other window at `at`, which the pointer holds
+    /// and which has pages: the pages of the window under the pointer hear
+    /// where it is (`Program::window_held_here`), and the held window is
+    /// see-through while one of them says that a drop there lands. The
+    /// window the pointer was over before hears that it left. With the
+    /// first window in turn.
+    ///
+    /// Needed because a tab's window held over a strip of tabs covers the
+    /// strip: without a mark there, and a window that lets it show, a
+    /// person cannot tell that letting go puts the tab into the strip.
+    #[cfg(target_os = "windows")]
+    fn held_window_moved(&mut self, at: usize) {
+        let id: crate::WindowId = self.more_windows[at].id;
+        let under: Option<(Option<usize>, gogo_ui::PointPx)> = self.window_under_held(at);
+        let over: Option<crate::WindowId> = under.map(|(under, _)| under.map_or(crate::WindowId::FIRST, |under| self.more_windows[under].id));
+        if self.held_over != over {
+            self.tell_held_window_left(id);
+        }
+        let lands: bool = match (over, under) {
+            (Some(over), Some((_, pointer))) => self.tell_window_held(over, id, Some(pointer)),
+            _ => false,
+        };
+        self.held_over = over;
+        self.set_see_through(at, lands);
+        self.ask_for_frame();
+    }
+
+    /// No other system moves a window with the pointer.
+    #[cfg(not(target_os = "windows"))]
+    fn held_window_moved(&mut self, _at: usize) {}
+
+    /// Tells the pages of the window that heard of the held window `held`
+    /// last that the pointer left it, or let go: their mark goes.
+    fn tell_held_window_left(&mut self, held: crate::WindowId) {
+        if let Some(before) = self.held_over.take() {
+            self.tell_window_held(before, held, None);
+        }
+    }
+
+    /// Tells the pages of window `over` that the pointer holds window `held`
+    /// over them at `pointer`, in `over`'s pixels; `None`: no more. With the
+    /// first window in turn.
+    ///
+    /// Returns whether a page said a drop there lands.
+    fn tell_window_held(&mut self, over: crate::WindowId, held: crate::WindowId, pointer: Option<gogo_ui::PointPx>) -> bool {
+        let more: Option<usize> = self.more_windows.iter().position(|more| more.id == over);
+        if more.is_none() && over != crate::WindowId::FIRST {
+            return false;
+        }
+        if let Some(more) = more {
+            self.turn_to_more(more);
+        }
+        let at: Option<PointEpx> = pointer.map(|pointer| pointer / self.px_per_epx());
+        let lands: bool = self.ui.program.window_held_here(held, at);
+        if more.is_some() {
+            self.turn_to_first();
+        }
+        lands
     }
 
     /// No other system moves a window with the pointer
