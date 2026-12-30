@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 98f440bbbdc168938ffedf264a7abfa953072d1a: instructions by function, 113405 in all.
+# `leave_and_come_back` at commit 774d4628ab8dcbc48d91feb74b9c8f9b49eb6b8d: instructions by function, 113337 in all.
 # A function's own code only: what it calls is counted at the called function.
 10505 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -10,7 +10,7 @@
 3192 _int_free_maybe_trim
 3104 __memcpy_avx_unaligned_erms
 3069 <gogo_ui::input::Input>::tell_kept
-2884 <gogo_ui::input::Input>::tick
+2856 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
 2261 _int_free_chunk
 2179 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -30,8 +30,8 @@
 1014 <gogo_ui::draw::DrawCache>::patch
 980 <gogo_ui::input::Input>::follow_runtime
 952 <turbodot::pages::PageStack>::next_autorepeats
-941 gogo_ui::anim::add_motion_tracks
 940 __rustc::__rust_dealloc
+901 gogo_ui::anim::add_motion_tracks
 864 core::ptr::drop_glue::<gogo_ui::page::Page>
 860 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
 858 gogo_ui::anim::ease_in

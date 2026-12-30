@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 98f440bbbdc168938ffedf264a7abfa953072d1a: instructions by function, 3373473469 in all.
+# `many_carets_down` at commit 774d4628ab8dcbc48d91feb74b9c8f9b49eb6b8d: instructions by function, 3373472736 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -24,7 +24,7 @@
 47345310 <gogo_ui::document::edit::DocumentRows>::read_line
 44907351 __memset_avx2_unaligned_erms
 40616642 <parley::layout::run::Run<u16>>::line_slice
-40000926 __memcpy_avx_unaligned_erms
+40000374 __memcpy_avx_unaligned_erms
 35272347 <harfrust::buffer::Buffer>::push
 28921404 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 28859193 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -106,8 +106,8 @@
 33375 parley::layout::alignment::align::<u16>
 32574 parley::analysis::analyze_text::<()>
 30705 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
-29937 __memcmp_avx2_movbe
 29904 <parley::layout::run::Clusters<u16>>::new
+29757 __memcmp_avx2_movbe
 29637 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#0}::{closure#0}>
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
@@ -212,7 +212,7 @@
 4806 parley_engine::shape::shaper::features_to_harfrust
 4539 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 4539 harfrust::ot::gpos::position_finish_offsets
-4402 0x0000000005281680
+4402 0x0000000005282680
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
 3760 floorf
@@ -230,7 +230,7 @@
 2136 <parley::resolve::ResolveContext>::variations
 1612 gogo_ui::document::push_draws::{closure#4}
 1602 harfrust::plan::features_equivalent
-1515 <gogo_ui::runtime::Runtime>::frame_retained
+1516 <gogo_ui::runtime::Runtime>::frame_retained
 1344 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 1085 gogo_ui::runtime::resolve_into
 1068 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
@@ -255,7 +255,7 @@
 244 <gogo_ui::document::tops::BlockTops>::block_at
 238 <gogo_ui::document::tops::BlockTops>::count_above
 234 <gogo_ui::runtime::Resolved>::follow
-229 <gogo_ui::input::Input>::tick
+227 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 212 gogo_ui::input::event_action
 205 <gogo_ui::layout::LayoutCache>::patch

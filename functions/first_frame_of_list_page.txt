@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 98f440bbbdc168938ffedf264a7abfa953072d1a: instructions by function, 17276973 in all.
+# `first_frame_of_list_page` at commit 774d4628ab8dcbc48d91feb74b9c8f9b49eb6b8d: instructions by function, 17277397 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 721368 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
 579190 parley_engine::analysis::analyze_text
-572017 __memcpy_avx_unaligned_erms
+572041 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 338180 harfrust::ot::layout::apply_forward
 311437 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -38,8 +38,8 @@
 93436 <fontique::charmap::Charmap>::map::<char>
 91684 gogo_text::parley_parts::place_line::<()>
 82625 _int_malloc
-81625 <gogo_ui::layout::Lay>::stack_min'2
-81387 <gogo_ui::layout::Lay>::stack_min
+81826 <gogo_ui::layout::Lay>::stack_min'2
+81591 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 73814 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 70740 harfrust::normalize::normalize
@@ -193,7 +193,7 @@
 7676 parley_engine::shape::shaper::script_to_harfrust
 7528 realloc
 7272 <std::sys::pal::unix::time::Timespec>::sub_timespec
-7175 <gogo_ui::runtime::Runtime>::frame_retained
+7171 <gogo_ui::runtime::Runtime>::frame_retained
 7070 harfrust::shape::shape
 6902 <gogo_ui::layout::Lay>::aspect_drive
 6868 <fontique::collection::query::Query>::set_attributes
@@ -324,7 +324,7 @@
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
-138 0x0000000005281680
+138 0x0000000005282680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -337,7 +337,7 @@
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
 104 gogo_ui::layout::rows_box
-103 <gogo_ui::input::Input>::tick
+102 <gogo_ui::input::Input>::tick
 98 <gogo_ui::runtime::Runtime>::root_pose
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 gogo_ui::runtime::copy_repeat_rows
