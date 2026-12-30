@@ -1168,7 +1168,8 @@ impl ProjectPage {
                     }
                     is_unused
                 };
-                let path: String = open.into_iter().find(|path| is_unused(host, path))?;
+                let at_home: Option<String> = open.into_iter().find(|path| is_unused(host, path));
+                let path: String = at_home.or_else(|| self.unused_guest_chat(host))?;
                 let session: String = session_of_chat(&path)?.to_string();
                 self.open_chat(host, &session);
                 Some(session)
@@ -1181,6 +1182,26 @@ impl ProjectPage {
                 terminal.session.clone()
             }
         }
+    }
+
+    /// The path of a chat of this project in which nothing was said, and no
+    /// message is begun, whose pane is a guest in another project's page.
+    ///
+    /// Needed by "+ New session": such a chat is shown where it is, and no
+    /// second session starts beside it.
+    fn unused_guest_chat(&self, host: &mut Host<AppState>) -> Option<String> {
+        let chats = self.shown_elsewhere.iter().filter(|(path, _)| session_of_chat(path).is_some());
+        let mut unused = chats.filter(|(path, shown_in)| {
+            let guest: String = guest_path(&self.folder, path);
+            let mut is_unused: bool = false;
+            ProjectPage::with_project_page(host, shown_in, |_, host| {
+                if let Some((_, content)) = ProjectPage::box_of(host, &guest) {
+                    host.with_child_page(content, |chat: &mut ChatPage, host| is_unused = chat.is_unused(host));
+                }
+            });
+            is_unused
+        });
+        unused.next().map(|(path, _)| path.clone())
     }
 
     /// Opens a chat for the new session `session`. Its `claude` starts now,

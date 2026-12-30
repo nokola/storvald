@@ -1364,6 +1364,14 @@ sub-line.
           - Remaining, with all three kinds landed: the three parts under
             "Not built" above (a guest's own window to the front, Ctrl+P
             over a guest program, "+ New session" and a guest chat).
+          - Landed 2026-12-30: "+ New session" shows the chat in which
+            nothing was said where it is a guest, and starts no second
+            session (`ProjectPage::unused_guest_chat`). Check:
+            `chat::a_new_session_shows_the_unused_chat_that_is_a_guest`
+            (seen red). Remaining: a guest's own window to the front (it
+            needs a call in TurboDot that brings a pane's window to the
+            front: `WindowsAsk::BringToFront` exists, no page can ask for
+            it by a pane), Ctrl+P over a guest program.
         - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).

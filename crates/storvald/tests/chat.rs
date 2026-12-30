@@ -2134,3 +2134,27 @@ fn a_chat_let_go_over_another_projects_panes_is_a_guest_there() {
     tap(&mut program, &RowKey::EarlierSession(session.clone()));
     until(&mut program, |program| page(program).open_files() == [home.clone()]);
 }
+
+/// "+ New session" shows the chat in which nothing was said where that chat
+/// is a guest, in another project's panes, and starts no second session.
+///
+/// Red when a person with an unused chat in another project's panes gets
+/// one more session at each press.
+#[test]
+fn a_new_session_shows_the_unused_chat_that_is_a_guest() {
+    let place: Place = Place::new("chat_guest_unused", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, session) = with_chat(&place);
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, &chat_path(&session), &rover);
+    let guest: String = guest_path(&place.folder, &chat_path(&session));
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&guest), "a guest in Rover");
+
+    show_project(&mut program, &place.folder);
+    start_session_by(&mut program, &RowKey::NewSession);
+    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    assert_eq!(place.sessions(), [session], "no second session");
+    assert_eq!(content(&program).picked_tab(PROJECT.panes), Some(storvald::ui::project_page::Pane::File(ItemKey::Str(guest))));
+}
