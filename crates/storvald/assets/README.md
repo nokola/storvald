@@ -29,6 +29,12 @@ outline moved onto the icons' grid of 16 units, its shape unchanged. The
 logo is Anthropic's, and this repository's licenses do not cover it. The
 other icons are Storvald's own.
 
+`claude_anim/` holds the small animations that play under a chat while
+Claude works, and `needs-you.svg`, which plays beside what Claude asks.
+`manifest.json` beside them lists the words and the length of each;
+`src/claude_anims.rs` has them written out, and the program reads no
+manifest.
+
 `gogo-errors.md` is gogo's error catalog, the same file as
 `docs/gogo-errors.md` at the top of the repository: the preview shows
 the entry of an error's code under the error. Here for the same reason

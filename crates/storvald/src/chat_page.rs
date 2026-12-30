@@ -18,15 +18,17 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
 use turbodot::gogo::markdown::markdown_words;
+use turbodot::gogo::outlines::motion::Seconds;
 use turbodot::gogo::{Key, WholeSizePx};
 use turbodot::Picture;
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::agent::{Answer, Answerer, Asked, Background, ContextUse, Model, Pick, Question, RemoteControl, Task};
-use crate::chat::{Chat, Look, Message};
+use crate::chat::{Chat, Doing, Look, Message};
 use crate::chat_pictures::{self, Pasted};
 use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, what_it_would_do};
+use crate::claude_anims::{AnimFor, ShownAnim};
 use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
@@ -49,6 +51,14 @@ pub const DRAFT_FILE_NAME: &str = "draft.md";
 /// Gotcha: a Storvald that is ended by force within this time loses the
 /// letters typed in it.
 const KEEP_DRAFT_AFTER_SECS: f32 = 1.0;
+
+/// What Claude does, for the line under a chat. While it thinks, the line
+/// has the words of the animation beside it (`ClaudeAnim::caption`).
+const WRITING: &str = "Claude is writing…";
+const STOPPING: &str = "Stopping…";
+const COMPACTING: &str = "Claude is compacting the conversation…";
+/// While a message waits for it.
+const STARTING: &str = "Claude Code is starting…";
 
 /// The title of a question for leave to use a tool.
 fn asks_to_use(question: &Question) -> String {
@@ -177,6 +187,8 @@ pub struct ChatPage {
     kept_draft: String,
     /// The box changed: its words are written to their file after this time.
     keep_draft_in_secs: Option<f32>,
+    /// The animation beside what Claude does.
+    anim: ShownAnim,
 }
 
 impl ChatPage {
@@ -184,7 +196,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os() }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -291,7 +303,15 @@ impl ChatPage {
         if !look.queued.is_empty() && !look.is_running {
             self.start(host, &chat);
         }
-        ChatPage::say(host, NAMES.doing, &look.doing);
+        let anim_for: Option<AnimFor> = match look.doing {
+            Doing::Nothing | Doing::Starting => None,
+            Doing::Compacting => Some(AnimFor::Compacting),
+            Doing::Thinking | Doing::Writing | Doing::Uses(_) | Doing::Stopping => Some(AnimFor::Work),
+        };
+        if self.anim.show_for(anim_for) {
+            ChatPage::show_anim(host, &self.anim);
+        }
+        ChatPage::say_doing(host, &self.anim, &look.doing);
         if look.queued != self.look.queued {
             ChatPage::show_queued(host, &look.queued);
         }
@@ -424,6 +444,32 @@ impl ChatPage {
         host.ui.set_checked(NAMES.remote_control.root, !remote_control.is_off());
     }
 
+    /// Shows the picture of the animation beside what Claude does, which
+    /// plays from its start, or takes the picture away when there is none.
+    fn show_anim(host: &mut Host<AppState>, shown: &ShownAnim) {
+        if let Some(anim) = shown.anim() {
+            host.ui.runtime.set_prop(NAMES.claude_anim, prop::SOURCE, anim.picture);
+        }
+        host.ui.set_visible(NAMES.claude_anim, shown.anim().is_some());
+    }
+
+    /// Says what Claude does on the line under the chat, which takes no
+    /// room while Claude does nothing. While Claude thinks, the words are
+    /// those of the animation beside them.
+    fn say_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing) {
+        let words: &str = match doing {
+            Doing::Nothing => "",
+            Doing::Starting => STARTING,
+            Doing::Thinking => shown.anim().map_or("", |anim| anim.caption),
+            Doing::Writing => WRITING,
+            Doing::Uses(what_the_tool_does) => what_the_tool_does,
+            Doing::Compacting => COMPACTING,
+            Doing::Stopping => STOPPING,
+        };
+        ChatPage::say(host, NAMES.doing, words);
+        host.ui.set_visible(NAMES.doing_line, !words.is_empty());
+    }
+
     /// Writes `words` on the Label `label`, which takes no room with none.
     fn say(host: &mut Host<AppState>, label: NodeId, words: &str) {
         host.ui.set_text(label, words);
@@ -433,6 +479,8 @@ impl ChatPage {
     /// Shows what Claude asks, or takes it away.
     fn show_question(&mut self, host: &mut Host<AppState>, question: Option<&Question>) {
         host.ui.set_visible(NAMES.question, question.is_some());
+        // Shown, its animation plays (`on:show=` in the page's file).
+        host.ui.set_visible(NAMES.needs_you, question.is_some());
         self.choices = Choices::new(question.map(|question| question.call.asked()).unwrap_or_default());
         let Some(question) = question else { return };
         host.platform.announce(&asked_aloud(question, &self.choices.asked));
@@ -646,6 +694,10 @@ impl Page<AppState> for ChatPage {
         self.take_read(host, Duration::ZERO);
         self.take_pasted(host);
         self.follow(host);
+        if self.anim.advance(Seconds(dt_sec)) {
+            ChatPage::show_anim(host, &self.anim);
+            ChatPage::say_doing(host, &self.anim, &self.look.doing);
+        }
         if let Some(secs) = &mut self.keep_draft_in_secs {
             *secs -= dt_sec;
             if *secs <= 0.0 {

@@ -28,6 +28,13 @@ style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, paddi
     when menu_opened background=$pick
 }
 
+// The animation beside what Claude does: its SVG's own motion, again and
+// again while the picture shows.
+anim playClaudeAnim for=claudeAnim, repeat=forever
+// The animation beside what Claude asks: it knocks again and again until the
+// person answers.
+anim playNeedsYou for=needsYou, repeat=forever
+
 View chatPage background=$back {
     Layers width=fill, height=fill {
         Column chat width=fill, height=fill, on:zoom=ChatZoomed {
@@ -41,7 +48,11 @@ View chatPage background=$back {
             // What Claude asks: whether it may do something, with the command or
             // the lines it would change; or questions with choices.
             Column question width=fill, padding=12, padding_left=16, padding_right=16, spacing=8, background=$side, visibility=gone {
-                Label questionTitle text="", width=fill, wrap=true, font_size=13, font_weight=bold, font_color=$warn
+                Row width=fill, spacing=8 {
+                    Image needsYou 72x28, source="res://assets/claude_anim/needs-you.svg", color=$warn, valign=center, visibility=gone,
+                        on:show=play(playNeedsYou)
+                    Label questionTitle text="", width=fill, wrap=true, valign=center, font_size=13, font_weight=bold, font_color=$warn
+                }
                 Document questionDetail width=fill, height=hug, max_height=240, font_size=13, font_color=$ink, text_theme=ChatText
                 // Each question, its choices under it. A press on a choice picks
                 // it; where there is one question and one choice to make, it
@@ -97,8 +108,14 @@ View chatPage background=$back {
                 }
             }
             Column width=fill, padding=10, padding_left=16, padding_right=16, spacing=6, background=$side {
-                // What Claude does now, or why a message could not go.
-                Label doing text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+                // What Claude does now: words, and beside them an animation while
+                // it works. Code picks the picture (`src/claude_anims.rs`).
+                Row doingLine width=fill, spacing=8, visibility=gone {
+                    Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$ink, valign=center, visibility=gone,
+                        on:show=play(playClaudeAnim)
+                    Label doing text="", width=fill, clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
+                }
+                // Why a message could not go.
                 Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                 // What was said while Claude is at work: it goes once that is over.
                 Scroll queuedList width=fill, height=hug, max_height=140, visibility=gone {

@@ -12,16 +12,17 @@ use place::*;
 use serde_json::{Value, json};
 use storvald::chat::{Author, Piece, pieces_in};
 use storvald::chat_page::DRAFT_FILE_NAME;
+use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim};
 use storvald::claude_code::ProgramStart;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use storvald::zoom_parts;
 use storvald::ui::chat_page;
-use storvald::AppState;
+use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::{PlatformAsk, Program};
 use turbodot::updates::RunningProgram;
-use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue};
+use turbodot::gogo::{ImageKey, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue, prop};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of a chat's page.
@@ -49,6 +50,27 @@ fn talk(program: &Program<AppState>, session: &str) -> String {
 fn label(program: &Program<AppState>, session: &str, node: NodeId) -> String {
     let ui: &PageUi = chat_ui(program, session);
     if ui.layout().expect("laid out").rect(node).h > Epx::ZERO { ui.text_of(node).unwrap_or_default().to_string() } else { String::new() }
+}
+
+/// The animation that the chat's page shows beside what Claude does. `None`
+/// while its picture takes no room.
+fn shown_anim(program: &Program<AppState>, session: &str) -> Option<&'static ClaudeAnim> {
+    let ui: &PageUi = chat_ui(program, session);
+    if ui.layout().expect("laid out").rect(CHAT.claude_anim).h <= Epx::ZERO {
+        return None;
+    }
+    let picture: ImageKey = ui.kept.look().get(&ui.page, CHAT.claude_anim, prop::SOURCE)?;
+    AT_WORK.iter().chain(COMPACTING).find(|anim| anim.picture == picture)
+}
+
+fn is_one_of(anims: &[ClaudeAnim], anim: &ClaudeAnim) -> bool {
+    anims.contains(anim)
+}
+
+/// Whether the line under the chat says that Claude thinks: one of the
+/// animations for work shows, with its words beside it.
+fn says_claude_thinks(program: &Program<AppState>, session: &str) -> bool {
+    shown_anim(program, session).is_some_and(|anim| is_one_of(AT_WORK, anim) && label(program, session, CHAT.doing) == anim.caption)
 }
 
 /// Where `node` of the chat's page is in the window.
@@ -172,7 +194,7 @@ fn a_chat_takes_words_while_its_program_starts() {
     drop(start);
     let claude: ChatProgram = place.programs.chat(0);
     until(&mut program, |_| claude.messages() == ["First\n\nSecond"]);
-    until(&mut program, |program| label(program, &session, CHAT.doing) == "Claude is thinking…");
+    until(&mut program, |program| says_claude_thinks(program, &session));
     assert!(queued(&program, &session).is_empty());
     assert_eq!(talk(&program, &session), "> First  \n>   \n> Second");
     for line in reply("Done.") {
@@ -301,7 +323,7 @@ fn a_new_session_is_a_chat() {
     assert_eq!(talk(&program, &session), "> Make the boss  \n> fire rings");
     assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some(""), "the box is empty again");
     assert!(is_there(&program, &session, CHAT.stop) && !is_there(&program, &session, CHAT.nothing_said));
-    assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
+    assert!(says_claude_thinks(&program, &session), "{:?}", label(&program, &session, CHAT.doing));
     // Enter sends, Shift+Enter starts a line. Claude hears it on a thread.
     until(&mut program, |_| claude.messages() == ["Make the boss\nfire rings"]);
     until(&mut program, |program| working_on(program) == ["  New session [busy]"]);
@@ -1344,7 +1366,7 @@ fn agents_in_the_background_are_counted_and_not_cut_off() {
 
     claude.say(json!({ "type": "system", "subtype": "init" }));
     until(&mut program, |program| is_there(program, &session, CHAT.stop));
-    assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
+    assert!(says_claude_thinks(&program, &session), "{:?}", label(&program, &session, CHAT.doing));
     reply("One is done.").into_iter().for_each(|line| claude.say(line));
     until(&mut program, |program| !is_there(program, &session, CHAT.stop));
 
@@ -1731,7 +1753,7 @@ fn picture_files_are_added_and_one_shows_large() {
     assert!(program.back());
     frame(&mut program);
     assert!(!is_there(&program, &session, CHAT.large) && is_there(&program, &session, CHAT.stop), "Claude goes on");
-    assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
+    assert!(says_claude_thinks(&program, &session), "{:?}", label(&program, &session, CHAT.doing));
 }
 
 /// A chat with a question, for a look by eye: `target/pictures/chat.png`,
@@ -1894,4 +1916,84 @@ fn every_control_has_a_name() {
         named(program, "Settings");
         assert!(program.access_outline().contains("Switch \""), "{}", program.access_outline());
     });
+}
+
+/// While Claude works, an animation plays beside what it does: one of those
+/// for work, with its words while Claude thinks. Another takes its place once
+/// it was shown for its time. While Claude compacts, one of those for
+/// compacting plays until that is over. The line goes with the turn.
+///
+/// Red when no picture shows or plays while Claude works, when the words
+/// beside a picture are another one's, when a picture stays for ever, or when
+/// the picture changes while Claude compacts.
+#[test]
+fn an_animation_plays_beside_what_claude_does() {
+    let place: Place = Place::new("chat_anim", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    assert!(shown_anim(&program, &session).is_none() && !is_there(&program, &session, CHAT.doing_line), "Claude waits");
+    say(&mut program, "Work");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "the picture moves");
+
+    // A tool's line has its own words, beside a picture for work.
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Edit", "input": { "file_path": place.folder.join("main.rs").display().to_string() } }] } }));
+    until(&mut program, |program| label(program, &session, CHAT.doing) == "Edit: main.rs");
+    assert!(shown_anim(&program, &session).is_some_and(|anim| is_one_of(AT_WORK, anim)));
+    claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "ok" }] } }));
+    until(&mut program, |program| says_claude_thinks(program, &session));
+
+    // Shown for its time, a picture gives way to another, with that one's words.
+    let first: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
+    let mut seconds: f32 = 0.0;
+    while shown_anim(&program, &session) == Some(first) {
+        assert!(seconds <= first.shown_for().0, "{first:?} still shows after {seconds} s");
+        program.frame(WINDOW_SIZE_EPX, 1.0);
+        seconds += 1.0;
+    }
+    assert!(says_claude_thinks(&program, &session), "{:?}", label(&program, &session, CHAT.doing));
+    assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "the next picture moves");
+
+    claude.say(json!({ "type": "system", "subtype": "status", "status": "compacting" }));
+    until(&mut program, |program| label(program, &session, CHAT.doing) == "Claude is compacting the conversation…");
+    let compacting: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
+    assert!(is_one_of(COMPACTING, compacting), "{compacting:?}");
+    for _ in 0..120 {
+        program.frame(WINDOW_SIZE_EPX, 1.0);
+    }
+    assert_eq!(shown_anim(&program, &session), Some(compacting), "the same one until Claude has compacted");
+    claude.say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "auto", "pre_tokens": 480_000, "post_tokens": 36_000 } }));
+    until(&mut program, |program| says_claude_thinks(program, &session));
+
+    claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    until(&mut program, |program| !is_there(program, &session, CHAT.stop));
+    assert!(shown_anim(&program, &session).is_none() && !is_there(&program, &session, CHAT.doing_line), "Claude waits again");
+}
+
+/// While Claude asks something, an animation knocks beside its title, again
+/// and again until the person answers.
+///
+/// Red when no picture shows beside what Claude asks, when it stands still,
+/// or when it stays after the answer.
+#[test]
+fn an_animation_knocks_beside_what_claude_asks() {
+    let place: Place = Place::new("chat_needs_you", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let knocks = |program: &Program<AppState>| is_there(program, &session, CHAT.needs_you) && chat_ui(program, &session).runtime.is_playing(chat_page::Anim::PlayNeedsYou);
+    assert!(!is_there(&program, &session, CHAT.needs_you), "Claude asks nothing");
+    say(&mut program, "Work");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    claude.say(json!({ "type": "control_request", "request_id": "r", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo run" } } }));
+    until(&mut program, |program| is_there(program, &session, CHAT.allow));
+    frame(&mut program);
+    assert!(knocks(&program) && shown_anim(&program, &session).is_none(), "the picture for work gives way to the knock");
+    // Its SVG plays once, in a second and a half: after a minute it still moves.
+    for _ in 0..60 {
+        program.frame(WINDOW_SIZE_EPX, 1.0);
+    }
+    assert!(knocks(&program), "it knocks until the answer");
+    press(&mut program, &session, CHAT.allow);
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    assert!(!is_there(&program, &session, CHAT.needs_you), "answered");
 }

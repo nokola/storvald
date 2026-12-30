@@ -141,13 +141,22 @@ pub fn pieces_in(text: &str) -> Vec<Piece> {
     text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
 }
 
-/// What Claude does, for the line under a chat.
-const THINKING: &str = "Claude is thinking…";
-const WRITING: &str = "Claude is writing…";
-const STOPPING: &str = "Stopping…";
-const COMPACTING: &str = "Claude is compacting the conversation…";
-/// While a message waits for it.
-const STARTING: &str = "Claude Code is starting…";
+/// What Claude does now, for the line under a chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Doing {
+    /// It waits for the person, or asks them something.
+    #[default]
+    Nothing,
+    /// Its program starts, while a message waits for it.
+    Starting,
+    Thinking,
+    Writing,
+    /// It uses a tool: what the tool does, in words (`chat_text::doing`).
+    Uses(String),
+    Compacting,
+    /// The person pressed Stop, and the turn is not over yet.
+    Stopping,
+}
 
 /// The words that have Claude Code sum a chat up.
 const COMPACT: &str = "/compact";
@@ -209,7 +218,7 @@ struct State {
     is_working: bool,
     /// The person pressed Stop, and the turn is not over yet.
     is_stopping: bool,
-    doing: String,
+    doing: Doing,
     /// The tools in use, by the agent's numbers.
     uses: HashMap<String, ToolCall>,
     questions: VecDeque<Question>,
@@ -358,8 +367,7 @@ pub struct Look {
     /// The Markdown that came since.
     pub more: String,
     pub is_working: bool,
-    /// What Claude does, in words; "" while it waits for the person.
-    pub doing: String,
+    pub doing: Doing,
     /// What it asks first, and how many more it asks.
     pub question: Option<Question>,
     pub more_questions: usize,
@@ -474,7 +482,7 @@ impl Chat {
         state.name = note.name.or(state.name.take());
         state.queued.splice(0..0, note.queued);
         if state.is_working {
-            state.doing = if state.is_stopping { STOPPING } else { THINKING }.to_string();
+            state.doing = if state.is_stopping { Doing::Stopping } else { Doing::Thinking };
         }
         self.take_agent(state, agent);
         true
@@ -648,17 +656,17 @@ impl Chat {
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
         let state = self.state();
-        let doing: &str = if state.is_working && state.questions.is_empty() {
-            &state.doing
+        let doing: Doing = if state.is_working && state.questions.is_empty() {
+            state.doing.clone()
         } else if state.is_starting && !state.queued.is_empty() {
-            STARTING
+            Doing::Starting
         } else {
-            ""
+            Doing::Nothing
         };
         Look {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             is_working: state.is_working,
-            doing: doing.to_string(),
+            doing,
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
             queued: state.queued.clone(),
@@ -844,7 +852,7 @@ impl Chat {
             }
         }
         (state.has_begun, state.is_working) = (true, true);
-        state.doing = THINKING.to_string();
+        state.doing = Doing::Thinking;
         // A picture alone gives no name, and neither does a command of Claude
         // Code (`/compact`): the next words do.
         let is_named_now: bool = state.is_nameless && !said.words.is_empty() && !said.words.starts_with('/');
@@ -888,7 +896,7 @@ impl Chat {
             return;
         }
         state.is_stopping = true;
-        state.doing = STOPPING.to_string();
+        state.doing = Doing::Stopping;
         let questions: VecDeque<Question> = std::mem::take(&mut state.questions);
         if let Some(agent) = &mut state.agent {
             for question in &questions {
@@ -959,7 +967,7 @@ impl Chat {
             AgentEvent::TurnBegan => {
                 state.is_working = true;
                 if !state.is_stopping {
-                    state.doing = THINKING.to_string();
+                    state.doing = Doing::Thinking;
                 }
             }
             // What was said here may be heard back too.
@@ -969,9 +977,9 @@ impl Chat {
                     self.keep(&mut state, Author::You, words);
                 }
             }
-            AgentEvent::Thinks => state.doing = THINKING.to_string(),
+            AgentEvent::Thinks => state.doing = Doing::Thinking,
             AgentEvent::Words(words) => {
-                state.doing = WRITING.to_string();
+                state.doing = Doing::Writing;
                 if state.arriving.is_none() {
                     let State { markdown, last, .. } = &mut *state;
                     begin(markdown, last, Author::Claude);
@@ -990,7 +998,7 @@ impl Chat {
                 None => self.keep(&mut state, Author::Claude, words),
             },
             AgentEvent::Uses(id, call) => {
-                state.doing = doing(&call, &self.project);
+                state.doing = Doing::Uses(doing(&call, &self.project));
                 state.uses.insert(id, call);
             }
             AgentEvent::Used(id, end) => {
@@ -998,7 +1006,7 @@ impl Chat {
                     let text: String = used(&call, &end, &self.project);
                     self.keep(&mut state, Author::Tool, text);
                 }
-                state.doing = state.uses.values().next().map_or_else(|| THINKING.to_string(), |call| doing(call, &self.project));
+                state.doing = state.uses.values().next().map_or(Doing::Thinking, |call| Doing::Uses(doing(call, &self.project)));
             }
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1015,12 +1023,12 @@ impl Chat {
                     agent.tell_about_itself();
                 }
             }
-            AgentEvent::Compacts => state.doing = COMPACTING.to_string(),
+            AgentEvent::Compacts => state.doing = Doing::Compacting,
             // How full its memory is now it says after this turn, or with its
             // next reply.
             AgentEvent::Compacted(tokens) => {
                 self.keep(&mut state, Author::Storvald, format!("Compacted {} tokens: Claude goes on from a summary of the conversation.", short_number(tokens)));
-                state.doing = THINKING.to_string();
+                state.doing = Doing::Thinking;
             }
             AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, cannot("compact the conversation", why)),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) => state.hear_about_itself(event, &self.models),
@@ -1089,27 +1097,27 @@ impl Chat {
     /// person began after these lines does not show in them.
     fn hear_again(&self, state: &mut State, event: AgentEvent) {
         match event {
-            AgentEvent::Thinks | AgentEvent::TurnBegan => state.doing = THINKING.to_string(),
+            AgentEvent::Thinks | AgentEvent::TurnBegan => state.doing = Doing::Thinking,
             AgentEvent::Words(words) => {
-                state.doing = WRITING.to_string();
+                state.doing = Doing::Writing;
                 state.unfinished.push_str(&words);
             }
             AgentEvent::Said(_) => state.unfinished.clear(),
             AgentEvent::Uses(id, call) => {
-                state.doing = doing(&call, &self.project);
+                state.doing = Doing::Uses(doing(&call, &self.project));
                 state.uses.insert(id, call);
             }
             AgentEvent::Used(id, _) => {
                 state.uses.remove(&id);
-                state.doing = state.uses.values().next().map_or_else(|| THINKING.to_string(), |call| doing(call, &self.project));
+                state.doing = state.uses.values().next().map_or(Doing::Thinking, |call| Doing::Uses(doing(call, &self.project)));
             }
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
             AgentEvent::ConversationIs(id) => state.conversation = Some(id),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) => state.hear_about_itself(event, &self.models),
-            AgentEvent::Compacts => state.doing = COMPACTING.to_string(),
-            AgentEvent::Compacted(_) => state.doing = THINKING.to_string(),
+            AgentEvent::Compacts => state.doing = Doing::Compacting,
+            AgentEvent::Compacted(_) => state.doing = Doing::Thinking,
             // The note has them as they were last.
             AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) | AgentEvent::SaidElsewhere(_) => {}
             AgentEvent::TurnEnded(_) => {
