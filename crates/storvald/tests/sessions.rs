@@ -130,7 +130,7 @@ fn the_last_look_shows_at_the_next_start_before_claude_code_answers() {
 fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let place: Place = Place::new("unused", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    let is_earlier_open = |program: &Program<AppState>| content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::earlier()));
+    let is_earlier_open = |program: &Program<AppState>| tree_ui(program).is_opened(TREE.lists, &ItemKey::from(&RowKey::earlier()));
     let rows: Vec<String> = side_pane(&program);
     assert!(rows.windows(2).any(|rows| rows == ["  Earlier", "    No earlier sessions yet"]) && is_earlier_open(&program), "{rows:#?}");
     start_session(&mut program);
@@ -164,10 +164,10 @@ fn sessions_started_elsewhere_are_listed() {
     let mut program: Program<AppState> = place.start_and_look();
     assert_eq!(working_on(&program), ["  In an editor [busy]", "  Deep [idle]"]);
     tap(&mut program, &RowKey::Session("a".to_string()));
-    let says = |program: &Program<AppState>| content(program).text_of(PROJECT.notice).unwrap_or_default().to_string();
-    assert!(says(&program).contains("In an editor") && is_shown(&program, PROJECT.notice), "{}", says(&program));
+    let says = |program: &Program<AppState>| tree_ui(program).text_of(TREE.notice).unwrap_or_default().to_string();
+    assert!(says(&program).contains("In an editor") && is_shown_in_tree(&program, TREE.notice), "{}", says(&program));
     tap(&mut program, &RowKey::List(List::Todos));
-    assert!(!is_shown(&program, PROJECT.notice), "gone with the next press");
+    assert!(!is_shown_in_tree(&program, TREE.notice), "gone with the next press");
 }
 
 /// A session of VS Code says where it runs, and a press shows VS Code. When it
@@ -185,7 +185,7 @@ fn a_session_of_another_editor_stays_when_it_ends() {
     assert_eq!(working_on(&program), ["  Boss fight [VS Code, idle]"]);
     tap(&mut program, &RowKey::Session("a".to_string()));
     assert_eq!(*place.programs.shown.lock().unwrap(), [7]);
-    assert!(page(&program).open_files().is_empty() && !is_shown(&program, PROJECT.notice), "nothing opens here");
+    assert!(page(&program).open_files().is_empty() && !is_shown_in_tree(&program, TREE.notice), "nothing opens here");
 
     place.programs.set_live(&[]);
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
@@ -195,7 +195,7 @@ fn a_session_of_another_editor_stays_when_it_ends() {
     assert!(folder.ends_with("-boss-fight"), "{folder}");
     assert_eq!(page(&program).open_files(), [chat_path(&folder)]);
     assert_eq!(working_on(&program), ["  Earlier", "    Boss fight"], "once");
-    let picked: Vec<RowKey> = content(&program).selected_keys(PROJECT.lists).iter().filter_map(RowKey::of).collect();
+    let picked: Vec<RowKey> = tree_ui(&program).selected_keys(TREE.lists).iter().filter_map(RowKey::of).collect();
     assert_eq!(picked, [RowKey::Conversation("a".to_string())], "its row is picked, the one it had");
     assert!(place.programs.chats.lock().unwrap().is_empty(), "no `claude` starts for a look");
 
@@ -220,7 +220,7 @@ fn folders_alone_in_each_other_open_together() {
     std::fs::write(facts.join("fact.md"), "One").expect("the file can be written");
     let mut program: Program<AppState> = place.start_and_look();
     let opened = |program: &Program<AppState>| -> Vec<String> {
-        let mut keys: Vec<String> = content(program).opened_keys(PROJECT.lists).iter().filter_map(RowKey::of).filter(|key| *key != RowKey::earlier()).map(|key| key.text()).filter(|key| key.contains('/')).collect();
+        let mut keys: Vec<String> = tree_ui(program).opened_keys(TREE.lists).iter().filter_map(RowKey::of).filter(|key| *key != RowKey::earlier()).map(|key| key.text()).filter(|key| key.contains('/')).collect();
         keys.sort();
         keys
     };
@@ -250,35 +250,35 @@ fn a_project_is_set_up_for_claude_code_once() {
     let place: Place = Place::new("asked_yes", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
     assert_eq!(ignored(&place), "", "no file changes before the answer");
-    assert!(is_shown(&program, PROJECT.memory_question));
-    let at: PointEpx = rect(&program, PROJECT.memory_yes).center();
+    assert!(is_shown_in_tree(&program, TREE.memory_question));
+    let at: PointEpx = tree_rect(&program, TREE.memory_yes).center();
     tap_at(&mut program, at);
-    assert!(!is_shown(&program, PROJECT.memory_question));
+    assert!(!is_shown_in_tree(&program, TREE.memory_question));
     assert!(settings(&place).contains("autoMemoryDirectory"));
     assert!(ignored(&place).contains(".claude/settings.local.json") && ignored(&place).contains(".claude/memory/ai/private/"));
     program.quitting();
     std::fs::write(place.folder.join(".gitignore"), "").expect("the person took the lines out");
     let program: Program<AppState> = place.start_and_look();
-    assert!(!is_shown(&program, PROJECT.memory_question));
+    assert!(!is_shown_in_tree(&program, TREE.memory_question));
     assert_eq!(ignored(&place), "", "once ever");
 
     let place: Place = Place::new("asked_no", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    let at: PointEpx = rect(&program, PROJECT.memory_no).center();
+    let at: PointEpx = tree_rect(&program, TREE.memory_no).center();
     tap_at(&mut program, at);
-    assert!(!is_shown(&program, PROJECT.memory_question));
+    assert!(!is_shown_in_tree(&program, TREE.memory_question));
     program.quitting();
     let mut program: Program<AppState> = place.start_and_look();
     for _ in 0..5 {
         frame(&mut program);
     }
-    assert!(!is_shown(&program, PROJECT.memory_question), "answered");
+    assert!(!is_shown_in_tree(&program, TREE.memory_question), "answered");
     assert_eq!(settings(&place), "");
     assert_eq!(ignored(&place), "", "no: no file changes");
 
     let place: Place = Place::new("new", &[]);
     let program: Program<AppState> = place.start_and_look();
-    assert!(!is_shown(&program, PROJECT.memory_question));
+    assert!(!is_shown_in_tree(&program, TREE.memory_question));
     assert!(settings(&place).contains("autoMemoryDirectory") && ignored(&place).contains(".claude/settings.local.json"));
 }
 
@@ -291,7 +291,7 @@ fn without_claude_code_a_press_says_what_is_missing() {
     let mut program: Program<AppState> = place.start();
     for row in [RowKey::NewSession, RowKey::NewSessionInTerminal] {
         start_session_by(&mut program, &row);
-        assert!(content(&program).text_of(PROJECT.notice).is_some_and(|words| words.contains("not installed")));
+        assert!(tree_ui(&program).text_of(TREE.notice).is_some_and(|words| words.contains("not installed")));
     }
     assert!(page(&program).open_files().is_empty() && working_on(&program).is_empty() && place.sessions().is_empty() && !place.folder.join(".gitignore").exists());
 }
@@ -337,10 +337,10 @@ fn the_words_of_a_row_stand_on_one_line() {
         program.set_px_per_epx(PxPerEpx(scaling));
         frame(&mut program);
         frame(&mut program);
-        let ui: &PageUi = content(&program);
+        let ui: &PageUi = tree_ui(&program);
         let measure = program.assets().measure(PxPerEpx(scaling));
         let mut beside: Vec<String> = Vec::new();
-        for row in ui.rows(PROJECT.rows) {
+        for row in ui.rows(TREE.rows) {
             // Each text, where it is and where its letters stand, in pixels.
             let words: Vec<(String, RectEpx, f32)> = ui
                 .page

@@ -17,9 +17,10 @@ use crate::file_icons::icon_of;
 use crate::file_names::{Made, is_free, make, on_disk, path_named, rename, renamed, renamed_in_layout, stem_len};
 use crate::file_page::{FilePage, PlaceLeft};
 use crate::project_files::{folder_of, is_in};
+use crate::project_tree_page::ProjectTreePage;
 use crate::side_rows::{List, RowKey, SideRow};
 use crate::system_set::is_carried;
-use crate::ui::project_page::NAMES;
+use crate::ui::project_tree_page::NAMES as TREE;
 
 /// What a name is typed for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,9 +39,6 @@ pub(super) struct Naming {
     typed: String,
     /// Why that cannot be the name. Empty: it can, or nothing is typed.
     trouble: String,
-    /// The row showed in this frame: its field takes the keyboard after the
-    /// layout that shows it.
-    is_focus_due: bool,
 }
 
 impl Naming {
@@ -106,7 +104,6 @@ pub(super) struct DeleteQuestion {
     path: String,
     /// It goes to no bin.
     is_for_good: bool,
-    is_focus_due: bool,
 }
 
 /// A delete that runs: what it is of, and how it ended.
@@ -154,7 +151,7 @@ impl ProjectPage {
         };
         let mut is_folder_opened: bool = false;
         for open in [row_of(""), row_of(&folder)] {
-            is_folder_opened |= host.ui.set_opened(NAMES.lists, &ItemKey::from(&open), true);
+            is_folder_opened |= ProjectPage::open_row(host, &open);
         }
         self.start_naming(host, Named::New(made, folder), is_folder_opened);
     }
@@ -173,7 +170,10 @@ impl ProjectPage {
         // A name that was typed elsewhere.
         self.leave_naming(host);
         let typed: String = if let Named::Renamed(path) = &named { name_of(path).to_string() } else { String::new() };
-        let naming: Naming = Naming { named, typed, trouble: String::new(), is_focus_due: true };
+        // A name is typed over but for its ending; a folder's has none.
+        let is_folder: bool = matches!(&named, Named::Renamed(path) if self.folder.join(path).is_dir());
+        let letters: usize = if is_folder { usize::MAX } else { stem_len(&typed) };
+        let naming: Naming = Naming { named, typed, trouble: String::new() };
         let row: ItemKey = ItemKey::from(&naming.row());
         self.naming = Some(naming);
         // A file that was made a moment ago is still read, and would take the
@@ -185,36 +185,25 @@ impl ProjectPage {
             }
         }
         if is_folder_opened { self.read_rows(host) } else { self.show_rows(host) }
-        host.ui.scroll_to_key(NAMES.lists, &row);
+        // The row's field takes the keyboard after the layout that shows it.
+        ProjectPage::in_tree(host, |tree, host| {
+            host.ui.scroll_to_key(TREE.lists, &row);
+            tree.focus_name_after_layout(row.clone(), letters);
+        });
     }
 
-    /// The field a name is typed in. `None`: no name is typed, or its row has
-    /// not shown yet.
-    fn name_field(&self, host: &Host<AppState>) -> Option<NodeId> {
-        let row: NodeId = host.ui.row_for_key(NAMES.lists, &ItemKey::from(&self.naming.as_ref()?.row()))?;
-        host.ui.page.descendants(row).find(|node| host.ui.page.nodes[node.index()].kind == turbodot::gogo::Kind::Input)
-    }
-
-    /// Gives the field of a row that just showed the keyboard, after the
-    /// layout: a name is typed over but for its ending. Gives a row whose
-    /// field is gone the keyboard back.
-    pub(super) fn focus_name(&mut self, host: &mut Host<AppState>) {
-        if let Some(row) = self.row_focus_due.take().and_then(|key| host.ui.row_for_key(NAMES.lists, &ItemKey::from(&key))) {
-            host.focus(row);
-        }
-        let Some(field) = self.name_field(host) else { return };
-        let Some(naming) = self.naming.as_mut().filter(|naming| naming.is_focus_due) else { return };
-        naming.is_focus_due = false;
-        let is_folder: bool = matches!(&naming.named, Named::Renamed(path) if self.folder.join(path).is_dir());
-        let letters: usize = if is_folder { usize::MAX } else { stem_len(&naming.typed) };
-        host.focus(field);
-        host.ui.select_letters(0..letters);
+    /// Whether the field of the name that is typed still waits for the
+    /// layout that shows its row and gives it the keyboard.
+    fn is_name_focus_due(host: &mut Host<AppState>) -> bool {
+        ProjectPage::in_tree(host, |tree, _| tree.is_name_focus_due()).unwrap_or(false)
     }
 
     /// Ends a name whose field has lost the keyboard: a press beside it takes
     /// the name that was typed, and drops one that cannot be or is none.
     pub(super) fn follow_naming(&mut self, host: &mut Host<AppState>) {
-        if self.naming.as_ref().is_some_and(|naming| !naming.is_focus_due) && self.name_field(host).is_none_or(|field| host.ui.input.focused() != Some(field)) {
+        let Some(row) = self.naming.as_ref().map(|naming| ItemKey::from(&naming.row())) else { return };
+        let has_lost_keyboard: Option<bool> = ProjectPage::in_tree(host, |tree, host| !tree.is_name_focus_due() && ProjectTreePage::name_field(host, &row).is_none_or(|field| host.ui.input.focused() != Some(field)));
+        if has_lost_keyboard == Some(true) {
             self.leave_naming(host);
         }
     }
@@ -222,10 +211,13 @@ impl ProjectPage {
     /// Takes the name that was typed, if it can be one, and the field away.
     fn leave_naming(&mut self, host: &mut Host<AppState>) {
         let Some(naming) = &self.naming else { return };
-        if !naming.is_focus_due && !naming.typed.trim().is_empty() {
+        if !naming.typed.trim().is_empty() && !ProjectPage::is_name_focus_due(host) {
             match self.take_name(host) {
                 // What the person pressed keeps the keyboard.
-                Ok(()) => (self.row_focus_due, self.typing_due) = (None, None),
+                Ok(()) => {
+                    ProjectPage::focus_row(host, None);
+                    self.typing_due = None;
+                }
                 Err(why) => self.say(host, &why),
             }
         }
@@ -236,6 +228,7 @@ impl ProjectPage {
     fn drop_name(&mut self, host: &mut Host<AppState>) -> bool {
         let was_typed: bool = self.naming.take().is_some();
         if was_typed {
+            ProjectPage::in_tree(host, |tree, _| tree.drop_name_focus());
             self.show_rows(host);
         }
         was_typed
@@ -246,7 +239,7 @@ impl ProjectPage {
     pub(super) fn close_name(&mut self, host: &mut Host<AppState>) -> bool {
         if let Some(naming) = &self.naming {
             let (Named::New(_, path) | Named::Renamed(path)) = &naming.named;
-            self.row_focus_due = Some(row_of(path));
+            ProjectPage::focus_row(host, Some(&row_of(path)));
         }
         self.drop_name(host)
     }
@@ -257,14 +250,16 @@ impl ProjectPage {
         naming.trouble = why.to_string();
         let naming: &Naming = naming;
         if let Some(item) = self.side_rows.iter().find_map(|row| naming.item(row)) {
-            host.ui.set_item(NAMES.rows, &item).expect("a row as `show_rows` hands it");
+            ProjectPage::in_tree(host, |_, host| host.ui.set_item(TREE.rows, &item).expect("a row as `show_rows` hands it"));
         }
     }
 
     /// Letters were typed in the field: what keeps them from being a name
     /// shows while it does.
     pub(super) fn check_name(&mut self, host: &mut Host<AppState>) {
-        let Some(typed) = self.name_field(host).and_then(|field| host.ui.text_of(field)).map(str::to_string) else { return };
+        let Some(row) = self.naming.as_ref().map(|naming| ItemKey::from(&naming.row())) else { return };
+        let typed: Option<String> = ProjectPage::in_tree(host, |_, host| ProjectTreePage::name_field(host, &row).and_then(|field| host.ui.text_of(field)).map(str::to_string)).flatten();
+        let Some(typed) = typed else { return };
         let Some(naming) = &mut self.naming else { return };
         naming.typed = typed;
         let why: String = if naming.typed.trim().is_empty() { String::new() } else { naming.path(&self.folder).err().unwrap_or_default() };
@@ -299,7 +294,7 @@ impl ProjectPage {
                     self.rename_to(host, from, &path)?;
                 }
                 self.drop_name(host);
-                self.row_focus_due = Some(row_of(&path));
+                ProjectPage::focus_row(host, Some(&row_of(&path)));
             }
         }
         Ok(())
@@ -323,9 +318,9 @@ impl ProjectPage {
                 self.show_in_tree(host, path);
             }
             Made::Folder => {
-                host.ui.set_opened(NAMES.lists, &ItemKey::from(&row_of(path)), true);
+                ProjectPage::open_row(host, &row_of(path));
                 self.show_in_files(host, path);
-                self.row_focus_due = Some(row_of(path));
+                ProjectPage::focus_row(host, Some(&row_of(path)));
             }
         }
     }
@@ -360,7 +355,7 @@ impl ProjectPage {
             }
         }
         for path in ProjectPage::open_folders(host).iter().filter_map(|path| renamed(path, from, to)) {
-            host.ui.set_opened(NAMES.lists, &ItemKey::from(&row_of(&path)), true);
+            ProjectPage::open_row(host, &row_of(&path));
         }
         self.show_open_files(host);
         host.ui.restore_layout(&layout);
@@ -373,7 +368,7 @@ impl ProjectPage {
     /// it lies in.
     fn show_in_files(&mut self, host: &mut Host<AppState>, path: &str) {
         for (end, _) in path.match_indices('/') {
-            host.ui.set_opened(NAMES.lists, &ItemKey::from(&row_of(&path[..end])), true);
+            ProjectPage::open_row(host, &row_of(&path[..end]));
         }
         self.read_rows(host);
         self.pick_row(host, &row_of(path));
@@ -391,26 +386,16 @@ impl ProjectPage {
         let bin: &str = turbodot::recycle_bin::NAME;
         let what: String = if is_folder { format!("the folder \u{201C}{name}\u{201D} and everything in it") } else { format!("\u{201C}{name}\u{201D}") };
         let words: String = if is_for_good { format!("Permanently delete {what}? This drive doesn't use the {bin}, so you can't get it back.") } else { format!("Delete {what}? You can get it back from the {bin}.") };
-        host.ui.set_text(NAMES.delete_what, &words);
-        host.ui.set_visible(NAMES.delete_question, true);
-        self.delete_question = Some(DeleteQuestion { path, is_for_good, is_focus_due: true });
-    }
-
-    /// Puts the question beside its row, after each layout, and gives one that
-    /// just showed the keyboard: Enter deletes.
-    pub(super) fn place_question(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
-        let Some(question) = &mut self.delete_question else { return };
-        let (row, is_focus_due): (RowKey, bool) = (row_of(&question.path), std::mem::take(&mut question.is_focus_due));
-        ProjectPage::place_beside_row(host, layout, NAMES.delete_question, &row);
-        if is_focus_due {
-            host.focus(NAMES.delete_yes);
-        }
+        // The tree's page puts it beside the row, and gives "Delete" the
+        // keyboard: Enter deletes.
+        let row: ItemKey = ItemKey::from(&row_of(&path));
+        ProjectPage::in_tree(host, |tree, host| tree.show_question(host, &words, row));
+        self.delete_question = Some(DeleteQuestion { path, is_for_good });
     }
 
     /// Takes the question away once the person presses elsewhere.
     pub(super) fn follow_question(&mut self, host: &mut Host<AppState>) {
-        let answers: [Option<NodeId>; 2] = [Some(NAMES.delete_yes), Some(NAMES.delete_no)];
-        if self.delete_question.as_ref().is_some_and(|question| !question.is_focus_due) && !answers.contains(&host.ui.input.focused()) {
+        if self.delete_question.is_some() && ProjectPage::in_tree(host, |tree, host| tree.has_question_lost_keyboard(host)) == Some(true) {
             self.close_question(host);
         }
     }
@@ -418,7 +403,7 @@ impl ProjectPage {
     /// Hides it. Returns its path and whether the delete is for good.
     fn close_question(&mut self, host: &mut Host<AppState>) -> Option<(String, bool)> {
         let question: DeleteQuestion = self.delete_question.take()?;
-        host.ui.set_visible(NAMES.delete_question, false);
+        ProjectPage::in_tree(host, |tree, host| tree.hide_question(host));
         Some((question.path, question.is_for_good))
     }
 
@@ -427,7 +412,7 @@ impl ProjectPage {
     pub(super) fn drop_question(&mut self, host: &mut Host<AppState>) -> bool {
         let dropped: Option<(String, bool)> = self.close_question(host);
         if let Some((path, _)) = &dropped {
-            self.row_focus_due = Some(row_of(path));
+            ProjectPage::focus_row(host, Some(&row_of(path)));
         }
         dropped.is_some()
     }

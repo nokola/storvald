@@ -47,12 +47,14 @@ impl Open {
         frame(&mut self.program);
     }
 
+    /// The tree's page: the rows, their menu, the field for a name and the
+    /// question before a delete are its own.
     fn ui(&self) -> &PageUi {
-        content(&self.program)
+        tree_ui(&self.program)
     }
 
     fn row(&self, key: &RowKey) -> Option<NodeId> {
-        self.ui().row_for_key(PROJECT.lists, &ItemKey::from(key))
+        self.ui().row_for_key(TREE.lists, &ItemKey::from(key))
     }
 
     fn rect(&self, node: NodeId) -> RectEpx {
@@ -141,7 +143,7 @@ impl Open {
     /// The field a name is typed in, when it has the keyboard, and its words.
     fn field(&self) -> Option<(NodeId, String)> {
         let ui: &PageUi = self.ui();
-        let rows: Vec<NodeId> = ui.rows(PROJECT.rows);
+        let rows: Vec<NodeId> = ui.rows(TREE.rows);
         let node: NodeId = ui.input.focused().filter(|node| ui.page.nodes[node.index()].kind == Kind::Input && rows.iter().any(|row| ui.page.is_under(*node, *row)))?;
         Some((node, ui.text_of(node).unwrap_or_default().to_string()))
     }
@@ -182,7 +184,7 @@ impl Open {
 
     #[track_caller]
     fn in_file(&mut self, path: &str, call: impl FnOnce(&mut FilePage, &mut turbodot::prelude::Host<'_, AppState>)) {
-        let pane: NodeId = self.ui().row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
+        let pane: NodeId = content(&self.program).row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
         let mut is_called: bool = false;
         self.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| {
             host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| {
@@ -219,11 +221,11 @@ impl Open {
 
     /// The words of the question before a delete, while it shows.
     fn question(&self) -> Option<String> {
-        is_shown(&self.program, PROJECT.delete_question).then(|| self.ui().text_of(PROJECT.delete_what).unwrap_or_default().to_string())
+        is_shown_in_tree(&self.program, TREE.delete_question).then(|| self.ui().text_of(TREE.delete_what).unwrap_or_default().to_string())
     }
 
     fn notice(&self) -> String {
-        self.ui().text_of(PROJECT.notice).unwrap_or_default().to_string()
+        self.ui().text_of(TREE.notice).unwrap_or_default().to_string()
     }
 
     /// Frames until a delete has ended.
@@ -287,7 +289,7 @@ fn a_new_file_is_named_in_its_folder() {
     assert_eq!(open.field_says(), None);
     assert_eq!(open.open_files(), ["docs/new.txt"]);
     assert!(page(&open.program).temporary_files().is_empty(), "no other file takes its place");
-    assert_eq!(open.ui().selected_keys(PROJECT.lists), [ItemKey::from(&file("docs/new.txt"))]);
+    assert_eq!(open.ui().selected_keys(TREE.lists), [ItemKey::from(&file("docs/new.txt"))]);
     open.read("docs/new.txt");
     open.type_words("hi");
     assert_eq!(open.text_of("docs/new.txt"), "hi");
@@ -306,7 +308,7 @@ fn a_new_file_is_named_in_its_folder() {
     open.type_words("x/y");
     open.key(Key::Enter);
     assert!(open.place.folder.join("docs/x/y").is_dir());
-    assert_eq!(open.ui().selected_keys(PROJECT.lists), [ItemKey::from(&file("docs/x/y"))]);
+    assert_eq!(open.ui().selected_keys(TREE.lists), [ItemKey::from(&file("docs/x/y"))]);
     // The keyboard is on it: the next key is about it.
     open.key(Key::F(2));
     assert_eq!(open.field_says().as_deref(), Some("y"));
@@ -407,7 +409,7 @@ fn a_file_is_renamed_in_its_row() {
     let mut top = None;
     open.in_file("docs/plan.txt", |_, host| top = host.ui.place_at_top(FILE.code));
     assert!(top.is_some() && top == top_before, "{top:?} {top_before:?}");
-    assert_eq!(open.ui().selected_keys(PROJECT.lists), [ItemKey::from(&file("docs/plan.txt"))]);
+    assert_eq!(open.ui().selected_keys(TREE.lists), [ItemKey::from(&file("docs/plan.txt"))]);
 
     // Its folder: what is open in it goes along, and it stays open.
     open.pick(&file("docs"), "Rename");
@@ -454,7 +456,7 @@ fn a_delete_asks_first() {
     open.key(Key::Delete);
     let words: String = open.question().expect("the question");
     assert!(words.starts_with("Delete \u{201C}a.md\u{201D}? You can get it back from the "), "{words}");
-    let (question, row) = (rect(&open.program, PROJECT.delete_question), open.rect(open.row(&file("a.md")).unwrap()));
+    let (question, row) = (tree_rect(&open.program, TREE.delete_question), open.rect(open.row(&file("a.md")).unwrap()));
     assert!(question.y >= row.bottom() && question.y.0 - row.bottom().0 < 8.0, "under its row: {question:?} {row:?}");
     open.escape();
     assert_eq!(open.question(), None);
@@ -476,7 +478,7 @@ fn a_delete_asks_first() {
     assert_eq!(open.question(), None);
     assert!(open.is_there("docs/b.md"));
     open.pick(&file("docs"), "Delete");
-    let yes: PointEpx = rect(&open.program, PROJECT.delete_yes).center();
+    let yes: PointEpx = tree_rect(&open.program, TREE.delete_yes).center();
     open.click(Buttons::PRIMARY, yes);
     open.until(|open| !open.has_row("docs"));
     assert_eq!(open.place.programs.deleted.lock().unwrap().last(), Some(&("docs".to_string(), true)));

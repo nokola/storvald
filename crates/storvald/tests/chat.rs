@@ -293,7 +293,7 @@ fn a_new_session_is_a_chat() {
     tap(&mut program, &RowKey::File("main.rs".to_string()));
     start_session_by(&mut program, &RowKey::NewSession);
     assert_eq!((place.sessions().len(), page(&program).open_files().len()), (1, 2), "nothing was said in it: no second one");
-    let picked: Vec<ItemKey> = content(&program).selected_keys(PROJECT.lists);
+    let picked: Vec<ItemKey> = tree_ui(&program).selected_keys(TREE.lists);
     assert_eq!(picked.iter().filter_map(RowKey::of).collect::<Vec<_>>(), [session_key(&program, 0)], "its row is picked");
     assert!(is_there(&program, &session, CHAT.nothing_said) && !is_there(&program, &session, CHAT.stop) && !is_there(&program, &session, CHAT.question));
 
@@ -762,13 +762,13 @@ fn a_press_on_a_session_is_a_look() {
     open_earlier(&mut program);
     let conversation = |id: &str| RowKey::Conversation(id.to_string());
     let has_row = |program: &Program<AppState>, key: &RowKey| page(program).side_rows().iter().any(|row| row.key == *key);
-    let picked = |program: &Program<AppState>| content(program).selected_keys(PROJECT.lists);
+    let picked = |program: &Program<AppState>| tree_ui(program).selected_keys(TREE.lists);
     let rows: Vec<RowKey> = page(&program).side_rows().iter().filter(|row| matches!(row.key, RowKey::Conversation(_))).map(|row| row.key.clone()).collect();
     assert_eq!(rows.len(), 2);
     for key in &rows {
-        let ui: &PageUi = content(&program);
-        let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).expect("its row");
-        let icons: Vec<_> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && rect(&program, *node).w > Epx::ZERO).map(|node| ui.kept.frame().look().prop(&ui.page, node, PropKey::Source)).collect();
+        let ui: &PageUi = tree_ui(&program);
+        let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).expect("its row");
+        let icons: Vec<_> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && tree_rect(&program, *node).w > Epx::ZERO).map(|node| ui.kept.frame().look().prop(&ui.page, node, PropKey::Source)).collect();
         assert_eq!(icons, [Some(PropValue::VImage(storvald::ui::assets::icons::CLAUDE))], "{key:?}");
     }
 
@@ -1695,7 +1695,7 @@ fn picture_files_are_added_and_one_shows_large() {
     picture(300, 200, [200, 20, 20]).save_png(&boss).expect("written");
     let (mut program, session) = with_chat(&place);
     let count = |program: &Program<AppState>, node: NodeId| chat_ui(program, &session).source_of(node).unwrap_or_default().matches("![picture](<").count();
-    let tree: PointEpx = rect(&program, PROJECT.lists).center();
+    let tree: PointEpx = tree_rect(&program, TREE.lists).center();
     assert!(!program.give_files(std::slice::from_ref(&boss), Some(tree)), "the tree takes none");
     let on_talk: PointEpx = place_of(&program, &session, CHAT.talk).center();
     assert!(program.give_files(&[boss.clone(), notes], Some(on_talk)));

@@ -122,13 +122,13 @@ fn the_tree_zooms_with_the_projects_name() {
     let names: Vec<String> = (0..60).map(|at| format!("file_{at:02}.txt")).collect();
     let place: Place = Place::new("zoom_tree", &names.iter().map(String::as_str).collect::<Vec<_>>());
     let mut program: Program<AppState> = started(&place);
-    let (row, name): (f32, f32) = (shows_row(&program, "file_01.txt"), rect(&program, PROJECT.project_name).h.0);
-    let tree: RectEpx = rect(&program, PROJECT.lists);
+    let (row, name): (f32, f32) = (shows_row(&program, "file_01.txt"), tree_rect(&program, TREE.project_name).h.0);
+    let tree: RectEpx = tree_rect(&program, TREE.lists);
     program.wheel(tree.center(), -8.0, Mods::NONE);
     rest(&mut program);
     let under = |program: &Program<AppState>, at: PointEpx| names.iter().find(|name| {
-        let ui: &PageUi = content(program);
-        ui.row_for_key(PROJECT.lists, &ItemKey::from(&RowKey::File(name.to_string()))).is_some_and(|row| rect(program, row).contains(at))
+        let ui: &PageUi = tree_ui(program);
+        ui.row_for_key(TREE.lists, &ItemKey::from(&RowKey::File(name.to_string()))).is_some_and(|row| tree_rect(program, row).contains(at))
     }).cloned();
     let before: Option<String> = under(&program, tree.center());
     assert!(before.is_some(), "a file is there");
@@ -137,7 +137,7 @@ fn the_tree_zooms_with_the_projects_name() {
     assert_eq!(under(&program, tree.center()), before);
     let shown: String = before.expect("a file");
     assert!(close(shows_row(&program, &shown), row * level), "{} is {row} at {level}", shows_row(&program, &shown));
-    assert!((rect(&program, PROJECT.project_name).h.0 - name * level).abs() < 1.0);
+    assert!((tree_rect(&program, TREE.project_name).h.0 - name * level).abs() < 1.0);
 }
 
 /// The wheel over the window's tabs zooms the tabs of the files too, and the
@@ -226,7 +226,7 @@ fn settings_sets_how_far_a_notch_goes() {
     let place: Place = Place::new("zoom_step", &["one.rs"]);
     let mut program: Program<AppState> = place.start();
     rest(&mut program);
-    let tree: PointEpx = rect(&program, PROJECT.lists).center();
+    let tree: PointEpx = tree_rect(&program, TREE.lists).center();
     let level = |program: &Program<AppState>| program.app().settings.zoom.of(zoom_parts::PROJECT_TREE);
     zoom_at(&mut program, tree, 1.0);
     assert!((level(&program) - 1.04).abs() < 0.0001, "{}", level(&program));

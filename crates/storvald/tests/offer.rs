@@ -155,16 +155,16 @@ fn the_persons_own_rule_is_used_and_can_go() {
     let storvalds: String = format!("storvald:/rules/{NAME}");
     // The person's, then Storvald's.
     assert_eq!(beside(&program, NAME), ["", "yours is used"]);
-    let ui: &PageUi = content(&program);
-    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::AiFile(storvalds.clone())))).expect("its row");
-    assert!(ui.page.descendants(row).any(|node| ui.text_of(node) == Some("yours is used") && rect(&program, node).w > Epx::ZERO), "and its row shows it");
+    let ui: &PageUi = tree_ui(&program);
+    let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::AiFile(storvalds.clone())))).expect("its row");
+    assert!(ui.page.descendants(row).any(|node| ui.text_of(node) == Some("yours is used") && tree_rect(&program, node).w > Epx::ZERO), "and its row shows it");
     open(&mut program, &storvalds);
     assert_eq!((line_over(&program, &storvalds).as_str(), buttons(&program, &storvalds)), ("Part of Storvald. Claude uses yours in its place.", vec!["Open yours".to_string()]));
     press(&mut program, &storvalds, FILE.open_own);
     until(&mut program, |program| content(program).row_for_key(PROJECT.panes, &ItemKey::from(rule.as_str())).is_some());
     until(&mut program, |program| file_ui(program, &rule).source_of(FILE.markdown) == Some("# My own words"));
     assert_eq!(words(&program, &rule), "Claude uses yours in place of Storvald's.");
-    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::AiFile(rule.clone()))]);
+    assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&RowKey::AiFile(rule.clone()))]);
     assert_eq!(buttons(&program, &rule), ["Remove mine", "Offer to Storvald"]);
     press(&mut program, &rule, FILE.remove_own);
     assert!(words(&program, &rule).starts_with("Claude uses Storvald's again. Yours is now `"), "{}", words(&program, &rule));
@@ -210,7 +210,7 @@ fn one_of_storvalds_is_changed_in_a_copy() {
     let own_rule: String = own(&place, "rules/human/ui-text.md");
     until(&mut program, |program| content(program).row_for_key(PROJECT.panes, &ItemKey::from(own_rule.as_str())).is_some());
     assert_eq!(beside(&program, "ui-text.md"), ["as Storvald's", "yours is used"], "with no word of the OS");
-    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::AiFile(own_rule.clone()))], "its row is picked");
+    assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&RowKey::AiFile(own_rule.clone()))], "its row is picked");
     assert_eq!(Some(std::fs::read_to_string(&own_rule).expect("copied")), storvald::system_set::carried_text(rule));
     assert!(!place.claude.join("rules/storvald/ui-text.md").exists(), "Claude reads one of the two");
     until(&mut program, |program| place_of(program, &own_rule, FILE.remove_own).h > Epx::ZERO);

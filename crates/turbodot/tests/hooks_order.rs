@@ -278,3 +278,32 @@ fn a_loop_that_draws_on_does_no_idle_work() {
     assert!(!app.debug_is_idle_piece_due());
     assert_eq!(pieces_left.load(Ordering::Relaxed), 3);
 }
+
+/// A program's state that counts, in its own frame, the live pages of one
+/// type it reaches.
+#[derive(Default)]
+struct Counting {
+    /// How many pages the last frame reached; `u32::MAX` before the first.
+    reached: Arc<AtomicU32>,
+}
+
+impl App for Counting {
+    fn frame(host: &mut AppHost<'_, Counting>, _dt_sec: f32) {
+        let reached: usize = host.with_every_page(|_: &mut FileOnlyPage, _| ());
+        host.app.reached.store(reached as u32, Ordering::Relaxed);
+    }
+}
+
+/// A program's state reaches every live page of a type in its own frame
+/// (`AppHost::with_every_page`), not one of them alone.
+///
+/// Red when state that hands a page what another page noted for it, as
+/// Storvald hands a project's page what its tree heard, reaches no page: a
+/// press in the tree does nothing.
+#[test]
+fn a_programs_state_reaches_every_page_of_a_type_in_its_frame() {
+    let reached: Arc<AtomicU32> = Arc::new(AtomicU32::new(u32::MAX));
+    let mut program: Program<Counting> = Program::new(&ui::BUILT, Counting { reached: reached.clone() }, FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown");
+    program.frame(gogo_ui::SizeEpx::new(400.0, 300.0), 1.0 / 60.0);
+    assert_eq!(reached.load(Ordering::Relaxed), 1, "the one page that is live");
+}

@@ -214,6 +214,24 @@ impl<'a, A: 'static> AppHost<'a, A> {
         self.call_page(id, call)
     }
 
+    /// Calls `call` now with every live page whose struct is a `P`, in any
+    /// window, shown or not, as `Host::with_every_page`.
+    ///
+    /// Needed where state hands on what one page noted for another of
+    /// several pages of one type, such as each open project's: `with_page`
+    /// reaches one of them.
+    ///
+    /// Returns how many it called.
+    pub fn with_every_page<P: 'static>(&mut self, mut call: impl FnMut(&mut P, &mut Host<'_, A>)) -> usize {
+        let mut called: usize = 0;
+        for index in 0..self.others.objects.len() {
+            if self.others.is_of_type(index, TypeId::of::<P>()) && self.call_page(PageId::from_index(index), &mut call) {
+                called += 1;
+            }
+        }
+        called
+    }
+
     /// Calls `call` now with program's backdrop page, when its struct
     /// is a `P`, as `Host::with_backdrop`. Allocates nothing.
     ///

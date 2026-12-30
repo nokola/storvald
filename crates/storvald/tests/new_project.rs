@@ -43,6 +43,13 @@ fn press(program: &mut Program<AppState>, node: impl NodeName) {
     settle(program);
 }
 
+/// Presses "Run" in the tree of the project under the tabs.
+fn press_run(program: &mut Program<AppState>) {
+    let at = tree_rect(program, TREE.run).center();
+    tap_at(program, at);
+    settle(program);
+}
+
 fn settle(program: &mut Program<AppState>) {
     frame(program);
     while program.is_page_arriving_or_leaving() {
@@ -121,7 +128,7 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     wait(&mut program, |_| place.programs.chats.lock().unwrap().first().is_some_and(|chat| !chat.messages().is_empty()));
     assert_eq!(place.programs.chat(0).messages(), ["Make a new game in this folder: Moon Lander\n\nGoals:\nPlayable in a minute\n\nMade with: TurboDot + Gogo UI\n\nThe template is here already: use the `new-project` skill."]);
     assert_eq!(std::fs::read_to_string(folder.join(RECIPE)).expect("the recipe is there"), "templates/turbodot-game");
-    assert!(!folder.join("recipe.md").exists() && is_shown(&program, PROJECT.run), "the template says what runs it");
+    assert!(!folder.join("recipe.md").exists() && is_shown_in_tree(&program, TREE.run), "the template says what runs it");
     assert_eq!(program.app().tabs.picked.as_ref(), Some(&folder));
     // Its chat, and beside it its program, which is built and run.
     wait(&mut program, |program| page(program).open_files().len() == 2);
@@ -130,7 +137,7 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     assert!(shown[1].w > Epx(200.0) && shown[1].x >= shown[0].right(), "{shown:?}");
     assert!(program.app().live_run(&folder).is_some_and(|run| !run.borrow().is_asleep()));
     assert!(folder.join(".git").is_dir());
-    assert!(!is_shown(&program, PROJECT.memory_question));
+    assert!(!is_shown_in_tree(&program, TREE.memory_question));
     let ignored: String = std::fs::read_to_string(folder.join(".gitignore")).expect("the file is there");
     assert!(ignored.contains("/target/") && ignored.contains("settings.local.json"), "{ignored}");
 
@@ -234,26 +241,26 @@ fn the_page_says_what_is_missing() {
 fn run_starts_what_the_project_says() {
     let place: Place = Place::new("runs", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    assert!(!is_shown(&program, PROJECT.run));
+    assert!(!is_shown_in_tree(&program, TREE.run));
     let file: PathBuf = place.folder.join(run_command::FILE);
     std::fs::create_dir_all(file.parent().expect("its folder")).expect("a folder can be made");
     std::fs::write(&file, "# What Run starts\n\n  cargo run  \n").expect("a file can be written");
     program.files_changed(&[file]);
     frame(&mut program);
-    assert!(is_shown(&program, PROJECT.run));
-    press(&mut program, PROJECT.run);
+    assert!(is_shown_in_tree(&program, TREE.run));
+    press_run(&mut program);
     wait(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     let shell: ConsoleProgram = place.programs.console(0);
     assert_eq!(shell.start.args, Vec::<String>::new(), "the person's own shell");
     wait(&mut program, |_| shell.has_heard("cargo run\r"));
     assert_eq!(place.programs.console(0).start.folder.file_name(), place.folder.file_name());
-    press(&mut program, PROJECT.run);
+    press_run(&mut program);
     wait(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
     assert_eq!(program.app().terminals_of(&place.folder).count(), 1, "the first run is over");
     wait(&mut program, |program| page(program).open_files().len() == 1);
 
     let mut again: Program<AppState> = place.start_and_look();
-    wait(&mut again, |program| is_shown(program, PROJECT.run));
+    wait(&mut again, |program| is_shown_in_tree(program, TREE.run));
 }
 
 /// The page, for a look by eye: `target/pictures/new_project_*.png`.

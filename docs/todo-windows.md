@@ -1271,6 +1271,25 @@ sub-line.
             that file changes by ADDING lines only (the box for the
             tree's page) until the new build runs; the old tree's lines
             leave it in a last save of their own.
+          - Landed 2026-12-30: the tree's lines are `ui/project_tree_page.gogo`,
+            its page `ProjectTreePage` (`src/project_tree_page.rs`) in the
+            box `tree` of the pane "Project". The project's page reaches it
+            with `ProjectPage::in_tree`; the tree's page notes what the
+            person does (`AppState::tree_notes`), and Storvald's state
+            hands the notes on at the start of the next frame
+            (`App::frame`, `hand_on_tree_notes`, `ProjectPage::take_tree_note`).
+            The tree's page keeps its own zoom, which row or field takes
+            the keyboard after its layout, and the question before a
+            delete, which lies inside the pane now (a page larger than its
+            box is drawn smaller). TurboDot: `AppHost::with_every_page`.
+            Checks: Storvald's suite, 283 passed, and its 28 picture tests
+            with a GPU; `hooks_order::a_programs_state_reaches_every_page_of_a_type_in_its_frame`
+            (seen red). Pictures `file_menu_delete.png`, `file_menu_open.png`,
+            `side_pane.png` looked at.
+            Remaining: the old tree's lines in `ui/project_page.gogo`
+            (`Column side`, hidden by the page's code) and their handler
+            arms in `ProjectPage::handle` leave once the user runs a build
+            with the tree's page.
         - WN22.11 <span style='color:red'>TODO</span>: a terminal, a chat
           and what runs live are guests in another project's panes or
           floating window: the page moves as it is, its tab says its

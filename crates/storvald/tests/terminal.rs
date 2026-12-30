@@ -123,7 +123,7 @@ fn a_terminal_is_a_pane_that_hears_every_key() {
     assert_eq!(shell.start.folder.file_name(), place.folder.file_name());
     let [row] = of_terminals(&program).try_into().expect("one terminal");
     assert!(row.contains(':') && working_on(&program).is_empty(), "with the time it was opened, and no session: {row}");
-    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::Terminal(0))], "its row is picked");
+    assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&RowKey::Terminal(0))], "its row is picked");
 
     write(&mut program, &shell, "\x1b[1mready\x1b[0m> ", "ready>");
     for letter in "dir".chars() {
@@ -360,7 +360,7 @@ fn a_closed_tab_leaves_a_session_at_work() {
     let mut program: Program<AppState> = place.start_and_look();
     start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
-    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&session_key(&program, 0))], "its row is picked");
+    assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&session_key(&program, 0))], "its row is picked");
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     place.programs.set_live(&[(100, &id, Some("Boss fight"), "busy", &place.folder)]);
@@ -614,7 +614,7 @@ fn terminals_come_back_at_the_next_start() {
     assert_eq!(page(&again).open_files(), [terminal_path(0), terminal_path(1)]);
     assert_eq!([0, 1].map(|id| is_in_view(&again, id)), [true, false], "the tab that was picked");
     assert_eq!(of_terminals(&again), rows);
-    assert_eq!(content(&again).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::Terminal(0))]);
+    assert_eq!(tree_ui(&again).selected_keys(TREE.lists), [ItemKey::from(&RowKey::Terminal(0))]);
     let shell: ConsoleProgram = place.programs.console(3);
     assert_eq!(shell.start.folder.file_name(), place.folder.file_name());
     write(&mut again, &shell, "new> ", "new>");
@@ -742,7 +742,7 @@ fn a_session_typed_into_a_shell_is_found_there() {
     assert_eq!(shown_terminal(&program), None);
     tap(&mut program, &RowKey::Session("typed".to_string()));
     assert_eq!(shown_terminal(&program), Some(0));
-    assert!(place.programs.shown.lock().unwrap().is_empty() && !is_shown(&program, PROJECT.notice), "no window is looked for");
+    assert!(place.programs.shown.lock().unwrap().is_empty() && !is_shown_in_tree(&program, TREE.notice), "no window is looked for");
 }
 
 /// A real shell on a console of this PC: it starts in the folder it is given,

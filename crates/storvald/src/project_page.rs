@@ -63,6 +63,7 @@ use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
 use crate::run_command;
 use crate::project_setup::{keep_memory_inside, says_where_memory_is};
+use crate::project_tree_page::{ProjectTreePage, TreeNoted, TreeStart};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
 use crate::settings::UpdatesFrom;
@@ -74,6 +75,7 @@ use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
 use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
+use crate::ui::project_tree_page::{Handler as TreeHandler, NAMES as TREE};
 use crate::zoom_parts;
 use crate::{AppState, ShownIn, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming};
@@ -105,6 +107,9 @@ const NO_TODO_NOTE: &str = "No todo*.md file yet.";
 /// How many files the Ctrl+P box lists at most: more than its height
 /// shows, and few enough that a letter typed lists them at once.
 const GO_TO_ROWS: usize = 50;
+
+/// The key the box of the pane "Project" keeps the tree's page under.
+const TREE_KEY: &str = "tree";
 
 /// How many of the conversations Claude Code keeps are kept for the first
 /// frame of the next start, the last used (`OpenProject::last_look`).
@@ -215,16 +220,19 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
     Item::Record(fields)
 }
 
-/// Changes the tree's rows with `change`, and has the tree show the same
-/// files after it: rows above the ones in view may come, go or grow.
+/// Changes the tree's rows with `change`, which gets the host of the tree's
+/// page, and has the tree show the same files after it: rows above the ones
+/// in view may come, go or grow.
 ///
 /// A tree at its top stays there: what comes first shows.
 fn keeping_its_place(host: &mut Host<AppState>, change: impl FnOnce(&mut Host<AppState>)) {
-    let at: Option<RowAtTop> = host.ui.row_at_top(NAMES.lists).filter(|_| host.ui.scroll_of(NAMES.lists).y > Epx::ZERO);
-    change(host);
-    if let Some(at) = at {
-        host.ui.set_row_at_top(NAMES.lists, &at);
-    }
+    ProjectPage::in_tree(host, |_, host| {
+        let at: Option<RowAtTop> = host.ui.row_at_top(TREE.lists).filter(|_| host.ui.scroll_of(TREE.lists).y > Epx::ZERO);
+        change(host);
+        if let Some(at) = at {
+            host.ui.set_row_at_top(TREE.lists, &at);
+        }
+    });
 }
 
 /// A file's pane that leaves the page of its project for the page of
@@ -268,32 +276,10 @@ fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
     inside.next().filter(|row| !row.is_leaf && inside.next().is_none()).map(|row| &row.key)
 }
 
-/// The place of the left top corner of a box over the page, such as the
-/// question before a delete, as large as `size`, in a page as large as `page`: right under `row`, the row
-/// that was pressed, or right over it where the page ends too soon.
-///
-/// Needed so the person finds the box where they look, with the row's words
-/// still in view. A page too small for either has all of the box in view, and
-/// the row may be under it.
-fn beside_row(row: RectEpx, zoom: f32, size: SizeEpx, page: SizeEpx) -> PointEpx {
-    /// The box starts under the words of the row, which lie further in as the
-    /// tree is zoomed.
-    const INDENT: Epx = Epx(27.0);
-    /// Between the row and the box.
-    const GAP: Epx = Epx(4.0);
-    /// Between the box and the page's edges.
-    const EDGE: Epx = Epx(8.0);
-    let under: Epx = row.bottom() + GAP;
-    let y: Epx = if under + size.h + EDGE <= page.h { under } else { row.y - GAP - size.h };
-    let inside = |at: Epx, size: Epx, page: Epx| at.min(page - size - EDGE).max(EDGE);
-    PointEpx { x: inside(row.x + INDENT * zoom, size.w, page.w), y: inside(y, size.h, page.h) }
-}
-
 /// A project's page: the project's folder, the rows of its side pane as
 /// they were last read, and how much of its todo files is done.
 pub struct ProjectPage {
     folder: PathBuf,
-    tree_zoom: PageZoom,
     tabs_zoom: PageZoom,
     /// How the page was left, until its first rows show.
     left: Option<OpenProject>,
@@ -437,9 +423,6 @@ pub struct ProjectPage {
     delete_question: Option<DeleteQuestion>,
     /// The deletes that run.
     deleting: Vec<Deleting>,
-    /// The row that takes the keyboard after the next layout: the field for
-    /// its name, or the question beside it, is gone.
-    row_focus_due: Option<RowKey>,
     /// Where the person was in the open files that were renamed, by their new
     /// paths, until their pages are made.
     places_due: Vec<(String, PlaceLeft)>,
@@ -450,7 +433,6 @@ impl ProjectPage {
     pub fn new(left: OpenProject) -> ProjectPage {
         ProjectPage {
             folder: left.folder.clone(),
-            tree_zoom: PageZoom::new(zoom_parts::PROJECT_TREE),
             tabs_zoom: PageZoom::new(zoom_parts::TABS),
             ai_folders: AiFolders { project: left.folder.clone(), system: None },
             todos_before: left.todo_files.clone(),
@@ -507,7 +489,6 @@ impl ProjectPage {
             naming: None,
             delete_question: None,
             deleting: Vec::new(),
-            row_focus_due: None,
             places_due: Vec::new(),
         }
     }
@@ -627,14 +608,53 @@ impl ProjectPage {
         self.counted.get(path).and_then(Option::as_ref).or_else(|| self.folders.get(path))
     }
 
+    /// Calls `call` with the tree's page and its host: the tree is a page of
+    /// its own in the pane "Project" (`project_tree_page`), and its rows, its
+    /// words and what is open in it are read and written there.
+    ///
+    /// Returns `None` when `call` did not run: the tree's page is not made
+    /// yet, a moment after this page's `loaded`.
+    pub(crate) fn in_tree<R>(host: &mut Host<AppState>, call: impl FnOnce(&mut ProjectTreePage, &mut Host<AppState>) -> R) -> Option<R> {
+        let mut call = Some(call);
+        let mut answer: Option<R> = None;
+        host.with_child_page(NAMES.tree, |tree: &mut ProjectTreePage, host| answer = call.take().map(|call| call(tree, host)));
+        answer
+    }
+
+    /// Whether `home` is this page's box for its tree: what a tree's page
+    /// notes says its project so (`TreeNote::home`).
+    pub(crate) fn is_home_of_tree(&self, host: &Host<AppState>, home: turbodot::ChildPageBoxId) -> bool {
+        host.child_page_box_id(NAMES.tree) == home
+    }
+
     /// The folders that are open in Files, by their paths.
-    fn open_folders(host: &Host<AppState>) -> HashSet<String> {
-        host.ui.opened_keys(NAMES.lists).iter().filter_map(|key| if let Some(RowKey::File(path)) = RowKey::of(key) { Some(path) } else { None }).collect()
+    fn open_folders(host: &mut Host<AppState>) -> HashSet<String> {
+        ProjectPage::in_tree(host, |_, host| host.ui.opened_keys(TREE.lists).iter().filter_map(|key| if let Some(RowKey::File(path)) = RowKey::of(key) { Some(path) } else { None }).collect()).unwrap_or_default()
     }
 
     /// Whether the row with the key `key` is open in the side pane.
-    fn is_open(host: &Host<AppState>, key: &RowKey) -> bool {
-        host.ui.is_opened(NAMES.lists, &ItemKey::from(key))
+    fn is_open(host: &mut Host<AppState>, key: &RowKey) -> bool {
+        ProjectPage::in_tree(host, |_, host| host.ui.is_opened(TREE.lists, &ItemKey::from(key))).unwrap_or(false)
+    }
+
+    /// Opens the row with the key `key` in the side pane. Returns whether
+    /// it was closed.
+    fn open_row(host: &mut Host<AppState>, key: &RowKey) -> bool {
+        ProjectPage::in_tree(host, |_, host| host.ui.set_opened(TREE.lists, &ItemKey::from(key), true)).unwrap_or(false)
+    }
+
+    /// The row with the key `row` takes the keyboard after the tree's next
+    /// layout: the field for its name, or the question beside it, is gone.
+    /// `None`: no row does.
+    fn focus_row(host: &mut Host<AppState>, row: Option<&RowKey>) {
+        let row: Option<ItemKey> = row.map(ItemKey::from);
+        ProjectPage::in_tree(host, |tree, _| tree.focus_row_after_layout(row));
+    }
+
+    /// Takes away which row is picked in the side pane.
+    fn pick_no_row(host: &mut Host<AppState>) {
+        // An error: more than one key, which this is not.
+        ProjectPage::in_tree(host, |_, host| _ = host.ui.set_selected(TREE.lists, &[]));
     }
 
     /// The project's todo files, by their paths: those of the last run until
@@ -711,11 +731,11 @@ impl ProjectPage {
         self.side_rows = rows;
         self.open_empty_earlier(host);
         if are_first_elsewhere {
-            host.ui.set_opened(NAMES.lists, &ItemKey::from(&RowKey::other_open_files()), true);
+            ProjectPage::open_row(host, &RowKey::other_open_files());
         }
         let items: Vec<Item> = self.side_rows.iter().map(|row| self.item(row)).collect();
         keeping_its_place(host, |host| {
-            host.ui.set_items(NAMES.rows, &items).expect("each row has a key of its own");
+            host.ui.set_items(TREE.rows, &items).expect("each row has a key of its own");
         });
         self.show_totals(host);
     }
@@ -726,7 +746,7 @@ impl ProjectPage {
     fn open_empty_earlier(&mut self, host: &mut Host<AppState>) {
         let is_empty: bool = self.side_rows.iter().any(|row| row.key == RowKey::Words(List::WorkingOn));
         if is_empty && !self.is_earlier_empty {
-            host.ui.set_opened(NAMES.lists, &ItemKey::from(&RowKey::earlier()), true);
+            ProjectPage::open_row(host, &RowKey::earlier());
         }
         self.is_earlier_empty = is_empty;
     }
@@ -781,7 +801,7 @@ impl ProjectPage {
         };
         keeping_its_place(host, |host| {
             for row in self.side_rows.iter().filter(is_changed) {
-                host.ui.set_item(NAMES.rows, &self.item(row)).expect("a row as `show_rows` hands it");
+                host.ui.set_item(TREE.rows, &self.item(row)).expect("a row as `show_rows` hands it");
             }
         });
         self.show_totals(host);
@@ -789,8 +809,10 @@ impl ProjectPage {
 
     /// Says `words` under the project's name; "" takes away what was said.
     fn say(&self, host: &mut Host<AppState>, words: &str) {
-        host.ui.set_text(NAMES.notice, words);
-        host.ui.set_visible(NAMES.notice, !words.is_empty());
+        ProjectPage::in_tree(host, |_, host| {
+            host.ui.set_text(TREE.notice, words);
+            host.ui.set_visible(TREE.notice, !words.is_empty());
+        });
     }
 
     /// In Storvald's own sources, says how to run a change to them while
@@ -798,7 +820,7 @@ impl ProjectPage {
     /// changed.
     pub fn show_own_sources(&self, host: &mut Host<AppState>) {
         let is_unused: bool = host.app.own_sources.as_ref() == Some(&self.folder) && host.app.updates_from() != UpdatesFrom::LocalBuild;
-        host.ui.set_visible(NAMES.own_sources, is_unused);
+        ProjectPage::in_tree(host, |_, host| host.ui.set_visible(TREE.own_sources, is_unused));
         self.show_needed(host);
     }
 
@@ -812,7 +834,8 @@ impl ProjectPage {
     /// Says under the project's name what of it is missing. The window's page
     /// calls it when a look ended.
     pub fn show_needed(&self, host: &mut Host<AppState>) {
-        needed::show_line(host, NAMES.needed, self.needed(host.app));
+        let needed: &'static [Needed] = self.needed(host.app);
+        ProjectPage::in_tree(host, |_, host| needed::show_line(host, TREE.needed, needed));
     }
 
     /// Takes what the project's chats do now, the name Claude Code gave one,
@@ -855,8 +878,12 @@ impl ProjectPage {
     /// Follows the sessions that run in the project, for as long as the
     /// person sees them: the page shows and "Working on" is open.
     fn follow_sessions(&mut self, host: &mut Host<AppState>) {
+        if host.app.programs.is_none() {
+            return;
+        }
+        let is_seen: bool = self.is_in_view && ProjectPage::is_open(host, &RowKey::List(List::WorkingOn));
         let Some(programs) = &host.app.programs else { return };
-        if !self.is_in_view || !ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) {
+        if !is_seen {
             self.watch = None;
         } else {
             let watch: &SessionWatch = self.watch.get_or_insert_with(|| SessionWatch::start(programs.clone(), self.folder.clone(), host.app.claude_folder.clone(), host.waker()));
@@ -991,7 +1018,7 @@ impl ProjectPage {
         if is_first && is_new {
             self.keep_memory(host);
         } else {
-            host.ui.set_visible(NAMES.memory_question, true);
+            ProjectPage::in_tree(host, |_, host| host.ui.set_visible(TREE.memory_question, true));
         }
     }
 
@@ -999,26 +1026,9 @@ impl ProjectPage {
     fn keep_memory(&mut self, host: &mut Host<AppState>) {
         let Some(claude_folder) = host.app.claude_folder.clone() else { return };
         match keep_memory_inside(&self.folder, &claude_folder) {
-            Ok(()) => host.ui.set_visible(NAMES.memory_question, false),
+            Ok(()) => _ = ProjectPage::in_tree(host, |_, host| host.ui.set_visible(TREE.memory_question, false)),
             Err(why) => self.say(host, &format!("Claude's memory stays where it is: {why}")),
         }
-    }
-
-    /// Puts `node`, a box over the page, beside the row with the key `key`: the
-    /// window may have got smaller, or the tree scrolled. A row scrolled out
-    /// of view leaves the box where it is.
-    fn place_beside_row(host: &mut Host<AppState>, layout: &Layout<'_>, node: impl Into<NodeId>, key: &RowKey) {
-        let node: NodeId = node.into();
-        let Some(row) = host.ui.row_for_key(NAMES.lists, &ItemKey::from(key)) else { return };
-        let (page, size, row): (RectEpx, RectEpx, RectEpx) = (layout.rect(NAMES.project_page), layout.rect(node), layout.rect(row));
-        // To the window's edges, not the page's own size: where the box
-        // reaches over them, the page is laid out as large as the box needs.
-        let window: SizeEpx = host.device.screen().view_epx;
-        let page_size: SizeEpx = SizeEpx { w: window.w - page.x, h: window.h - page.y };
-        let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.lists);
-        let at: PointEpx = beside_row(RectEpx { x: row.x - page.x, y: row.y - page.y, ..row }, zoom, SizeEpx { w: size.w, h: size.h }, page_size);
-        host.ui.runtime.set_prop(node, prop::MARGIN_LEFT, at.x);
-        host.ui.runtime.set_prop(node, prop::MARGIN_TOP, at.y);
     }
 
     /// Starts a session in `shown_in`. Claude Code names it after the first
@@ -1157,7 +1167,8 @@ impl ProjectPage {
     /// Shows "Run" while the project says what runs it (`run_command`).
     fn show_run(&mut self, host: &mut Host<AppState>, command: Option<String>) {
         self.run_command = command;
-        host.ui.set_visible(NAMES.run, self.run_command.is_some());
+        let has_command: bool = self.run_command.is_some();
+        ProjectPage::in_tree(host, |_, host| host.ui.set_visible(TREE.run, has_command));
     }
 
     /// Runs the project: opens a terminal and types the command into its shell,
@@ -1202,7 +1213,8 @@ impl ProjectPage {
         let row: Option<&mut SideRow> = self.side_rows.iter_mut().find(|row| row.key == RowKey::LiveRun);
         let Some((row, line)) = row.zip(self.live_line.as_ref()) else { return self.show_rows(host) };
         row.show_live_line(line);
-        host.ui.set_item(NAMES.rows, &item_of(row, None, 0)).expect("a row as `show_rows` hands it");
+        let item: Item = item_of(row, None, 0);
+        ProjectPage::in_tree(host, |_, host| host.ui.set_item(TREE.rows, &item).expect("a row as `show_rows` hands it"));
     }
 
     /// Picks the pane of the project's program that runs live, or opens it. "Run"
@@ -1414,7 +1426,8 @@ impl ProjectPage {
     /// Says beside the project's name how much of all of it is done, and in
     /// each open file's pane what that one tracks.
     fn show_totals(&mut self, host: &mut Host<AppState>) {
-        host.ui.set_text(NAMES.project_percent, &percent_text(self.progress("")));
+        let percent: String = percent_text(self.progress(""));
+        ProjectPage::in_tree(host, |_, host| host.ui.set_text(TREE.project_percent, &percent));
         self.show_open_files(host);
     }
 
@@ -1816,7 +1829,7 @@ impl ProjectPage {
     fn open_rows_alone(&mut self, host: &mut Host<AppState>, key: &RowKey) {
         let mut key: RowKey = key.clone();
         while let Some(alone) = row_alone_in(&self.side_rows, &key).filter(|alone| !ProjectPage::is_open(host, alone)).cloned() {
-            host.ui.set_opened(NAMES.lists, &ItemKey::from(&alone), true);
+            ProjectPage::open_row(host, &alone);
             // What a folder holds comes from the disk.
             if let RowKey::File(_) = alone {
                 self.read_rows(host);
@@ -2028,7 +2041,8 @@ impl ProjectPage {
             self.pick_row(host, &RowKey::Terminal(terminal.id));
             return;
         }
-        let mut keys: Vec<RowKey> = host.ui.selected_keys(NAMES.lists).iter().filter_map(RowKey::of).filter(|key| key.path() == Some(path)).collect();
+        let picked: Vec<ItemKey> = ProjectPage::in_tree(host, |_, host| host.ui.selected_keys(TREE.lists)).unwrap_or_default();
+        let mut keys: Vec<RowKey> = picked.iter().filter_map(RowKey::of).filter(|key| key.path() == Some(path)).collect();
         keys.extend([RowKey::File(path.to_string()), RowKey::Todo(path.to_string()), RowKey::Elsewhere(path.to_string()), RowKey::AiFile(path.to_string())]);
         let shown: Option<RowKey> = keys.into_iter().find(|key| match key {
             // Its row may not be there yet: it lies in a closed folder.
@@ -2038,14 +2052,13 @@ impl ProjectPage {
             _ => ProjectPage::is_open(host, &RowKey::List(List::SkillsAndRules)) && self.has_row(key),
         });
         let Some(key) = shown else {
-            // An error: more than one key, which this is not.
-            let _ = host.ui.set_selected(NAMES.lists, &[]);
+            ProjectPage::pick_no_row(host);
             return;
         };
         if let RowKey::File(_) = key {
             let mut is_folder_opened: bool = false;
             for (end, _) in path.match_indices('/') {
-                is_folder_opened |= host.ui.set_opened(NAMES.lists, &ItemKey::from(&RowKey::File(path[..end].to_string())), true);
+                is_folder_opened |= ProjectPage::open_row(host, &RowKey::File(path[..end].to_string()));
             }
             // Their rows come from the disk, as at a tap on a folder.
             if is_folder_opened {
@@ -2060,14 +2073,10 @@ impl ProjectPage {
     /// Picks the row of the session in the folder `session`, when "Working on"
     /// is open and shows it: one under "Earlier" stays folded away.
     fn show_session_in_tree(&self, host: &mut Host<AppState>, session: &str) {
-        let is_open = |list: RowKey| ProjectPage::is_open(host, &list);
-        let shown: Option<RowKey> = self.row_of_session(session).filter(|key| is_open(RowKey::List(List::WorkingOn)) && (matches!(key, RowKey::Session(_)) || is_open(RowKey::earlier())));
+        let shown: Option<RowKey> = self.row_of_session(session).filter(|key| ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) && (matches!(key, RowKey::Session(_)) || ProjectPage::is_open(host, &RowKey::earlier())));
         match shown {
             Some(key) => self.pick_row(host, &key),
-            None => {
-                // An error: more than one key, which this is not.
-                let _ = host.ui.set_selected(NAMES.lists, &[]);
-            }
+            None => ProjectPage::pick_no_row(host),
         }
     }
 
@@ -2090,9 +2099,11 @@ impl ProjectPage {
     /// Picks the row with the key `key` and scrolls just enough to show it.
     fn pick_row(&self, host: &mut Host<AppState>, key: &RowKey) {
         let key: ItemKey = ItemKey::from(key);
-        // An error: more than one key, which this is not.
-        let _ = host.ui.set_selected(NAMES.lists, std::slice::from_ref(&key));
-        host.ui.scroll_to_key(NAMES.lists, &key);
+        ProjectPage::in_tree(host, |_, host| {
+            // An error: more than one key, which this is not.
+            let _ = host.ui.set_selected(TREE.lists, std::slice::from_ref(&key));
+            host.ui.scroll_to_key(TREE.lists, &key);
+        });
     }
 
     /// Opens every row the one with the key `key` lies in.
@@ -2102,7 +2113,7 @@ impl ProjectPage {
         for row in self.side_rows[..at].iter().rev() {
             if row.level < level {
                 level = row.level;
-                host.ui.set_opened(NAMES.lists, &ItemKey::from(&row.key), true);
+                ProjectPage::open_row(host, &row.key);
             }
         }
     }
@@ -2237,13 +2248,16 @@ impl ProjectPage {
     /// was scrolled to. The open folders are open by now. A file that is
     /// gone is not selected.
     fn show_as_left(&self, host: &mut Host<AppState>, left: &OpenProject) {
-        if let Some(selected) = left.selected.as_deref().map(left_key).filter(|key| self.has_row(key)) {
-            // An error: more than one key, which this is not.
-            let _ = host.ui.set_selected(NAMES.lists, &[ItemKey::from(&selected)]);
-        }
-        if let Some(top) = &left.top_row {
-            host.ui.set_row_at_top(NAMES.lists, &RowAtTop { key: ItemKey::from(&left_key(&top.key)), hidden: Epx(top.hidden_epx) });
-        }
+        let selected: Option<RowKey> = left.selected.as_deref().map(left_key).filter(|key| self.has_row(key));
+        ProjectPage::in_tree(host, |_, host| {
+            if let Some(selected) = selected {
+                // An error: more than one key, which this is not.
+                let _ = host.ui.set_selected(TREE.lists, &[ItemKey::from(&selected)]);
+            }
+            if let Some(top) = &left.top_row {
+                host.ui.set_row_at_top(TREE.lists, &RowAtTop { key: ItemKey::from(&left_key(&top.key)), hidden: Epx(top.hidden_epx) });
+            }
+        });
     }
 
     /// Writes how the page is now into the program's state, for the next
@@ -2254,14 +2268,21 @@ impl ProjectPage {
         if self.left.is_some() {
             return;
         }
-        let mut open_folders: Vec<String> = ProjectPage::open_folders(host).into_iter().filter(|path| self.is_open_folder_there(path)).collect();
+        // The tree as it is now. No tree to ask: what was kept of it before
+        // stays, where this would keep a project with nothing open in it.
+        let tree = ProjectPage::in_tree(host, |_, host| {
+            let open: Vec<RowKey> = host.ui.opened_keys(TREE.lists).iter().filter_map(RowKey::of).collect();
+            let selected: Option<String> = host.ui.selected_keys(TREE.lists).into_iter().find_map(|key| if let ItemKey::Str(key) = key { Some(key) } else { None });
+            let is_scrolled: bool = host.ui.scroll_of(TREE.lists).y > Epx::ZERO;
+            let top_row: Option<TopRow> = host.ui.row_at_top(TREE.lists).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(key) = at.key { Some(TopRow { key, hidden_epx: at.hidden.0 }) } else { None });
+            (open, selected, top_row)
+        });
+        let Some((open, selected, top_row)): Option<(Vec<RowKey>, Option<String>, Option<TopRow>)> = tree else { return };
+        let mut open_folders: Vec<String> = open.iter().filter_map(|key| if let RowKey::File(path) = key { Some(path.clone()) } else { None }).filter(|path| self.is_open_folder_there(path)).collect();
         open_folders.sort();
-        let mut open_lists: Vec<String> = host.ui.opened_keys(NAMES.lists).iter().filter_map(RowKey::of).filter(|key| !matches!(key, RowKey::File(_))).map(|key| key.text()).collect();
+        let mut open_lists: Vec<String> = open.iter().filter(|key| !matches!(key, RowKey::File(_))).map(|key| key.text()).collect();
         open_lists.sort();
-        let selected: Option<String> = host.ui.selected_keys(NAMES.lists).into_iter().find_map(|key| if let ItemKey::Str(key) = key { Some(key) } else { None });
-        let is_scrolled: bool = host.ui.scroll_of(NAMES.lists).y > Epx::ZERO;
-        let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.lists).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(key) = at.key { Some(TopRow { key, hidden_epx: at.hidden.0 }) } else { None });
-        let mut todo_files: Vec<String> = if ProjectPage::is_open(host, &RowKey::List(List::Todos)) { self.todo_paths().into_iter().cloned().collect() } else { Vec::new() };
+        let mut todo_files: Vec<String> = if open.contains(&RowKey::List(List::Todos)) { self.todo_paths().into_iter().cloned().collect() } else { Vec::new() };
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
@@ -2302,22 +2323,23 @@ impl Page<AppState> for ProjectPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         self.shows_folder_names = host.app.settings.shows_folder_names_in_tabs;
         self.is_wrap_lit = host.app.settings.wraps_lines;
-        host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
-        host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
         self.ai_folders.system = host.app.claude_folder.clone();
         // Those that ended while the project's tab was closed.
         host.app.terminals.retain(|terminal| terminal.project != self.folder || !terminal.has_ended());
         self.terminals = host.app.terminals_of(&self.folder).cloned().collect();
         self.asleep_terminals = self.terminals.iter().filter(|terminal| terminal.is_asleep()).count();
         let mut asked_about: Vec<String> = Vec::new();
+        // The rows that are open in the tree, and the folders among them.
+        let mut open_rows: Vec<ItemKey> = Vec::new();
+        let mut open_folders: HashSet<String> = HashSet::new();
         // The sessions of the last look, until a look of this run replaces them.
         if let Some(look) = self.left.as_mut().and_then(|left| left.last_look.take()) {
             (self.live, self.kept) = (look.live, look.kept);
         }
         if let Some(left) = &self.left {
             let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::WorkingOn), RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
-            let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
-            host.ui.set_opened_keys(NAMES.lists, &open);
+            open_rows = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
+            open_folders = left.open_folders.iter().cloned().collect();
             host.ui.restore_layout(&left.layout);
             // Those that are gone close once the thread that reads the rows
             // says so (`close_gone`). Not a chat: its page would begin anew. Nor
@@ -2352,7 +2374,14 @@ impl Page<AppState> for ProjectPage {
             self.show_file_pages(host, true);
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| left_key(&left.top_row.as_ref()?.key).path().map(str::to_string));
-        self.reading = Some((Reading::shown(self.ai_folders.clone(), ProjectPage::open_folders(host), top, self.todos_before.clone(), asked_about), self.reads_of_rows));
+        self.reading = Some((Reading::shown(self.ai_folders.clone(), open_folders, top, self.todos_before.clone(), asked_about), self.reads_of_rows));
+        // The tree, a page of its own, in place of the tree's lines in this
+        // page's own file (docs/todo-windows.md/WN22.10). It is made once
+        // this function has returned, so it starts with what is known now.
+        let (home, start): (turbodot::ChildPageBoxId, TreeStart) = (host.child_page_box_id(NAMES.tree), TreeStart { name: project_name(&self.folder), path: self.folder.display().to_string(), open: open_rows });
+        host.nav.show_child_page(NAMES.tree, TREE_KEY, move || ProjectTreePage::new(home, start));
+        host.ui.set_visible(NAMES.side, false);
+        host.ui.set_visible(NAMES.tree, true);
         host.files.watch(&self.folder);
         for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
             host.files.watch(folder);
@@ -2363,7 +2392,6 @@ impl Page<AppState> for ProjectPage {
     /// and the page says what the settings now ask for.
     fn show(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = true;
-        self.tree_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.side]);
         if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
             host.ui.set_dock_strips_instant(NAMES.panes, prop::ZOOM, level);
         }
@@ -2388,7 +2416,6 @@ impl Page<AppState> for ProjectPage {
             self.show_rows(host);
             self.show_open_files(host);
         }
-        self.tree_zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.side]);
         if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
             host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, level);
         }
@@ -2461,11 +2488,9 @@ impl Page<AppState> for ProjectPage {
         Back::Stay
     }
 
-    /// Puts the question before a delete beside its row, and gives the field of
-    /// a box that just showed the keyboard, once it is laid out.
-    fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
-        self.place_question(host, layout);
-        self.focus_name(host);
+    /// Gives the field of the Ctrl+P box that just showed the keyboard, once
+    /// it is laid out.
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
         let Some(go_to) = self.go_to.as_mut().filter(|go_to| go_to.is_focus_due) else { return };
         go_to.is_focus_due = false;
         host.focus(NAMES.go_to_text);
@@ -2638,19 +2663,6 @@ impl Page<AppState> for ProjectPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            // A folder opened: it is open in the tree already, so the
-            // rows read now show under it in this frame.
-            Handler::RowOpened(key, true) => {
-                if let Some(RowKey::File(_)) = RowKey::of(&key) {
-                    self.read_rows(host);
-                }
-                if let Some(key) = RowKey::of(&key) {
-                    self.open_rows_alone(host, &key);
-                }
-            }
-            // A list or a group opened: the tree has its rows already. A row
-            // closed: the tree has folded the rows in it away.
-            Handler::RowOpened(_, false) => {}
             Handler::GoToTyped => self.show_go_to(host),
             // Enter in the field: the file picked, the first listed until
             // Up or Down picks another. Only Enter comes here: the field
@@ -2673,7 +2685,6 @@ impl Page<AppState> for ProjectPage {
                     host.platform.copy_text(&path);
                 }
             }
-            Handler::ProjectPathCopied => host.platform.copy_text(&self.folder.display().to_string()),
             // For every open file, and those opened next.
             Handler::WrapToggled(_, wraps) => {
                 if let Err(why) = host.app.set_wraps_lines(wraps) {
@@ -2687,58 +2698,8 @@ impl Page<AppState> for ProjectPage {
                     self.set_preview(host, path, shows);
                 }
             }
-            // A tap or Enter on a row: a file opens. A row that holds others
-            // has opened or closed already.
-            Handler::RowPressed(key) => {
-                self.say(host, "");
-                match RowKey::of(&key) {
-                    Some(RowKey::PrivateNote) => self.show_private_files(host),
-                    Some(RowKey::NewSession) => drop(self.start_session(host, ShownIn::Chat)),
-                    Some(RowKey::NewSessionInTerminal) => drop(self.start_session(host, ShownIn::Terminal)),
-                    Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
-                    Some(RowKey::NewTerminal) => self.open_shell(host),
-                    Some(RowKey::LiveRun) => self.open_live(host),
-                    Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
-                    Some(key) => {
-                        if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
-                            self.open_file(host, path.to_string());
-                        }
-                    }
-                    None => {}
-                }
-            }
-            // The menu of a row of Files, or an item's keys on the picked row.
-            Handler::NewFile(key) => self.ask_for_new(host, &key, Made::File),
-            Handler::NewFolder(key) => self.ask_for_new(host, &key, Made::Folder),
-            Handler::RenameFile(key) => self.ask_to_rename(host, &key),
-            Handler::DeleteFile(key) => self.ask_to_delete(host, &key),
-            Handler::CopyPath(key) => self.copy_path(host, &key),
-            Handler::NameTyped(_) => self.check_name(host),
-            Handler::NameKey(_) => self.name_key(host, event.kind),
-            Handler::DeleteAnswered => self.delete_asked(host),
-            Handler::DeleteDropped => {
-                self.drop_question(host);
-            }
-            Handler::SettingsOpened => SettingsPage::show_in_window(host),
-            Handler::RunPressed => self.run(host),
-            Handler::NeededGot => needed::get(host, self.needed(host.app)),
-            Handler::NeededLookedFor => host.app.look_for_needed(true),
-            Handler::MemoryKeptInside => self.keep_memory(host),
-            Handler::MemoryLeftOutside => {
-                host.ui.set_visible(NAMES.memory_question, false);
-                if let Err(why) = host.app.note_set_up(&self.folder, true) {
-                    self.say(host, &why);
-                }
-            }
-            // The second press of two on a row: the first opened the file.
-            Handler::RowKept(key) => {
-                if let Some(path) = RowKey::of(&key).and_then(|key| self.path_of_row(&key)) {
-                    self.keep_file(host, &path);
-                }
-            }
             Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::PaneKept(_) => {}
-            Handler::TreeZoomed => host.app.take_zoom(zoom_parts::PROJECT_TREE, event.kind),
             Handler::TabsZoomed(_) => host.app.take_zoom(zoom_parts::TABS, event.kind),
             // Another pane put in use: a tab picked by a click or a key, a
             // press in the pane or on its picked tab in another group. The
@@ -2764,6 +2725,102 @@ impl Page<AppState> for ProjectPage {
             Handler::PaneClosed(_) => {}
             // A pane of another project's page, let go over these panes.
             Handler::PanesArrived => self.take_panes_from_outside(host),
+            // Of the tree's lines in this page's own file, which the page
+            // hides: the tree's own page hears what the person does in it
+            // (`take_tree_note`).
+            Handler::RowOpened(..) | Handler::RowPressed(_) | Handler::RowKept(_) | Handler::NewFile(_) | Handler::NewFolder(_) | Handler::RenameFile(_) | Handler::DeleteFile(_) | Handler::CopyPath(_) | Handler::NameTyped(_) | Handler::NameKey(_) => {}
+            Handler::ProjectPathCopied | Handler::DeleteAnswered | Handler::DeleteDropped | Handler::SettingsOpened | Handler::RunPressed | Handler::NeededGot | Handler::NeededLookedFor | Handler::MemoryKeptInside | Handler::MemoryLeftOutside | Handler::TreeZoomed => {}
+        }
+    }
+}
+
+impl ProjectPage {
+    /// Takes what the tree's page noted for this page (`project_tree_page`):
+    /// that it is made, or what the person did in it.
+    pub(crate) fn take_tree_note(&mut self, host: &mut Host<AppState>, what: TreeNoted) {
+        match what {
+            // What this page wrote before the tree's page was there.
+            TreeNoted::Made => {
+                self.show_own_sources(host);
+                let command: Option<String> = self.run_command.take();
+                self.show_run(host, command);
+                if self.left.is_none() {
+                    self.show_rows(host);
+                }
+            }
+            TreeNoted::Heard(heard, kind) => self.handle_tree(host, heard, kind),
+        }
+    }
+
+    /// What the person did in the tree: `heard`, as the tree's page file
+    /// names it, with what came with it.
+    fn handle_tree(&mut self, host: &mut Host<AppState>, heard: TreeHandler, kind: EventKind) {
+        match heard {
+            // A folder opened: it is open in the tree already, so the
+            // rows read now show under it in this frame.
+            TreeHandler::RowOpened(key, true) => {
+                if let Some(RowKey::File(_)) = RowKey::of(&key) {
+                    self.read_rows(host);
+                }
+                if let Some(key) = RowKey::of(&key) {
+                    self.open_rows_alone(host, &key);
+                }
+            }
+            // A list or a group opened: the tree has its rows already. A row
+            // closed: the tree has folded the rows in it away.
+            TreeHandler::RowOpened(_, false) => {}
+            TreeHandler::ProjectPathCopied => host.platform.copy_text(&self.folder.display().to_string()),
+            // A tap or Enter on a row: a file opens. A row that holds others
+            // has opened or closed already.
+            TreeHandler::RowPressed(key) => {
+                self.say(host, "");
+                match RowKey::of(&key) {
+                    Some(RowKey::PrivateNote) => self.show_private_files(host),
+                    Some(RowKey::NewSession) => drop(self.start_session(host, ShownIn::Chat)),
+                    Some(RowKey::NewSessionInTerminal) => drop(self.start_session(host, ShownIn::Terminal)),
+                    Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
+                    Some(RowKey::NewTerminal) => self.open_shell(host),
+                    Some(RowKey::LiveRun) => self.open_live(host),
+                    Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
+                    Some(key) => {
+                        if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
+                            self.open_file(host, path.to_string());
+                        }
+                    }
+                    None => {}
+                }
+            }
+            // The menu of a row of Files, or an item's keys on the picked row.
+            TreeHandler::NewFile(key) => self.ask_for_new(host, &key, Made::File),
+            TreeHandler::NewFolder(key) => self.ask_for_new(host, &key, Made::Folder),
+            TreeHandler::RenameFile(key) => self.ask_to_rename(host, &key),
+            TreeHandler::DeleteFile(key) => self.ask_to_delete(host, &key),
+            TreeHandler::CopyPath(key) => self.copy_path(host, &key),
+            TreeHandler::NameTyped(_) => self.check_name(host),
+            TreeHandler::NameKey(_) => self.name_key(host, kind),
+            TreeHandler::DeleteAnswered => self.delete_asked(host),
+            TreeHandler::DeleteDropped => {
+                self.drop_question(host);
+            }
+            TreeHandler::SettingsOpened => SettingsPage::show_in_window(host),
+            TreeHandler::RunPressed => self.run(host),
+            TreeHandler::NeededGot => needed::get(host, self.needed(host.app)),
+            TreeHandler::NeededLookedFor => host.app.look_for_needed(true),
+            TreeHandler::MemoryKeptInside => self.keep_memory(host),
+            TreeHandler::MemoryLeftOutside => {
+                ProjectPage::in_tree(host, |_, host| host.ui.set_visible(TREE.memory_question, false));
+                if let Err(why) = host.app.note_set_up(&self.folder, true) {
+                    self.say(host, &why);
+                }
+            }
+            // The second press of two on a row: the first opened the file.
+            TreeHandler::RowKept(key) => {
+                if let Some(path) = RowKey::of(&key).and_then(|key| self.path_of_row(&key)) {
+                    self.keep_file(host, &path);
+                }
+            }
+            // The tree's page takes its own zoom.
+            TreeHandler::TreeZoomed => {}
         }
     }
 }

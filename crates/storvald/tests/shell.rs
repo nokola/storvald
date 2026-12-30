@@ -29,6 +29,8 @@ const CRASH: crash_page::Names = crash_page::NAMES;
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of a project's page.
 const PROJECT: project_page::Names = project_page::NAMES;
+/// The names of the tree's page, in the pane "Project" of a project's page.
+const TREE: storvald::ui::project_tree_page::Names = storvald::ui::project_tree_page::NAMES;
 /// Nodes of the settings page.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
 /// The Settings window's page: the title bar, and Settings under it.
@@ -69,6 +71,12 @@ fn project_in(parent: &Path, name: &str) -> PathBuf {
 /// The page under the strip of tabs.
 fn content(program: &Program<AppState>) -> &PageUi {
     program.child_page_ui(SHELL.content).expect("a page under the tabs")
+}
+
+/// The tree's page, in the pane "Project" of the project's page under the
+/// tabs: its rows, its words, what is open and picked in it.
+fn tree_ui(program: &Program<AppState>) -> &PageUi {
+    program.child_page_ui_in(&[SHELL.content, turbodot::gogo::NodeName::node(PROJECT.tree)]).expect("the tree's page in the pane \"Project\"")
 }
 
 /// Press and lift at `at`, then a frame.
@@ -222,8 +230,8 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     assert_eq!(tab_folders(&program), std::slice::from_ref(&lander));
     assert_eq!(picked(&program), Some(tab_of(&lander)), "the new tab is picked");
     assert_eq!(shown_project(&program), Some(lander.clone()));
-    assert_eq!(content(&program).text_of(PROJECT.project_name), Some("Moon Lander"));
-    assert_eq!(content(&program).text_of(PROJECT.project_path), Some(lander.display().to_string().as_str()));
+    assert_eq!(tree_ui(&program).text_of(TREE.project_name), Some("Moon Lander"));
+    assert_eq!(tree_ui(&program).text_of(TREE.project_path), Some(lander.display().to_string().as_str()));
 
     // A second project, from Home's tab.
     tap_tab(&mut program, SHELL.home, 3.0);
@@ -1567,19 +1575,19 @@ fn the_window_opens_as_it_was_left() {
     /// what open file shows, and how wide the side pane is.
     type Looks = (Vec<(String, f32)>, Vec<ItemKey>, String, f32);
     fn looks(program: &Program<AppState>) -> Looks {
-        let ui: &PageUi = content(program);
-        let layout = ui.layout().expect("laid out");
-        let view: RectEpx = layout.rect(PROJECT.lists);
-        let mut rows: Vec<(String, f32)> = ui
-            .rows(PROJECT.rows)
+        let (ui, tree): (&PageUi, &PageUi) = (content(program), tree_ui(program));
+        let (layout, tree_layout) = (ui.layout().expect("laid out"), tree.layout().expect("laid out"));
+        let view: RectEpx = tree_layout.rect(TREE.lists);
+        let mut rows: Vec<(String, f32)> = tree
+            .rows(TREE.rows)
             .into_iter()
-            .map(|row| (row, layout.rect(row)))
+            .map(|row| (row, tree_layout.rect(row)))
             .filter(|(_, rect)| rect.h > Epx(0.0) && rect.bottom() > view.y && rect.y < view.bottom())
-            .map(|(row, rect)| (format!("{:?}", ui.row_key(row)), rect.y.0.round()))
+            .map(|(row, rect)| (format!("{:?}", tree.row_key(row)), rect.y.0.round()))
             .collect();
         rows.sort_by(|a, b| a.1.total_cmp(&b.1));
         let shown: Option<NodeId> = ui.rows(PROJECT.open_files).into_iter().find(|pane| layout.rect(*pane).w > Epx::ZERO);
-        (rows, ui.selected_keys(PROJECT.lists), shown.map(|pane| format!("{:?}", ui.row_key(pane))).unwrap_or_default(), layout.rect(PROJECT.side_pane).w.0)
+        (rows, tree.selected_keys(TREE.lists), shown.map(|pane| format!("{:?}", ui.row_key(pane))).unwrap_or_default(), layout.rect(PROJECT.side_pane).w.0)
     }
 
     let mut program: Program<AppState> = start();
@@ -1591,8 +1599,8 @@ fn the_window_opens_as_it_was_left() {
     open(&mut program, &lander, 4.0);
     let mut t: f64 = 5.0;
     let mut tap_row = |program: &mut Program<AppState>, key: &RowKey| {
-        let row: NodeId = content(program).rows(PROJECT.rows).into_iter().find(|row| content(program).row_key(*row) == Some(&ItemKey::from(key))).expect("a row in view");
-        let rect: RectEpx = content(program).layout().expect("laid out").rect(row);
+        let row: NodeId = tree_ui(program).rows(TREE.rows).into_iter().find(|row| tree_ui(program).row_key(*row) == Some(&ItemKey::from(key))).expect("a row in view");
+        let rect: RectEpx = tree_ui(program).layout().expect("laid out").rect(row);
         t += 1.0;
         tap_at(program, PointEpx { x: rect.x + rect.w - Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
     };
@@ -1601,7 +1609,7 @@ fn the_window_opens_as_it_was_left() {
         tap_row(&mut program, &key);
     }
     for _ in 0..12 {
-        let at: PointEpx = content(&program).layout().expect("laid out").rect(PROJECT.lists).center();
+        let at: PointEpx = tree_ui(&program).layout().expect("laid out").rect(TREE.lists).center();
         program.wheel(at, -3.0, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
     }
@@ -1622,7 +1630,7 @@ fn the_window_opens_as_it_was_left() {
     program.quitting();
 
     let mut again: Program<AppState> = start();
-    let is_open = |program: &Program<AppState>, list: List| content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::List(list)));
+    let is_open = |program: &Program<AppState>, list: List| tree_ui(program).is_opened(TREE.lists, &ItemKey::from(&RowKey::List(list)));
     assert_eq!([List::Todos, List::SkillsAndRules, List::Files].map(|list| is_open(&again, list)), [false, true, true], "the lists that were open");
     assert_eq!(tab_folders(&again), [notes.clone(), lander.clone()]);
     assert_eq!((picked(&again), shown_project(&again)), (Some(tab_of(&lander)), Some(lander.clone())));

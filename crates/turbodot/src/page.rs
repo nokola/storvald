@@ -229,7 +229,7 @@ impl<A> OtherLivePages<'_, A> {
     /// other (`Program::page_of_type`).
     /// Whether the live page at `index` has a struct of `page_type`. False
     /// for a page whose function is running.
-    fn is_of_type(&self, index: usize, page_type: TypeId) -> bool {
+    pub(crate) fn is_of_type(&self, index: usize, page_type: TypeId) -> bool {
         self.objects.get(index).and_then(|object| object.as_ref()).is_some_and(|object| object.page_type() == page_type)
     }
 

@@ -180,15 +180,15 @@ fn tool(program: &Program<AppState>) -> &str {
 /// What "Run live" says at its right in the tree, as it is drawn. `None`: there
 /// is no such line.
 fn line(program: &Program<AppState>) -> Option<String> {
-    let ui: &PageUi = content(program);
-    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::LiveRun)))?;
+    let ui: &PageUi = tree_ui(program);
+    let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::LiveRun)))?;
     // A row that was another one before keeps that one's look, hidden.
-    let words = ui.page.descendants(row).filter(|node| rect(program, *node).w > Epx::ZERO).filter_map(|node| ui.text_of(node));
+    let words = ui.page.descendants(row).filter(|node| tree_rect(program, *node).w > Epx::ZERO).filter_map(|node| ui.text_of(node));
     Some(words.filter(|text| *text != "Run live").collect())
 }
 
 fn is_line_picked(program: &Program<AppState>) -> bool {
-    content(program).selected_keys(PROJECT.lists) == [ItemKey::from(&RowKey::LiveRun)]
+    tree_ui(program).selected_keys(TREE.lists) == [ItemKey::from(&RowKey::LiveRun)]
 }
 
 /// Frames until `is_it`. The one that runs the tests has a low priority: on a PC
@@ -496,7 +496,7 @@ fn a_file_from_elsewhere_has_its_line() {
     let path: String = page(&program).open_files().iter().find(|path| *path != LIVE_PATH).expect("it is open").clone();
     let key: RowKey = RowKey::Elsewhere(path.clone());
     assert!(path.ends_with("/lib.rs") && row_rect(&program, &key).h > Epx::ZERO, "{path}");
-    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&key)]);
+    assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&key)]);
     open_live(&mut program);
     tap(&mut program, &key);
     let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from(path.as_str())).expect("it is open");

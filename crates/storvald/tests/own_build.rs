@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use place::releases::serve;
-use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at, until};
+use place::{PROJECT, Place, SHELL, TREE, content, frame, is_shown_in_tree, page, tap_at, tree_rect, tree_ui, until};
 use storvald::home_page::HomePage;
 use storvald::own_build::{BuildWaits, Built};
 use storvald::settings::UpdatesFrom;
@@ -549,13 +549,13 @@ fn a_local_build_is_picked_in_settings() {
     let place: Place = sources("own_build_picked", &build);
     std::fs::write(place.data.join("settings.json"), r#"{"updates":"stable"}"#).expect("the settings can be written");
     let mut program: Program<AppState> = place.start();
-    assert!(!is_shown(&program, PROJECT.own_sources), "before the sources are known");
+    assert!(!is_shown_in_tree(&program, TREE.own_sources), "before the sources are known");
     find_sources(&mut program);
-    assert!(is_shown(&program, PROJECT.own_sources), "Storvald's sources, not built");
+    assert!(is_shown_in_tree(&program, TREE.own_sources), "Storvald's sources, not built");
     assert!(program.app().own_build.is_none() && !shows(&program, SHELL.auto_build_row));
 
-    let note: RectEpx = rect(&program, PROJECT.own_sources);
-    let link = content(&program).kept.frame().look().tap_places.iter().find(|place| place.label == PROJECT.own_sources && place.tap.is_some()).expect("the link's words show").rect;
+    let note: RectEpx = tree_rect(&program, TREE.own_sources);
+    let link = tree_ui(&program).kept.frame().look().tap_places.iter().find(|place| place.label == TREE.own_sources && place.tap.is_some()).expect("the link's words show").rect;
     tap_at(&mut program, PointEpx { x: note.x + link.x + link.w / 2.0, y: note.y + link.y + link.h / 2.0 });
     let_the_slides_end(&mut program);
     let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("the link opens Settings, in its window");
@@ -579,7 +579,7 @@ fn a_local_build_is_picked_in_settings() {
 
     // The project's page was in view all the while, and has heard.
     let_the_slides_end(&mut program);
-    assert!(!is_shown(&program, PROJECT.own_sources), "nothing more to say");
+    assert!(!is_shown_in_tree(&program, TREE.own_sources), "nothing more to say");
     assert!(shows(&program, SHELL.auto_build_row));
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
     until(&mut program, |program| shows(program, SHELL.update));

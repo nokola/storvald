@@ -22,7 +22,7 @@ use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Run, terminal_of_path};
 use storvald::update::{OwnProgram, Releases};
-use storvald::ui::{project_page, shell_page};
+use storvald::ui::{project_page, project_tree_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
 use turbodot::gogo::{NodeId, NodeName, Phase, PointEpx, RectEpx};
@@ -34,6 +34,8 @@ use own_folder::own_folder;
 pub const SHELL: shell_page::Names = shell_page::NAMES;
 /// Nodes of a project's page.
 pub const PROJECT: project_page::Names = project_page::NAMES;
+/// The names of the tree's page, in the pane "Project" of a project's page.
+pub const TREE: project_tree_page::Names = project_tree_page::NAMES;
 
 /// The programs beside Storvald, as a test says they are.
 #[derive(Default)]
@@ -580,6 +582,21 @@ pub fn is_shown(program: &Program<AppState>, node: impl NodeName) -> bool {
     rect(program, node).h > Epx::ZERO
 }
 
+/// The tree's page, in the pane "Project" of the project's page under the
+/// tabs: its rows, its words, what is open and picked in it.
+pub fn tree_ui(program: &Program<AppState>) -> &PageUi {
+    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.tree.node()]).expect("the tree's page in the pane \"Project\"")
+}
+
+/// Where `node` of the tree's page is in the window.
+pub fn tree_rect(program: &Program<AppState>, node: impl NodeName) -> RectEpx {
+    tree_ui(program).layout().expect("laid out").rect(node)
+}
+
+pub fn is_shown_in_tree(program: &Program<AppState>, node: impl NodeName) -> bool {
+    tree_rect(program, node).h > Epx::ZERO
+}
+
 /// The rows over Todos as the page has them, two spaces a level, with their
 /// status.
 pub fn side_pane(program: &Program<AppState>) -> Vec<String> {
@@ -608,7 +625,7 @@ pub fn working_on(program: &Program<AppState>) -> Vec<String> {
 /// Opens "Earlier", where the sessions that have ended are. It opens by
 /// itself while empty, and stays open as one comes in.
 pub fn open_earlier(program: &mut Program<AppState>) {
-    if !content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::earlier())) {
+    if !tree_ui(program).is_opened(TREE.lists, &ItemKey::from(&RowKey::earlier())) {
         tap(program, &RowKey::earlier());
     }
 }
@@ -630,9 +647,9 @@ pub fn program_clock() -> f64 {
 
 /// Where the row `key` of the side pane is.
 pub fn row_rect(program: &Program<AppState>, key: &RowKey) -> RectEpx {
-    let ui: &PageUi = content(program);
-    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}`: {:#?}", side_pane(program)));
-    rect(program, row)
+    let ui: &PageUi = tree_ui(program);
+    let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}`: {:#?}", side_pane(program)));
+    tree_rect(program, row)
 }
 
 pub fn tap(program: &mut Program<AppState>, key: &RowKey) {

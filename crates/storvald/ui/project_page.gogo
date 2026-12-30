@@ -272,6 +272,11 @@ View projectPage background=$back {
                         }
                     }
                 }
+                // The tree: a page of its own (`project_tree_page.gogo`),
+                // which the page's code shows here in place of the lines
+                // above. Those stay for a Storvald that runs a build from
+                // before the tree's page (docs/todo-windows.md/WN22.10).
+                ChildPage tree page="project_tree_page.gogo", width=fill, height=fill, visibility=gone
             }
             Tabs editors {
                 repeat openFiles by $item.path {
