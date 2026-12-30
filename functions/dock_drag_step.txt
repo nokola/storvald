@@ -1,10 +1,10 @@
-# `dock_drag_step` at commit e209dd4215a54c29b3b732958869bdd5f6c4bf4a: instructions by function, 562776 in all.
+# `dock_drag_step` at commit c78ae3f5ba5984df15b8ca3ce52d3b2f070aa893: instructions by function, 562456 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
 59219 <gogo_ui::runtime::Resolved>::override_of_by_id
 55706 <gogo_ui::runtime::Resolved>::prop_as_written
-49890 gogo_ui::runtime::resolve_into
+49828 gogo_ui::runtime::resolve_into
 45811 <gogo_ui::page::Page>::prop_by_id
 32206 gogo_ui::runtime::resolve_into::{closure#47}
 19130 <gogo_ui::draw::DrawCache>::patch
@@ -15,17 +15,17 @@
 10444 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9864 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 8798 <gogo_ui::layout::LookCopy>::follow
-6789 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+6681 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 6264 gogo_ui::runtime::push_tail
-4250 __memcpy_avx_unaligned_erms
-3462 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-1848 gogo_ui::runtime::settle_seats
+4228 __memcpy_avx_unaligned_erms
+3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+1813 gogo_ui::runtime::settle_seats
 1728 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1426 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 1362 <turbodot::pages::PageUi>::relayout
 1122 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 660 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-594 <gogo_ui::runtime::Resolved>::gone_by_id
+559 <gogo_ui::runtime::Resolved>::gone_by_id
 543 <gogo_ui::page::Placement>::write
 381 <gogo_ui::dock::Dock>::landing_of
 366 <gogo_ui::runtime::Runtime>::tick

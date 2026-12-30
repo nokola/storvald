@@ -1,7 +1,7 @@
-# `color_code` at commit e209dd4215a54c29b3b732958869bdd5f6c4bf4a: instructions by function, 91711976 in all.
+# `color_code` at commit c78ae3f5ba5984df15b8ca3ce52d3b2f070aa893: instructions by function, 91539810 in all.
 # A function's own code only: what it calls is counted at the called function.
 35106862 <gogo_edit::language::Language>::code_words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
-19802432 __memcmp_avx2_movbe
+19630266 __memcmp_avx2_movbe
 9233515 <gogo_edit::language::Language>::word_of
 7668656 <gogo_edit::language::Language>::is_in_word
 4304708 core::slice::memchr::memchr_aligned

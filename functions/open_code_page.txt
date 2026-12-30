@@ -1,10 +1,10 @@
-# `open_code_page` at commit e209dd4215a54c29b3b732958869bdd5f6c4bf4a: instructions by function, 127341895 in all.
+# `open_code_page` at commit c78ae3f5ba5984df15b8ca3ce52d3b2f070aa893: instructions by function, 127235387 in all.
 # A function's own code only: what it calls is counted at the called function.
 54612831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122102 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13569095 __memcmp_avx2_movbe
-5517139 __memcpy_avx_unaligned_erms
+13462572 __memcmp_avx2_movbe
+5517147 __memcpy_avx_unaligned_erms
 3761978 <gogo_ui::document::DocumentView>::lay_out
 3240428 core::slice::memchr::memchr_aligned
 1861954 gogo_ui::document::read_start_of_code_line
@@ -16,7 +16,7 @@
 299760 <gogo_ui::document::DocumentView>::end_read
 299743 <gogo_ui::document::tops::BlockTops>::resize
 231602 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-222863 __memset_avx2_unaligned_erms
+222870 __memset_avx2_unaligned_erms
 219650 <gogo_ui::blocks::Blocks>::push_words
 143664 <gogo_ui::rich::RichText>::format_id
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
