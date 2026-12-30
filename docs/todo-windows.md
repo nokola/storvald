@@ -1208,6 +1208,9 @@ sub-line.
       - WN22.9 <span style='color:red'>TODO</span>: a project's tab closed:
         the tabs of other projects in its pane windows go back to their
         own project.
+        - Landed 2026-12-30 for a terminal (WN22.11): `ProjectPage::left`
+          sends each guest home. Remaining: a chat, what runs live, the
+          tree.
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the
@@ -1296,6 +1299,33 @@ sub-line.
           project, its row stays in its own tree and a press there shows
           it where it is, and it closes with its project. USER SEES: a
           chat of one project beside the files of another.
+          - Landed 2026-12-30, a terminal: its pane's window, or a
+            window of tabs with it, let go over another project's panes
+            or pane window makes it a guest there (`ProjectPage::give_guest`,
+            `take_panes_from_outside`). The pane's key there is
+            `pane_kind::guest_path(project, path)` (`PaneKind::Guest`); the
+            page moves as it is (`move_child_page_here_as`). Its own
+            project keeps `shown_elsewhere`, lists its row, and hands the
+            tab's title and icon to the other page (`GuestLook`,
+            `tell_guest_looks`); the tab shows its project's name small
+            beside the title. A press on its row shows it where it is
+            (`show_guest`): the other project's tab is picked, unless the
+            pane is in a window of its own. Its tab closed there does
+            what it does at home (`guest_closed`: a shell at rest ends).
+            Its own project's tab closed: the guest closes. The other
+            project's tab closed: it has its pane at home again, with a
+            new page on the same program (`take_guest_back`), which is
+            WN22.9 for a terminal. Let go over its own project's panes,
+            it is that project's pane again (`Given::Home`). At the next
+            start it opens at home (`open_files_to_keep`) until WN22.13.
+            Checks: `terminal::a_terminal_let_go_over_another_projects_panes_is_a_guest_there`
+            (seen red), `terminal::a_guest_terminal_goes_home_and_closes_with_its_own_project`.
+            Not built: a press on the row of a guest that is in a window
+            of its own does not bring that window to the front. The
+            guest's tab takes a new title when its own project's page
+            next gets a frame (its tab picked).
+            Remaining: a chat and what runs live. The chat waits for the
+            other session's uncommitted work on `chat_page.rs`.
         - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).

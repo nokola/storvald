@@ -4,6 +4,7 @@
 
 use crate::place;
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -12,17 +13,20 @@ use place::*;
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use storvald::claude_code::ProgramStart;
 use storvald::kept_terminals::{KeptText, OpenTerminal};
+use storvald::pane_kind::guest_path;
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Begin, Run, Terminal, terminal_path};
+use storvald::terminal_page::TerminalPage;
+use storvald::ui::project_page::Pane;
 use storvald::zoom_parts;
 use storvald::ui::terminal_page;
 use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, NodeName, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
-use turbodot::{PlatformAsk, Program, Waker};
+use turbodot::{PlatformAsk, Program, Waker, WindowId, WindowsAsk};
 
 /// Nodes of a terminal's page.
 const TERMINAL: terminal_page::Names = terminal_page::NAMES;
@@ -1013,4 +1017,149 @@ fn a_terminal_zooms_and_its_program_hears_it_once() {
     assert_eq!(after.len(), before.len() + 1, "once: {after:?}");
     let (fewer, lower): (u16, u16) = after[after.len() - 1];
     assert!((f32::from(columns) / zoom - f32::from(fewer)).abs() <= 2.0 && (f32::from(rows) / zoom - f32::from(lower)).abs() <= 2.0, "{fewer} x {lower} of {columns} x {rows}");
+}
+
+/// Opens the project in `folder` in a tab of its own, picked, and waits
+/// until its files are read; for one that is open, picks its tab.
+fn show_project(program: &mut Program<AppState>, folder: &Path) {
+    let to: PathBuf = folder.to_path_buf();
+    assert!(program.with_page(|window: &mut ShellPage, host| {
+        host.app.open_project(to.clone()).expect("the settings can be written");
+        window.show_project(host, &to);
+    }));
+    until(program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == folder && !page.is_reading()));
+}
+
+/// Half a second of frames.
+fn frames(program: &mut Program<AppState>) {
+    for _ in 0..30 {
+        frame(program);
+    }
+}
+
+/// The pane of the terminal with the number `id`, of the project whose tab
+/// shows, goes into a window of its own. The tab of the project in `to` is
+/// picked, and the window is let go over that project's panes.
+fn let_go_over(program: &mut Program<AppState>, id: u32, to: &Path) {
+    while program.take_windows_ask().is_some() {}
+    let path: String = terminal_path(id);
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from(path.as_str())).expect("the terminal's pane");
+        assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
+    }));
+    frames(program);
+    let Some(WindowsAsk::OpenPaneWindow { id: held, .. }) = program.take_windows_ask() else { panic!("the program asks for the pane's window") };
+    let held: WindowId = held;
+    show_project(program, to);
+    frames(program);
+    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), rect(program, PROJECT.panes));
+    let over: PointEpx = PointEpx { x: page_box.x + panes.right() - Epx(30.0), y: page_box.y + panes.center().y };
+    assert!(program.show_outside_pane_landing(held, Some(over)), "the panes of the project that shows take it");
+    assert!(program.drop_pane_window_outside(held, over));
+    frames(program);
+}
+
+/// Where the page is that shows the terminal in the pane with the path
+/// `path`, of the project whose tab shows. `None`: no pane has that path,
+/// or its pane shows no page.
+fn terminal_page_at(program: &mut Program<AppState>, path: &str) -> Option<*const TerminalPage> {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
+    let mut at: Option<*const TerminalPage> = None;
+    program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        host.with_child_page(PROJECT.open_files.at(pane).content, |page: &mut TerminalPage, _| at = Some(std::ptr::from_ref(page)));
+    });
+    at
+}
+
+/// Presses the mouse's middle button on the tab of the project called
+/// `name`, which closes it.
+fn close_project(program: &mut Program<AppState>, name: &str) {
+    let shell: &PageUi = program.ui();
+    let tab: RectEpx = (0..shell.page.nodes.len()).map(NodeId::from_index).find(|node| shell.text_of(*node) == Some(name)).map(|node| shell.layout().expect("laid out").rect(node)).expect("the project's tab");
+    drag(program, Buttons::MIDDLE, tab.center(), tab.center(), Mods::NONE);
+    frame(program);
+}
+
+/// A terminal of one project, let go in its pane's window over the panes of
+/// another project, shows there as a guest: with the page that showed it,
+/// its program running on, and a tab that names its own project. Its row
+/// stays in its own project's tree, where a press shows it in the other
+/// project and gives it the keyboard. Its tab closed there ends a shell at
+/// rest, as in its own project.
+///
+/// Red when a person cannot put a terminal beside another project's files:
+/// the window let go over them stays a window of its own.
+#[test]
+fn a_terminal_let_go_over_another_projects_panes_is_a_guest_there() {
+    let place: Place = Place::new("terminal_guest", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, shell) = with_terminal(&place);
+    let title: String = terminal(&program, 0).title.clone();
+    let before: *const TerminalPage = terminal_page_at(&mut program, &terminal_path(0)).expect("the terminal has its page");
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, 0, &rover);
+
+    let guest: String = guest_path(&place.folder, &terminal_path(0));
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&guest), "a guest in Rover");
+    assert_eq!(terminal_page_at(&mut program, &guest), Some(before), "with the page that showed it in Moon Lander");
+    let ui: &PageUi = content(&program);
+    let says = |words: &str| (0..ui.page.nodes.len()).map(NodeId::from_index).any(|node| ui.text_of(node) == Some(words) && rect(&program, node).w > Epx::ZERO);
+    assert!(says(&title) && says("Moon Lander"), "its tab names it and its project");
+    write(&mut program, &shell, "built in 3 s", "built");
+
+    // Its row is in Moon Lander's tree. A press there shows it in Rover.
+    show_project(&mut program, &place.folder);
+    assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of it in Moon Lander");
+    assert_eq!(of_terminals(&program).len(), 1, "its row stays");
+    tap(&mut program, &RowKey::Terminal(0));
+    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    assert_eq!(content(&program).picked_tab(PROJECT.panes), Some(Pane::File(ItemKey::Str(guest.clone()))));
+    shell.take_heard();
+    program.key(Key::Char('x'), Mods::NONE);
+    assert_eq!(shell.take_heard(), "x", "it has the keyboard");
+
+    close_last_tab(&mut program);
+    assert!(!shell.is_running(), "a shell at rest ends with its tab");
+    show_project(&mut program, &place.folder);
+    until(&mut program, |program| of_terminals(program).is_empty() && program.app().terminals.is_empty());
+}
+
+/// The tab of the project a guest terminal shows in is closed: the terminal
+/// has its pane in its own project again, its program running on. Its own
+/// project's tab is closed: the guest closes with it, and a shell at rest
+/// ends.
+///
+/// Red when a terminal that was put into another project's panes is lost
+/// with that project's tab, or stays there after its own project is closed.
+#[test]
+fn a_guest_terminal_goes_home_and_closes_with_its_own_project() {
+    let place: Place = Place::new("terminal_guest_closed", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, shell) = with_terminal(&place);
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, 0, &rover);
+
+    close_project(&mut program, "Rover");
+    show_project(&mut program, &place.folder);
+    assert_eq!(page(&program).open_files(), [terminal_path(0)], "home again");
+    assert!(shell.is_running());
+    tap(&mut program, &RowKey::Terminal(0));
+    until(&mut program, |program| shown_terminal(program) == Some(0));
+    frames(&mut program);
+    assert!(terminal_page_at(&mut program, &terminal_path(0)).is_some(), "with a page");
+    write(&mut program, &shell, "built in 3 s", "built");
+
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, 0, &rover);
+    assert_eq!(page(&program).open_files().len(), 1, "a guest in Rover");
+    close_project(&mut program, "Moon Lander");
+    assert_eq!(page(&program).folder(), rover);
+    assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "closed with Moon Lander");
+    assert!(!shell.is_running(), "a shell at rest ends with its project");
+    until(&mut program, |program| program.app().terminals.is_empty());
 }

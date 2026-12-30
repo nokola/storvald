@@ -1,12 +1,29 @@
 //! What a pane of a project's page shows, told by its path among the open
 //! files.
 
+use std::path::Path;
+
 use crate::sessions::session_of_chat;
 use crate::terminal::terminal_of_path;
 
 /// The path of the pane of the program that runs live. No file has it: `:`
 /// comes after a drive's letter alone.
 pub const LIVE_PATH: &str = "live:";
+
+/// What the path of a guest's pane starts with. No file has it: `:` comes
+/// after a drive's letter alone.
+const GUEST: &str = "guest:";
+
+/// The path a project's page has for the pane of ANOTHER project that shows
+/// in it as a guest: the pane with the path `path` in the project in
+/// `project`.
+///
+/// Needed so the pane says whose it is among the open files of the page it
+/// shows in: its own project lists it, names its tab and closes it.
+pub fn guest_path(project: &Path, path: &str) -> String {
+    // The path first: none has a `|`, and a folder may.
+    format!("{GUEST}{path}|{}", project.display())
+}
 
 /// What a pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +35,9 @@ pub enum PaneKind<'a> {
     Terminal(u32),
     /// The project's program, which runs live (`live_run`).
     Live,
+    /// A pane of another project, a guest here (`guest_path`): its path in
+    /// that project, and that project's folder.
+    Guest { path: &'a str, project: &'a str },
 }
 
 impl PaneKind<'_> {
@@ -25,6 +45,9 @@ impl PaneKind<'_> {
     pub fn of(path: &str) -> PaneKind<'_> {
         if path == LIVE_PATH {
             return PaneKind::Live;
+        }
+        if let Some((path, project)) = path.strip_prefix(GUEST).and_then(|guest| guest.split_once('|')) {
+            return PaneKind::Guest { path, project };
         }
         match terminal_of_path(path) {
             Some(id) => PaneKind::Terminal(id),
@@ -50,5 +73,9 @@ mod tests {
         let (chat, terminal): (String, String) = (chat_path("2026-12-20"), terminal_path(3));
         assert_eq!([chat.as_str(), &terminal, LIVE_PATH, "src/main.rs"].map(PaneKind::of), [PaneKind::Chat("2026-12-20"), PaneKind::Terminal(3), PaneKind::Live, PaneKind::File]);
         assert_eq!([chat.as_str(), &terminal, LIVE_PATH, "src/main.rs"].map(|path| PaneKind::of(path).is_on_disk()), [true, false, false, true]);
+        // A guest says its path in its own project and that project's folder, one with a `|` in its name too.
+        let guest: String = guest_path(Path::new("/home/ann/moon|lander"), &terminal);
+        assert_eq!(PaneKind::of(&guest), PaneKind::Guest { path: &terminal, project: "/home/ann/moon|lander" });
+        assert!(!PaneKind::of(&guest).is_on_disk());
     }
 }

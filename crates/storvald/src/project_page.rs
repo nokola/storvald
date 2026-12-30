@@ -57,7 +57,7 @@ use crate::live_pick::Line;
 use crate::live_program::{LiveProgram, LivePrograms};
 use crate::needed::{self, Needed};
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
-use crate::pane_kind::{LIVE_PATH, PaneKind};
+use crate::pane_kind::{LIVE_PATH, PaneKind, guest_path};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
@@ -68,6 +68,7 @@ use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
 use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
+use crate::shell_page::ShellPage;
 use crate::side_rows::{List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
@@ -235,17 +236,40 @@ fn keeping_its_place(host: &mut Host<AppState>, change: impl FnOnce(&mut Host<Ap
     });
 }
 
-/// A file's pane that leaves the page of its project for the page of
-/// another one (`ProjectPage::give_file_panes`).
-pub(crate) struct GivenFile {
-    /// The file's path as the page that takes it has it: a path in that
-    /// project, or a full path for a file outside it, with `/`.
+/// A pane that leaves the page of one project for the page of another one
+/// (`ProjectPage::give_panes`).
+pub(crate) struct GivenPane {
+    /// Its path as the page that takes it has it. A file's: a path in that
+    /// project, or a full path for a file outside it, with `/`. A guest's:
+    /// `guest_path`. One that comes home: its path in its own project.
     path: String,
-    /// The box the file's page is in, and the key that box keeps it under.
+    /// The box its page is in, and the key that box keeps it under.
     /// `None`: its pane never showed, so no page was made.
     page: Option<(ChildPageBoxId, String)>,
-    /// Whether a `.gogo` file shows its page beside its text.
-    shows_preview: bool,
+    what: Given,
+}
+
+/// What a pane is to the page that takes it.
+enum Given {
+    /// A file, which is that page's from now on. `shows_preview`: whether a
+    /// `.gogo` file shows its page beside its text.
+    File { shows_preview: bool },
+    /// A pane of another project, a guest there: its own project lists it,
+    /// names its tab and closes it.
+    Guest(GuestLook),
+    /// That page's own pane, back from where it was a guest.
+    Home,
+}
+
+/// What the tab of a pane says where the pane is a guest, in the page of
+/// another project than its own.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GuestLook {
+    /// As its tab says in its own project.
+    title: String,
+    icon: ImageKey,
+    /// The name of the project the pane is of, small beside its title.
+    project: String,
 }
 
 /// The path of `file`, a full path, as the page of the project in `folder`
@@ -412,6 +436,13 @@ pub struct ProjectPage {
     /// A file whose pane was picked before its page was made: the page
     /// takes the keyboard (`FilePage::take_keyboard`).
     keyboard_due: Option<String>,
+    /// The panes of other projects that show here as guests, by their paths
+    /// among the open files (`guest_path`): what the tab of each says.
+    guests: HashMap<String, GuestLook>,
+    /// The panes of this project that show as guests in another project's
+    /// page, by their paths here, with that project's folder. None of them
+    /// is among the open files: its pane is there.
+    shown_elsewhere: Vec<(String, PathBuf)>,
     /// The files opened, the last one first: what the Ctrl+P box lists
     /// before a letter is typed. No terminal is among them: it is no file.
     opened_last: Vec<String>,
@@ -484,6 +515,8 @@ impl ProjectPage {
             jumps: Jumps::default(),
             line_due: None,
             keyboard_due: None,
+            guests: HashMap::new(),
+            shown_elsewhere: Vec::new(),
             opened_last: Vec::new(),
             go_to: None,
             naming: None,
@@ -625,6 +658,27 @@ impl ProjectPage {
     /// notes says its project so (`TreeNote::home`).
     pub(crate) fn is_home_of_tree(&self, host: &Host<AppState>, home: turbodot::ChildPageBoxId) -> bool {
         host.child_page_box_id(NAMES.tree) == home
+    }
+
+    /// Calls `call` with the page of the project in `folder`, in whichever
+    /// window its tab is.
+    ///
+    /// Needed between a pane's own project and the project it is a guest in:
+    /// neither page is in a box of the other.
+    ///
+    /// Returns false when `call` did not run: the project has no page (its
+    /// tab is closed, or was not picked in this run), or its page's function
+    /// is running.
+    fn with_project_page(host: &mut Host<AppState>, folder: &Path, call: impl FnOnce(&mut ProjectPage, &mut Host<AppState>)) -> bool {
+        let mut call = Some(call);
+        host.with_every_page(|page: &mut ProjectPage, host| {
+            if page.folder == folder
+                && let Some(call) = call.take()
+            {
+                call(page, host);
+            }
+        });
+        call.is_none()
     }
 
     /// The folders that are open in Files, by their paths.
@@ -926,7 +980,11 @@ impl ProjectPage {
             if is_shown && ended.run() == Run::Ended(String::new()) {
                 self.close_pane(host, &path);
             }
-            if !self.open_files.contains(&path) {
+            // Its pane, a guest in another project's page, goes the same way.
+            if let Some(shown_in) = self.shown_in(&path).filter(|_| ended.run() == Run::Ended(String::new())) {
+                self.close_guest(host, &path, &shown_in);
+            }
+            if !self.open_files.contains(&path) && self.shown_in(&path).is_none() {
                 host.app.terminals.retain(|terminal| terminal.id != ended.id);
             }
         }
@@ -1455,23 +1513,22 @@ impl ProjectPage {
             .map(|path| {
                 let tracked: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
                 let name: &str = path.rsplit('/').next().unwrap_or(path);
-                let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| host.app.terminals.iter().find(|terminal| terminal.id == id));
-                let is_live: bool = PaneKind::of(path) == PaneKind::Live;
-                let icon: ImageKey = match terminal {
-                    Some(_) => icons::TERMINAL,
-                    None if is_live => icons::LIVE,
-                    None => icon_of(name, true, self.progress(path)),
+                // A guest's tab says what its own project told of it, and
+                // that project's name small beside it.
+                let guest: Option<&GuestLook> = self.guests.get(path);
+                let (title, icon): (Option<String>, ImageKey) = match guest {
+                    Some(look) => (Some(look.title.clone()), look.icon),
+                    None => self.tab_of(host, path),
                 };
-                // The tab of a chat or of a terminal says what its session is
-                // called, and its pane has no line for a path: nobody looks
-                // for that file.
-                let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
-                let runs = |folder: &str| terminal.is_some_and(|terminal| !terminal.is_asleep()) || host.app.chats_of(&self.folder).any(|chat| chat.session == folder && chat.is_running());
-                let title_of = |folder: &str| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), if runs(folder) { Session::title_while_it_runs } else { Session::title });
-                let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone())).or_else(|| is_live.then(|| RUN_LIVE.to_string()));
+                // The pane of a chat or of a terminal has no line for a
+                // path: nobody looks for that file.
                 let path_line: &str = if title.is_some() { "gone" } else { "visible" };
                 // Small beside the name on the tab.
-                let folder: &str = if title.is_some() { "" } else { folder_beside(path, &files, self.shows_folder_names) };
+                let folder: &str = match guest {
+                    Some(look) => look.project.as_str(),
+                    None if title.is_some() => "",
+                    None => folder_beside(path, &files, self.shows_folder_names),
+                };
                 let folder_shows: &str = if folder.is_empty() { "gone" } else { "visible" };
                 // A file Storvald carries lies nowhere the person could go.
                 let carried: Option<String> = carried_words(path, self.ai_files.beside.iter().any(|(file, _)| file == path));
@@ -1485,9 +1542,113 @@ impl ProjectPage {
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
+        self.tell_guest_looks(host);
         // Before the first rows nothing says which lists have them.
         if self.left.is_none() && self.open_elsewhere(&self.side_rows) != self.files_elsewhere {
             self.show_rows(host);
+        }
+    }
+
+    /// What the tab of this project's pane at `path` says: the title of a
+    /// chat, a terminal or what runs live (`None` for a file, whose tab says
+    /// its name), and its icon.
+    fn tab_of(&self, host: &Host<AppState>, path: &str) -> (Option<String>, ImageKey) {
+        let name: &str = path.rsplit('/').next().unwrap_or(path);
+        let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| host.app.terminals.iter().find(|terminal| terminal.id == id));
+        let is_live: bool = PaneKind::of(path) == PaneKind::Live;
+        let icon: ImageKey = match terminal {
+            Some(_) => icons::TERMINAL,
+            None if is_live => icons::LIVE,
+            None => icon_of(name, true, self.progress(path)),
+        };
+        // The tab of a chat or of a terminal says what its session is
+        // called.
+        let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
+        let runs = |folder: &str| terminal.is_some_and(|terminal| !terminal.is_asleep()) || host.app.chats_of(&self.folder).any(|chat| chat.session == folder && chat.is_running());
+        let title_of = |folder: &str| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), if runs(folder) { Session::title_while_it_runs } else { Session::title });
+        let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone())).or_else(|| is_live.then(|| RUN_LIVE.to_string()));
+        (title, icon)
+    }
+
+    /// What the tab of this project's pane at `path` says where the pane is
+    /// a guest.
+    fn guest_look(&self, host: &Host<AppState>, path: &str) -> GuestLook {
+        let (title, icon): (Option<String>, ImageKey) = self.tab_of(host, path);
+        GuestLook { title: title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string()), icon, project: project_name(&self.folder) }
+    }
+
+    /// Tells each page that shows a pane of this project as a guest what the
+    /// pane's tab says now: a terminal's title changes with its session.
+    fn tell_guest_looks(&self, host: &mut Host<AppState>) {
+        for (path, shown_in) in &self.shown_elsewhere {
+            let (look, guest): (GuestLook, String) = (self.guest_look(host, path), guest_path(&self.folder, path));
+            ProjectPage::with_project_page(host, shown_in, |page, host| {
+                if page.guests.get(&guest).is_some_and(|before| *before != look) {
+                    page.guests.insert(guest, look);
+                    page.show_open_files(host);
+                }
+            });
+        }
+    }
+
+    /// The folder of the project in whose page this project's pane at
+    /// `path` shows as a guest. `None`: its pane is here, or it has none.
+    fn shown_in(&self, path: &str) -> Option<PathBuf> {
+        self.shown_elsewhere.iter().find(|(shown, _)| shown == path).map(|(_, folder)| folder.clone())
+    }
+
+    /// Shows this project's pane at `path` where it is a guest, in the page
+    /// of the project in `shown_in`: the pane's tab there is picked and takes
+    /// the keyboard. That project's tab is picked first, unless the pane is
+    /// in a window of its own, which shows whatever tab is picked.
+    fn show_guest(&self, host: &mut Host<AppState>, path: &str, shown_in: &Path) {
+        let guest: String = guest_path(&self.folder, path);
+        let mut is_in_own_window: bool = false;
+        ProjectPage::with_project_page(host, shown_in, |_, host| {
+            is_in_own_window = ProjectPage::box_of(host, &guest).is_some_and(|(pane, _)| host.ui.runtime.pane_window_of(&host.ui.page, pane).is_some());
+        });
+        if !is_in_own_window {
+            host.with_every_page(|shell: &mut ShellPage, host| shell.show_project(host, shown_in));
+        }
+        ProjectPage::with_project_page(host, shown_in, |page, host| {
+            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(guest.clone())));
+            page.give_keyboard(host, &guest);
+        });
+    }
+
+    /// Closes this project's pane at `path` where it is a guest, in the page
+    /// of the project in `shown_in`.
+    fn close_guest(&mut self, host: &mut Host<AppState>, path: &str, shown_in: &Path) {
+        self.shown_elsewhere.retain(|(shown, _)| shown != path);
+        let guest: String = guest_path(&self.folder, path);
+        ProjectPage::with_project_page(host, shown_in, |page, host| page.close_pane(host, &guest));
+    }
+
+    /// The pane at `path` of this project, a guest in another project's
+    /// page, was closed there: what goes with its pane here goes now. A
+    /// terminal at rest ends.
+    fn guest_closed(&mut self, host: &mut Host<AppState>, path: &str) {
+        self.shown_elsewhere.retain(|(shown, _)| shown != path);
+        if let PaneKind::Terminal(id) = PaneKind::of(path) {
+            self.leave_terminal(host, id);
+        }
+        self.follow_terminals(host);
+    }
+
+    /// The pane at `path` of this project shows as a guest in the page of
+    /// the project in `shown_in` from now on.
+    fn note_guest_shown_in(&mut self, path: &str, shown_in: &Path) {
+        self.shown_elsewhere.retain(|(shown, _)| shown != path);
+        self.shown_elsewhere.push((path.to_string(), shown_in.to_path_buf()));
+    }
+
+    /// Takes back the pane at `path` of this project, a guest in a page
+    /// that is closing: it opens here again, with a page made anew.
+    fn take_guest_back(&mut self, host: &mut Host<AppState>, path: &str) {
+        self.shown_elsewhere.retain(|(shown, _)| shown != path);
+        if !self.open_files.iter().any(|open| open == path) {
+            self.open_files.push(path.to_string());
+            self.show_open_files(host);
         }
     }
 
@@ -1531,6 +1692,16 @@ impl ProjectPage {
                         let session: String = session.to_string();
                         host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
                     }
+                    // Its page came with it. One whose pane never showed in
+                    // its own project is made here, from what the program
+                    // has of it.
+                    PaneKind::Guest { path: own, .. } => {
+                        if let PaneKind::Terminal(id) = PaneKind::of(own)
+                            && let Some(terminal) = host.app.terminals.iter().find(|terminal| terminal.id == id).cloned()
+                        {
+                            host.nav.show_child_page(content, path.clone(), move || TerminalPage::new(terminal, is_keyboard_due));
+                        }
+                    }
                     PaneKind::File => {
                         let place: Option<PlaceLeft> = self.places_due.iter().position(|(due, _)| due == path).map(|at| self.places_due.swap_remove(at).1);
                         let shows_preview: bool = !self.files_without_preview.contains(path);
@@ -1550,13 +1721,19 @@ impl ProjectPage {
     /// A file shown from the tree takes no keyboard: the tree keeps it,
     /// for its arrow keys.
     fn give_keyboard(&mut self, host: &mut Host<AppState>, path: &str) {
+        // A guest's page is of the kind its own project has it as.
+        let kind: PaneKind = match PaneKind::of(path) {
+            PaneKind::Guest { path: own, .. } => PaneKind::of(own),
+            kind => kind,
+        };
         let has_page: bool = self.files_with_page.contains(path)
             && ProjectPage::box_of(host, path).is_some_and(|(_, content)| {
-                match PaneKind::of(path) {
+                match kind {
                     PaneKind::Terminal(_) => host.with_child_page(content, |terminal: &mut TerminalPage, host| terminal.take_keyboard(host)),
                     PaneKind::Live => host.with_child_page(content, |live: &mut LivePage, host| live.take_keyboard(host)),
                     PaneKind::Chat(_) => host.with_child_page(content, |chat: &mut ChatPage, host| chat.take_keyboard(host)),
                     PaneKind::File => host.with_child_page(content, |file: &mut FilePage, host| file.take_keyboard(host)),
+                    PaneKind::Guest { .. } => false,
                 }
             });
         self.keyboard_due = (!has_page).then(|| path.to_string());
@@ -1694,6 +1871,13 @@ impl ProjectPage {
             PaneKind::Terminal(id) => return self.leave_terminal(host, id),
             PaneKind::Live => return host.app.end_live_run(&self.folder),
             PaneKind::File => return,
+            // Its own project does what it does when its pane closes there.
+            PaneKind::Guest { path: own, project } => {
+                let (own, project): (String, PathBuf) = (own.to_string(), PathBuf::from(project));
+                self.guests.remove(path);
+                ProjectPage::with_project_page(host, &project, |page, host| page.guest_closed(host, &own));
+                return;
+            }
             PaneKind::Chat(session) => session,
         };
         // Claude ends its turn in a chat nobody sees, and its program then
@@ -1728,49 +1912,29 @@ impl ProjectPage {
         }
     }
 
-    /// Gives away the panes of the open files with the keys `keys`, to the
-    /// page of the project in `to`: each leaves this page's list, and its
-    /// page, as it is, is told that it lies in that project now
-    /// (`FilePage::move_to_project`). A file that `already` has, the paths
-    /// open in that page, is saved and closed here. A chat, a terminal, what
-    /// runs live and a file Storvald carries stay.
+    /// Gives away the panes with the keys `keys`, to the page of the project
+    /// in `to`: each leaves this page's list. A file is that project's from
+    /// now on (`give_file`); a terminal stays this project's and is a guest
+    /// there (`give_guest`). A chat, what runs live and a file Storvald
+    /// carries stay. `already`: the paths open in that page.
     ///
     /// Needed when the person lets go of this project's panes over another
     /// project's panes (`take_panes_from_outside` there).
     ///
-    /// Returns what that page needs to take each file.
-    pub(crate) fn give_file_panes(&mut self, host: &mut Host<AppState>, keys: &[ItemKey], to: &Path, already: &[String]) -> Vec<GivenFile> {
-        let mut given: Vec<GivenFile> = Vec::new();
+    /// Returns what that page needs to take each pane.
+    pub(crate) fn give_panes(&mut self, host: &mut Host<AppState>, keys: &[ItemKey], to: &Path, already: &[String]) -> Vec<GivenPane> {
+        let mut given: Vec<GivenPane> = Vec::new();
         for key in keys {
             let ItemKey::Str(path) = key else { continue };
-            if PaneKind::of(path) != PaneKind::File || is_carried(path) || !self.open_files.contains(path) {
+            if !self.open_files.contains(path) {
                 continue;
             }
-            let there: String = path_in(to, &self.folder.join(path));
-            if already.contains(&there) {
-                if self.save_file(host, path) {
-                    self.close_pane(host, path);
-                    given.push(GivenFile { path: there, page: None, shows_preview: true });
-                }
-                continue;
-            }
-            let mut page: Option<(ChildPageBoxId, String)> = None;
-            if self.files_with_page.remove(path)
-                && let Some((_, content)) = ProjectPage::box_of(host, path)
-            {
-                let (folder, file): (PathBuf, String) = (to.to_path_buf(), there.clone());
-                if host.with_child_page(content, |page: &mut FilePage, host| page.move_to_project(host, folder, file)) {
-                    page = Some((host.child_page_box_id(content), path.clone()));
-                } else {
-                    // Not told: it would save where it was. A new page shows
-                    // the file there.
-                    host.nav.close_child_page(content, path.as_str());
-                }
-            }
-            given.push(GivenFile { path: there, page, shows_preview: !self.files_without_preview.contains(path) });
-            self.open_files.retain(|open| open != path);
-            self.files_of_lines.retain(|of_lines| of_lines != path);
-            self.unsaved_shown.retain(|shown| shown != path);
+            let pane: Option<GivenPane> = match PaneKind::of(path) {
+                PaneKind::File if !is_carried(path) => self.give_file(host, path, to, already),
+                PaneKind::Terminal(_) | PaneKind::Guest { .. } => self.give_guest(host, path, to),
+                _ => None,
+            };
+            given.extend(pane);
         }
         if !given.is_empty() {
             self.temporary_files.retain(|path| self.open_files.contains(path));
@@ -1783,33 +1947,106 @@ impl ProjectPage {
         given
     }
 
-    /// Takes the panes of another project's page that the person let go
-    /// over this page's panes: each file is open here, where the mark
-    /// showed, as a file from outside the project, with its page as it was:
-    /// what was typed, its caret, where it was scrolled to.
+    /// `give_panes` for the open file at `path`: its page, as it is, is told
+    /// that it lies in the project in `to` now (`FilePage::move_to_project`).
+    /// A file that `already` has is saved and closed here.
     ///
-    /// Gotcha: files alone. A chat, a terminal and the other project's tree
-    /// stay in their window.
+    /// Returns `None` for a file that is open there and cannot be saved: it
+    /// stays here, and its page says why.
+    fn give_file(&mut self, host: &mut Host<AppState>, path: &String, to: &Path, already: &[String]) -> Option<GivenPane> {
+        let there: String = path_in(to, &self.folder.join(path));
+        if already.contains(&there) {
+            if !self.save_file(host, path) {
+                return None;
+            }
+            self.close_pane(host, path);
+            return Some(GivenPane { path: there, page: None, what: Given::File { shows_preview: true } });
+        }
+        let mut page: Option<(ChildPageBoxId, String)> = None;
+        if self.files_with_page.remove(path)
+            && let Some((_, content)) = ProjectPage::box_of(host, path)
+        {
+            let (folder, file): (PathBuf, String) = (to.to_path_buf(), there.clone());
+            if host.with_child_page(content, |page: &mut FilePage, host| page.move_to_project(host, folder, file)) {
+                page = Some((host.child_page_box_id(content), path.clone()));
+            } else {
+                // Not told: it would save where it was. A new page shows
+                // the file there.
+                host.nav.close_child_page(content, path.as_str());
+            }
+        }
+        let shows_preview: bool = !self.files_without_preview.contains(path);
+        self.open_files.retain(|open| open != path);
+        self.files_of_lines.retain(|of_lines| of_lines != path);
+        self.unsaved_shown.retain(|shown| shown != path);
+        Some(GivenPane { path: there, page, what: Given::File { shows_preview } })
+    }
+
+    /// `give_panes` for a terminal of this project, or for a guest here, at
+    /// `path`: its page goes as it is, with the program that runs in it.
+    ///
+    /// Needed so a terminal shows beside another project's files, and still
+    /// is of the project it was opened in: that one lists it, names its tab
+    /// and ends it. The project a pane is of notes where the pane shows now
+    /// (`shown_elsewhere`).
+    ///
+    /// Returns a guest for the page in `to`, or that page's own pane, which
+    /// comes home.
+    fn give_guest(&mut self, host: &mut Host<AppState>, path: &String, to: &Path) -> Option<GivenPane> {
+        let (there, what): (String, Given) = match PaneKind::of(path) {
+            PaneKind::Guest { path: own, project } if Path::new(project) == to => (own.to_string(), Given::Home),
+            PaneKind::Guest { path: own, project } => {
+                let (own, shown_in): (String, PathBuf) = (own.to_string(), to.to_path_buf());
+                ProjectPage::with_project_page(host, Path::new(project), |page, _| page.note_guest_shown_in(&own, &shown_in));
+                (path.clone(), Given::Guest(self.guests.get(path)?.clone()))
+            }
+            _ => {
+                self.note_guest_shown_in(path, to);
+                (guest_path(&self.folder, path), Given::Guest(self.guest_look(host, path)))
+            }
+        };
+        self.guests.remove(path);
+        let content: Option<NodeId> = ProjectPage::box_of(host, path).map(|(_, content)| content).filter(|_| self.files_with_page.remove(path));
+        let page: Option<(ChildPageBoxId, String)> = content.map(|content| (host.child_page_box_id(content), path.clone()));
+        self.open_files.retain(|open| open != path);
+        Some(GivenPane { path: there, page, what })
+    }
+
+    /// Takes the panes of another project's page that the person let go
+    /// over this page's panes, where the mark showed, each with its page as
+    /// it was. A file is open here as a file from outside the project: what
+    /// was typed, its caret, where it was scrolled to. A terminal is a guest
+    /// here: its tab names its project.
+    ///
+    /// Gotcha: a chat, what runs live and the other project's tree stay in
+    /// their window.
     fn take_panes_from_outside(&mut self, host: &mut Host<AppState>) {
         let (folder, already): (PathBuf, Vec<String>) = (self.folder.clone(), self.open_files.clone());
-        let mut given: Vec<GivenFile> = Vec::new();
-        host.with_page_of_outside_panes(|from: &mut ProjectPage, host, keys| given = from.give_file_panes(host, keys, &folder, &already));
-        let Some(last) = given.last().map(|file| file.path.clone()) else { return };
-        for file in &given {
-            if !self.open_files.contains(&file.path) {
-                self.open_files.push(file.path.clone());
-                if !file.shows_preview {
-                    self.files_without_preview.push(file.path.clone());
+        let mut given: Vec<GivenPane> = Vec::new();
+        host.with_page_of_outside_panes(|from: &mut ProjectPage, host, keys| given = from.give_panes(host, keys, &folder, &already));
+        let Some(last) = given.last().map(|pane| pane.path.clone()) else { return };
+        for pane in &given {
+            match &pane.what {
+                Given::Guest(look) => {
+                    self.guests.insert(pane.path.clone(), look.clone());
+                }
+                Given::Home => self.shown_elsewhere.retain(|(shown, _)| *shown != pane.path),
+                Given::File { .. } => {}
+            }
+            if !self.open_files.contains(&pane.path) {
+                self.open_files.push(pane.path.clone());
+                if let Given::File { shows_preview: false } = pane.what {
+                    self.files_without_preview.push(pane.path.clone());
                 }
             }
         }
         self.show_open_files(host);
         let mut panes: Vec<NodeId> = Vec::new();
-        for file in &given {
-            let Some((pane, content)) = ProjectPage::box_of(host, &file.path) else { continue };
-            panes.push(pane);
-            if let Some((from, key)) = &file.page {
-                host.nav.move_child_page_here_as(content, *from, key.as_str(), file.path.as_str());
+        for pane in &given {
+            let Some((node, content)) = ProjectPage::box_of(host, &pane.path) else { continue };
+            panes.push(node);
+            if let Some((from, key)) = &pane.page {
+                host.nav.move_child_page_here_as(content, *from, key.as_str(), pane.path.as_str());
             }
         }
         host.ui.land_panes_from_outside(&panes);
@@ -1870,6 +2107,10 @@ impl ProjectPage {
     /// What was typed in the others is saved: the Ctrl+P box took the keyboard
     /// out of a text with no word to its page (`Host::focus`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
+        // Its pane is a guest in another project's page: it shows there.
+        if let Some(shown_in) = self.shown_in(&path) {
+            return self.show_guest(host, &path, &shown_in);
+        }
         self.save_files(host);
         // Before the pane of the one in use can go.
         self.use_file(host, path.clone());
@@ -2028,6 +2269,10 @@ impl ProjectPage {
     /// the person closed stays closed: with none, no row is picked.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
         self.use_file(host, path.to_string());
+        // A guest's row is in the tree of its own project.
+        if let PaneKind::Guest { .. } = PaneKind::of(path) {
+            return ProjectPage::pick_no_row(host);
+        }
         if PaneKind::of(path) == PaneKind::Live && ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) && self.has_row(&RowKey::LiveRun) {
             self.pick_row(host, &RowKey::LiveRun);
             return;
@@ -2286,7 +2531,37 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), ..OpenProject::new(self.folder.clone()) });
+        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files_to_keep(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), ..OpenProject::new(self.folder.clone()) });
+    }
+
+    /// The open files as the next start opens them: this project's panes that
+    /// are guests in another project's page are open here then, and that
+    /// project's guests here are left out.
+    ///
+    /// Needed because no file keeps where a guest shows: without it a
+    /// terminal at work that was a guest had no pane after a start.
+    fn open_files_to_keep(&self) -> Vec<String> {
+        let own = self.open_files.iter().filter(|path| !self.guests.contains_key(*path));
+        own.chain(self.shown_elsewhere.iter().map(|(path, _)| path)).cloned().collect()
+    }
+
+    /// Closes each guest here whose terminal ended with nothing to say, as
+    /// its pane closes in its own project.
+    ///
+    /// Needed here too because the page of its own project hears of no end
+    /// while another project's tab is picked.
+    fn follow_guests(&mut self, host: &mut Host<AppState>) {
+        if self.guests.is_empty() {
+            return;
+        }
+        let has_ended = |path: &&String| match PaneKind::of(path) {
+            PaneKind::Guest { path: own, .. } => terminal_of_path(own).is_some_and(|id| host.app.terminals.iter().find(|terminal| terminal.id == id).is_none_or(|terminal| terminal.run() == Run::Ended(String::new()))),
+            _ => false,
+        };
+        let ended: Vec<String> = self.guests.keys().filter(has_ended).cloned().collect();
+        for path in ended {
+            self.close_pane(host, &path);
+        }
     }
 
     /// What the next start shows in "Working on" until its own look: the
@@ -2350,6 +2625,8 @@ impl Page<AppState> for ProjectPage {
                 PaneKind::Chat(_) => self.can_open(path),
                 PaneKind::File => true,
                 PaneKind::Live => host.app.programs.is_some(),
+                // Its own project opens it again.
+                PaneKind::Guest { .. } => false,
             };
             self.open_files = left.open_files.iter().filter(|path| is_there(path)).cloned().collect();
             if self.open_files.iter().any(|path| path == LIVE_PATH) {
@@ -2424,6 +2701,7 @@ impl Page<AppState> for ProjectPage {
         self.follow_deletes(host);
         self.follow_unsaved(host);
         self.follow_wrap(host);
+        self.follow_guests(host);
         self.show_file_pages(host, false);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
             let is_first_wait: bool = !self.has_waited;
@@ -2643,6 +2921,18 @@ impl Page<AppState> for ProjectPage {
     /// The project's tab was closed: its terminals at rest end. One at work
     /// goes on, and has its row again when the project is opened.
     fn left(&mut self, host: &mut Host<AppState>) {
+        // Its panes that are guests in another project's page close with it.
+        for (path, shown_in) in std::mem::take(&mut self.shown_elsewhere) {
+            let guest: String = guest_path(&self.folder, &path);
+            ProjectPage::with_project_page(host, &shown_in, |page, host| page.close_pane(host, &guest));
+        }
+        // Another project's panes, guests here, go home.
+        for path in std::mem::take(&mut self.guests).into_keys() {
+            if let PaneKind::Guest { path: own, project } = PaneKind::of(&path) {
+                let own: String = own.to_string();
+                ProjectPage::with_project_page(host, Path::new(project), |page, host| page.take_guest_back(host, &own));
+            }
+        }
         for terminal in self.terminals.iter().filter(|terminal| self.is_at_rest(host, terminal)) {
             terminal.close();
         }
