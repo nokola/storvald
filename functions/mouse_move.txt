@@ -1,4 +1,4 @@
-# `mouse_move` at commit bc1f30119d3f614d15fa15f012c361b8a26cd216: instructions by function, 119337 in all.
+# `mouse_move` at commit 84d7b868b56db40bce963887aabaae0fe47c1b45: instructions by function, 119341 in all.
 # A function's own code only: what it calls is counted at the called function.
 16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
@@ -61,8 +61,8 @@
 124 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+120 <gogo_ui::layout::LookCopy>::diff
 118 <gogo_ui::runtime::Resolved>::kind_default_of
-116 <gogo_ui::layout::LookCopy>::diff
 115 gogo_ui::input::event_action
 107 <gogo_ui::input::Input>::hover_sample
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left

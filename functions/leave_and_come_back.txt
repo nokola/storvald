@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit bc1f30119d3f614d15fa15f012c361b8a26cd216: instructions by function, 113724 in all.
+# `leave_and_come_back` at commit 84d7b868b56db40bce963887aabaae0fe47c1b45: instructions by function, 113736 in all.
 # A function's own code only: what it calls is counted at the called function.
 10444 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -59,7 +59,7 @@
 396 <gogo_ui::runtime::Runtime>::resolve_retained
 367 <gogo_ui::runtime::Runtime>::start_player
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-348 <gogo_ui::layout::LookCopy>::diff
+360 <gogo_ui::layout::LookCopy>::diff
 327 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
 312 <gogo_ui::layout::LookCopy>::follow
 266 <gogo_ui::anim::Easing>::parse
