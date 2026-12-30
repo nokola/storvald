@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 use place::*;
 use serde_json::{Value, json};
 use storvald::chat::{Author, Piece, pieces_in};
-use storvald::chat_page::DRAFT_FILE_NAME;
+use storvald::chat_page::{ChatPage, DRAFT_FILE_NAME};
 use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim};
 use storvald::claude_code::ProgramStart;
+use storvald::pane_kind::guest_path;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
+use storvald::project_page::ProjectPage;
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use storvald::zoom_parts;
@@ -2037,4 +2039,98 @@ fn an_animation_knocks_beside_what_claude_asks() {
     press(&mut program, &session, CHAT.allow);
     until(&mut program, |program| says_claude_thinks(program, &session));
     assert!(!is_there(&program, &session, CHAT.needs_you), "answered");
+}
+
+/// Where the page is that shows the chat in the pane with the path `path`,
+/// of the project whose tab shows. `None`: no pane has that path, or its
+/// pane shows no page.
+fn chat_page_at(program: &mut Program<AppState>, path: &str) -> Option<*const ChatPage> {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
+    let mut at: Option<*const ChatPage> = None;
+    program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        host.with_child_page(PROJECT.open_files.at(pane).content, |page: &mut ChatPage, _| at = Some(std::ptr::from_ref(page)));
+    });
+    at
+}
+
+/// A chat of one project, let go in its pane's window over the panes of
+/// another project, shows there as a guest: with the page that showed it,
+/// and a tab that names its own project. A link in it opens its own
+/// project's file there. Its row stays in its own project's tree, where a
+/// press shows it in the other project with the keyboard, and Claude answers
+/// there. Its tab closed there stops no work, and a press on its row then
+/// opens it in its own project.
+///
+/// Red when a person cannot put a chat of one project beside the files of
+/// another: the window let go over them stays a window of its own. Red too
+/// when a link in such a chat leads nowhere.
+#[test]
+fn a_chat_let_go_over_another_projects_panes_is_a_guest_there() {
+    let place: Place = Place::new("chat_guest", &["main.rs"]);
+    std::fs::write(place.folder.join("main.rs"), "one\ntwo\nthree\n").expect("the file can be written");
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Work");
+    until(&mut program, |_| !claude.asked_for_a_name.lock().unwrap().is_empty());
+    let asked: Value = claude.asked_for_a_name.lock().unwrap()[0].clone();
+    claude.say(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": asked["request_id"], "response": { "title": "Boss fight" } } }));
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Edit", "input": { "file_path": place.folder.join("main.rs").display().to_string() } }] } }));
+    claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "ok" }] }, "tool_use_result": { "structuredPatch": [{ "oldStart": 3, "oldLines": 1, "newStart": 3, "newLines": 1, "lines": ["-3", "+three"] }] } }));
+    claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    until(&mut program, |program| working_on(program) == ["  Boss fight [idle]"]);
+    let home: String = chat_path(&session);
+    let before: *const ChatPage = chat_page_at(&mut program, &home).expect("the chat has its page");
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, &home, &rover);
+
+    let guest: String = guest_path(&place.folder, &home);
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&guest), "a guest in Rover");
+    assert_eq!(chat_page_at(&mut program, &guest), Some(before), "with the page that showed it in Moon Lander");
+    assert_eq!(tab_titles(&program), ["Boss fight"]);
+    let ui: &PageUi = content(&program);
+    assert!((0..ui.page.nodes.len()).map(NodeId::from_index).any(|node| ui.text_of(node) == Some("Moon Lander") && rect(&program, node).w > Epx::ZERO), "its tab names its project");
+    // The page of the guest's pane, in Rover.
+    fn guest_ui<'a>(program: &'a Program<AppState>, guest: &str) -> &'a PageUi {
+        let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(guest)).expect("the guest has a pane");
+        program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("its page")
+    }
+
+    // "Edit main.rs:3", a line of a list: somewhere down the talk's left.
+    let talk: RectEpx = guest_ui(&program, &guest).layout().expect("laid out").rect(CHAT.talk);
+    for down in (0..40).map(|step| Epx(6.0) * step as f32) {
+        tap_at(&mut program, PointEpx { x: talk.x + Epx(90.0), y: talk.y + down });
+        if page(&program).open_files().len() == 2 {
+            break;
+        }
+    }
+    let full: String = place.folder.join("main.rs").to_string_lossy().replace('\\', "/");
+    assert_eq!(page(&program).open_files(), [guest.clone(), full.clone()], "the link opens Moon Lander's file, by its full path");
+
+    // Its row is in Moon Lander's tree. A press there shows it in Rover.
+    show_project(&mut program, &place.folder);
+    assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of it in Moon Lander");
+    let row: RowKey = session_key(&program, 0);
+    tap(&mut program, &row);
+    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    frames(&mut program);
+    say(&mut program, "More");
+    for line in reply("Yes.") {
+        claude.say(line);
+    }
+    until(&mut program, |program| guest_ui(program, &guest).source_of(CHAT.talk).is_some_and(|talk| talk.ends_with("> More\n\nYes.")));
+
+    // Its tab closed in Rover: Claude's program is let go of, as at home.
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program);
+    frame(&mut program);
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&full), "the guest's tab is closed");
+    until(&mut program, |_| claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed));
+    show_project(&mut program, &place.folder);
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
+    open_earlier(&mut program);
+    tap(&mut program, &RowKey::EarlierSession(session.clone()));
+    until(&mut program, |program| page(program).open_files() == [home.clone()]);
 }

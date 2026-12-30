@@ -9,12 +9,12 @@ What changed in Storvald for the people who use it, newest first.
   seconds. While Claude compacts the conversation, one animation plays until that is done.
   Before, the line said "Claude is thinking…".
 - **An animation knocks beside what Claude asks** until you answer.
-- **A terminal and your app in Run live move into another project's panes**, as a file does
-  (Windows): drag the tab out, hold its window over the other project's panes or over a
-  file's window, and let go where the mark shows. The program runs on, and its tab names
-  its project. Its row stays in its own project: press it to see the pane where it is. A
-  link in Run live opens its project's file beside it. The pane closes with its own
-  project. Before, both stayed in their window.
+- **A chat, a terminal and your app in Run live move into another project's panes**, as a
+  file does (Windows): drag the tab out, hold its window over the other project's panes or
+  over a file's window, and let go where the mark shows. Claude and your programs work on,
+  and the tab names its project. Its row stays in its own project: press it to see the pane
+  where it is. A link in the chat or in Run live opens its project's file beside it. The
+  pane closes with its own project. Before, all three stayed in their window.
 - **Files of two projects share one window**: hold the window of one project's file over
   the window of another project's file, and let go where the mark shows (Windows). The file
   is a tab there. Before, it stayed a window of its own.
@@ -32,7 +32,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Drag a file from one project into the panes of another**: drag its tab out of its
   project, hold its window over the other project's panes, and let go where the mark shows
   (Windows). The file is open there with what you typed, your caret and your place, and it
-  stays there when its own project closes. Chats do not move yet.
+  stays there when its own project closes.
 - **In a gogo page of your own, a `Dock` writes the title bar of its panes' windows**: a
   `template TitleBar { … }` in the Dock, with your own buttons. A `PaneTabs` line in it is
   where the window's tabs sit. Without the template the window has a plain bar.

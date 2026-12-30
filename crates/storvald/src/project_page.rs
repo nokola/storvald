@@ -1623,24 +1623,35 @@ impl ProjectPage {
     }
 
     /// Closes this project's pane at `path` where it is a guest, in the page
-    /// of the project in `shown_in`.
-    fn close_guest(&mut self, host: &mut Host<AppState>, path: &str, shown_in: &Path) {
+    /// of the project in `shown_in`, and what goes with its pane here
+    /// (`leave_guest`).
+    pub(super) fn close_guest(&mut self, host: &mut Host<AppState>, path: &str, shown_in: &Path) {
         self.shown_elsewhere.retain(|(shown, _)| shown != path);
         let guest: String = guest_path(&self.folder, path);
         ProjectPage::with_project_page(host, shown_in, |page, host| page.close_pane(host, &guest));
+        // That page could not tell this one, whose function runs.
+        self.leave_guest(host, path);
     }
 
     /// The pane at `path` of this project, a guest in another project's
-    /// page, was closed there: what goes with its pane here goes now. A
-    /// terminal at rest ends, and so does the program that runs live.
+    /// page, was closed there (`leave_guest`).
     fn guest_closed(&mut self, host: &mut Host<AppState>, path: &str) {
         self.shown_elsewhere.retain(|(shown, _)| shown != path);
+        self.leave_guest(host, path);
+        self.follow_terminals(host);
+    }
+
+    /// What goes with this project's pane at `path` when the pane closes
+    /// where it is a guest, as when it closes here: a terminal at rest ends,
+    /// and so does the program that runs live; a chat in which nothing was
+    /// said goes with its session.
+    fn leave_guest(&mut self, host: &mut Host<AppState>, path: &str) {
         match PaneKind::of(path) {
             PaneKind::Terminal(id) => self.leave_terminal(host, id),
             PaneKind::Live => host.app.end_live_run(&self.folder),
+            PaneKind::Chat(session) => self.leave_chat(host, session),
             _ => {}
         }
-        self.follow_terminals(host);
     }
 
     /// The pane at `path` of this project shows as a guest in the page of
@@ -1713,6 +1724,10 @@ impl ProjectPage {
                             if let Some(run) = host.app.live_run(Path::new(project)) {
                                 host.nav.show_child_page(content, path.clone(), move || LivePage::new(run, is_keyboard_due));
                             }
+                        }
+                        PaneKind::Chat(session) => {
+                            let (of, session): (PathBuf, String) = (PathBuf::from(project), session.to_string());
+                            host.nav.show_child_page(content, path.clone(), move || ChatPage::new(of, session, is_keyboard_due));
                         }
                         _ => {}
                     },
@@ -1924,6 +1939,13 @@ impl ProjectPage {
             }
             PaneKind::Chat(session) => session,
         };
+        self.leave_chat(host, session);
+    }
+
+    /// The pane of the chat of the session in the folder `session` goes. A
+    /// session that was only looked at, or in which nothing was said, goes
+    /// with it.
+    fn leave_chat(&mut self, host: &mut Host<AppState>, session: &str) {
         // Claude ends its turn in a chat nobody sees, and its program then
         // ends.
         let chat: Option<Arc<Chat>> = host.app.chats_of(&self.folder).find(|chat| chat.session == session).cloned();
@@ -1958,9 +1980,9 @@ impl ProjectPage {
 
     /// Gives away the panes with the keys `keys`, to the page of the project
     /// in `to`: each leaves this page's list. A file is that project's from
-    /// now on (`give_file`); a terminal and the program that runs live stay
-    /// this project's and are guests there (`give_guest`). A chat and a file
-    /// Storvald carries stay. `already`: the paths open in that page.
+    /// now on (`give_file`); a chat, a terminal and the program that runs
+    /// live stay this project's and are guests there (`give_guest`). A file
+    /// Storvald carries stays. `already`: the paths open in that page.
     ///
     /// Needed when the person lets go of this project's panes over another
     /// project's panes (`take_panes_from_outside` there).
@@ -1975,7 +1997,7 @@ impl ProjectPage {
             }
             let pane: Option<GivenPane> = match PaneKind::of(path) {
                 PaneKind::File if !is_carried(path) => self.give_file(host, path, to, already),
-                PaneKind::Terminal(_) | PaneKind::Live | PaneKind::Guest { .. } => self.give_guest(host, path, to),
+                PaneKind::Terminal(_) | PaneKind::Live | PaneKind::Chat(_) | PaneKind::Guest { .. } => self.give_guest(host, path, to),
                 _ => None,
             };
             given.extend(pane);
@@ -2026,9 +2048,9 @@ impl ProjectPage {
         Some(GivenPane { path: there, page, what: Given::File { shows_preview } })
     }
 
-    /// `give_panes` for a terminal of this project, for its program that runs
-    /// live, or for a guest here, at `path`: its page goes as it is, with the
-    /// program that runs in it.
+    /// `give_panes` for a chat or a terminal of this project, for its program
+    /// that runs live, or for a guest here, at `path`: its page goes as it
+    /// is, with the program that runs in it.
     ///
     /// Needed so a terminal shows beside another project's files, and still
     /// is of the project it was opened in: that one lists it, names its tab
@@ -2060,10 +2082,11 @@ impl ProjectPage {
     /// Takes the panes of another project's page that the person let go
     /// over this page's panes, where the mark showed, each with its page as
     /// it was. A file is open here as a file from outside the project: what
-    /// was typed, its caret, where it was scrolled to. A terminal and a
-    /// program that runs live are guests here: their tabs name their project.
+    /// was typed, its caret, where it was scrolled to. A chat, a terminal and
+    /// a program that runs live are guests here: their tabs name their
+    /// project.
     ///
-    /// Gotcha: a chat and the other project's tree stay in their window.
+    /// Gotcha: the other project's tree stays in its window.
     fn take_panes_from_outside(&mut self, host: &mut Host<AppState>) {
         let (folder, already): (PathBuf, Vec<String>) = (self.folder.clone(), self.open_files.clone());
         let mut given: Vec<GivenPane> = Vec::new();
@@ -2260,6 +2283,29 @@ impl ProjectPage {
         self.is_opening_for_live_pick = false;
     }
 
+    /// The path this page has for the file at `path` of the project in `of`:
+    /// `path` for its own project's, else the full path, as for a file from
+    /// outside this project.
+    fn path_of_file_of(&self, of: &Path, path: String) -> String {
+        if of == self.folder { path } else { path_in(&self.folder, &of.join(&path)) }
+    }
+
+    /// `open_link` for the file at `path` of the project in `of`.
+    ///
+    /// Needed by a chat that is a guest here, in another project's page: its
+    /// links still lead to its own project's files.
+    pub fn open_link_of(&mut self, host: &mut Host<AppState>, of: &Path, path: String) {
+        let path: String = self.path_of_file_of(of, path);
+        self.open_link(host, path);
+    }
+
+    /// `open_at` for the file at `path` of the project in `of`
+    /// (`open_link_of`).
+    pub fn open_at_of(&mut self, host: &mut Host<AppState>, of: &Path, path: String, line: impl Into<PlaceToShow>) {
+        let path: String = self.path_of_file_of(of, path);
+        self.open_at(host, path, line);
+    }
+
     /// `go_beside` for the pane at `pane` of the project in `of`, whose page
     /// asks for the file at `path` of that project.
     ///
@@ -2270,8 +2316,8 @@ impl ProjectPage {
         if of == self.folder {
             return self.go_beside(host, pane, path, line);
         }
-        let beside: String = guest_path(of, pane);
-        self.go_beside(host, &beside, path_in(&self.folder, &of.join(&path)), line);
+        let (beside, path): (String, String) = (guest_path(of, pane), self.path_of_file_of(of, path));
+        self.go_beside(host, &beside, path, line);
     }
 
     /// Opens the file at `path` that Storvald wrote just now, picks its row

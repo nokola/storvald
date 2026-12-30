@@ -12,7 +12,7 @@
 //! folder (`DRAFT_FILE_NAME`): the next start of Storvald has them.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
@@ -525,7 +525,8 @@ impl ChatPage {
     /// looked at, and what is typed here must not go with the next press.
     fn keep_open(&self, host: &mut Host<AppState>) {
         let path: String = chat_path(&self.session);
-        host.with_parent_page(|project: &mut ProjectPage, host| project.keep_file(host, &path));
+        // Its own project keeps it: in another project's page it is a guest.
+        ProjectPage::with_project_page(host, &self.folder, |project, host| project.keep_file(host, &path));
     }
 
     /// Starts the chat's program when it does not run, and says why when there
@@ -908,9 +909,12 @@ impl Page<AppState> for ChatPage {
                 }
                 let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());
                 if let Some(path) = linked_file("", &address) {
+                    // The page the chat is in opens the file, a guest's too:
+                    // a file of the chat's own project.
+                    let of: &Path = &self.folder;
                     host.with_parent_page(|project: &mut ProjectPage, host| match line {
-                        Some(line) => project.open_at(host, path, line),
-                        None => project.open_link(host, path),
+                        Some(line) => project.open_at_of(host, of, path, line),
+                        None => project.open_link_of(host, of, path),
                     });
                 }
             }

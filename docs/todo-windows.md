@@ -1213,6 +1213,7 @@ sub-line.
           tree.
         - Landed 2026-12-30 for what runs live. Remaining: a chat, the
           tree.
+        - Landed 2026-12-30 for a chat. Remaining: the tree (WN22.12).
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the
@@ -1345,11 +1346,57 @@ sub-line.
             (`open_go_to_beside_live`: the box lists the files of the
             project it shows in).
             Remaining: a chat.
+          - Landed 2026-12-30, a chat: the same way (`give_guest` takes
+            `PaneKind::Chat`). Its page asks its own project to keep its
+            tab (`ChatPage::keep_open`, by `with_project_page`), and the
+            page it is in to open a link's file: `open_link_of`,
+            `open_at_of` open the file of the chat's project by its full
+            path where the chat is a guest. Its tab closed where it is a
+            guest does what it does at home (`leave_chat`, taken out of
+            `free_page`): Claude's program is let go of once its turn
+            ends, and a session in which nothing was said goes. A folder
+            deleted in the tree closes the guests in it (`delete_asked`).
+            Check: `chat::a_chat_let_go_over_another_projects_panes_is_a_guest_there`
+            (seen red).
+            Not built: "+ New session" does not show a chat in which
+            nothing was said while that chat is a guest (`show_unused`
+            asks the panes of its own page): it starts another.
+          - Remaining, with all three kinds landed: the three parts under
+            "Not built" above (a guest's own window to the front, Ctrl+P
+            over a guest program, "+ New session" and a guest chat).
         - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).
+          - Found 2026-12-30, OPEN, the user decides before it is built:
+            a press in a tree that is a guest opens something (a file, a
+            session's chat, a terminal, Run live). Where does that show?
+            (a) Where the tree is, Claude's recommendation: a file opens
+            beside the tree as a file from outside that project, a chat,
+            a terminal and Run live open there as guests. It is the rule
+            a guest chat's links follow already. (b) In the tree's own
+            project: its tab is picked, and its page shows without its
+            tree, which is elsewhere.
+          - Engine part, Claude's to choose: the Dock tells the page that
+            gives panes of a pane the file writes by itself (today
+            `Host::with_page_of_outside_panes` hands over the keys of a
+            `repeat`'s rows only), and that pane hides where its page
+            left. The tree's page moves as the others do; its project's
+            page reaches it wherever it is (`in_tree` by the tree's
+            `home`, with `with_every_page`).
         - WN22.13 <span style='color:red'>TODO</span>: `tabs.json` keeps
           where each guest shows; the next start puts it back.
+          - Found 2026-12-30, OPEN, the user decides before it is built:
+            a project's page is made when its tab is first picked, and a
+            guest needs the page of its own project (its terminals, its
+            sessions, what runs live). (a) At the start Storvald also
+            makes the page of each project that has a guest elsewhere,
+            unseen: the guests are back at once, and the start reads one
+            more project for each (Claude's recommendation, with the
+            start's time measured before and after). (b) A guest comes
+            back once its own project's tab is picked: the start costs
+            nothing more, and until then the guest's place is empty.
+            Until this is built a guest opens in its own project at the
+            next start (`open_files_to_keep`).
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.

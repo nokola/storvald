@@ -427,6 +427,10 @@ impl ProjectPage {
             self.save_file(host, &open);
             self.close_pane(host, &open);
         }
+        // A chat in it that is a guest in another project's page closes there.
+        for (shown, shown_in) in self.shown_elsewhere.iter().filter(|(shown, _)| is_in(shown, &path)).cloned().collect::<Vec<_>>() {
+            self.close_guest(host, &shown, &shown_in);
+        }
         let (to_page, answer) = mpsc::channel();
         let (place, waker): (PathBuf, _) = (self.folder.join(&path), host.waker());
         // An error: the OS has no thread to give, and the answer never comes.
