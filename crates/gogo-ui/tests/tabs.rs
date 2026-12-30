@@ -38,6 +38,81 @@ const STRIP: &str = "View v {
 }
 ";
 
+/// The mouse picks a tab as its button goes down, once: the lift sends no
+/// second `change`, also when the page picked another tab in between. A drag
+/// that began on the picked tab is no `reselect`. A finger picks as it lifts.
+///
+/// Red when what a tab shows waits for the lift, when a tab "+" takes the pick
+/// back from the tab it opened, or when a finger that scrolls the strip picks
+/// the tab it landed on.
+#[test]
+fn the_mouse_picks_a_tab_as_its_button_goes_down() {
+    let strip: String = STRIP.replace("on:close=TabClosed {\n", "on:close=TabClosed, on:reselect=TabReselected, on:activate=TabPressed, on:reorder=TabMoved {\n");
+    let mut fx = Fx::new(&strip, &[7, 8]);
+    let rows: Vec<NodeId> = fx.rows();
+    let on = |fx: &Fx, row: NodeId| -> PointEpx {
+        let r: RectEpx = fx.rect(row);
+        PointEpx::new(r.x.0 + 4.0, r.y.0 + r.h.0 / 2.0)
+    };
+    let sample = |fx: &mut Fx, tool: gogo_ui::Tool, phase: Phase, at: PointEpx, t: f64| -> Vec<String> {
+        let id: u64 = if tool == gogo_ui::Tool::Mouse { gogo_ui::MOUSE_ID } else { 1 };
+        let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at, t, id, tool, ..Touch::PLAIN });
+        fx.frame();
+        fx.heard(&events).into_iter().map(|(name, ..)| name).collect()
+    };
+    let (mouse, finger) = (gogo_ui::Tool::Mouse, gogo_ui::Tool::Finger);
+    let at: PointEpx = on(&fx, rows[2]);
+    assert_eq!(sample(&mut fx, mouse, Phase::Down, at, 1.0), ["TabPicked"]);
+    assert_eq!(fx.picked(), Some(Tab::Open(ItemKey::Int(8))), "before the lift");
+    // Held for longer than a double click may take.
+    assert_eq!(sample(&mut fx, mouse, Phase::Up, at, 4.0), ["TabPressed"]);
+
+    // The page picks another tab while the button is down.
+    let at: PointEpx = on(&fx, rows[1]);
+    assert_eq!(sample(&mut fx, mouse, Phase::Down, at, 10.0), ["TabPicked"]);
+    fx.rt.pick_tab(&fx.page, fx.tabs, &Tab::Home);
+    fx.frame();
+    assert_eq!(sample(&mut fx, mouse, Phase::Up, at, 10.1), ["TabPressed"]);
+    assert_eq!(fx.picked(), Some(Tab::Home), "the lift takes the pick back from nobody");
+
+    // The picked tab dragged to the strip's end: no press on the picked tab.
+    let at: PointEpx = on(&fx, rows[1]);
+    assert_eq!(sample(&mut fx, mouse, Phase::Down, at, 20.0), ["TabPicked"]);
+    assert_eq!(sample(&mut fx, mouse, Phase::Up, at, 20.1), ["TabPressed"]);
+    assert!(sample(&mut fx, mouse, Phase::Down, at, 30.0).is_empty(), "it is picked already");
+    let end: RectEpx = fx.rect(rows[2]);
+    let to: PointEpx = PointEpx::new(end.right().0 - 2.0, at.y.0);
+    assert!(sample(&mut fx, mouse, Phase::Move, to, 30.2).is_empty());
+    assert_eq!(sample(&mut fx, mouse, Phase::Up, to, 30.4), ["TabMoved"]);
+
+    // A finger.
+    let at: PointEpx = on(&fx, rows[2]);
+    assert!(sample(&mut fx, finger, Phase::Down, at, 40.0).is_empty());
+    assert_eq!(fx.picked(), Some(Tab::Open(ItemKey::Int(7))), "it may scroll the strip");
+    assert_eq!(sample(&mut fx, finger, Phase::Up, at, 40.1), ["TabPicked", "TabPressed"]);
+}
+
+/// The hand over a tab and over its close button, the arrow beside the last
+/// one.
+///
+/// Red when nothing says that a tab can be pressed, or when the mouse's cursor
+/// changes back and forth along a strip.
+#[test]
+fn the_mouse_shows_a_hand_over_a_tab() {
+    let mut fx = Fx::new(STRIP, &[7, 8]);
+    let rows: Vec<NodeId> = fx.rows();
+    let mut cursor_at = |at: PointEpx| -> gogo_ui::MouseCursor {
+        fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), at);
+        fx.input.mouse_cursor()
+    };
+    let (tab, last): (RectEpx, RectEpx) = (fx.kept.rects()[rows[1].index()], fx.kept.rects()[rows[2].index()]);
+    let close: NodeId = fx.page.descendants(rows[1]).find(|d| fx.page.nodes[*d].kind == gogo_ui::Kind::Button).unwrap();
+    let close: RectEpx = fx.kept.rects()[close.index()];
+    assert_eq!(cursor_at(PointEpx::new(tab.x.0 + 4.0, tab.y.0 + tab.h.0 / 2.0)), gogo_ui::MouseCursor::Hand, "over the tab");
+    assert_eq!(cursor_at(PointEpx::new(close.x.0 + close.w.0 / 2.0, close.y.0 + close.h.0 / 2.0)), gogo_ui::MouseCursor::Hand, "over its close button");
+    assert_eq!(cursor_at(PointEpx::new(last.right().0 + 20.0, tab.y.0 + tab.h.0 / 2.0)), gogo_ui::MouseCursor::Arrow, "past the last tab");
+}
+
 /// The enum a build writes for `STRIP`'s Tabs, by hand: a test's page is
 /// compiled at run time.
 #[derive(Clone, Debug, PartialEq)]
@@ -349,7 +424,8 @@ fn a_tab_is_dragged_to_another_place() {
 /// `on:drag_out=`: the mouse drags a tab of the `repeat` far out of the
 /// strip, and the page hears the tab with the pointer's place, once, while
 /// the mouse is still down. The drag is over with it: no mark shows, and the
-/// lift picks and moves nothing. Near the strip the tab stays in it. The one
+/// lift picks and moves nothing: the strip shows again what it showed before
+/// the press. Near the strip the tab stays in it. The one
 /// tab of a `repeat` leaves too; a tab the file writes never does. Where the
 /// host's windows follow the pointer, the tab leaves at the strip's edge,
 /// and along the strip it stays.
@@ -375,7 +451,7 @@ fn a_tab_is_dragged_out_of_its_strip() {
         assert!(touch(&mut fx, Phase::Down, start).iter().all(|(_, kind, _)| !matches!(kind, EventKind::DragOut(_))));
         assert_eq!(touch(&mut fx, Phase::Move, under(10.0)), [], "near the strip: the hand shook");
         let far: PointEpx = under(40.0);
-        assert_eq!(touch(&mut fx, Phase::Move, far), [("TabDraggedOut".to_string(), EventKind::DragOut(far), rows[1])]);
+        assert_eq!(touch(&mut fx, Phase::Move, far), [("TabPicked".to_string(), EventKind::Change(Value::VPick(0)), rows[0]), ("TabDraggedOut".to_string(), EventKind::DragOut(far), rows[1])]);
         assert!(fx.rt.drop_mark(&fx.page).is_none());
         // The pointer holds nothing: it moves on and lifts over another tab.
         let over_home: PointEpx = fx.rect(rows[0]).center();
@@ -401,7 +477,7 @@ fn a_tab_is_dragged_out_of_its_strip() {
     let along: PointEpx = PointEpx { x: start.x + gogo_ui::Epx(30.0), y: strip.bottom() - gogo_ui::Epx(1.0) };
     assert!(touch(&mut fx, Phase::Move, along).iter().all(|(_, kind, _)| !matches!(kind, EventKind::DragOut(_))), "along the strip the tab stays in it");
     let out: PointEpx = PointEpx { x: along.x, y: strip.bottom() + gogo_ui::Epx(6.0) };
-    assert_eq!(touch(&mut fx, Phase::Move, out), [("TabDraggedOut".to_string(), EventKind::DragOut(out), rows[1])], "just out of the strip");
+    assert_eq!(touch(&mut fx, Phase::Move, out).last(), Some(&("TabDraggedOut".to_string(), EventKind::DragOut(out), rows[1])), "just out of the strip");
 
     for (src, part) in [("View v { Button b text=\"b\", on:drag_out=Out }", "G0072"), ("View v { Tabs tabs on:drag_out=Out { layout Row { Tab a { Label text=\"a\" } } } }", "G9020")] {
         let text: String = messages(src);

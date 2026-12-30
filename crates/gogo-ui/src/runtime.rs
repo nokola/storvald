@@ -5800,6 +5800,15 @@ impl Runtime {
         out
     }
 
+    /// The tab that shows where `tab` is: of the `Tabs` `tabs`, or in the
+    /// group of the Dock `tabs` that has `tab`.
+    pub(crate) fn tab_shown_beside(&self, page: &Page, tabs: NodeId, tab: NodeId) -> Option<NodeId> {
+        if page.nodes[tabs].kind == Kind::Dock {
+            return self.docks.iter().find_map(|dock| dock.shown_beside(tab));
+        }
+        self.tab_rows(page, tabs).into_iter().find(|row| self.has(*row, SELECTED))
+    }
+
     /// Which tab `node` is, or sits in: its place among the `Tab` lines of
     /// its `Tabs`, and its row's key when its `repeat` made it.
     ///

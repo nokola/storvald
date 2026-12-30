@@ -68,16 +68,16 @@ View chatPage background=$back {
                     // animation, so what was said does not move between the two.
                     Row doingLine width=fill, height=40, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {
                         // While Claude thinks, writes or compacts: an animation, whose
-                        // picture code picks (`src/claude_anims.rs`), and words that
-                        // look as what Claude said. `padding_top=`: most pictures
-                        // stand on a line at their foot, so the words sit lower than
-                        // the picture's middle.
+                        // picture code picks (`src/claude_anims.rs`), and its words in
+                        // the picture's color. `padding_top=`: most pictures stand on a
+                        // line at their foot, so the words sit lower than the picture's
+                        // middle.
                         //
-                        // After the words: whether it thinks or writes, and how long
-                        // that has taken. A narrow pane cuts the words and keeps the
-                        // rest.
+                        // After the words, in the color of what Claude said: whether it
+                        // thinks or writes, and how long that has taken. A narrow pane
+                        // cuts the words and keeps the rest.
                         Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$claude, valign=center, visibility=gone
-                        Label doingBesideAnim text="", clip_text=end, valign=center, padding_left=6, padding_top=6, font_size=14, font_color=$ink, visibility=gone
+                        Label doingBesideAnim text="", clip_text=end, valign=center, padding_left=6, padding_top=6, font_size=14, font_color=$claude, visibility=gone
                         Row doingStepLine valign=center, spacing=4, padding_top=6, visibility=gone {
                             Label doingStep text="", padding_left=6, font_size=14, font_color=$ink, visibility=gone
                             Label doingBesideAnimTime text="", font_size=14, font_color=$ink, visibility=gone

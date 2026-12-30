@@ -51,11 +51,21 @@ impl ClaudeAnim {
     }
 }
 
+/// Whether `hour` (0 to 23) is late at night: from 23:00 until 5:00.
+fn is_late_at_night(hour: i8) -> bool {
+    !(5..23).contains(&hour)
+}
+
+/// Whether it is late at night by this PC's clock.
+fn is_late_by_clock() -> bool {
+    is_late_at_night(jiff::ZonedDateTime::now().hour())
+}
+
 /// What an animation shows for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnimFor {
-    /// Claude's turn goes on: one of `AT_WORK`, and another once that
-    /// one was shown for its time.
+    /// Claude's turn goes on: one of `AT_WORK`, or late at night of
+    /// `LATE_AT_NIGHT` too, and another once that one was shown for its time.
     Work,
     /// Claude compacts the conversation: one of `COMPACTING`, the same
     /// one until that is over.
@@ -76,13 +86,16 @@ struct Showing {
 pub struct ShownAnim {
     /// Never 0: `next_random` gives 0 for ever after a 0.
     random: u32,
+    /// Whether it is late at night, asked each time an animation is picked.
+    is_late: fn() -> bool,
     now: Option<Showing>,
 }
 
 impl ShownAnim {
-    /// With `seed`, the same animations show in the same order.
-    pub fn new(seed: u32) -> ShownAnim {
-        ShownAnim { random: seed | 1, now: None }
+    /// With `seed`, the same animations show in the same order for as long as
+    /// `is_late` gives the same answer.
+    pub fn new(seed: u32, is_late: fn() -> bool) -> ShownAnim {
+        ShownAnim { random: seed | 1, is_late, now: None }
     }
 
     /// Seeded by the OS's random numbers: each chat's page shows other
@@ -90,7 +103,7 @@ impl ShownAnim {
     pub fn seeded_by_os() -> ShownAnim {
         use std::hash::{BuildHasher, Hasher};
         // Each `RandomState` is seeded by the OS's random numbers.
-        ShownAnim::new(std::collections::hash_map::RandomState::new().build_hasher().finish() as u32)
+        ShownAnim::new(std::collections::hash_map::RandomState::new().build_hasher().finish() as u32, is_late_by_clock)
     }
 
     /// The animation that shows. `None` while Claude does nothing an
@@ -112,8 +125,8 @@ impl ShownAnim {
     }
 
     /// A frame `passed` after the one before, in which the animation
-    /// showed. An animation of `AT_WORK` that was shown for its time gives
-    /// way to another one. One of `COMPACTING` stays.
+    /// showed. One of `AnimFor::Work` that was shown for its time gives way to
+    /// another one. One of `COMPACTING` stays.
     ///
     /// Gotcha: a frame in which the page hides the animation (beside a
     /// tool's line) is not to be counted: call for the others only.
@@ -136,15 +149,18 @@ impl ShownAnim {
     /// Picks one of the animations for `shows_for` at random, never
     /// `before`: the same one twice in a row reads as no change.
     fn pick(&mut self, shows_for: AnimFor, before: Option<&'static ClaudeAnim>) -> Showing {
-        let anims: &'static [ClaudeAnim] = match shows_for {
-            AnimFor::Work => AT_WORK,
-            AnimFor::Compacting => COMPACTING,
+        let (anims, more): (&'static [ClaudeAnim], &'static [ClaudeAnim]) = match shows_for {
+            AnimFor::Work if (self.is_late)() => (AT_WORK, LATE_AT_NIGHT),
+            AnimFor::Work => (AT_WORK, &[]),
+            AnimFor::Compacting => (COMPACTING, &[]),
         };
-        let mut at: usize = self.next_random() as usize % anims.len();
-        if before.is_some_and(|before| before.picture == anims[at].picture) {
-            at = (at + 1) % anims.len();
+        let count: usize = anims.len() + more.len();
+        let anim_at = |at: usize| -> &'static ClaudeAnim { anims.get(at).unwrap_or_else(|| &more[at - anims.len()]) };
+        let at: usize = self.next_random() as usize % count;
+        let mut anim: &'static ClaudeAnim = anim_at(at);
+        if before.is_some_and(|before| before.picture == anim.picture) {
+            anim = anim_at((at + 1) % count);
         }
-        let anim: &'static ClaudeAnim = &anims[at];
         Showing { shows_for, anim, left: anim.shown_for() }
     }
 
@@ -161,8 +177,8 @@ impl ShownAnim {
 }
 
 /// The animations that show while Claude thinks or writes:
-/// every one of the manifest but those of its group "Compacting" and
-/// the three that play once. Of those, `needs-you` plays beside what
+/// every one of the manifest but `LATE_AT_NIGHT`, those of its group
+/// "Compacting" and the three that play once. Of those, `needs-you` plays beside what
 /// Claude asks, and `finished` and `failed` have no file.
 pub static AT_WORK: &[ClaudeAnim] = &[
     ClaudeAnim { picture: claude_anim::BEACH, caption: "Soaking up the context…", run: Seconds(2.9) },
@@ -181,7 +197,6 @@ pub static AT_WORK: &[ClaudeAnim] = &[
     ClaudeAnim { picture: claude_anim::TIGHTROPE, caption: "Treading carefully…", run: Seconds(16.0) },
     ClaudeAnim { picture: claude_anim::LONG_WAIT, caption: "Still on it…", run: Seconds(9.0) },
     ClaudeAnim { picture: claude_anim::DUCK_THINKS, caption: "The duck is thinking…", run: Seconds(3.1) },
-    ClaudeAnim { picture: claude_anim::NIGHTCAP, caption: "Late one, Op…", run: Seconds(10.8) },
     ClaudeAnim { picture: claude_anim::PLAYTEST, caption: "Playtesting yours…", run: Seconds(1.2) },
     ClaudeAnim { picture: claude_anim::GOOSE, caption: "A goose has the semicolon…", run: Seconds(4.5) },
     ClaudeAnim { picture: claude_anim::UFO, caption: "Consulting outside experts…", run: Seconds(9.0) },
@@ -285,6 +300,13 @@ pub static AT_WORK: &[ClaudeAnim] = &[
     ClaudeAnim { picture: claude_anim::LEANING, caption: "Not moving a muscle…", run: Seconds(10.0) },
 ];
 
+/// Those that show with `AT_WORK` late at night, and at no other time
+/// (`is_late_at_night`).
+///
+/// Needed because their words are about the hour: "Late one" at noon reads
+/// as a mistake.
+pub static LATE_AT_NIGHT: &[ClaudeAnim] = &[ClaudeAnim { picture: claude_anim::NIGHTCAP, caption: "Late one, Op…", run: Seconds(10.8) }];
+
 /// The animations that show while Claude compacts the conversation: the
 /// manifest's group "Compacting". Their words do not show: the line
 /// beside one says that Claude compacts.
@@ -300,6 +322,10 @@ mod tests {
 
     fn anim_that_runs(seconds: f32) -> ClaudeAnim {
         ClaudeAnim { picture: claude_anim::BEACH, caption: "", run: Seconds(seconds) }
+    }
+
+    fn by_day() -> bool {
+        false
     }
 
     fn is_one_of(anims: &[ClaudeAnim], anim: Option<&ClaudeAnim>) -> bool {
@@ -322,7 +348,7 @@ mod tests {
     /// Claude works is one for compacting.
     #[test]
     fn another_animation_shows_once_one_was_shown_for_its_time() {
-        let mut shown: ShownAnim = ShownAnim::new(7);
+        let mut shown: ShownAnim = ShownAnim::new(7, by_day);
         assert!(shown.anim().is_none() && !shown.advance(Seconds(100.0)), "nothing shows before Claude works");
         assert!(shown.show_for(Some(AnimFor::Work)));
         let mut pictures: std::collections::HashSet<&str> = std::collections::HashSet::new();
@@ -337,11 +363,26 @@ mod tests {
         assert!(pictures.len() > AT_WORK.len() / 2, "500 picks show most of them: {}", pictures.len());
     }
 
+    /// Red when "Late one, Op…" shows by day, or never at night.
+    #[test]
+    fn late_one_shows_late_at_night_alone() {
+        let is_late: Vec<i8> = (0..24).filter(|hour| is_late_at_night(*hour)).collect();
+        assert_eq!(is_late, [0, 1, 2, 3, 4, 23]);
+        let does_show = |is_late: fn() -> bool| -> bool {
+            let mut shown: ShownAnim = ShownAnim::new(7, is_late);
+            shown.show_for(Some(AnimFor::Work));
+            // Each is shown for its time at once: none runs for an hour.
+            (0..5000).any(|_| is_one_of(LATE_AT_NIGHT, shown.anim()) || !shown.advance(Seconds(3600.0)))
+        };
+        assert!(!does_show(by_day), "by day");
+        assert!(does_show(|| true), "at night");
+    }
+
     /// Red when the animation changes while Claude compacts, when it is
     /// none of the three for compacting, or when it stays after that.
     #[test]
     fn compacting_shows_one_animation_until_it_is_over() {
-        let mut shown: ShownAnim = ShownAnim::new(7);
+        let mut shown: ShownAnim = ShownAnim::new(7, by_day);
         shown.show_for(Some(AnimFor::Work));
         assert!(shown.show_for(Some(AnimFor::Compacting)));
         let anim: Option<&'static ClaudeAnim> = shown.anim();
@@ -358,7 +399,7 @@ mod tests {
     /// animation: the picture would change at each tool.
     #[test]
     fn work_that_goes_on_keeps_its_animation() {
-        let mut shown: ShownAnim = ShownAnim::new(7);
+        let mut shown: ShownAnim = ShownAnim::new(7, by_day);
         shown.show_for(Some(AnimFor::Work));
         let anim: Option<&'static ClaudeAnim> = shown.anim();
         assert!(!shown.show_for(Some(AnimFor::Work)) && shown.anim() == anim);
@@ -369,8 +410,8 @@ mod tests {
     /// twice.
     #[test]
     fn each_animation_has_words_a_time_and_a_picture_of_its_own() {
-        let all: Vec<&ClaudeAnim> = AT_WORK.iter().chain(COMPACTING).collect();
-        assert_eq!((AT_WORK.len(), COMPACTING.len()), (118, 3));
+        let all: Vec<&ClaudeAnim> = AT_WORK.iter().chain(LATE_AT_NIGHT).chain(COMPACTING).collect();
+        assert_eq!((AT_WORK.len(), LATE_AT_NIGHT.len(), COMPACTING.len()), (117, 1, 3));
         for (at, anim) in all.iter().enumerate() {
             assert!(!anim.caption.is_empty() && anim.run.0 > 0.0, "{anim:?}");
             assert!(all[..at].iter().all(|before| before.picture != anim.picture && before.caption != anim.caption), "{anim:?} is there twice");

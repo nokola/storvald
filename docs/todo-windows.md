@@ -58,6 +58,8 @@ sub-line.
 | WN27: Projects side by side in one window | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-30 | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
 | WN28: Tabs as slanted sheets | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | tabs were flat plates; the picked one differed by a shade |
 | WN29: What gogo lacks for shapes and themes | P3 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | a tab's shape takes two pictures and six boxes, and a theme cannot change it |
+| WN30: A tab says that it can be pressed, and is picked as the button goes down | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | over a tab the mouse pointer stays an arrow, and the page changes only as the button is let go |
+| WN31: A project's tab has an icon of its own | P2 | <span style='color:red'>TODO</span> asked 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1773,6 +1775,31 @@ sub-line.
   5. A stop with a place (`$top@0`) keeps its color from the build: a theme
      does not change it. One without a place follows the theme.
   With 1 to 4, `TabSheet` and its four pictures become one style.
+
+- P2 · <span style='color:orange'>PENDING</span> · **WN30: A tab says that it can be pressed, and is picked as the button goes down.**
+  The user, 2026-12-30: "for tabs - mouse cursor change it to hand when over
+  the clickable area. and select the tab on press, not on release".
+  USER SEES: an arrow over a tab; the tab's page shows once the button is let
+  go.
+  - BUILT (2026-12-30): in gogo, for every `Tabs` and `Dock`: Storvald's
+    files, chats and projects, and other apps (FanRust once it moves its pin).
+    The hand shows over the whole tab, its close button too. A finger picks as
+    it lifts, for it may scroll the strip. Going back to a project's first page
+    by a click on its picked tab stays at the lift: a drag of that tab does not
+    do it.
+    Found with it: a tab in the back that is dragged out is picked by the
+    press, and its group then showed the neighbor of that tab, not what the
+    person looked at. The group now goes back to what it showed before the
+    press.
+    Checks, each seen red: `the_mouse_picks_a_tab_as_its_button_goes_down`,
+    `the_mouse_shows_a_hand_over_a_tab`,
+    `a_group_shows_again_what_it_showed_before_a_drag`. Not run: a real mouse.
+
+- P2 · <span style='color:red'>TODO</span> · **WN31: A project's tab has an icon of its own.**
+  The user, 2026-12-30: "for icons in top-level project tabs - Draw a small
+  rectangle with the first letter of the project, give it some pleasant color
+  from project name hash e.g. [S] Storvald [S] Scribefu [M] Makepad etc."
+  USER SEES: the projects' tabs are words alone; Home has Storvald's mark.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

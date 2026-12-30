@@ -173,8 +173,9 @@ impl Fx {
     }
 
     fn tap(&mut self, x: f32, y: f32) -> EventList {
-        self.touch(Phase::Down, x, y);
-        self.touch(Phase::Up, x, y)
+        let mut events: EventList = self.touch(Phase::Down, x, y);
+        events.extend(self.touch(Phase::Up, x, y));
+        events
     }
 
     fn tap_tab(&mut self, pane: NodeId) -> EventList {
@@ -361,8 +362,8 @@ fn code_moves_a_pane_beside_another() {
 
 /// The Dock's `change` says which pane is in use whenever that is another
 /// pane: a pick in a group, a tap on the picked tab of another group, a
-/// press anywhere in another group's pane. A press on a tab says it once,
-/// at its lift.
+/// press anywhere in another group's pane. A press on a tab says it once, as
+/// the button goes down.
 ///
 /// Red when a tap on another group's picked tab, or a press in its pane,
 /// says nothing, or a press on a tab first says the pane its group showed.
@@ -384,9 +385,9 @@ fn another_pane_in_use_is_said() {
     assert_eq!(changes(&fx, events), [file("b.rs")], "the picked tab of another group");
     let (x, y): (f32, f32) = tab_center(&fx, fx.pane_of("a.rs"));
     let pressed: EventList = fx.touch(Phase::Down, x, y);
-    assert_eq!(changes(&fx, pressed), [], "a tab says it at its lift");
+    assert_eq!(changes(&fx, pressed), [file("a.rs")], "the one tab of another group");
     let lifted: EventList = fx.touch(Phase::Up, x, y);
-    assert_eq!(changes(&fx, lifted), [file("a.rs")], "the one tab of another group");
+    assert_eq!(changes(&fx, lifted), [], "a tab says it once");
     let inside: PointEpx = fx.rect_of(fx.pane_of("b.rs")).center();
     let pressed: EventList = fx.touch(Phase::Down, inside.x.0, inside.y.0);
     assert_eq!(changes(&fx, pressed), [file("b.rs")], "a press in another group's pane");
@@ -398,7 +399,7 @@ fn another_pane_in_use_is_said() {
     let (x, y): (f32, f32) = tab_center(&fx, fx.pane_of("c.rs"));
     let pressed: EventList = fx.touch(Phase::Down, x, y);
     let lifted: EventList = fx.touch(Phase::Up, x, y);
-    assert_eq!((changes(&fx, pressed), changes(&fx, lifted)), (vec![], vec![file("c.rs")]));
+    assert_eq!((changes(&fx, pressed), changes(&fx, lifted)), (vec![file("c.rs")], vec![]));
     assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("c.rs")));
 }
 
@@ -816,10 +817,10 @@ impl Fx {
     ///
     /// Returns the mark before the lift, and what the lift raised.
     fn drag(&mut self, from: (f32, f32), to: (f32, f32)) -> (Option<RectEpx>, EventList) {
-        self.touch(Phase::Down, from.0, from.1);
-        self.touch(Phase::Move, to.0, to.1);
+        let mut events: EventList = self.touch(Phase::Down, from.0, from.1);
+        events.extend(self.touch(Phase::Move, to.0, to.1));
         let mark: Option<RectEpx> = self.mark();
-        let events: EventList = self.touch(Phase::Up, to.0, to.1);
+        events.extend(self.touch(Phase::Up, to.0, to.1));
         assert_eq!(self.mark(), None, "the mark goes with the lift");
         (mark, events)
     }
@@ -1016,6 +1017,41 @@ fn a_drop_with_no_mark_changes_nothing() {
     assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("b.rs")));
 }
 
+/// A tab that did not show is dragged out of its group: the group shows again
+/// what it showed before the press, which picked that tab. Put to another
+/// place of its strip, the tab stays picked.
+///
+/// Red when a person who drags the tab of c.rs beside a.rs, which they look at,
+/// finds b.rs at the place of a.rs.
+#[test]
+fn a_group_shows_again_what_it_showed_before_a_drag() {
+    // Beside its own group, then into another one, each at the lift.
+    for to in [(680.0, 200.0), (100.0, 200.0)] {
+        let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+        let [a, b, c]: [NodeId; 3] = ["a.rs", "b.rs", "c.rs"].map(|path| fx.pane_of(path));
+        let from: (f32, f32) = tab_center(&fx, c);
+        fx.touch(Phase::Down, from.0, from.1);
+        assert!(fx.rt.has(fx.tab(c), SELECTED) && !fx.rt.is_pane_shown(a), "the press shows it");
+        fx.touch(Phase::Move, to.0, to.1);
+        fx.touch(Phase::Up, to.0, to.1);
+        assert_eq!([a, b, c].map(|pane| fx.rt.is_pane_shown(pane)), [true, false, true], "dropped at {to:?}");
+        assert!(fx.rt.has(fx.tab(a), SELECTED) && !fx.rt.has(fx.tab(b), SELECTED));
+        assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("c.rs")), "the one in use");
+    }
+    // Along its strip.
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let (from, to): ((f32, f32), (f32, f32)) = (tab_center(&fx, fx.pane_of("c.rs")), tab_center(&fx, fx.pane_of("a.rs")));
+    fx.drag(from, (to.0 - 8.0, to.1));
+    assert!(fx.rt.is_pane_shown(fx.pane_of("c.rs")));
+    // Into a window of its own, while the button is still down.
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
+    let from: (f32, f32) = tab_center(&fx, fx.pane_of("c.rs"));
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, 450.0, -200.0);
+    assert!(fx.rt.pane_window_of(&fx.page, fx.pane_of("c.rs")).is_some());
+    assert_eq!(["a.rs", "b.rs"].map(|path| fx.rt.is_pane_shown(fx.pane_of(path))), [true, false]);
+}
+
 /// The item of the tab that is dragged goes: the drag ends.
 #[test]
 fn a_dragged_tab_whose_item_goes_drops_nowhere() {
@@ -1030,7 +1066,12 @@ fn a_dragged_tab_whose_item_goes_drops_nowhere() {
     assert_eq!(fx.mark(), None);
     fx.touch(Phase::Up, 110.0, 200.0);
     assert_eq!(fx.rect("files").w.0, 200.0);
-    assert!(fx.rt.save_layout(&fx.page).is_empty());
+    // The panes lie as after a press on that tab, with no drag.
+    let mut pressed = Fx::work(&["a.rs", "b.rs"]);
+    pressed.tap_tab(pressed.pane_of("b.rs"));
+    pressed.open(&["a.rs"]);
+    pressed.frame();
+    assert_eq!(fx.rt.save_layout(&fx.page), pressed.rt.save_layout(&pressed.page));
     // Another item takes its row at once: that one is not dragged.
     let from: (f32, f32) = tab_center(&fx, fx.pane_of("a.rs"));
     fx.touch(Phase::Down, from.0, from.1);

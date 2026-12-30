@@ -50,9 +50,14 @@ impl Dragged {
 pub(crate) struct TabDrag {
     /// The pointer that holds it.
     pub id: u64,
+    /// When that pointer landed, in seconds (`Touch::t`).
+    pub began_at: f64,
     /// The `Tabs` or the `Dock` it is dragged in.
     pub holder: NodeId,
     pub what: Dragged,
+    /// The tab its strip or its group showed before the press that began the
+    /// drag, when that press picked the dragged tab.
+    pub shown_before: Option<NodeId>,
 }
 
 impl Side {
@@ -543,6 +548,25 @@ impl Runtime {
         self.dirty = true;
         news
     }
+
+    /// Shows the pane again that a group of a Dock showed before the mouse
+    /// picked another one there, which `drag` has taken out of the group.
+    ///
+    /// Needed because the mouse picks a tab as its button goes down: a person
+    /// who looks at a.rs and drags the tab of c.rs beside it would find b.rs
+    /// at the place of a.rs, the tab before the one that left.
+    ///
+    /// Changes nothing while the dragged pane is still in that group.
+    pub(crate) fn show_again_what_drag_hid(&mut self, page: &Page, drag: &TabDrag) {
+        let Some(shown) = drag.shown_before else { return };
+        let Some(at) = self.docks.iter().position(|dock| page.docks[dock.plan].dock == drag.holder) else { return };
+        let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        if docks[at].show_after_other_left(shown, drag.what.node()) {
+            docks[at].write_looks_of_panes(self, page);
+            self.dirty = true;
+        }
+        self.docks = docks;
+    }
 }
 
 /// What a drop moves, as the search for its landing needs it.
@@ -670,6 +694,21 @@ impl Dock {
             return (part.id != source || !is_all).then_some(Landing { drop: TabDrop::Beside(part.id, side), mark: side.part_of(room, 0.5), line: None });
         }
         (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: body, line: None })
+    }
+
+    /// Shows the pane whose tab is `shown` in its group, once the pane whose
+    /// tab is `left` is in another one. The group in use stays the one it is.
+    ///
+    /// Returns whether it did.
+    fn show_after_other_left(&mut self, shown: NodeId, left: NodeId) -> bool {
+        let Some((id, at)) = self.place_of(shown) else { return false };
+        if self.place_of(left).is_none_or(|(other, _)| other == id) {
+            return false;
+        }
+        let Some((_, group)) = self.group_mut(|part, _| part.id == id) else { return false };
+        group.picked = at;
+        (self.is_changed, self.is_stale) = (true, true);
+        true
     }
 
     /// Moves `what` to where it was dropped, and picks it there.

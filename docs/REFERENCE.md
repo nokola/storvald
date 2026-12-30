@@ -3926,9 +3926,15 @@ already: the page shows what belongs to it (`show_tabs`). The others:
   event has (`Handler::Sized(Tab, f64)`): a tab's close button and the
   Tabs' `on:close=` name ONE handler. A `Tab`'s name says which tab it
   is, so it is no handler's name; `on:activate=` on a `Tab` or on the
-  Tabs hears a press on a tab, the picked one too.
-- **`on:reselect=TabReselected`** hears a press on the picked tab alone, with
-  the tab (`Handler::TabReselected(Tab)`): where a page goes back to the start
+  Tabs hears a click on a tab, the picked one too.
+- **The mouse picks a tab as its button goes down**: `change` comes with the
+  press, `activate` with the lift. A finger picks as it lifts, both events
+  then: it may be about to scroll the strip. The mouse shows a hand over a
+  tab. A tab dragged away leaves its strip, or its group of a `Dock`, with
+  the tab picked that was picked before the press.
+- **`on:reselect=TabReselected`** hears a click on the picked tab alone, with
+  the tab (`Handler::TabReselected(Tab)`), and none when that click drags the
+  tab: where a page goes back to the start
   of that tab, or scrolls its list to the top.
 - **No tab closes by itself.** `on:close=` is a request: Ctrl+W asks for
   the picked tab, a press of the mouse's middle button for the tab under
@@ -4201,7 +4207,7 @@ View page {
 - **`on:change=` comes each time the pane in use is another**: a tab
   picked, a click on the picked tab of another group, a press anywhere
   in another group's pane, or the keyboard going there. A press on a tab
-  says it once, at the lift that picks the tab. A list of files that
+  says it once, when it picks the tab. A list of files that
   follows the file in view, as VS Code's does, needs only this handler.
 - **The enum of the panes.** A build writes one a Dock, named from the
   Dock's name with `Pane` at its end: `Dock work` gives `WorkPane`; a

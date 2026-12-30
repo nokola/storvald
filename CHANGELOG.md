@@ -14,7 +14,8 @@ What changed in Storvald for the people who use it, newest first.
   `on:reselect=` on a `Dock` hears a press on the tab that is picked already.
 - **Tabs have a new look**: sheets with slanted sides that overlap, the picked one on top and
   running into its page. Projects' tabs in the title bar are larger; a picked file's tab has a
-  blue upper edge. Over the tabs there is always room to move the window by. Pages, strips and
+  blue upper edge. A tab opens as you press it, not as you let go, and the mouse shows a hand
+  over it. Over the tabs there is always room to move the window by. Pages, strips and
   buttons have new colors to go with them.
 - **A small animation plays under a chat's last words while Claude works**, with a line of its
   own and what Claude does: "Fishing for the cause… Thinking 2s", "Juggling options… Writing

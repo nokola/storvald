@@ -125,7 +125,7 @@ pub enum MouseCursor {
     #[default]
     Arrow,
     /// The system's hand: over a link's words (a `Run` with `url=` or
-    /// `on:activate=`, a link code wrote, a Markdown link).
+    /// `on:activate=`, a link code wrote, a Markdown link), and over a `Tab`.
     Hand,
     /// The system's arrows to the left and the right: over a Splitter of a
     /// Row.
@@ -138,9 +138,12 @@ pub enum MouseCursor {
 }
 
 /// The cursor the mouse shows over `node` at `at`, as drawn on the frame
-/// `f`: the hand on the words of a link a click there would open, the
-/// text cursor over an `Input` and a `Document`, whose words a drag
-/// selects, else the arrow.
+/// `f`: the hand on the words of a link a click there would open and on a
+/// `Tab`, the text cursor over an `Input` and a `Document`, whose words a
+/// drag selects, else the arrow.
+///
+/// A `Tab`'s close button has the hand too: an arrow there would flicker as
+/// the mouse goes along a strip.
 ///
 /// A `Run` the hit names is one that takes a press (`draw::hit`); a link
 /// code wrote is found on its Label or its Document, on its letters
@@ -173,6 +176,7 @@ fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at
         _ if rt.scroll_bars.under_mouse.is_some() => MouseCursor::Arrow,
         Kind::Input => MouseCursor::Text,
         Kind::Document if is_over_text() => MouseCursor::Text,
+        _ if tab_above(page, node).is_some() => MouseCursor::Hand,
         _ => MouseCursor::Arrow,
     }
 }
@@ -1064,6 +1068,17 @@ struct Press {
     began_at: f64,
 }
 
+/// The tab a press picked, kept until the next press on a tab
+/// (`Input::tab_pick`).
+#[derive(Clone, Copy, Debug)]
+struct PickedTab {
+    tab: NodeId,
+    /// When the press landed (`Touch::t`).
+    began_at: f64,
+    /// The tab its strip or its group showed before the press.
+    shown_before: Option<NodeId>,
+}
+
 /// A press on a text, kept until the next one (`Input::follows_text_press`).
 #[derive(Clone, Copy, Debug)]
 struct TextPress {
@@ -1541,12 +1556,12 @@ pub struct Input {
     /// The last tap, when its node wires `on:double_click=`: a second one
     /// on it in a row (`is_in_a_row`) is a double click.
     last_tap: Option<LastTap>,
-    /// The tab the last press on one picked, and when that press landed.
-    /// `None`: the last press was on the tab picked already.
+    /// The tab the last press on one picked. `None`: the last press was on the
+    /// tab picked already.
     ///
     /// Needed so a double click on another tab is a pick, and its second click
     /// no `reselect`.
-    tab_pick: Option<(NodeId, f64)>,
+    tab_pick: Option<PickedTab>,
     /// How far apart two presses of the mouse may land and still be a double
     /// click (`set_double_click_time`). `None`: nobody said, `DOUBLE_CLICK`.
     double_click_time: Option<Duration>,
@@ -3688,7 +3703,7 @@ impl Input {
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
             Kind::ListItem | Kind::TreeItem => self.press_row(page, rt, f, RowPick::Flip, events),
-            Kind::Tab => self.pick_tab(page, rt, f, None, events),
+            Kind::Tab => self.tap_tab(page, rt, f, None, events),
             Kind::Check => {
                 let on = !rt.has(f, SELECTED);
                 rt.set_state(f, SELECTED, on);
@@ -3907,21 +3922,42 @@ impl Input {
         }
     }
 
-    /// Picks the tab `tab` as a tap or Enter does: `change` when the
-    /// pick changed, carrying the tab's place, or `reselect` when it was
-    /// picked already, then `activate`, each on the `Tab`. The `Tabs`' own
-    /// lines answer for a tab that names none.
+    /// Picks the tab `tab`, and sends its `change`, carrying the tab's place.
+    /// The `Tabs`' own line answers for a tab that names none.
     ///
     /// `press`: the pointer that pressed it, and when it landed. `None` for
     /// Enter.
-    fn pick_tab(&mut self, page: &Page, rt: &mut Runtime, tab: NodeId, press: Option<(u64, f64)>, events: &mut EventList) {
-        let before: Option<(NodeId, f64)> = self.tab_pick.take();
-        if let Some(tabs) = list_ancestor(page, tab) && rt.pick_tab_row(page, tabs, tab) {
-            self.tab_pick = press.map(|(_, began_at)| (tab, began_at));
-            self.push_event(page, rt, events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
-        } else if let Some(action) = event_action(page, tab, "reselect") {
-            let is_second_click: bool = before.zip(press).is_some_and(|((picked, picked_at), (id, began_at))| picked == tab && self.is_in_a_row(id, picked_at, began_at));
-            if !is_second_click {
+    ///
+    /// Returns false when `tab` is picked already: no event then.
+    fn pick_tab(&mut self, page: &Page, rt: &mut Runtime, tab: NodeId, press: Option<(u64, f64)>, events: &mut EventList) -> bool {
+        let Some(tabs) = list_ancestor(page, tab) else { return false };
+        let shown_before: Option<NodeId> = rt.tab_shown_beside(page, tabs, tab);
+        if !rt.pick_tab_row(page, tabs, tab) {
+            return false;
+        }
+        self.tab_pick = press.map(|(_, began_at)| PickedTab { tab, began_at, shown_before });
+        self.push_event(page, rt, events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
+        true
+    }
+
+    /// A tap on the tab `tab` ends, or Enter is pressed there: `change` when
+    /// that picks it, or `reselect` when it was picked before the press, then
+    /// `activate`.
+    ///
+    /// The mouse picked it as its button went down (`touch_press`), so its
+    /// lift picks nothing. Needed because the page may have picked another
+    /// tab in between: a tab "+" that opens a new one would take the pick
+    /// back.
+    ///
+    /// `press`: as `pick_tab`'s.
+    fn tap_tab(&mut self, page: &Page, rt: &mut Runtime, tab: NodeId, press: Option<(u64, f64)>, events: &mut EventList) {
+        let is_mouse: bool = press.is_some_and(|(id, _)| id == MOUSE_ID);
+        if is_mouse || !self.pick_tab(page, rt, tab, press, events) {
+            // By this very press, or by the first click of a double click.
+            let was_just_picked: bool = self.tab_pick.zip(press).is_some_and(|(pick, (id, began_at))| pick.tab == tab && self.is_in_a_row(id, pick.began_at, began_at));
+            // Kept through the press that picked, for a second click.
+            self.tab_pick.take_if(|pick| press.is_none_or(|(_, began_at)| began_at > pick.began_at));
+            if !was_just_picked && let Some(action) = event_action(page, tab, "reselect") {
                 self.push_event(page, rt, events, tab, EventKind::Reselect, Some(action));
             }
         }
@@ -4812,6 +4848,9 @@ impl Input {
                 && crate::tab_drag::is_dragged_out(f.rects()[drag.holder], at, out_of_strip)
             {
                 self.let_go_of_tab(rt);
+                if let Some(shown) = drag.shown_before.filter(|shown| rt.tab_rows(page, drag.holder).contains(shown)) {
+                    self.pick_tab(page, rt, shown, None, &mut events);
+                }
                 self.push_event(page, rt, &mut events, tab, EventKind::DragOut(t.at), Some(action));
                 return events;
             }
@@ -4823,6 +4862,7 @@ impl Input {
                 && rt.pane_window_of_dragged_out(page, f.rects(), &drag, at, out_of_strip).is_some()
             {
                 self.let_go_of_tab(rt);
+                rt.show_again_what_drag_hid(page, &drag);
                 return events;
             }
             rt.show_drop_mark(drag.holder, landing);
@@ -4835,7 +4875,7 @@ impl Input {
         }
         match (landing.map(|landing| landing.drop), drag.what) {
             // A press that shook: the tab is where it was.
-            (None, Dragged::Tab(tab)) if crate::draw::drawn_contains(page, f, tab, t.at) => self.pick_tab(page, rt, tab, Some((t.id, t.t)), &mut events),
+            (None, Dragged::Tab(tab)) if crate::draw::drawn_contains(page, f, tab, t.at) => self.tap_tab(page, rt, tab, Some((t.id, drag.began_at)), &mut events),
             (None, _) => {}
             (Some(TabDrop::Strip { at, .. }), Dragged::Tab(tab)) if page.nodes[drag.holder].kind == Kind::Tabs => {
                 if let Some(place) = rt.place_after_drop(page, tab, at) {
@@ -4846,6 +4886,7 @@ impl Input {
                 if let Some(tab) = rt.drop_in_dock(page, drag.holder, what, drop) {
                     self.push_event(page, rt, &mut events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
                 }
+                rt.show_again_what_drag_hid(page, &drag);
             }
         }
         events
@@ -5258,6 +5299,13 @@ impl Input {
                     rt.open_drop_down(page, info, rects);
                 }
                 let scroll: Option<NodeId> = if opens_list { None } else { scroll };
+                // The mouse picks a tab as its button goes down, as browsers
+                // and editors do: what the tab shows is there without the wait
+                // for the lift. A finger picks as it lifts: it may be about to
+                // scroll the strip.
+                if pressed && kind == Kind::Tab && t.id == MOUSE_ID {
+                    self.pick_tab(page, rt, node, Some((t.id, t.t)), &mut events);
+                }
                 if kind == Kind::Toggle {
                     value_from = if rt.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::Value) { value_of(rt, res, page, node) } else if rt.has(node, SELECTED) { 1.0 } else { 0.0 };
                 }
@@ -5339,7 +5387,8 @@ impl Input {
                     *press = None;
                     // Looks held for as long as the pointer has it.
                     rt.set_state(p.node, HELD, true);
-                    events.extend(self.drag_tab(page, rt, f, TabDrag { id: t.id, holder, what }, &t));
+                    let shown_before: Option<NodeId> = self.tab_pick.filter(|pick| pick.tab == p.node && pick.began_at == p.began_at).and_then(|pick| pick.shown_before);
+                    events.extend(self.drag_tab(page, rt, f, TabDrag { id: t.id, began_at: p.began_at, holder, what, shown_before }, &t));
                     return events;
                 }
                 let dt = (t.t - p.last_t).max(1e-4) as f32;
@@ -5608,7 +5657,7 @@ impl Input {
                         };
                         self.press_row(page, rt, p.node, how, &mut events);
                     }
-                    Kind::Tab if inside => self.pick_tab(page, rt, p.node, Some((p.id, p.began_at)), &mut events),
+                    Kind::Tab if inside => self.tap_tab(page, rt, p.node, Some((p.id, p.began_at)), &mut events),
                     Kind::MenuItem if inside => self.pick_menu_item(page, rt, p.node, &mut events),
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);

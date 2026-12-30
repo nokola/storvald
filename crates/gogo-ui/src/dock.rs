@@ -838,6 +838,12 @@ impl Dock {
         Some((part.id, part.group()?.tabs.iter().position(|of| of.tab == tab)?))
     }
 
+    /// The tab of the pane that shows in the group that has the tab `tab`.
+    pub(crate) fn shown_beside(&self, tab: NodeId) -> Option<NodeId> {
+        let group: &Group = self.group(self.place_of(tab)?.0)?;
+        group.shown().map(|at| group.tabs[at].tab)
+    }
+
     /// The tab of the pane in use: the one the group used last shows.
     /// `picked_tab` of a Dock gives it, and its `on:change=` says when it
     /// is another.

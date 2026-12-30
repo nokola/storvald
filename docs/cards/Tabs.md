@@ -18,7 +18,7 @@ View page {
 }
 ```
 
-What belongs to a tab is written beside the Tabs, not in it. The code hears which tab is picked: `Handler::SidePicked(SideTab::Files)`.
+What belongs to a tab is written beside the Tabs, not in it. The code hears which tab is picked: `Handler::SidePicked(SideTab::Files)`. The mouse picks a tab as its button goes down, a finger as it lifts.
 
 - `on:close=` hears Ctrl+W and the mouse's middle button. No tab closes by itself: the code takes it out of its list.
 - `on:reorder=` lets the person drag a tab to another place.
