@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 840404debe2dee6717d0a1f5484e2b655edbbb24: instructions by function, 7256674 in all.
+# `field_letter_typed` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 7256671 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -94,7 +94,7 @@
 3990 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-3934 __memcmp_avx2_movbe
+3927 __memcmp_avx2_movbe
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
@@ -162,7 +162,7 @@
 1344 <parley::resolve::ResolveContext>::resolve_variations
 1344 <read_fonts::model::font::Font>::style_metrics
 1344 core::ptr::drop_glue::<parley::style::TextStyle<()>>
-1338 gogo_ui::runtime::resolve_into
+1342 gogo_ui::runtime::resolve_into
 1302 <harfrust::buffer::Buffer>::new
 1260 <parley_engine::analysis::Analysis>::itemize
 1260 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
@@ -208,7 +208,7 @@
 404 __rustc::__rust_dealloc
 400 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 379 _int_realloc
-377 <gogo_ui::runtime::Runtime>::frame_retained
+376 <gogo_ui::runtime::Runtime>::frame_retained
 366 <gogo_ui::runtime::Runtime>::tick
 365 realloc
 336 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
@@ -227,7 +227,7 @@
 242 <gogo_edit::edit::TextEdit>::change
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 roundf
-237 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
+236 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 234 <gogo_edit::changes::Changes>::push
 234 <parley_engine::shape::shaped_text::ShapedText as core::clone::Clone>::clone
 232 gogo_ui::runtime::shown_for_key
@@ -235,8 +235,8 @@
 222 gogo_text::parley_parts::laid_key
 219 <gogo_ui::input::Input>::tell_kept
 216 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+206 <gogo_ui::input::Input>::tick
 206 gogo_ui::field::push_draws
-204 <gogo_ui::input::Input>::tick
 202 <turbodot::pages::PageUi>::relayout
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow

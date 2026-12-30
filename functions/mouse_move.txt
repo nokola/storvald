@@ -1,6 +1,6 @@
-# `mouse_move` at commit 840404debe2dee6717d0a1f5484e2b655edbbb24: instructions by function, 119327 in all.
+# `mouse_move` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 119284 in all.
 # A function's own code only: what it calls is counted at the called function.
-16977 gogo_ui::runtime::resolve_into
+16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
 15331 <gogo_ui::page::Page>::kind_default::{closure#0}
 11564 <gogo_ui::runtime::Resolved>::prop_as_written
@@ -20,9 +20,9 @@
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
 734 gogo_ui::draw::walk
+638 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
-446 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 374 gogo_ui::draw::own_opacity
 369 <gogo_ui::runtime::Runtime>::tick
@@ -35,9 +35,8 @@
 271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 247 <gogo_ui::runtime::Runtime>::frame_retained
-241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
-227 <gogo_ui::input::Input>::tick
+229 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 218 gogo_ui::scroll_bar::bars_of
 210 gogo_ui::runtime::shown_for_key

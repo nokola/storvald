@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 840404debe2dee6717d0a1f5484e2b655edbbb24: instructions by function, 3373573129 in all.
+# `many_carets_down` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 3373573148 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -165,7 +165,7 @@
 10947 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
 10947 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#0}>
 10680 core::ptr::drop_glue::<icu_segmenter::complex::ComplexPayloads>
-10571 <gogo_ui::document::DocumentView>::lay_out
+10542 <gogo_ui::document::DocumentView>::lay_out
 10146 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 10146 parley_engine::shape::shaper::script_to_harfrust
 9879 gogo_text::parley_parts::laid_key
@@ -230,9 +230,9 @@
 2136 <parley::resolve::ResolveContext>::variations
 1612 gogo_ui::document::push_draws::{closure#4}
 1602 harfrust::plan::features_equivalent
-1510 <gogo_ui::runtime::Runtime>::frame_retained
+1515 <gogo_ui::runtime::Runtime>::frame_retained
 1344 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
-1081 gogo_ui::runtime::resolve_into
+1085 gogo_ui::runtime::resolve_into
 1068 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
 1068 <harfrust::buffer::Buffer>::set_post_context
 1068 <harfrust::buffer::Buffer>::set_pre_context
@@ -252,10 +252,10 @@
 293 gogo_ui::scroll_bar::bars_of
 271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 267 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::caret_places
-234 <gogo_ui::gap::PlaceList<gogo_ui::document::tops::FarEpx>>::partition_point::<<gogo_ui::document::tops::BlockTops>::count_above::{closure#0}>
+244 <gogo_ui::document::tops::BlockTops>::block_at
+238 <gogo_ui::document::tops::BlockTops>::count_above
 234 <gogo_ui::runtime::Resolved>::follow
-230 <gogo_ui::gap::PlaceList<gogo_ui::document::tops::FarEpx>>::partition_point::<<gogo_ui::document::tops::BlockTops>::block_at::{closure#0}>
-227 <gogo_ui::input::Input>::tick
+229 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 212 gogo_ui::input::event_action
 205 <gogo_ui::layout::LayoutCache>::patch
@@ -315,6 +315,7 @@
 58 <gogo_ui::runtime::Runtime>::root_pose
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 55 <turbodot::pages::PageStack>::get
+54 gogo_ui::layout::document_view
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 core::ptr::drop_glue::<gogo_ui::syntax::CodeColors>
 51 <turbodot::pages::PageStack>::key_to
@@ -339,7 +340,6 @@
 38 core::ptr::drop_glue::<gogo_ui::rich::RichText>
 35 <gogo_ui::input::Input>::key_in_document
 35 <gogo_ui::runtime::Runtime>::settle_presses
-35 gogo_ui::layout::beside_lanes
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 34 gogo_ui::zoom::settle
 33 <turbodot::pages::PageStack>::get_mut

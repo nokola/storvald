@@ -1,4 +1,4 @@
-# `start_program` at commit 840404debe2dee6717d0a1f5484e2b655edbbb24: instructions by function, 812857 in all.
+# `start_program` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 812849 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 103908 __memcpy_avx_unaligned_erms
@@ -40,7 +40,7 @@
 3443 harfrust::ot::lookup::glyph_class_uncached
 3298 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 3200 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
-3178 gogo_ui::runtime::resolve_into
+3182 gogo_ui::runtime::resolve_into
 3149 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 3096 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 3037 gogo_text::parley_parts::place_line::<()>
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-695 __memcmp_avx2_movbe
+691 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -144,7 +144,7 @@
 504 <fontique::collection::Inner>::sync_shared
 501 parley::analysis::analyze_text::<()>
 500 <read_fonts::FileRef>::new
-497 <gogo_ui::layout::Lay>::place_children'2
+492 <gogo_ui::layout::Lay>::place_children'2
 486 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 484 gogo_ui::runtime::ladder_motion_and_seat
 464 <gogo_ui::runtime::Resolved>::font
@@ -251,8 +251,8 @@
 204 gogo_ui::draw::own_opacity
 204 gogo_ui::draw::walk::{closure#3}
 200 <fontique::collection::Collection>::query
-200 <gogo_ui::draw::DrawCache>::remember
 200 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::get_or_init<<harfrust::ot::lookup::LookupCache>::get::{closure#0}>::{closure#0}, !>
+198 <gogo_ui::draw::DrawCache>::remember
 198 <gogo_ui::layout::Lay>::put_fitted
 198 <harfrust::ot::lookup::context::ChainContext3 as harfrust::ot::lookup::SubtableDigests>::digest_second
 198 fontique::matching::match_font
@@ -300,7 +300,7 @@
 152 parley_engine::shape::shaper::script_to_harfrust
 151 <turbodot::pages::PageUi>::relayout
 150 alloc_perturb
-149 <gogo_ui::layout::Lay>::place_children
+148 <gogo_ui::layout::Lay>::place_children
 148 gogo_text::parley_parts::laid_key
 145 <swash::font::FontRef as swash::internal::RawFont>::table_range
 144 <alloc::raw_vec::RawVec<char>>::grow_one

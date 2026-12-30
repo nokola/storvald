@@ -1,4 +1,4 @@
-# `text_change` at commit 840404debe2dee6717d0a1f5484e2b655edbbb24: instructions by function, 68446 in all.
+# `text_change` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 68458 in all.
 # A function's own code only: what it calls is counted at the called function.
 14584 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 5575 <gogo_ui::runtime::Resolved>::prop_as_written
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3119 __memcpy_avx_unaligned_erms
-2226 gogo_ui::runtime::resolve_into
+2230 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
 1083 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -28,7 +28,7 @@
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 247 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
-204 <gogo_ui::input::Input>::tick
+206 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 202 <turbodot::pages::PageUi>::relayout
 199 <gogo_ui::runtime::Resolved>::color_by_id
@@ -66,6 +66,7 @@
 76 <gogo_ui::runtime::Runtime>::compose_motion
 76 __memset_avx2_unaligned_erms
 75 <gogo_ui::runtime::Runtime>::write_prop_by_id
+75 __memcmp_avx2_movbe
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_text::parley_parts::laid_key
 74 gogo_ui::runtime::compose_anim::{closure#0}
@@ -74,7 +75,6 @@
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
-69 __memcmp_avx2_movbe
 66 <gogo_ui::runtime::Resolved>::push_override
 66 malloc
 62 <gogo_ui::layout::Lay>::measure_plain

@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 840404debe2dee6717d0a1f5484e2b655edbbb24: instructions by function, 62617 in all.
+# `slider_drag_step` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 62619 in all.
 # A function's own code only: what it calls is counted at the called function.
 14609 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 4599 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3339 __memcpy_avx_unaligned_erms
-2436 gogo_ui::runtime::resolve_into
+2440 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1031 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -25,8 +25,8 @@
 240 <gogo_ui::runtime::Resolved>::snap_slider
 231 <gogo_ui::runtime::Resolved>::color_by_id
 230 __memcmp_avx2_movbe
+213 <gogo_ui::input::Input>::tick
 213 gogo_ui::runtime::resolve_into::{closure#47}
-211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
 204 gogo_ui::draw::own_opacity
 202 <turbodot::pages::PageUi>::relayout
@@ -38,7 +38,7 @@
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 158 gogo_ui::runtime::shown_for_key
-157 <gogo_ui::input::Input>::touch
+153 <gogo_ui::input::Input>::touch
 153 <gogo_ui::layout::LayoutCache>::run
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
