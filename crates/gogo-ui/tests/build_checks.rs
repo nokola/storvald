@@ -469,3 +469,32 @@ fn a_slot_that_moves_is_sent_to_a_host_that_holds_it() {
     refused(src, "G5105", "a named slot region or a Layers");
     never_says(src, "Circle");
 }
+
+/// A box larger than the room its parent leaves is said (G1024), with what
+/// takes the room: a picture of 16 in a button of 32 with a padding of 8 and a
+/// border of 1. One that fits, hangs out on purpose, is cut on purpose, or has
+/// another size in a state is not.
+///
+/// Red when a picture sits a little off the middle of its button with no word
+/// from the build, or when a page with no mistake gets a warning.
+#[test]
+fn a_box_larger_than_its_room_is_said() {
+    let said = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.code == "G1024").map(|diag| format!("{}: {}", diag.line, diag.message)).collect() };
+    let button = |button: &str, picture: &str| format!("View v {{\n Button b width=32, height=32{button} {{\n  Rectangle r width=16, height=16{picture}\n }}\n}}");
+    let why = "its Button has room for 14: 32, less a padding of 8 and 8 and a border of 1 on each side \u{2014} make one of them fit, or write `overlay=true` on a box that is to hang out";
+    assert_eq!(said(&button(", padding=8, border_thickness=1", "")), [format!("3: the Rectangle is 16 wide, and {why}"), format!("3: the Rectangle is 16 high, and {why}")]);
+    assert_eq!(said("style Tool padding_left=20\nView v { Button b .Tool, width=32, height=32 { Rectangle r width=16, height=16 } }"), ["2: the Rectangle is 16 wide, and its Button has room for 12: 32, less a padding of 20 and 0 \u{2014} make one of them fit, or write `overlay=true` on a box that is to hang out"], "a style's padding");
+    assert_eq!(said("View v { Row r width=100 { repeat rows by $item.name { Rectangle a width=120, height=10 } } }").len(), 1, "a row of a repeat");
+    for fits in [
+        button(", padding=8", ""),
+        button(", border_thickness=1", ""),
+        button(", padding=8, border_thickness=1", ", overlay=true"),
+        button(", padding=8, border_thickness=1", ", margin_left=-1, margin_top=-1"),
+        button(", padding=8, border_thickness=1, clip_contents=true", ""),
+        "View v { Scroll s width=100, height=100 { Rectangle a width=100, height=400 } }".to_string(),
+        "View v { Layers drawer width=0, height=40 { Rectangle a width=200, height=40 } }".to_string(),
+        "arrangement open\nwhen open { drawer.width = 200 }\nView v { Layers drawer width=20, height=40 { Rectangle a width=200, height=40 } }".to_string(),
+    ] {
+        assert_eq!(said(&fits), Vec::<String>::new(), "{fits}");
+    }
+}

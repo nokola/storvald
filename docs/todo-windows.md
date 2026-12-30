@@ -59,7 +59,7 @@ sub-line.
 | WN28: Tabs as slanted sheets | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | tabs were flat plates; the picked one differed by a shade |
 | WN29: What gogo lacks for shapes and themes | P3 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | a tab's shape takes two pictures and six boxes, and a theme cannot change it |
 | WN30: A tab says that it can be pressed, and is picked as the button goes down | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | over a tab the mouse pointer stays an arrow, and the page changes only as the button is let go |
-| WN31: A project's tab has an icon of its own | P2 | <span style='color:red'>TODO</span> asked 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
+| WN31: A project's tab has an icon of its own | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1795,11 +1795,22 @@ sub-line.
     `the_mouse_shows_a_hand_over_a_tab`,
     `a_group_shows_again_what_it_showed_before_a_drag`. Not run: a real mouse.
 
-- P2 · <span style='color:red'>TODO</span> · **WN31: A project's tab has an icon of its own.**
+- P2 · <span style='color:orange'>PENDING</span> · **WN31: A project's tab has an icon of its own.**
   The user, 2026-12-30: "for icons in top-level project tabs - Draw a small
   rectangle with the first letter of the project, give it some pleasant color
   from project name hash e.g. [S] Storvald [S] Scribefu [M] Makepad etc."
   USER SEES: the projects' tabs are words alone; Home has Storvald's mark.
+  - BUILT (2026-12-30): `src/project_mark.rs`, 16 wide, white on one of 12
+    colors, none of them the orange of what Claude says. The color comes from
+    the name alone, large and small letters alike: the same at each start and
+    on each PC. Two projects can share one; the user's three examples do not
+    (green, rose, amber). A name that begins with a dot shows its first
+    letter. Fainter on a tab that is not picked, as Home's mark is. A screen
+    reader says the name alone: `accessibility_name=""` now keeps a Label
+    unsaid, as it does an Image.
+    Checks, each seen red: `an_opened_project_has_a_tab_and_each_tab_shows_its_page`,
+    `a_label_that_says_nothing_new_is_left_out`; and `a_project_keeps_its_color`.
+    Looked at in the picture `shell_project.png`.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

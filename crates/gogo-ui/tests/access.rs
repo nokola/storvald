@@ -138,6 +138,17 @@ fn an_image_is_named_by_its_pictures_words() {
     assert_eq!(fx.lines(), ["Image \"A sun behind a cloud\"", "Image \"Weather today\""]);
 }
 
+/// A Label with `accessibility_name=""` is not said, by itself or in the name
+/// of the control it is in.
+///
+/// Red when a tab with the first letter of its name in front of it is read
+/// as "S, Storvald".
+#[test]
+fn a_label_that_says_nothing_new_is_left_out() {
+    let fx = Fx::new("View v {\n Column {\n  Button open { Row { Label text=\"S\", accessibility_name=\"\"; Label text=\"Storvald\" } }\n  Label text=\"M\", accessibility_name=\"\"\n  Label text=\"3\", accessibility_name=\"3 new messages\"\n }\n}");
+    assert_eq!(fx.lines(), ["Button \"Storvald\"", "Text \"3 new messages\""]);
+}
+
 /// What does not show is not read, nor what is in it: gone, only its room
 /// kept, or a text with no words yet.
 #[test]

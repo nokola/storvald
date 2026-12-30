@@ -10,13 +10,16 @@ What changed in Storvald for the people who use it, newest first.
   last. Storvald starts with the projects as you left them.
 - **A button in a project's upper left corner hides its tree**, and shows it again: more room for
   files when two projects share a window. It is lit while the tree shows.
+- **The build says when a box does not fit** where a gogo page puts it: "the Image is 16 wide,
+  and its Button has room for 14: 32, less a padding of 8 and 8 and a border of 1 on each side".
 - **In a gogo page of your own, a pane can keep its place**: `can_drag=false` on a `Pane`. And
   `on:reselect=` on a `Dock` hears a press on the tab that is picked already.
 - **Tabs have a new look**: sheets with slanted sides that overlap, the picked one on top and
   running into its page. Projects' tabs in the title bar are larger; a picked file's tab has a
   blue upper edge. A tab opens as you press it, not as you let go, and the mouse shows a hand
-  over it. Over the tabs there is always room to move the window by. Pages, strips and
-  buttons have new colors to go with them.
+  over it. A project's tab has the first letter of its name, on a color of its own. Over the
+  tabs there is always room to move the window by. Pages, strips and buttons have new colors to
+  go with them.
 - **A small animation plays under a chat's last words while Claude works**, with a line of its
   own and what Claude does: "Fishing for the cause… Thinking 2s", "Juggling options… Writing
   3s". Another one takes its place every few seconds. A tool's line shows without one. Before,

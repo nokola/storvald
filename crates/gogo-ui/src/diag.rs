@@ -180,6 +180,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G1021", "a Scroll that pans no way never scrolls (warning)"),
     ("G1022", "`valign=baseline` out of a Row or a Toolbar, or on a box that holds boxes"),
     ("G1023", "`scrollbar_side=` names the side of a scroll bar the box never has"),
+    ("G1024", "a box is larger than the room its parent has (warning)"),
     ("G2001", "unknown property"),
     ("G2002", "a gogo word on a kind that does not take it"),
     ("G2003", "a one-stop gradient renders as a solid"),

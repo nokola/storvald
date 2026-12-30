@@ -10092,6 +10092,62 @@ impl Compiler<'_> {
         }
     }
 
+    /// Warns about a box whose written width or height is more than the room
+    /// its parent's written size leaves (G1024): a picture of 16 in a button of
+    /// 32 with a padding of 8 and a border of 1 on each side, which leave 14.
+    ///
+    /// Needed because such a picture sits a little off the middle or is cut
+    /// at an edge, and nothing says why.
+    ///
+    /// Only what both lines write is compared: a size a `when` writes on
+    /// either makes no warning, nor does a box that is to hang out
+    /// (`overlay=true`, a negative margin), a parent that cuts
+    /// (`clip_contents=true`) or scrolls, and one closed to a size of 1 or
+    /// less.
+    fn warn_boxes_larger_than_their_room(&mut self) {
+        let num = |size: Epx| size.0;
+        for i in 0..self.page.nodes.len() {
+            let child: NodeId = NodeId::from_index(i);
+            let Some(parent) = self.placing_parent(i) else { continue };
+            let (kind, parent_kind): (Kind, Kind) = (self.page.nodes[child].kind, self.page.nodes[parent].kind);
+            let holds_boxes: bool = matches!(parent_kind, Kind::Button | Kind::Layers | Kind::Panel | Kind::Row | Kind::Column | Kind::ListItem | Kind::TreeItem | Kind::Tab);
+            if !holds_boxes || matches!(kind, Kind::Popup | Kind::Menu | Kind::Gap | Kind::Splitter) {
+                continue;
+            }
+            let is_on = |node: NodeId, key: PropKey| self.page.prop(node, key) == Some(Value::VBool(true));
+            if is_on(child, PropKey::Overlay) || is_on(parent, PropKey::ClipContents) {
+                continue;
+            }
+            let border: Epx = self.page.prop(parent, PropKey::BorderThickness).and_then(|value| value.as_len()).unwrap_or(Epx::ZERO);
+            let (own, around): (Placement, Placement) = (self.page.nodes[child].placement, self.page.nodes[parent].placement);
+            for (key, size, room, before, after, word) in [(PropKey::Width, own.width, around.width, 0, 2, "wide"), (PropKey::Height, own.height, around.height, 1, 3, "high")] {
+                let (Len::Exact(size), Len::Exact(whole)) = (size, room) else { continue };
+                let hangs_out: bool = [before, after].iter().any(|edge| own.margin[*edge].is_some_and(|margin| margin < Epx::ZERO));
+                let padding: Epx = around.padding[before] + around.padding[after];
+                let room: Epx = whole - padding - border * 2.0;
+                if whole <= Epx(1.0) || hangs_out || size.0 <= room.0 + 0.01 || self.is_written_in_a_when(child, key) || self.is_written_in_a_when(parent, key) {
+                    continue;
+                }
+                let mut less: Vec<String> = Vec::new();
+                if padding > Epx::ZERO {
+                    less.push(format!("a padding of {} and {}", num(around.padding[before]), num(around.padding[after])));
+                }
+                if border > Epx::ZERO {
+                    less.push(format!("a border of {} on each side", num(border)));
+                }
+                let why: String = if less.is_empty() { String::new() } else { format!(": {}, less {}", num(whole), less.join(" and ")) };
+                let line: u32 = self.page.nodes[child].line;
+                self.warning_at(i, "G1024", line, format!("the {} is {} {word}, and its {} has room for {}{why} — make one of them fit, or write `overlay=true` on a box that is to hang out", kind_name(kind), num(size), kind_name(parent_kind), num(room.max(Epx::ZERO))));
+            }
+        }
+    }
+
+    /// Whether a `when` on `node` writes `key`.
+    fn is_written_in_a_when(&self, node: NodeId, key: PropKey) -> bool {
+        let (first, count) = self.page.nodes[node].whens;
+        self.page.whens[first as usize..(first + count) as usize].iter().any(|when| self.page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize].iter().any(|prop| prop.key == key))
+    }
+
     /// Refuses a `Divider` that cannot work (G7030): out of a Row, a Column
     /// or a Toolbar, where it has no way to run, or with its thickness
     /// written as a size (`width=` in a Row, `height=` in a Column).
@@ -12185,19 +12241,23 @@ impl Compiler<'_> {
         }
     }
 
-    /// The kind of the box that places node `i`: its parent, looked past
-    /// a `repeat` (its rows take the places of the box that holds the
-    /// repeat). `None` for the root.
-    fn placing_parent_kind(&self, i: usize) -> Option<Kind> {
+    /// The box that places node `i`: its parent, looked past a `repeat`
+    /// (its rows take the places of the box that holds the repeat). `None`
+    /// for the root.
+    fn placing_parent(&self, i: usize) -> Option<NodeId> {
         let mut parent: NodeId = self.page.nodes[i].parent;
         while parent != NO_NODE {
-            let kind: Kind = self.page.nodes[parent].kind;
-            if kind != Kind::Repeat {
-                return Some(kind);
+            if self.page.nodes[parent].kind != Kind::Repeat {
+                return Some(parent);
             }
             parent = self.page.nodes[parent].parent;
         }
         None
+    }
+
+    /// The kind of the box that places node `i` (`placing_parent`).
+    fn placing_parent_kind(&self, i: usize) -> Option<Kind> {
+        self.placing_parent(i).map(|parent| self.page.nodes[parent].kind)
     }
 
     // ----- finish ---------------------------------------------------------
@@ -12856,6 +12916,7 @@ impl Compiler<'_> {
             }
         }
         self.check_baselines();
+        self.warn_boxes_larger_than_their_room();
         // Unresolved `$refs` (not a theme value anywhere).
         let refs: Vec<(StrId, u32)> = self
             .page

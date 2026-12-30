@@ -31,12 +31,16 @@ View shellPage background=$space {
                 Rectangle color=$stripLine, height=1, valign=bottom
             }
             Dock top can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=TabPicked, on:reselect=TabReselected, on:activate=TabPressed, on:close=TabClosed {
-                // Home has Storvald's mark and no close button.
-                template Tab $title="", $mark=gone, $close_button=visible, $end_room=12, $is_home=false {
+                // Home has Storvald's mark and no close button. A project has its
+                // first letter on a plate in its color (`src/project_mark.rs`).
+                template Tab $title="", $mark=gone, $letter="", $letter_color=$rule, $letter_shows=gone, $close_button=visible, $end_room=12, $is_home=false {
                     Layers height=fill {
                         TabSheet
                         Row spacing=7, height=fill, padding_left=22, padding_right=$end_room {
                             Image mark source="res://icon/storvald.svg", width=14, height=14, valign=center, opacity=0.6, visibility=$mark
+                            Layers letterPlate 16x16, valign=center, background=$letter_color, corner_radius=4, opacity=0.75, visibility=$letter_shows {
+                                Label text=$letter, font_size=11, font_weight=bold, font_color=white, halign=center, valign=center, accessibility_name=""
+                            }
                             Label title text=$title, font_size=13, font_color=$tabInk, valign=center
                             Layers closeRoom visibility=$close_button, valign=center {
                                 Button close .TabClose visibility=space_only, accessibility_name="Close", on:activate=TabClosed {
@@ -52,11 +56,13 @@ View shellPage background=$space {
                     }
                     when hovered {
                         mark.opacity = 0.8
+                        letterPlate.opacity = 0.9
                         title.font_color = $tabInkHover
                         close.visibility = visible
                     }
                     when selected {
                         mark.opacity = 1
+                        letterPlate.opacity = 1
                         title.font_color = $tabInkPicked
                         title.font_weight = semibold
                         close.visibility = visible
@@ -80,7 +86,7 @@ View shellPage background=$space {
                             ChildPage homeContent width=fill, height=fill, open_pages_inside=true
                         }
                         repeat projects by $item.path {
-                            Pane project title=$item.name, min_width=320 {
+                            Pane project title=$item.name, letter=$item.letter, letter_color=$item.color, letter_shows=visible, min_width=320 {
                                 ChildPage content width=fill, height=fill, open_pages_inside=true
                             }
                         }

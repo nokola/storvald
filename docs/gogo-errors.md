@@ -1151,6 +1151,34 @@ View page {
 }
 ```
 
+## G1024 — a box is larger than the room its parent has (warning)
+
+A padding and a border take their room inside a box's written size. This
+button is 32 wide, and its padding of 8 and its border of 1 on each side
+leave 14: a picture of 16 does not fit. It sits a little off the middle, or
+the button's edge cuts it.
+
+Warns:
+
+```gogo warning=G1024
+Button down 32x32, padding=8, border_thickness=1 {
+    Image arrow source="res://down.svg", 16x16
+}
+```
+
+Fix: less padding, or a larger button. With both sizes written, the padding
+is not needed at all:
+
+```gogo
+Button down 32x32, border_thickness=1 {
+    Image arrow source="res://down.svg", 16x16, halign=center, valign=center
+}
+```
+
+A box that is to hang out of its parent says so with `overlay=true` or a
+negative margin, and a parent that is to cut says `clip_contents=true`: no
+warning then.
+
 ## G2001 — unknown property
 
 No kind takes this word. The message suggests the nearest real one, or

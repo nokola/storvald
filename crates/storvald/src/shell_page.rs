@@ -42,6 +42,7 @@ use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::new_project_page::NewProjectPage;
 use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
+use crate::project_mark;
 use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
 use crate::strip_widths::StripWidths;
@@ -185,7 +186,16 @@ impl ShellPage {
     /// project's panes, and shows whichever tab is picked. The page of such a
     /// project is asleep but for those panes.
     fn show_projects(&mut self, host: &mut Host<AppState>, picked: Option<&TopPane>) {
-        let rows: Vec<Item> = host.app.tabs.projects.iter().map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
+        let row = |project: &OpenProject| -> Item {
+            let name: String = project_name(&project.folder);
+            Item::Record(vec![
+                ("path".to_string(), ItemValue::Str(project.folder.display().to_string())),
+                ("letter".to_string(), ItemValue::Str(project_mark::letter_of(&name))),
+                ("color".to_string(), ItemValue::Color(project_mark::color_of(&name))),
+                ("name".to_string(), ItemValue::Str(name)),
+            ])
+        };
+        let rows: Vec<Item> = host.app.tabs.projects.iter().map(row).collect();
         host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
         if let Some(picked) = picked {
             host.ui.pick_tab(NAMES.top, picked);

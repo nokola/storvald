@@ -15,7 +15,7 @@ use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::TopPane;
 use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, Key, Kind, Mods, NO_NODE, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::gogo::{Buttons, Key, Kind, Mods, NO_NODE, NodeId, Phase, PointEpx, PropKey, RectEpx, Value};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart, WindowId, WindowsAsk};
 
@@ -266,6 +266,17 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     let (close, close_of_picked): (NodeId, NodeId) = (close_of(&program, first), close_of(&program, project_tab(&program, 1)));
     let shows = |program: &Program<AppState>, node: NodeId| !program.ui().runtime.resolved().hidden(&program.ui().page, node);
     assert_eq!((shows(&program, close), shows(&program, close_of_picked)), (false, true));
+    // The first letter of each name, large, on a plate in the project's color.
+    // Home's tab has none.
+    let letter_on = |tab: NodeId| -> Option<(String, Option<Value>)> {
+        let ui = program.ui();
+        let plate: NodeId = ui.page.descendants(tab).find(|node| ui.page.nodes[node.index()].kind == Kind::Layers && ui.page.prop(*node, PropKey::Background).is_some())?;
+        let is_gone: bool = std::iter::successors(Some(plate), |node| Some(ui.page.declared_parent(*node))).take_while(|node| *node != tab).any(|node| ui.runtime.resolved().gone(&ui.page, node));
+        let letter: NodeId = ui.page.children(plate).next()?;
+        (!is_gone).then(|| (ui.text_of(letter).unwrap_or_default().to_string(), ui.runtime.resolved().prop(&ui.page, plate, PropKey::Background)))
+    };
+    let color = |name: &str| Some(Value::VColor(storvald::project_mark::color_of(name)));
+    assert_eq!([first, project_tab(&program, 1), home_tab(&program)].map(letter_on), [Some(("M".to_string(), color("Moon Lander"))), Some(("N".to_string(), color("notes"))), None]);
     let before: RectEpx = program.ui().layout().expect("laid out").rect(first);
     program.hover(PointEpx { x: before.x + Epx(4.0), y: before.y + Epx(4.0) });
     frame(&mut program, 1.0 / 60.0);

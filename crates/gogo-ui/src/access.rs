@@ -348,6 +348,9 @@ impl Reader<'_> {
             Kind::Menu if self.page.drop_down_of_list(node).is_some() => AccessRole::PickList,
             Kind::Menu => AccessRole::Menu,
             Kind::MenuItem => AccessRole::MenuItem,
+            // `accessibility_name=""` on its line: the words beside it say the
+            // same, as the first letter of a name in front of that name.
+            Kind::Label if self.res.prop_as_written(self.page, node, PropKey::AccessibilityName).is_some() && !has_name() => return None,
             Kind::Label => AccessRole::Text,
             Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient if has_name() => AccessRole::Image,
             Kind::Surface if has_name() || self.page.nodes[node].focusable => AccessRole::Drawing,

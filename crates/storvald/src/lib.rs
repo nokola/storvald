@@ -145,6 +145,7 @@ pub mod rinko_pipes;
 pub mod run_command;
 pub mod rust_handlers;
 pub mod project_files;
+pub mod project_mark;
 pub mod project_page;
 pub mod project_setup;
 pub mod project_tree_page;
