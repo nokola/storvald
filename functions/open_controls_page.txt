@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 06f6160036934c446a9dc372ceed4e45ddb17d8f: instructions by function, 146886 in all.
+# `open_controls_page` at commit 98f440bbbdc168938ffedf264a7abfa953072d1a: instructions by function, 146693 in all.
 # A function's own code only: what it calls is counted at the called function.
-72385 __memcpy_avx_unaligned_erms
+72365 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 7254 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
@@ -16,8 +16,8 @@
 1642 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#7}>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>>>::from_iter
 1382 <gogo_ui::runtime::Runtime>::set_screen
 1295 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
-1232 core::slice::memchr::memchr_aligned
 1123 <alloc::raw_vec::RawVecInner>::finish_grow
+1061 core::slice::memchr::memchr_aligned
 989 __libc_malloc2
 989 malloc
 686 <gogo_ui::runtime::Runtime>::play_entrances
@@ -26,7 +26,7 @@
 587 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
-550 __memcmp_avx2_movbe
+548 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
