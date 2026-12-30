@@ -365,6 +365,17 @@ impl<A: App> Program<A> {
         }
     }
 
+    /// Asks the loop to move the window named `name` with the pointer that
+    /// is down in it (`Nav::move_window_with_pointer`). Nothing for the
+    /// first window, which has no name, and for a name no window has.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn ask_window_to_follow_pointer(&mut self, name: &WindowName) {
+        if let Some(id) = self.window_named(name).filter(|id| *id != WindowId::FIRST) {
+            self.windows.asks.push(WindowsAsk::FollowPointer { id });
+        }
+    }
+
     /// The oldest thing the program asks of the loop about its windows.
     /// For `WindowsAsk::Close` the window's pages are freed before it is
     /// handed out.

@@ -614,10 +614,12 @@ fn a_projects_tab_moves_into_a_window_of_its_own_and_back() {
 
 /// A project's tab dragged out of the strip gets a window of its own, which
 /// opens under the pointer and follows it. From that window a tab leaves the
-/// same way, but for its last one.
+/// same way, but for its last one: dragged out of the strip, that one moves
+/// the whole window with the pointer.
 ///
-/// Red when a drag out of the strip leaves the tab where it was, or when the
-/// new window opens somewhere else than in the person's hand.
+/// Red when a drag out of the strip leaves the tab where it was, when the
+/// new window opens somewhere else than in the person's hand, or when the
+/// one tab of a window dragged by the mouse does nothing.
 #[test]
 fn a_projects_tab_dragged_out_of_the_strip_gets_a_window() {
     const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
@@ -647,13 +649,17 @@ fn a_projects_tab_dragged_out_of_the_strip_gets_a_window() {
     let in_window = |program: &mut Program<AppState>| program.in_window(window, |program| (program.ui().rows(TABS.projects).len(), program.child_page::<ProjectPage>(TABS.content).map(|page| page.folder().to_path_buf())));
     assert_eq!(in_window(&mut program), Some((1, Some(rover.clone()))));
 
-    // The new window's one tab stays in it.
+    // The new window's one tab stays in it, and dragged out of the strip it
+    // takes the whole window along: the loop moves the window with the
+    // pointer, as when it opened. First the press that dragged the tab out
+    // of the first window ends, as the loop ends it when the window opens.
+    program.touch(Phase::Cancel, PointEpx { x: rovers_tab.x + Epx(12.0), y: rovers_tab.bottom() + Epx(60.0) }, 10.0);
     program.in_window(window, |program| {
         let tab: RectEpx = program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.projects)[0]);
         drag_out(program, tab, 12.0);
-        program.touch(Phase::Up, PointEpx { x: tab.x + Epx(12.0), y: tab.bottom() + Epx(60.0) }, 12.5);
         program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0);
     });
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::FollowPointer { id: window }));
     assert!(program.take_windows_ask().is_none());
     assert_eq!(in_window(&mut program), Some((1, Some(rover))));
     let _ = std::fs::remove_dir_all(&folder);

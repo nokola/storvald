@@ -112,9 +112,14 @@ impl TabsWindowPage {
 
     /// Moves the tab of `folder` out of this window into one of its own.
     /// `held_at`: as `TabsWindowPage::open` takes it. The window's one tab
-    /// stays: the title bar moves the window.
+    /// stays in it: dragged out of the strip, it moves the whole window with
+    /// the pointer, as the title bar does, and the window lands where a
+    /// strip of tabs takes it.
     fn move_tab_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path, held_at: Option<PointEpx>) {
         if host.app.tabs.in_window(self.window).count() < 2 {
+            if held_at.is_some() {
+                host.nav.move_window_with_pointer(&self.window.name());
+            }
             return;
         }
         if let Some(window) = host.app.move_project_into_new_window(folder) {

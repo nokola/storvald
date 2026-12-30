@@ -699,6 +699,17 @@ sub-line.
             `shell::a_window_of_tabs_held_over_a_strip_shows_where_its_tab_goes`,
             `a_window_held_over_another_is_told_to_the_pages_under_it`
             (both seen red). The loop's part ran in no test.
+          - TRIED (2026-12-29, the user): "see through is ok". And an
+            issue: "I dragged out scribefu and dropped in outside window.
+            when trying to drag scribefu from that window, nothing
+            happened. I expected scribe fu to drag out with the window".
+          - landed 2026-12-29: the one tab of a window of tabs, dragged out
+            of its strip, moves the whole window with the pointer
+            (`Nav::move_window_with_pointer`, `WindowsAsk::FollowPointer`
+            for a window with pages, Windows); let go over a strip, it
+            joins as before. Check:
+            `shell::a_projects_tab_dragged_out_of_the_strip_gets_a_window`
+            (seen red). The loop's part ran in no test.
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
         - a pane window on a monitor of another scale draws the page's

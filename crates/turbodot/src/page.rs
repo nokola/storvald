@@ -2901,6 +2901,9 @@ pub(crate) enum Request<A> {
     ShowWindow { asker: Option<PageId>, name: WindowName, options: WindowOptions, make: MakePage<A> },
     /// Window `name` to close (`Nav::close_window`).
     CloseWindow { name: WindowName },
+    /// Window `name` to move with the pointer that is down in it
+    /// (`Nav::move_window_with_pointer`).
+    MoveWindowWithPointer { name: WindowName },
 }
 
 impl<A> Request<A> {
@@ -3313,6 +3316,22 @@ impl<A: 'static> Nav<A> {
     /// Does nothing when no such window is open.
     pub fn close_window(&mut self, name: &WindowName) {
         self.requests.push(Request::CloseWindow { name: name.clone() });
+    }
+
+    /// Moves the window named `name` with the pointer that holds a button
+    /// down in it, until the button lifts: as a window does that opened
+    /// under the pointer (`WindowOptions::held_at`). The press ends for the
+    /// pages: no lift comes.
+    ///
+    /// Needed for a window the person drags by something in it that is no
+    /// title bar, as a window of tabs by its one tab. Let go over another
+    /// window, the pages there hear `Page::window_dropped_here`.
+    ///
+    /// Does nothing for the program's first window, when no such window is
+    /// open, and on a system that moves no window with the pointer (all but
+    /// Windows).
+    pub fn move_window_with_pointer(&mut self, name: &WindowName) {
+        self.requests.push(Request::MoveWindowWithPointer { name: name.clone() });
     }
 
     /// Shows every page in the theme variant `variant`, as

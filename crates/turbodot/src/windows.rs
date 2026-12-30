@@ -134,8 +134,11 @@ pub enum WindowsAsk {
     OpenPaneWindow { id: WindowId, of: WindowId, options: WindowOptions, at_desktop: Option<gogo_ui::dock::DesktopPoint> },
     /// Have the window follow the pointer, which holds a button down in it,
     /// until the button lifts: the person drags a pane window by its one
-    /// tab. Let go over the page's window or over another pane window of
-    /// it, its panes land there (`Program::drop_pane_window`).
+    /// tab, or a page asked for it (`Nav::move_window_with_pointer`). A
+    /// pane window let go over the page's window or over another pane
+    /// window of it lands there (`Program::drop_pane_window`); a window
+    /// with pages is told to the pages under the pointer
+    /// (`Program::window_dropped_here`).
     FollowPointer { id: WindowId },
     /// Bring the window to the front: a page asked to show one that is open.
     BringToFront { id: WindowId },

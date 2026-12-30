@@ -5086,6 +5086,7 @@ impl<A: App> Program<A> {
             Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
             Request::ShowWindow { asker, name, options, make } => self.show_window(asker, name, options, make),
             Request::CloseWindow { name } => self.ask_to_close_window_named(&name),
+            Request::MoveWindowWithPointer { name } => self.ask_window_to_follow_pointer(&name),
         }
         if let Some(before) = turn_before {
             self.turn_to(before);
