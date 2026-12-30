@@ -1211,7 +1211,7 @@ const BAR: f32 = 36.0;
 /// makes the page larger, or is lost when its window closes.
 #[test]
 fn a_pane_moves_into_a_window_of_its_own() {
-    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
     let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
     let before: RectEpx = fx.rect("v");
     assert!(!fx.rt.take_pane_windows_news());
@@ -1254,7 +1254,7 @@ fn a_pane_moves_into_a_window_of_its_own() {
 /// Red when a pane window holds one group of tabs and no more.
 #[test]
 fn panes_are_arranged_in_a_pane_window() {
-    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
     let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
     fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
     fx.frame();
@@ -1268,17 +1268,32 @@ fn panes_are_arranged_in_a_pane_window() {
     let (left, right): (RectEpx, RectEpx) = (fx.rect_of(b), fx.rect_of(a));
     assert!(left.x.0 == APART && left.right() < right.x && right.right().0 == APART + 600.0, "{left:?} {right:?}");
     assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
-    // Both back into the Dock: the window closes with its last pane.
+    // Both back into the Dock: the window closes with its last pane. That
+    // one's tab takes the window along, and the host lands the window where
+    // the person lets go of it.
     fx.drag(tab_center(&fx, a), (450.0, 200.0));
     assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
-    fx.drag(tab_center(&fx, b), (450.0, 200.0));
+    let window = fx.rt.pane_windows(&fx.page)[0].id;
+    let from: (f32, f32) = tab_center(&fx, b);
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, 450.0, 200.0);
+    assert!(fx.rt.take_held_pane_window(window).is_some(), "the window follows the pointer");
+    fx.touch(Phase::Up, 450.0, 200.0);
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), window, PointEpx::new(450.0, 200.0)));
+    fx.frame();
     assert!(fx.rt.pane_windows(&fx.page).is_empty());
     assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0));
 }
 
-/// `WORK` with a Dock that lets its panes go into windows of their own.
+/// `WORK` with a Dock whose line lets its panes go into windows of their
+/// own: only such a Dock is built with the boxes of pane windows.
+fn work_page_with_pane_windows() -> String {
+    WORK.replace("Dock work width=fill", "Dock work can_drag_pane_to_new_window=true, width=fill")
+}
+
+/// `work_page_with_pane_windows` with `paths` open.
 fn work_with_pane_windows(paths: &[&str]) -> Fx {
-    let mut fx = Fx::new(&WORK.replace("Dock work width=fill", "Dock work can_drag_pane_to_new_window=true, width=fill"));
+    let mut fx = Fx::new(&work_page_with_pane_windows());
     fx.open(paths);
     fx.frame();
     fx
@@ -1328,6 +1343,16 @@ fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
     let from: (f32, f32) = tab_center(&plain, plain.pane_of("b.rs"));
     plain.drag(from, (from.0, -60.0));
     assert!(plain.rt.pane_windows(&plain.page).is_empty(), "a Dock that does not say `can_drag_pane_to_new_window=true` keeps its panes");
+    // Such a Dock is built with no box for a pane window: code moves no
+    // pane of it out, and a layout saved with one puts the pane in the Dock.
+    let plain_b: NodeId = plain.pane_of("b.rs");
+    assert_eq!(plain.rt.move_pane_to_window(&plain.page, plain_b, gogo_ui::SizeEpx::new(600.0, 300.0)), None);
+    assert!(plain.page.nodes.len() < fx.page.nodes.len(), "it has fewer nodes: {} and {}", plain.page.nodes.len(), fx.page.nodes.len());
+    let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+    plain.rt.restore_layout(&plain.page, &saved);
+    plain.frame();
+    plain.frame();
+    assert!(plain.rt.pane_windows(&plain.page).is_empty() && plain.rect_of(plain_b).x.0 < APART, "b.rs is in the Dock: {:?}", plain.rect_of(plain_b));
 }
 
 /// The list of a DropDown in a pane window opens inside that window's
@@ -1339,7 +1364,7 @@ fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
 fn a_list_opened_in_a_pane_window_stays_in_it() {
     let mut fx = Fx::new(
         "View v {
-    Dock work width=fill, height=fill {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
         template Tab $title=\"\" { Label title text=$title }
         template Tabs height=30
         layout Row {
@@ -1379,7 +1404,7 @@ fn a_list_opened_in_a_pane_window_stays_in_it() {
 /// window, and half of it is cut off.
 #[test]
 fn a_pane_window_of_a_zoomed_page_is_as_large_as_its_window() {
-    let mut fx = Fx::loaded(WORK);
+    let mut fx = Fx::loaded(&work_page_with_pane_windows());
     fx.rt.set_prop_instant(NodeId::new(0), gogo_ui::prop::ZOOM, 2.0);
     fx.frame();
     fx.open(&["a.rs", "b.rs"]);
@@ -1399,7 +1424,7 @@ fn a_pane_window_of_a_zoomed_page_is_as_large_as_its_window() {
 /// closing that window, or when two panes cannot share one window.
 #[test]
 fn a_pane_window_let_go_over_the_dock_lands_there() {
-    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
     let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
     let size = gogo_ui::SizeEpx::new(600.0, 300.0);
     let of_b = fx.rt.move_pane_to_window(&fx.page, b, size).expect("a window");
@@ -1433,7 +1458,7 @@ fn a_pane_window_let_go_over_the_dock_lands_there() {
 fn a_pane_window_with_two_groups_lands_whole_under_its_mark() {
     // b.rs and a.rs side by side in one pane window; c.rs stays in the Dock.
     let two_groups = || {
-        let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+        let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
         let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
         let size = gogo_ui::SizeEpx::new(600.0, 300.0);
         let of_b = fx.rt.move_pane_to_window(&fx.page, b, size).expect("a window");
@@ -1543,7 +1568,7 @@ fn a_pane_from_outside_lands_where_the_dock_showed_its_mark() {
 #[test]
 fn a_pane_window_has_a_title_bar() {
     use gogo_ui::prop::WindowAction;
-    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
     let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
     let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
     assert_eq!(fx.rt.pane_window_bar(&fx.page, window), None, "its boxes are placed at the next frame");
@@ -1608,7 +1633,7 @@ fn a_pane_window_has_a_title_bar() {
     assert!(!fx.shows("×"), "no button of the bar is drawn");
 
     // The close button closes the pane window, and no other window.
-    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
     let b: NodeId = fx.pane_of("b.rs");
     let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
     fx.frame();
@@ -1625,7 +1650,7 @@ fn a_pane_window_has_a_title_bar() {
 /// A Dock whose windows' title bar the file writes. `{under}`: whether the
 /// bar stays under a title bar the system draws.
 const WRITTEN_BAR: &str = "View v {
-    Dock work width=fill, height=fill {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
         template Tab $title=\"\" { Label title text=$title }
         template TitleBar $title=\"\", $path=\"none\", height=40, show_under_system_title_bar_macos_linux={under} {
             Label name text=$title, width=fill, valign=center
@@ -1740,7 +1765,7 @@ fn the_build_refuses_a_title_bar_template_that_cannot_work() {
 /// the program's next start.
 #[test]
 fn a_pane_window_is_saved_and_put_back() {
-    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
     let b: NodeId = fx.pane_of("b.rs");
     let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
     assert!(fx.rt.set_pane_window_desktop_place(window, Some(gogo_ui::dock::DesktopPoint { x: 2100, y: -40 })));
@@ -1751,7 +1776,7 @@ fn a_pane_window_is_saved_and_put_back() {
     assert_eq!(of_window.window, Some(gogo_ui::SavedWindow { width: 600.0, height: 300.0, x: Some(2100), y: Some(-40) }));
     assert_eq!((of_window.tabs.as_slice(), boxes.iter().filter(|inside| inside.window.is_some()).count()), (["file:b.rs".to_string()].as_slice(), 1));
 
-    let mut again = Fx::new(WORK);
+    let mut again = Fx::new(&work_page_with_pane_windows());
     again.rt.restore_layout(&again.page, &saved);
     again.open(&["a.rs", "b.rs"]);
     again.frame();
@@ -1766,7 +1791,7 @@ fn a_pane_window_is_saved_and_put_back() {
     assert_eq!(again.rt.save_layout(&again.page), saved, "saved again, it is the same");
 
     // A layout from before pane windows has none.
-    let mut plain = Fx::work(&["a.rs"]);
+    let mut plain = work_with_pane_windows(&["a.rs"]);
     plain.rt.restore_layout(&plain.page, &saved);
     plain.frame();
     assert!(plain.rt.pane_windows(&plain.page).is_empty(), "its file b.rs is not open: no pane shows, so the host has no window to open");

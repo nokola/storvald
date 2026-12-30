@@ -213,7 +213,13 @@ impl Compiler<'_> {
             }
         };
         // The title bar of its pane windows: the file's, or the plain one.
-        let written_bar: Option<(AstNode, bool)> = title_bar.and_then(|template| self.dock_title_bar(template));
+        // Only a Dock whose line says that a pane may leave it has pane
+        // windows: every other one is built without their boxes.
+        let has_pane_windows: bool = n.props.iter().any(|p| p.key == "can_drag_pane_to_new_window" && !matches!(p.value, AstValue::Bool(false)));
+        if let Some(template) = title_bar.filter(|_| !has_pane_windows) {
+            self.error_in(template.origin, "G7028", template.line, "`template TitleBar` in a Dock whose panes stay in it — it is the title bar of a window a pane is dragged into; write `can_drag_pane_to_new_window=true` on the Dock's line, or take the template out");
+        }
+        let written_bar: Option<(AstNode, bool)> = title_bar.filter(|_| has_pane_windows).and_then(|template| self.dock_title_bar(template));
         let params: PaneWords = PaneWords { tab: params, bar: title_bar.filter(|_| written_bar.is_some()).map(|template| template.params.clone()).unwrap_or_default() };
         let mut draft = DockDraft { name: name.clone(), scope: self.prefix.join("/"), parts: Vec::new(), is_bar_written: written_bar.is_some(), is_bar_shown_under_system: written_bar.as_ref().is_some_and(|(_, is_shown)| *is_shown) };
         let mut panes: Vec<AstNode> = Vec::new();
@@ -240,13 +246,15 @@ impl Compiler<'_> {
             splitter.styles = bar.styles.clone();
             splitter.children = bar.children.clone();
         }
-        let pools: [(&str, AstNode); 5] = [
+        let mut pools: Vec<(&str, AstNode)> = vec![
             ("groups", made(n, "Column", None, Vec::new(), vec![strip])),
             ("rows", made(n, "Row", None, Vec::new(), Vec::new())),
             ("columns", made(n, "Column", None, Vec::new(), Vec::new())),
             ("bars", splitter),
-            ("windows", written_bar.map_or_else(|| pane_window_lines(n), |(bar, _)| made(n, "Column", None, Vec::new(), vec![bar]))),
         ];
+        if has_pane_windows {
+            pools.push(("windows", written_bar.map_or_else(|| pane_window_lines(n), |(bar, _)| made(n, "Column", None, Vec::new(), vec![bar]))));
+        }
         out.children.extend(pools.into_iter().map(|(pool, row)| {
             let mut repeat: AstNode = made(n, "repeat", Some(format!("{name}#{pool}")), Vec::new(), vec![row]);
             // A pane window's box is kept by its window, and gets the words
@@ -555,7 +563,8 @@ impl Compiler<'_> {
             let (groups, rows, columns, bars, windows): (NodeId, NodeId, NodeId, NodeId, NodeId) = (pool("groups"), pool("rows"), pool("columns"), pool("bars"), pool("windows"));
             // By its boxes: a Dock that is the whole body of a widget has the
             // name of the widget's copy. None for a line that was refused.
-            if [groups, rows, columns, bars, windows].contains(&NO_NODE) {
+            // `windows` is `NO_NODE` for a Dock whose panes stay in it.
+            if [groups, rows, columns, bars].contains(&NO_NODE) {
                 continue;
             }
             let dock: NodeId = self.page.nodes[groups].parent;

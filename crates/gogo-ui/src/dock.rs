@@ -255,8 +255,10 @@ pub struct DockPlan {
     pub rows: NodeId,
     pub columns: NodeId,
     pub bars: NodeId,
-    /// The counted `repeat` of the boxes its pane windows are in, each with
-    /// the window's title bar.
+    /// The `repeat` of the boxes its pane windows are in, each with the
+    /// window's title bar. `NO_NODE` for a Dock whose line does not say
+    /// `can_drag_pane_to_new_window=true`: it has no pane windows, and
+    /// pays for none.
     pub windows: NodeId,
     /// The Dock's file writes the title bar of its pane windows
     /// (`template TitleBar`): each window's bar gets the words of the pane
@@ -274,8 +276,8 @@ pub struct DockPlan {
 }
 
 impl DockPlan {
-    /// The counted `repeat`s the build writes into the Dock, which no file
-    /// writes.
+    /// The `repeat`s the build writes into the Dock, which no file writes.
+    /// The last is `NO_NODE` for a Dock with no pane windows.
     pub fn pools(&self) -> [NodeId; 5] {
         [self.groups, self.rows, self.columns, self.bars, self.windows]
     }
@@ -1073,7 +1075,7 @@ impl Dock {
         for (repeat, rows) in repeats.into_iter().zip(&in_use) {
             rt.show_rows(page, repeat, rows);
         }
-        if self.windows.is_empty() && rt.row_slots(plan.windows).is_empty() {
+        if plan.windows == NO_NODE || (self.windows.is_empty() && rt.row_slots(plan.windows).is_empty()) {
             return;
         }
         // The frame of each pane window: the row of its item, kept by the
@@ -1820,7 +1822,10 @@ impl Runtime {
     /// pointer that drags its tab out of the Dock ends here too.
     ///
     /// Returns the window; `None`, with nothing moved, for a node that is no
-    /// pane with a tab in a Dock, and for the one pane of a pane window.
+    /// pane with a tab in a Dock, for the one pane of a pane window, and for
+    /// a pane of a Dock whose line does not say
+    /// `can_drag_pane_to_new_window=true`: that Dock is built with no box
+    /// for a pane window.
     pub fn move_pane_to_window(&mut self, page: &Page, pane: impl NodeName, size: SizeEpx) -> Option<PaneWindowId> {
         let pane: NodeId = pane.node();
         let (dock, tab) = self.docks.iter().find_map(|dock| {
@@ -1839,6 +1844,11 @@ impl Runtime {
     pub(crate) fn move_to_pane_window(&mut self, page: &Page, dock: NodeId, what: crate::tab_drag::Dragged, size: SizeEpx, held_at: Option<PointEpx>) -> Option<PaneWindowId> {
         let at: usize = self.dock_at(page, dock)?;
         let dock_now: &Dock = &self.docks[at];
+        // A Dock whose line does not say that a pane may leave it is built
+        // with no box for a pane window.
+        if page.docks[dock_now.plan].windows == NO_NODE {
+            return None;
+        }
         let source: u32 = dock_now.group_dragged(page, what)?;
         if dock_now.root_of(source) > 0 && dock_now.is_all_of_its_root(source, what) {
             return None;
@@ -2088,6 +2098,15 @@ impl Runtime {
     /// Puts back the Dock named `name`.
     pub(crate) fn restore_dock(&mut self, page: &Page, name: &str, is_sideways: bool, saved: &[SavedBox]) {
         let Some(at) = page.find(name).and_then(|node| self.dock_at(page, node.node())) else { return };
+        // A layout saved while the Dock's line let panes leave it: the
+        // panes of its pane windows are in the Dock, where new ones open.
+        let kept: Vec<SavedBox>;
+        let saved: &[SavedBox] = if page.docks[self.docks[at].plan].windows == NO_NODE {
+            kept = saved.iter().filter(|saved| saved.window.is_none()).cloned().collect();
+            &kept
+        } else {
+            saved
+        };
         let windows: Vec<(Part, SavedWindow)> = self.docks[at].restore(page, is_sideways, saved);
         for (root, window) in windows {
             self.next_pane_window += 1;

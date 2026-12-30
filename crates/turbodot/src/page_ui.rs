@@ -831,7 +831,8 @@ impl PageUi {
     /// that drags its tab out of the Dock does the same.
     ///
     /// Returns `None`, with nothing moved, for a node that is no pane with
-    /// a tab in a Dock, and for the one pane of a pane window.
+    /// a tab in a Dock, for the one pane of a pane window, and for a pane
+    /// of a Dock whose line does not say `can_drag_pane_to_new_window=true`.
     pub fn move_pane_to_window(&mut self, pane: impl NodeName, size: gogo_ui::SizeEpx) -> Option<gogo_ui::dock::PaneWindowId> {
         self.runtime.move_pane_to_window(&self.page, pane, size)
     }

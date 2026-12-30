@@ -4021,7 +4021,8 @@ View page {
     (`thickness=`, `color=`, a `when hovered`). Both may be left out.
   - `template TitleBar` is the title bar of each window a pane is
     dragged into (`can_drag_pane_to_new_window=true`). It may be left
-    out: the Dock then draws a plain bar.
+    out: the Dock then draws a plain bar. In a Dock whose line does not
+    say that word it does not build.
   - `layout Row` puts the panes side by side, `layout Column` one over
     the other.
 - **In the `layout` block**: a `Row` or a `Column` splits the room, a
@@ -4102,8 +4103,10 @@ View page {
   - A menu or a list opened in a pane window stays inside that window.
   - Where the program shows one window alone (a phone, a program shown
     inside another), every pane stays in the Dock.
-  - Code moves a pane the same way with no word on the line:
-    `host.ui.move_pane_to_window(NAMES.files, size)`.
+  - Code moves a pane of such a Dock the same way:
+    `host.ui.move_pane_to_window(NAMES.files, size)`. It gives `None` for
+    a pane of a Dock whose line does not say the word: that Dock is built
+    with nothing for a pane window, and pays for none.
 - **`on:pane_from_outside=` takes panes of another page.** Written on the
   Dock's line. A pane window of another page that is held over the Dock
   shows the Dock's mark there, as a tab dragged in the Dock does. Let go,

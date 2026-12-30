@@ -3624,7 +3624,7 @@ fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {
     }
     // A Dock gives each of its groups, rows and columns its room: what a
     // pane holds is never asked.
-    if matches!(node.kind, Kind::Dock | Kind::Pane) || page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns, dock.windows].contains(&node.parent)) {
+    if matches!(node.kind, Kind::Dock | Kind::Pane) || (node.parent != NO_NODE && page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns, dock.windows].contains(&node.parent))) {
         return true;
     }
     let parent: NodeId = res.placed_parent(page, id);
