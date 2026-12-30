@@ -1,4 +1,4 @@
-# Accessibility — a screen reader reads what gogo shows (2026-12-22)
+# Accessibility — a screen reader reads what gogo shows (2026-12-22, refreshed 2026-12-30)
 
 This file exists because the user asked for it on 2026-12-22: "build
 accessibility with accessKit https://github.com/AccessKit/accesskit in gogo".
@@ -43,6 +43,7 @@ sub-line.
 | AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22, asked 2026-12-22 (the user: "build all these") |
 | AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:lightgreen'>DONE</span> 2026-12-22 (the user: "Narrator - tried sounds good"); built 2026-12-22, asked 2026-12-22 (the user, with AX8) |
 | AX10 | A text that is only read (the chat, a Markdown file, the docs) scrolls with the arrows, Page Up, Page Down, Home and End; before, a person with the keyboard alone read its first lines only, and Tab never reached a link further down | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22 (Claude, in a test of GT18) |
+| AX11 | Japanese, Chinese and Korean are typed with an input method (IME) wherever text is typed: tried with a real one, and the steps under "Typing with an input method" built | <span style='color:red'>TODO</span>, asked 2026-12-30 (the user: "add IME support todo") |
 
 ## Built
 
@@ -98,6 +99,54 @@ Not built, to say when somebody needs it:
 - A terminal's text: it is one box named "Terminal".
 - The rows and lines out of view, before a scroll.
 - Closing a tab by the reader's own command; its "Close" button is there.
+
+## Typing with an input method (AX11)
+
+From a read of the code, 2026-12-30. Nobody typed with a real input method
+yet (`docs/todo-richtext.md`, RT8.10: "Not tried with a real Japanese
+keyboard").
+
+Built today, on Windows, macOS and Linux:
+
+- An `Input` and a Document that is typed in show letters being composed at
+  the caret, with a line under them (`gogo_ui::Input::compose`,
+  `Input::end_compose`).
+- The list of choices shows beside the caret
+  (`tell_where_letters_are_composed`, `crates/turbodot/src/start.rs`), in a
+  pane's own window too (`start/more_windows.rs`).
+- A program that shows inside another one gets them (`ToGuest::Composing`).
+- Android differs: its keyboard hands whole texts (`Input::ime_replace`).
+
+Steps:
+
+- <span style='color:red'>TODO</span> **AX11.1 Try real input methods.**
+  Japanese, Chinese (Pinyin), Korean and an accent typed before its letter,
+  on Windows and on a Mac: in an `Input`, the chat's box, a Markdown file, a
+  terminal, a pane in its own window. With Narrator on too: READER.
+  USER SEES: not known. Each thing found becomes a step here.
+- <span style='color:red'>TODO</span> **AX11.2 Letters being composed show in
+  Storvald's terminal.** A terminal is a Surface: `Program::compose` returns
+  false for it, so `App::input_method` hands it the decided letters alone.
+  USER SEES: nothing in the terminal while they compose, and the list of
+  choices where the caret of the last field was, since `Program::caret_box`
+  is `None` for a Surface.
+  Check: a test with no window composes "か" in a terminal and reads it at the
+  terminal's caret.
+- <span style='color:red'>TODO</span> **AX11.3 The word that is being chosen
+  stands out.** winit's `Ime::Preedit` says which of the composed letters the
+  list of choices is for; `App::input_method` drops it
+  (`Ime::Preedit(composing, _)`).
+  USER SEES: one line under a whole Japanese phrase, and no way to tell which
+  word the list changes.
+  Check: a page drawn to a picture shows that word's line thicker.
+- <span style='color:red'>TODO</span> **AX11.4 Keys reach a control that is
+  not typed in.** To check first: the window allows the input method always
+  (`set_ime_allowed(true)`, `start.rs:3852`, `start/more_windows.rs:513`),
+  also while a List or a Button has the keyboard.
+  USER SEES, if so: with a Japanese keyboard on, a letter that is a shortcut
+  starts composing, and does nothing until Enter.
+  The repair then: allow it only while a field, a Document that is typed in or
+  a terminal has the keyboard.
 
 ## The design (AX1)
 
