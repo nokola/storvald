@@ -1244,11 +1244,6 @@ pub struct Runtime {
     /// Where a tab that is dragged goes when the pointer lifts
     /// (`Runtime::drop_mark`).
     pub(crate) drop_mark: Option<crate::tab_drag::DropMark>,
-    /// Where the pane of another page lands that the person let go over a
-    /// Dock of this page: the Dock, and the place in it. Kept from the drop
-    /// (`Runtime::drop_outside_pane`) until the page's code puts its own
-    /// panes there (`Runtime::land_panes_from_outside`).
-    pub(crate) outside_landing: Option<(NodeId, crate::tab_drag::TabDrop)>,
     /// `reset_view_state` asked the input machine to forget its focus
     /// owner; `Input::tick` reads and clears it. The owner lives on
     /// `Input`, the focus bits and caret here — so the reset has two
@@ -1862,7 +1857,6 @@ impl Runtime {
             dock_bars: Vec::new(),
             bar_lights_in: None,
             drop_mark: None,
-            outside_landing: None,
             focus_reset_pending: false,
             last_seat: Vec::new(),
             // GP33: each driven slot's fraction at rest starts at the
@@ -2312,7 +2306,6 @@ impl Runtime {
             dock_bars: _,
             bar_lights_in: _,
             drop_mark: _,
-            outside_landing: _,
             focus_reset_pending: _,
             auto_glides: _,
             // Reset: found in the new page, and each at its zoom at once.

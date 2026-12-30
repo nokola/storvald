@@ -20,22 +20,25 @@ use crate::pages::PageId;
 use crate::windows::WindowId;
 
 impl<A: App> Program<A> {
-    /// Carries out `Nav::move_child_page_here`: the page box `from` keeps
-    /// under `key`, with the pages opened over it, is kept under `key` in box
-    /// `node` of page `parent` from here on, asleep.
+    /// Carries out `Nav::move_child_page_here_as`: the page box `from`
+    /// keeps under `key`, with the pages opened over it, is kept under
+    /// `as_key` in box `node` of page `parent` from here on, asleep.
     ///
     /// Does nothing when `from` keeps no such page, when the box of `parent`
-    /// keeps one under `key` already, or when the page would move into
+    /// keeps one under `as_key` already, or when the page would move into
     /// itself.
     ///
     /// WARNING: the window of `parent` must have the turn (`turn_to_asker`).
-    pub(super) fn move_child_page_here(&mut self, parent: PageId, node: NodeId, from: ChildPageBoxId, key: ItemKey) {
+    pub(super) fn move_child_page_here(&mut self, parent: PageId, node: NodeId, from: ChildPageBoxId, key: ItemKey, as_key: ItemKey) {
         if !self.stack.contains(parent) || !self.stack.contains(from.page) || (from.page, from.node) == (parent, node) {
             return;
         }
         let Some(first) = self.kept_child(from.page, from.node, &key) else { return };
-        if first == parent || self.is_page_around(first, parent) || self.kept_child(parent, node, &key).is_some() {
+        if first == parent || self.is_page_around(first, parent) || self.kept_child(parent, node, &as_key).is_some() {
             return;
+        }
+        if as_key != key {
+            self.kept_key[first.index()] = Some(as_key);
         }
         let top: PageId = self.last_page_over(first);
 

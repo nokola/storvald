@@ -5082,7 +5082,7 @@ impl<A: App> Program<A> {
             Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
             Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
             Request::CloseChildPage { parent, node, key } => self.close_child_page(parent, node, key),
-            Request::MoveChildPageHere { parent, node, from, key } => self.move_child_page_here(parent, node, from, key),
+            Request::MoveChildPageHere { parent, node, from, key, as_key } => self.move_child_page_here(parent, node, from, key, as_key),
             Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
             Request::ShowWindow { asker, name, options, make } => self.show_window(asker, name, options, make),
             Request::CloseWindow { name } => self.ask_to_close_window_named(&name),

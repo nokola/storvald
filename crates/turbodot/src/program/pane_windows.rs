@@ -277,7 +277,7 @@ impl<A: App> Program<A> {
             let page_ui: &mut PageUi = self.stack.get_mut(page);
             let at: PointEpx = page_ui.to_page(at);
             let Some(event) = page_ui.runtime.drop_outside_pane(&page_ui.page, page_ui.kept.rects(), at) else { continue };
-            self.nav.panes_from_outside = Some((view.page, keys));
+            self.nav.panes_from_outside = Some(Box::new((view.page, keys)));
             self.hand_events(page, &[event]);
             self.nav.panes_from_outside = None;
             if self.stack.contains(page) {

@@ -4086,7 +4086,9 @@ View page {
   - Only a pane that is a row of a `repeat` comes from outside. A pane
     the file writes by itself stays in its page.
   - A page that shows in a pane's `ChildPage` box goes along when the
-    code moves it: `Nav::move_child_page_here`.
+    code moves it: `Nav::move_child_page_here`, or
+    `Nav::move_child_page_here_as` where the two pages call the pane by
+    two keys.
 - **The bars are there by themselves**, one between each two boxes, and
   they are `Splitter`s: the same grab room, cursor, keys and looks
   (Properties § Splitter). A `Splitter` line in a Dock does not build.

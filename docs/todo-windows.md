@@ -45,6 +45,7 @@ sub-line.
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
+| WN24: The count `color_code` moves with every change of the program | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job is red at a push that made nothing slower (`4280b4e`) |
 | WN20: A page's compile costs 0.2 % more since the word `pane_windows=` | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `a66c7c1` |
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, the user tried it | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
@@ -945,6 +946,28 @@ sub-line.
         file writes by itself); panes of a window with several groups
         arrive as tabs, one behind the other; two pages in ONE window
         are not offered each other's panes by the loop yet.
+    - WN22.5 <span style='color:lightgreen'>DONE</span>: the first step: a
+      FILE of another project arrives as a file from outside the project.
+      - DECIDED 2026-12-29 (the user): "yes do small step first".
+      - DONE 2026-12-29: `Dock panes … on:pane_from_outside=PanesArrived`
+        in `ui/project_page.gogo`. The page that hears it asks the page
+        the panes are of (`ProjectPage::give_file_panes`), which takes
+        each file out of its list and tells the file's page its new
+        project and path (`FilePage::move_to_project`: what was typed and
+        not saved is listed under the project that shows it). The page
+        moves as it is (`Nav::move_child_page_here_as`, new in TurboDot:
+        the box here keeps the page under another key), and its pane
+        lands where the mark was (`ProjectPage::take_panes_from_outside`).
+        A file in a folder of the taking project gets its path in that
+        project; one that is open there already is saved and closed where
+        it came from. Checks:
+        `shell::a_file_let_go_over_another_projects_panes_is_open_there`,
+        `a_child_page_moves_alive_into_a_box_of_another_window` (both seen
+        red).
+      - What it lacks, as agreed for the step: the tab does not say the
+        project; "Run" and the build's marks are the host project's; a
+        chat, a terminal, what runs live and a file Storvald carries stay
+        in their window; the project's tree does not move.
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the
@@ -968,6 +991,31 @@ sub-line.
     - WN22.4 <span style='color:red'>TODO</span>: the panes of a project
       whose tab closes stay where they are (the user: "maybe keep them,
       let's test it out").
+
+- P2 · <span style='color:orange'>LATER</span> · **WN24: The count `color_code` moves with every change of the program.**
+  GitHub's perf job at `4280b4e` (2026-12-29) was red for two counts,
+  against `1c167d7`. `color_code`: 91,779,759 to 92,136,520 instructions
+  (+0.389 %), all of it in glibc's `__memcmp_avx2_movbe` (+356,761); no
+  function of gogo's or Storvald's moved, and the change touched none of
+  `gogo-edit`. The same count moved at `49923c8` (+0.28 %), `587e628`
+  and `1c167d7`, which did not touch it either: the words `memcmp`
+  compares lie at other addresses in each build, and it takes another
+  way through its code for them. `leave_and_come_back`: 113,724 to
+  114,068 (+0.302 %), all of it in the allocator's `free`
+  (`_int_free_merge_chunk` +266): a page's `Runtime` had one field
+  more.
+  USER SEES: nothing. The perf job is red at a push that made nothing
+  slower.
+  PROPOSED, not tried: count `color_code` without `memcmp` (compare the
+  words in gogo's own code), or give that count a wider line.
+  Check: `color_code` stays the same at a push that does not touch
+  `gogo-edit`.
+  SILENT-DROP, confidence medium.
+  - 2026-12-29: the field is in the `Dock` now (`Dock::outside_drop`),
+    so a page's `Runtime` is as large as before, and what TurboDot keeps
+    while the handler runs is one pointer wide
+    (`Nav::panes_from_outside`). Whether `leave_and_come_back` is back:
+    read at the next perf job.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN20: A page's compile costs 0.2 % more since the word `pane_windows=`.**
   GitHub's perf job at `a66c7c1` (2026-12-29), against the run before

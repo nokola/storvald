@@ -193,6 +193,14 @@ pub(crate) struct Dock {
     pub(crate) windows: Vec<PaneWindow>,
     /// A pane window came or went since `Runtime::take_pane_windows_news`.
     has_window_news: bool,
+    /// Where the pane of another page lands that the person let go over this
+    /// Dock. Kept from the drop (`Runtime::drop_outside_pane`) until the
+    /// page's code puts its own panes there
+    /// (`Runtime::land_panes_from_outside`).
+    ///
+    /// Here and not in the `Runtime`: a page with no Dock pays nothing for
+    /// it.
+    pub(crate) outside_drop: Option<crate::tab_drag::TabDrop>,
 }
 
 /// One box of a layout: a split or a group.
@@ -474,7 +482,7 @@ pub(crate) fn is_strip(page: &Page, node: NodeId) -> bool {
 impl Dock {
     /// The Dock at `plan` of `Page::docks`, as its file writes it.
     pub(crate) fn from_file(page: &Page, plan: usize) -> Dock {
-        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false };
+        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
         dock.root = dock.part_from_file(page, page.docks[plan].parts.0);
         dock.active = dock.first_group(page);
         dock

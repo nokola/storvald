@@ -338,7 +338,7 @@ impl<'a, A: 'static> Host<'a, A> {
     /// Returns false when `call` did not run: no pane from outside waits
     /// (this is not that handler), or that page's struct is no `P`.
     pub fn with_page_of_outside_panes<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>, &[ItemKey])) -> bool {
-        let Some((from, keys)) = self.nav.panes_from_outside.clone() else { return false };
+        let Some((from, keys)) = self.nav.panes_from_outside.as_deref().cloned() else { return false };
         self.call_other_page(from, |page: &mut P, host: &mut Host<'_, A>| call(page, host, &keys))
     }
 
@@ -2883,7 +2883,7 @@ pub(crate) enum Request<A> {
     CloseChildPage { parent: PageId, node: NodeId, key: ItemKey },
     /// Page that box `from` keeps under `key` to move into box `node` of
     /// page `parent`.
-    MoveChildPageHere { parent: PageId, node: NodeId, from: ChildPageBoxId, key: ItemKey },
+    MoveChildPageHere { parent: PageId, node: NodeId, from: ChildPageBoxId, key: ItemKey, as_key: ItemKey },
     /// Page for page `keeper` to keep off screen, laid out for `size`.
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, size: SizeEpx },
     /// Ads on or off for the whole program.
@@ -2956,7 +2956,8 @@ pub struct Nav<A = ()> {
     /// While a page's handler hears `on:pane_from_outside=`: the page the
     /// panes are of, and the keys of their rows there
     /// (`Host::with_page_of_outside_panes`). `None` at every other time.
-    pub(crate) panes_from_outside: Option<(PageId, Vec<ItemKey>)>,
+    /// In a box: one pointer wide while nothing waits.
+    pub(crate) panes_from_outside: Option<Box<(PageId, Vec<ItemKey>)>>,
 }
 
 impl<A: 'static> Nav<A> {
@@ -3178,8 +3179,21 @@ impl<A: 'static> Nav<A> {
     /// WARNING: panics when no page's function is running: only a page
     /// has child pages.
     pub fn move_child_page_here(&mut self, node: impl gogo_ui::NodeName, from: ChildPageBoxId, key: impl Into<ItemKey>) {
+        let key: ItemKey = key.into();
+        self.move_child_page_here_as(node, from, key.clone(), key);
+    }
+
+    /// As `move_child_page_here`, and the box here keeps the page under
+    /// `as_key`, not under the `key` it had in `from`.
+    ///
+    /// Needed where the two boxes call one thing by two keys: a file is
+    /// `src/main.rs` in its own project's page, and its full path in the
+    /// page of another project.
+    ///
+    /// WARNING: panics when no page's function is running.
+    pub fn move_child_page_here_as(&mut self, node: impl gogo_ui::NodeName, from: ChildPageBoxId, key: impl Into<ItemKey>, as_key: impl Into<ItemKey>) {
         let parent: PageId = self.caller.expect("`Nav::move_child_page_here` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::MoveChildPageHere { parent, node: node.node(), from, key: key.into() });
+        self.requests.push(Request::MoveChildPageHere { parent, node: node.node(), from, key: key.into(), as_key: as_key.into() });
     }
 
     /// Opens `page` in box `node` of the page that asks, over the page the

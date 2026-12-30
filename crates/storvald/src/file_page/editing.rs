@@ -150,6 +150,29 @@ impl FilePage {
         UnsavedFile { project: self.folder.clone(), path: self.path.clone() }
     }
 
+    /// Tells the page that its pane lies in the page of the project in
+    /// `folder` from now on, where its file is the one at `path`: a path in
+    /// that project, or a full path for a file outside it. The file on the
+    /// disk is the same one.
+    ///
+    /// Needed when the person drags the file's pane into another project's
+    /// panes: what was typed and not saved is listed under the project that
+    /// shows it, so the next start of Storvald brings it back there, and not
+    /// in the project it left.
+    pub(crate) fn move_to_project(&mut self, host: &mut Host<AppState>, folder: PathBuf, path: String) {
+        let before: UnsavedFile = self.unsaved_file();
+        if std::mem::take(&mut self.is_listed_unsaved) {
+            host.app.unsaved_files.retain(|unsaved| *unsaved != before);
+        }
+        host.app.kept_typing.forget(&before);
+        (self.folder, self.path) = (folder, path);
+        self.tell_unsaved(host);
+        // Kept under its new place at the next frame.
+        if self.is_listed_unsaved {
+            self.keep_in_secs = Some(0.0);
+        }
+    }
+
     /// Keeps the typing once its time has come (`KEEP_AFTER_SECS`).
     pub(super) fn keep_in_time(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         if let Some(secs) = &mut self.keep_in_secs {

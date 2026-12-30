@@ -1066,6 +1066,88 @@ fn a_window_of_tabs_dropped_on_a_strip_joins_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The address of the page that shows the open file at `path` in the page of
+/// the project under `content`, a box of the page on top of the window in
+/// turn. `None`: no pane has that path, or its pane shows no page.
+fn file_page_at(program: &mut Program<AppState>, content: impl turbodot::gogo::NodeName, path: &str) -> Option<*const storvald::file_page::FilePage> {
+    let pane: NodeId = program.child_page_ui(content)?.row_for_key(PROJECT.panes, &ItemKey::from(path))?;
+    let mut at: Option<*const storvald::file_page::FilePage> = None;
+    program.with_child_page(content, |_: &mut ProjectPage, host| {
+        host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut storvald::file_page::FilePage, _| at = Some(std::ptr::from_ref(file)));
+    });
+    at
+}
+
+/// A file of one project, let go in its pane's window over the panes of
+/// another project, is open in that project, where the mark showed: as a
+/// file from outside the project, and with the page that showed it before.
+/// Its own project has it open no more, and its pane's window closes.
+///
+/// Red when a file dragged from one project into another project's panes
+/// stays where it was, or opens there anew: without what was typed in it,
+/// its caret and its place.
+#[test]
+fn a_file_let_go_over_another_projects_panes_is_open_there() {
+    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+    let folder: PathBuf = test_folder("file_from_outside");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    std::fs::write(rover.join("notes.txt"), "to the crater\n").expect("the file is written");
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
+    let Some(WindowsAsk::Open { id: rovers, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    let frames = |program: &mut Program<AppState>| {
+        for _ in 0..30 {
+            frame(program, 1.0 / 60.0);
+            program.in_window(rovers, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+        }
+    };
+    frames(&mut program);
+
+    // Rover opens its file, and its pane goes into a window of its own.
+    program.in_window(rovers, |program| assert!(program.with_child_page(TABS.content, |page: &mut ProjectPage, host| page.open_link(host, "notes.txt".to_string()))));
+    frames(&mut program);
+    let before: *const storvald::file_page::FilePage = program.in_window(rovers, |program| file_page_at(program, TABS.content, "notes.txt")).flatten().expect("Rover's file has its page");
+    program.in_window(rovers, |program| {
+        assert!(program.with_child_page(TABS.content, |_: &mut ProjectPage, host| {
+            let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from("notes.txt")).expect("the file's pane");
+            assert!(host.ui.move_pane_to_window(pane, turbodot::gogo::SizeEpx { w: Epx(400.0), h: Epx(300.0) }).is_some());
+        }))
+    });
+    frames(&mut program);
+    let mut held: Option<WindowId> = None;
+    while let Some(ask) = program.take_windows_ask() {
+        if let WindowsAsk::OpenPaneWindow { id, of, .. } = ask {
+            assert_eq!(of, rovers, "of the window Rover's page is in");
+            held = Some(id);
+        }
+    }
+    let held: WindowId = held.expect("the program asks for the pane's window");
+    frames(&mut program);
+
+    // Held over the right of Moon Lander's panes, in the first window.
+    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), content(&program).layout().expect("laid out").rect(PROJECT.panes));
+    let over: PointEpx = PointEpx { x: page_box.x + panes.right() - Epx(30.0), y: page_box.y + panes.center().y };
+    assert!(program.show_outside_pane_landing(held, Some(over)), "Moon Lander's panes take it");
+    assert!(content(&program).runtime.drop_mark(&content(&program).page).is_some(), "and show where");
+    assert!(program.drop_pane_window_outside(held, over));
+    frames(&mut program);
+
+    let full: String = rover.join("notes.txt").to_string_lossy().replace('\\', "/");
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), std::slice::from_ref(&full), "open in Moon Lander, by its full path");
+    assert_eq!(program.in_window(rovers, |program| program.child_page::<ProjectPage>(TABS.content).expect("Rover's page").open_files().to_vec()), Some(Vec::new()), "and in Rover no more");
+    assert_eq!(file_page_at(&mut program, SHELL.content, &full), Some(before), "the page that showed the file in Rover shows it here");
+    assert!(content(&program).runtime.drop_mark(&content(&program).page).is_none());
+    let mut asks: Vec<WindowsAsk> = Vec::new();
+    while let Some(ask) = program.take_windows_ask() {
+        asks.push(ask);
+    }
+    assert_eq!(asks, [WindowsAsk::Close { id: held }], "the pane's window has no pane left");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// While a window of tabs is held over another window's strip, that strip
 /// shows a line where its tab goes, and says that a drop there lands. Under
 /// the strip, and once the window is let go or moved off, no line shows.

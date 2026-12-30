@@ -441,7 +441,9 @@ impl Runtime {
     pub fn drop_outside_pane(&mut self, page: &Page, rects: &[RectEpx], at: PointEpx) -> Option<Event> {
         let (dock, landing) = self.outside_landing_at(page, rects, at)?;
         self.show_drop_mark(dock, None);
-        self.outside_landing = Some((dock, landing.drop));
+        if let Some(of) = self.docks.iter_mut().find(|of| page.docks[of.plan].dock == dock) {
+            of.outside_drop = Some(landing.drop);
+        }
         Some(Event { node: dock, kind: EventKind::PaneFromOutside, action: event_action(page, dock, "pane_from_outside") })
     }
 
@@ -449,7 +451,7 @@ impl Runtime {
     /// (`drop_outside_pane`). Called by the host once the page's handler
     /// returned: a handler that took nothing leaves it behind.
     pub fn forget_outside_landing(&mut self) {
-        self.outside_landing = None;
+        self.docks.iter_mut().for_each(|dock| dock.outside_drop = None);
     }
 
     /// The keys of the panes in the pane window `id`, in the order of its
@@ -478,8 +480,7 @@ impl Runtime {
     /// Returns false, with nothing moved, when no drop waits, or none of
     /// `panes` is a pane of that Dock.
     pub fn land_panes_from_outside(&mut self, page: &Page, panes: &[NodeId]) -> bool {
-        let Some((dock, mut drop)) = self.outside_landing.take() else { return false };
-        let Some(at) = self.docks.iter().position(|of| page.docks[of.plan].dock == dock) else { return false };
+        let Some((at, mut drop)) = self.docks.iter_mut().enumerate().find_map(|(at, dock)| Some((at, dock.outside_drop.take()?))) else { return false };
         let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
         let mut has_landed: bool = false;
         for pane in panes {

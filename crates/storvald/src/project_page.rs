@@ -37,6 +37,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use turbodot::ChildPageBoxId;
 use turbodot::gogo::{ImageKey, Key, Mods, Side};
 use turbodot::prelude::*;
 
@@ -224,6 +225,26 @@ fn keeping_its_place(host: &mut Host<AppState>, change: impl FnOnce(&mut Host<Ap
     if let Some(at) = at {
         host.ui.set_row_at_top(NAMES.lists, &at);
     }
+}
+
+/// A file's pane that leaves the page of its project for the page of
+/// another one (`ProjectPage::give_file_panes`).
+pub(crate) struct GivenFile {
+    /// The file's path as the page that takes it has it: a path in that
+    /// project, or a full path for a file outside it, with `/`.
+    path: String,
+    /// The box the file's page is in, and the key that box keeps it under.
+    /// `None`: its pane never showed, so no page was made.
+    page: Option<(ChildPageBoxId, String)>,
+    /// Whether a `.gogo` file shows its page beside its text.
+    shows_preview: bool,
+}
+
+/// The path of `file`, a full path, as the page of the project in `folder`
+/// has it among its open files: from that folder for a file in it, else the
+/// full path. With `/`.
+fn path_in(folder: &Path, file: &Path) -> String {
+    file.strip_prefix(folder).unwrap_or(file).to_string_lossy().replace('\\', "/")
 }
 
 /// The key of a row as `OpenProject` keeps it: a text that is no key is the
@@ -1694,6 +1715,98 @@ impl ProjectPage {
         }
     }
 
+    /// Gives away the panes of the open files with the keys `keys`, to the
+    /// page of the project in `to`: each leaves this page's list, and its
+    /// page, as it is, is told that it lies in that project now
+    /// (`FilePage::move_to_project`). A file that `already` has, the paths
+    /// open in that page, is saved and closed here. A chat, a terminal, what
+    /// runs live and a file Storvald carries stay.
+    ///
+    /// Needed when the person lets go of this project's panes over another
+    /// project's panes (`take_panes_from_outside` there).
+    ///
+    /// Returns what that page needs to take each file.
+    pub(crate) fn give_file_panes(&mut self, host: &mut Host<AppState>, keys: &[ItemKey], to: &Path, already: &[String]) -> Vec<GivenFile> {
+        let mut given: Vec<GivenFile> = Vec::new();
+        for key in keys {
+            let ItemKey::Str(path) = key else { continue };
+            if PaneKind::of(path) != PaneKind::File || is_carried(path) || !self.open_files.contains(path) {
+                continue;
+            }
+            let there: String = path_in(to, &self.folder.join(path));
+            if already.contains(&there) {
+                if self.save_file(host, path) {
+                    self.close_pane(host, path);
+                    given.push(GivenFile { path: there, page: None, shows_preview: true });
+                }
+                continue;
+            }
+            let mut page: Option<(ChildPageBoxId, String)> = None;
+            if self.files_with_page.remove(path)
+                && let Some((_, content)) = ProjectPage::box_of(host, path)
+            {
+                let (folder, file): (PathBuf, String) = (to.to_path_buf(), there.clone());
+                if host.with_child_page(content, |page: &mut FilePage, host| page.move_to_project(host, folder, file)) {
+                    page = Some((host.child_page_box_id(content), path.clone()));
+                } else {
+                    // Not told: it would save where it was. A new page shows
+                    // the file there.
+                    host.nav.close_child_page(content, path.as_str());
+                }
+            }
+            given.push(GivenFile { path: there, page, shows_preview: !self.files_without_preview.contains(path) });
+            self.open_files.retain(|open| open != path);
+            self.files_of_lines.retain(|of_lines| of_lines != path);
+            self.unsaved_shown.retain(|shown| shown != path);
+        }
+        if !given.is_empty() {
+            self.temporary_files.retain(|path| self.open_files.contains(path));
+            self.show_open_files(host);
+            if let Some(Pane::File(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.panes) {
+                self.show_in_tree(host, &path);
+            }
+            self.keep(host);
+        }
+        given
+    }
+
+    /// Takes the panes of another project's page that the person let go
+    /// over this page's panes: each file is open here, where the mark
+    /// showed, as a file from outside the project, with its page as it was:
+    /// what was typed, its caret, where it was scrolled to.
+    ///
+    /// Gotcha: files alone. A chat, a terminal and the other project's tree
+    /// stay in their window.
+    fn take_panes_from_outside(&mut self, host: &mut Host<AppState>) {
+        let (folder, already): (PathBuf, Vec<String>) = (self.folder.clone(), self.open_files.clone());
+        let mut given: Vec<GivenFile> = Vec::new();
+        host.with_page_of_outside_panes(|from: &mut ProjectPage, host, keys| given = from.give_file_panes(host, keys, &folder, &already));
+        let Some(last) = given.last().map(|file| file.path.clone()) else { return };
+        for file in &given {
+            if !self.open_files.contains(&file.path) {
+                self.open_files.push(file.path.clone());
+                if !file.shows_preview {
+                    self.files_without_preview.push(file.path.clone());
+                }
+            }
+        }
+        self.show_open_files(host);
+        let mut panes: Vec<NodeId> = Vec::new();
+        for file in &given {
+            let Some((pane, content)) = ProjectPage::box_of(host, &file.path) else { continue };
+            panes.push(pane);
+            if let Some((from, key)) = &file.page {
+                host.nav.move_child_page_here_as(content, *from, key.as_str(), file.path.as_str());
+            }
+        }
+        host.ui.land_panes_from_outside(&panes);
+        host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(last.clone())));
+        self.use_file(host, last);
+        // After the moves: the box shows the page that came, and makes none.
+        self.show_file_pages(host, false);
+        self.keep(host);
+    }
+
     /// Opens the row that is alone in the one with the key `key`, which was
     /// opened, when it holds others and is closed; then the one alone in that,
     /// and so on.
@@ -2649,6 +2762,8 @@ impl Page<AppState> for ProjectPage {
             }
             // The side pane never closes.
             Handler::PaneClosed(_) => {}
+            // A pane of another project's page, let go over these panes.
+            Handler::PanesArrived => self.take_panes_from_outside(host),
         }
     }
 }

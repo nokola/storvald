@@ -322,11 +322,13 @@ fn a_child_page_moves_alive_into_a_box_of_another_window() {
     let mut back_from: Option<ChildPageBoxId> = None;
     program.in_window(tools, |program| assert!(program.with_page::<BoxPage>(|_, host| back_from = Some(host.child_page_box_id(BOX.content)))));
     let back_from: ChildPageBoxId = back_from.expect("the box's id");
-    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.move_child_page_here(BOX.content, back_from, "a")));
+    // Under another key there: the two boxes may call one thing by two keys.
+    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.move_child_page_here_as(BOX.content, back_from, "a", "b")));
     frame_both(&mut program, tools);
     assert!(program.child_page::<CountingPage>(BOX.content).is_none(), "kept in the first box, and not shown before the box is asked");
     assert_eq!(program.in_window(tools, |program| program.child_page::<CountingPage>(BOX.content).is_some()), Some(false));
-    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.show_child_page(BOX.content, "a", CountingPage::default)));
+    // Shown by its new key, it is the page that moved: none is made.
+    assert!(program.with_page::<BoxPage>(move |_, host| host.nav.show_child_page(BOX.content, "b", CountingPage::default)));
     frame_both(&mut program, tools);
     frame_both(&mut program, tools);
     assert_eq!(heard(&program), Some((3, 2, Some(FIRST_VIEW))));
