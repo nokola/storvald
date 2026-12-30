@@ -969,6 +969,68 @@ fn words_not_sent_outlive_a_storvald_that_is_ended() {
     assert_eq!(typed(&last, &session), "");
 }
 
+/// A message sent while Claude's program still starts is back in the box at the
+/// next start of Storvald, over what was typed after it, when this one was
+/// ended by force meanwhile. Once Claude has it, it does not come back.
+///
+/// Red when the message is lost: the chat opens again without it, and the box
+/// is empty.
+#[test]
+fn a_message_sent_before_claude_started_outlives_a_storvald_that_is_ended() {
+    let place: Place = Place::new("chat_queued", &["main.rs"]);
+    let start = place.programs.starts.lock().unwrap();
+    let (mut program, session) = with_chat_that_starts(&place);
+    say(&mut program, "Make the boss fire");
+    say(&mut program, "Twice");
+    for letter in "then".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    assert_eq!(queued_words(&program, &session), ["Make the boss fire", "Twice"]);
+    program.focus_lost();
+    drop(program);
+
+    // Not said by itself: the person sees it, and sends it.
+    const BACK: &str = "Make the boss fire\n\nTwice\n\nthen";
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| pane_of(program, &session).is_some() && typed(program, &session) == BACK);
+    assert_eq!((queued_words(&again, &session), pieces(&place, &session).len()), (Vec::new(), 0));
+    // Kept as typed words are, from here on: they come back once.
+    drop(again);
+    let mut third: Program<AppState> = place.start();
+    until(&mut third, |program| pane_of(program, &session).is_some() && typed(program, &session) == BACK);
+    press(&mut third, &session, CHAT.prompt);
+    program_says_it(&mut third);
+    // Its row over the box has one line.
+    assert_eq!((typed(&third, &session), queued_words(&third, &session)), (String::new(), vec!["Make the boss fire Twice then".to_string()]));
+
+    drop(start);
+    until(&mut third, |_| pieces(&place, &session).iter().any(|piece| piece.text == BACK));
+    third.quitting();
+    drop(third);
+    let mut last: Program<AppState> = place.start();
+    until(&mut last, |program| pane_of(program, &session).is_some() && !talk(program, &session).is_empty());
+    assert_eq!(typed(&last, &session), "", "Claude has it");
+}
+
+/// A message that waits for Claude's turn to end is back in the box after the
+/// window was closed for good: Claude's program ends with the window.
+///
+/// Red when the message is lost.
+#[test]
+fn a_message_that_waits_for_claude_outlives_the_window() {
+    let place: Place = Place::new("chat_queued_at_work", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    say(&mut program, "Work");
+    say(&mut program, "Then the boss");
+    assert_eq!(queued_words(&program, &session), ["Then the boss"]);
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| pane_of(program, &session).is_some() && !talk(program, &session).is_empty());
+    until(&mut again, |program| typed(program, &session) == "Then the boss");
+    assert_eq!(talk(&again, &session), "> Work");
+}
+
 /// Presses Enter in the chat's box, which has the keyboard.
 fn program_says_it(program: &mut Program<AppState>) {
     program.key(Key::Enter, Mods::NONE);

@@ -28,9 +28,14 @@ use crate::programs::Programs;
 use crate::remote_control;
 use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
+use crate::settings::write_whole;
 
 /// The chat's file in its session's folder.
 pub const FILE_NAME: &str = "chat.jsonl";
+
+/// The file beside it with the messages no program has yet
+/// (`Chat::keep_queued`): a list of `Message`. There is none, as a rule.
+const QUEUED_FILE_NAME: &str = "queued.json";
 
 /// Who a piece of a chat is from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,9 +217,14 @@ struct State {
     is_starting: bool,
     /// What was asked of the agent meanwhile, for when it is there.
     due: Vec<AskOfAgent>,
-    /// What was to be said to a program that could not start, until the page
-    /// takes it (`take_given_back`).
+    /// What was to be said to a program that could not start, or that ended
+    /// with Storvald before it was said, until the page has it
+    /// (`Chat::given_back`).
     given_back: Message,
+    /// The file of an earlier Storvald's queued messages was read.
+    is_queued_file_read: bool,
+    /// What that file holds now (`Chat::keep_queued`).
+    kept_queued: Vec<Message>,
     /// Counts the programs this chat had: what one that was let go of still
     /// says is not heard.
     program: u32,
@@ -334,7 +344,14 @@ impl State {
     fn give_up_start(&mut self, why: String) {
         self.let_go();
         self.trouble = why;
-        self.given_back = Message::joined(std::mem::take(&mut self.queued));
+        self.give_back_queued();
+    }
+
+    /// Has the page put what is queued back into its box, after what waits for
+    /// that already.
+    fn give_back_queued(&mut self) {
+        let given_back: Vec<Message> = std::iter::once(std::mem::take(&mut self.given_back)).chain(std::mem::take(&mut self.queued)).collect();
+        self.given_back = Message::joined(given_back);
     }
 
     /// Lets go of its program, which ends, or does not start any more, and
@@ -515,9 +532,66 @@ impl Chat {
         self.waker.wake();
     }
 
+    /// Writes the messages no program has yet to their file in the session's
+    /// folder, and deletes the file once there is none. Does nothing when the
+    /// file has them.
+    ///
+    /// Needed because the box is empty as soon as a message is sent, while
+    /// Claude's program can take seconds to start: a Storvald that ended
+    /// meanwhile lost the message.
+    ///
+    /// Gotcha: with a program, only what the page has not taken back is
+    /// written. What waits for the end of Claude's turn is in the note then
+    /// (`keep_note`), and the window after a restart would say it twice.
+    fn keep_queued(&self, state: &mut State) {
+        let queued: &[Message] = if state.agent.is_none() { &state.queued } else { &[] };
+        let unsaid: Vec<Message> = std::iter::once(&state.given_back).chain(queued).filter(|message| !message.is_empty()).cloned().collect();
+        // A session that was deleted gets no folder again for them.
+        if unsaid == state.kept_queued || !self.folder().is_dir() {
+            return;
+        }
+        let file: PathBuf = self.folder().join(QUEUED_FILE_NAME);
+        let is_kept: bool = if unsaid.is_empty() { std::fs::remove_file(&file).is_ok() || !file.exists() } else { write_whole(&file, &unsaid).is_ok() };
+        // Not kept: the disk is full, or another program holds the file. The
+        // next change tries again.
+        if is_kept {
+            state.kept_queued = unsaid;
+        }
+    }
+
+    /// Takes the messages an earlier Storvald kept (`keep_queued`), at the
+    /// first call, for the page to put back into its box. They are not said by
+    /// themselves: the person may have thought again.
+    fn bring_queued_back(&self, state: &mut State) {
+        if std::mem::replace(&mut state.is_queued_file_read, true) {
+            return;
+        }
+        let Ok(text) = std::fs::read(self.folder().join(QUEUED_FILE_NAME)) else { return };
+        // An error: the file is no list of messages, and goes with the next one.
+        state.kept_queued = serde_json::from_slice(&text).unwrap_or_default();
+        state.given_back = Message::joined(state.kept_queued.clone());
+    }
+
+    /// Storvald ends, and its agents' programs with it (`do_programs_end`), or
+    /// a keeper runs those on for the next window.
+    ///
+    /// Needed so what Claude does not have yet waits for that window: in the
+    /// file (`keep_queued`), or in the note of a program that runs on.
+    ///
+    /// A program that is still starting does not start any more: Claude would
+    /// get the message, and the next window would have it in the box too.
+    pub(crate) fn quit(&self, do_programs_end: bool) {
+        let mut state = self.state();
+        if do_programs_end || state.agent.is_none() {
+            state.let_go();
+        }
+        self.keep_queued(&mut state);
+    }
+
     /// Keeps what a window after a restart needs to know of this chat, when
     /// it changed.
     fn keep_note(&self, state: &mut State) {
+        self.keep_queued(state);
         let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, queued: state.queued.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone() };
         let Ok(note) = serde_json::to_value(note) else { return };
         if state.noted.as_ref() == Some(&note) {
@@ -537,6 +611,7 @@ impl Chat {
         let mut state = self.state();
         if !state.is_loaded {
             state.is_loaded = true;
+            self.bring_queued_back(&mut state);
             let text: String = std::fs::read(&self.file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
             let mut markdown: String = String::with_capacity(text.len());
             let mut last: Option<Author> = None;
@@ -704,9 +779,25 @@ impl Chat {
     }
 
     /// The words and pictures the person said to a program that then could not
-    /// start: the page puts them back into its box. Empty when there are none.
-    pub fn take_given_back(&self) -> Message {
-        std::mem::take(&mut self.state().given_back)
+    /// start, or in a Storvald that ended before Claude had them: the page puts
+    /// them back into its box. Empty when there are none.
+    ///
+    /// They stay here, and in their file, until the page has them
+    /// (`forget_given_back`).
+    pub fn given_back(&self) -> Message {
+        self.state().given_back.clone()
+    }
+
+    /// The page has `message`, which `given_back` returned, and kept its words
+    /// itself.
+    pub fn forget_given_back(&self, message: &Message) {
+        let mut state = self.state();
+        // Other words were given back since: the page takes them too.
+        if state.given_back != *message {
+            return;
+        }
+        state.given_back = Message::default();
+        self.keep_queued(&mut state);
     }
 
     /// Whether the person said something in it before. False until its file
@@ -753,7 +844,7 @@ impl Chat {
     /// said meanwhile is said once it runs. Does nothing when it runs already.
     ///
     /// When it cannot start, the chat says why (`Look::trouble`) and gives back
-    /// what was said meanwhile (`take_given_back`).
+    /// what was said meanwhile (`given_back`).
     ///
     /// One that a keeper runs on goes on in its place (`reattach`): the person
     /// may write in the first moment after a restart. A second one would end
@@ -827,6 +918,7 @@ impl Chat {
     /// once its program has started. Its program must run (`start`).
     pub fn say(&self, message: impl Into<Message>) {
         let mut state = self.state();
+        self.bring_queued_back(&mut state);
         state.queued.push(message.into());
         self.say_queued(&mut state);
         self.keep_note(&mut state);
@@ -1400,6 +1492,43 @@ mod tests {
         }
         assert!(chat.is_running() && chat.look(0).queued.is_empty());
         assert!(chat.has_remote_control() && remote_control::is_left_on(&folder), "after the next close of Storvald too");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A message no program has is in its file, so an end by force does not
+    /// lose it. One that waits for Claude's turn to end is in the note alone
+    /// while a keeper runs the program on, and in the file when the program
+    /// ends with the window.
+    ///
+    /// Red when the window after an update has a message twice: in the box and
+    /// among those that wait for Claude.
+    #[test]
+    fn a_message_waits_in_one_place() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_chat_one_place_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let new_chat = || Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::for_test(|| {}));
+        let in_file = || std::fs::read_to_string(folder.join(QUEUED_FILE_NAME)).ok().map(|text| serde_json::from_str::<Vec<Message>>(&text).expect("a list of messages"));
+        let chat: Arc<Chat> = new_chat();
+        chat.say("First");
+        assert_eq!(in_file(), Some(vec!["First".into()]), "no program has it");
+        let programs: Arc<dyn Programs> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::default(), note: json!(null), to_program: Mutex::new(None) });
+        assert!(chat.reattach(&programs));
+        assert_eq!(in_file(), None, "Claude has it");
+        chat.say("Second");
+        assert_eq!((chat.look(0).queued, in_file()), (vec!["Second".into()], None), "the note has it");
+        chat.quit(false);
+        assert!(chat.is_running() && in_file().is_none(), "the note goes on with the program");
+        chat.quit(true);
+        assert_eq!(in_file(), Some(vec!["Second".into()]), "the note ends with the program");
+
+        let next: Arc<Chat> = new_chat();
+        next.load();
+        assert_eq!((next.given_back(), next.look(0).queued.len()), ("Second".into(), 0), "for the box, not said by itself");
+        next.say("Third");
+        assert_eq!(in_file(), Some(vec!["Second".into(), "Third".into()]));
+        next.forget_given_back(&"Second".into());
+        assert_eq!(in_file(), Some(vec!["Third".into()]), "the page has the other");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

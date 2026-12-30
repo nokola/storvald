@@ -1557,6 +1557,18 @@ sub-line.
           no names for the parts of `template Tab`). The tree's own first
           line says the name. To decide with the user: a way in gogo to
           set such a pane's `$params` from code.
+          - PROPOSED 2026-12-30, after the user's "maybe just a var?":
+            nothing new in gogo. A page value reaches such a tab today
+            (tried in a test that was not kept: the tab shows the written
+            name from the next frame). In `ui/project_page.gogo`:
+            `$projectName = ""` at the top, and `folder=$projectName,
+            folder_shows=visible` on the line of `Pane sidePane`. In
+            `ProjectPage::show_open_files`, beside what the other tabs get:
+            `host.ui.set_theme_text(Theme::ProjectName, …)`, the project's
+            name while panes of several projects lie in the page, else "".
+            Cost: the tab is 6 epx wider while it says no project (the gap
+            of its Row); the page is laid out whole when the name comes or
+            goes, not in other frames. The user decides.
         - WN22.15 <span style='color:lightgreen'>DONE</span>: Ctrl+P over every
           open project, from anywhere. The user, 2026-12-30: "Ctrl+p -
           make it search in any project showing for each match it's

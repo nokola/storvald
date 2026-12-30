@@ -598,19 +598,25 @@ impl ChatPage {
         started.is_ok()
     }
 
-    /// Puts what was said to a program that could not start back into the box,
-    /// before what was typed since, and its pictures over it.
+    /// Puts what was sent and Claude never had back into the box, before what
+    /// was typed since, and its pictures over it (`Chat::given_back`).
     fn take_given_back(&mut self, host: &mut Host<AppState>, chat: &Chat) {
-        let Message { words, pictures } = chat.take_given_back();
-        if !words.is_empty() {
-            let typed: String = host.ui.text_of(NAMES.prompt).unwrap_or_default().to_string();
-            host.ui.set_text(NAMES.prompt, &if typed.is_empty() { words } else { format!("{words}\n\n{typed}") });
-            self.keep_draft_in_secs.get_or_insert(KEEP_DRAFT_AFTER_SECS);
+        let message: Message = chat.given_back();
+        if message.is_empty() {
+            return;
         }
-        if !pictures.is_empty() {
-            pictures.into_iter().for_each(|picture| self.pasted.add(picture));
+        if !message.words.is_empty() {
+            let typed: &str = host.ui.text_of(NAMES.prompt).unwrap_or_default();
+            let words: String = if typed.is_empty() { message.words.clone() } else { format!("{}\n\n{typed}", message.words) };
+            host.ui.set_text(NAMES.prompt, &words);
+            // Before the chat forgets them.
+            self.keep_draft(host);
+        }
+        if !message.pictures.is_empty() {
+            message.pictures.iter().for_each(|picture| self.pasted.add(picture.clone()));
             self.show_pasted(host);
         }
+        chat.forget_given_back(&message);
     }
 
     /// Has the picture `read` gives go with the message, from a file a thread

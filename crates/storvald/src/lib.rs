@@ -390,11 +390,13 @@ impl turbodot::App for AppState {
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
         host.app.live_runs.iter().for_each(|run| _ = run.borrow_mut().end());
+        // One that runs live may start again, for a change or because the
+        // person asked: it finds its programs then, as after an update. Else
+        // its keeper ends them in a minute.
+        let do_programs_end: bool = !updates::is_restart_asked() && turbodot::live_data_dir().is_none();
+        host.app.chats.iter().for_each(|chat| chat.quit(do_programs_end));
         if let Some(programs) = &host.app.programs {
-            // One that runs live may start again, for a change or because the
-            // person asked: it finds them then, as after an update. Else its
-            // keeper ends them in a minute.
-            programs.leave(!updates::is_restart_asked() && turbodot::live_data_dir().is_none());
+            programs.leave(do_programs_end);
         }
     }
 }

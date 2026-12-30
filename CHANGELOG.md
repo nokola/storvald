@@ -13,6 +13,9 @@ What changed in Storvald for the people who use it, newest first.
   your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
   one animation plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
+- **Fixed: a message Claude did not have yet was lost when Storvald closed**: one you sent
+  while Claude Code was still starting, or one that said "Queued". The next start has it in
+  the chat's box, for you to send.
 - **Any pane moves into another project's panes** (Windows): a file, a chat, a terminal,
   your app in Run live, the pane "Project". Drag the tab out, hold its window over the other
   project's panes or over a file's window, and let go where the mark shows. A file keeps what
