@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 4280b4ed7e65529fff6539cff90b1f47b3b85dd9: instructions by function, 146974 in all.
+# `open_controls_page` at commit daaff44e4a727d685ab83b2fc1a3c8eed2e063ba: instructions by function, 146829 in all.
 # A function's own code only: what it calls is counted at the called function.
 72533 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
@@ -16,8 +16,8 @@
 1642 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#7}>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>>>::from_iter
 1382 <gogo_ui::runtime::Runtime>::set_screen
 1295 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
-1238 core::slice::memchr::memchr_aligned
 1123 <alloc::raw_vec::RawVecInner>::finish_grow
+1093 core::slice::memchr::memchr_aligned
 989 __libc_malloc2
 989 malloc
 686 <gogo_ui::runtime::Runtime>::play_entrances

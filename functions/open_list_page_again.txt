@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 4280b4ed7e65529fff6539cff90b1f47b3b85dd9: instructions by function, 1786411 in all.
+# `open_list_page_again` at commit daaff44e4a727d685ab83b2fc1a3c8eed2e063ba: instructions by function, 1787069 in all.
 # A function's own code only: what it calls is counted at the called function.
 250873 _int_malloc
 159524 __memcpy_avx_unaligned_erms
@@ -13,7 +13,7 @@
 41300 alloc::fmt::format::format_inner
 39985 <gogo_ui::runtime::Runtime>::grow
 33600 core::fmt::write
-32847 __memcmp_avx2_movbe
+33529 __memcmp_avx2_movbe
 32816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
@@ -76,8 +76,8 @@
 1989 <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::list_page::Handler>> as alloc::vec::spec_extend::SpecExtend<turbodot::page::NameUse<storvald_perf::ui::list_page::Handler>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::list_page::Handler>>::read::{closure#0}>>>::spec_extend
 1800 <gogo_ui::page::PropKey>::closed_words
 1477 <gogo_ui::page::Page>::from_static
-1238 core::slice::memchr::memchr_aligned
 1236 __rustc::__rust_alloc_zeroed
+1214 core::slice::memchr::memchr_aligned
 1000 <alloc::string::String as core::fmt::Display>::fmt
 1000 <str as core::fmt::Display>::fmt
 975 __rustc::__rust_realloc
