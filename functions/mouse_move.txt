@@ -1,4 +1,4 @@
-# `mouse_move` at commit 1c167d77a30f2b83478db9cd3be6b34de61c3f09: instructions by function, 119284 in all.
+# `mouse_move` at commit 4280b4ed7e65529fff6539cff90b1f47b3b85dd9: instructions by function, 119337 in all.
 # A function's own code only: what it calls is counted at the called function.
 16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
@@ -20,9 +20,9 @@
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
 734 gogo_ui::draw::walk
-638 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
+445 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 374 gogo_ui::draw::own_opacity
 369 <gogo_ui::runtime::Runtime>::tick
@@ -35,6 +35,7 @@
 271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 247 <gogo_ui::runtime::Runtime>::frame_retained
+241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
 229 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
@@ -63,9 +64,9 @@
 118 <gogo_ui::runtime::Resolved>::kind_default_of
 116 <gogo_ui::layout::LookCopy>::diff
 115 gogo_ui::input::event_action
+107 <gogo_ui::input::Input>::hover_sample
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 104 <gogo_ui::layout::LookCopy>::follow
-102 <gogo_ui::input::Input>::hover_sample
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>

@@ -1,4 +1,4 @@
-# `text_change` at commit 1c167d77a30f2b83478db9cd3be6b34de61c3f09: instructions by function, 68458 in all.
+# `text_change` at commit 4280b4ed7e65529fff6539cff90b1f47b3b85dd9: instructions by function, 68452 in all.
 # A function's own code only: what it calls is counted at the called function.
 14584 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -66,7 +66,6 @@
 76 <gogo_ui::runtime::Runtime>::compose_motion
 76 __memset_avx2_unaligned_erms
 75 <gogo_ui::runtime::Runtime>::write_prop_by_id
-75 __memcmp_avx2_movbe
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_text::parley_parts::laid_key
 74 gogo_ui::runtime::compose_anim::{closure#0}
@@ -75,6 +74,7 @@
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
+69 __memcmp_avx2_movbe
 66 <gogo_ui::runtime::Resolved>::push_override
 66 malloc
 62 <gogo_ui::layout::Lay>::measure_plain
