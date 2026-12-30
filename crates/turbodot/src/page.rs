@@ -323,6 +323,25 @@ impl<'a, A: 'static> Host<'a, A> {
         called
     }
 
+    /// Calls `call` now with the page whose panes the person just let go
+    /// over a Dock of this page (`on:pane_from_outside=`), and with the keys
+    /// of those panes' rows in that page, in the order of their tabs.
+    ///
+    /// Needed in the handler of that event: only the page the panes are of
+    /// knows what they show, and it takes them out of its own list. This
+    /// page then makes its panes for them and puts them where the mark was
+    /// (`PageUi::land_panes_from_outside`).
+    ///
+    /// WARNING: as `with_page`: a page whose function is running is not
+    /// reached.
+    ///
+    /// Returns false when `call` did not run: no pane from outside waits
+    /// (this is not that handler), or that page's struct is no `P`.
+    pub fn with_page_of_outside_panes<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>, &[ItemKey])) -> bool {
+        let Some((from, keys)) = self.nav.panes_from_outside.clone() else { return false };
+        self.call_other_page(from, |page: &mut P, host: &mut Host<'_, A>| call(page, host, &keys))
+    }
+
     /// Gives the keyboard to `node` of this page, as a tap on it does: a
     /// text field's caret lands at the end of its text, and every other
     /// page of its window lets go of the keyboard.
@@ -2931,6 +2950,10 @@ pub struct Nav<A = ()> {
     /// What a tool turns on top of the `page_transition` blocks' numbers
     /// (`Program::set_page_transition_tuning`).
     pub(crate) page_transition_tuning: crate::PageTransitionTuning,
+    /// While a page's handler hears `on:pane_from_outside=`: the page the
+    /// panes are of, and the keys of their rows there
+    /// (`Host::with_page_of_outside_panes`). `None` at every other time.
+    pub(crate) panes_from_outside: Option<(PageId, Vec<ItemKey>)>,
 }
 
 impl<A: 'static> Nav<A> {
@@ -2942,7 +2965,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default() }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), panes_from_outside: None }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -3408,7 +3431,7 @@ mod tests {
         use crate::same_layout::assert_same_layout;
         assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
         assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
-        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, motion_settings, page_transition_tuning });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, motion_settings, page_transition_tuning, panes_from_outside });
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]

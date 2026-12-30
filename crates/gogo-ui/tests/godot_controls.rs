@@ -152,6 +152,7 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::Open(on) => format!("open({on})"),
             EventKind::Reorder(place) => format!("reorder {place}"),
             EventKind::DragOut(at) => format!("drag_out {} {}", at.x.0, at.y.0),
+            EventKind::PaneFromOutside => "pane_from_outside".to_string(),
             EventKind::DoubleClick => "double_click".to_string(),
             EventKind::Reselect => "reselect".to_string(),
             EventKind::Zoom { to, .. } => format!("zoom {to}"),

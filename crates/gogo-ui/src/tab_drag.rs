@@ -7,10 +7,10 @@
 
 use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, PaneWindow, PaneWindowId, Part, is_strip, strip_in};
 use crate::draw::{Draw, Side, mul_alpha};
-use crate::input::event_action;
+use crate::input::{Event, EventKind, event_action};
 use crate::layout::{RectEpx, laying_kind, rows_box};
 use crate::page::{Kind, Len, NO_NODE, NodeId, NodeName, Page, PropKey, palette_color};
-use crate::runtime::{Resolved, Runtime};
+use crate::runtime::{ItemKey, Resolved, Runtime};
 use crate::units::{Epx, PointEpx};
 
 /// How near an edge of the whole Dock a drop lands beside everything in it.
@@ -389,6 +389,110 @@ impl Runtime {
         true
     }
 
+    /// Where a pane of another page lands when it is let go at `at` of this
+    /// page: in a Dock whose line says `on:pane_from_outside=`, as one tab
+    /// dragged there lands.
+    fn outside_landing_at(&self, page: &Page, rects: &[RectEpx], at: PointEpx) -> Option<(NodeId, Landing)> {
+        self.docks.iter().find_map(|dock| {
+            let node: NodeId = page.docks[dock.plan].dock;
+            event_action(page, node, "pane_from_outside")?;
+            let landing: Landing = dock.landing_of(page, &self.resolved, rects, Moved { source: NO_PART, from: 0, is_all: true, is_tab: true }, at)?;
+            Some((node, landing))
+        })
+    }
+
+    /// Shows where a pane of another page lands if it is let go with the
+    /// pointer at `at` of this page: the mark of a Dock whose line says
+    /// `on:pane_from_outside=`. `None`, or a point over no such Dock, takes
+    /// the mark away.
+    ///
+    /// Needed by a host whose pointer holds a pane of one page over another
+    /// page: gogo knows one page, so the host asks each page under the
+    /// pointer.
+    ///
+    /// `rects`: the last frame's.
+    ///
+    /// Returns whether a mark shows: a drop there is one this page hears
+    /// (`drop_outside_pane`).
+    pub fn show_outside_pane_landing(&mut self, page: &Page, rects: &[RectEpx], at: Option<PointEpx>) -> bool {
+        match at.and_then(|at| self.outside_landing_at(page, rects, at)) {
+            Some((dock, landing)) => {
+                self.show_drop_mark(dock, Some(landing));
+                true
+            }
+            None => {
+                // The mark of an earlier call, not one of a tab dragged in
+                // another strip of the page.
+                if let Some(holder) = self.drop_mark.map(|mark| mark.holder).filter(|holder| event_action(page, *holder, "pane_from_outside").is_some()) {
+                    self.show_drop_mark(holder, None);
+                }
+                false
+            }
+        }
+    }
+
+    /// The person let go of a pane of another page with the pointer at `at`
+    /// of this page. Over a Dock whose line says `on:pane_from_outside=`,
+    /// the place is kept for the page's code
+    /// (`land_panes_from_outside`), and the mark goes.
+    ///
+    /// Returns the event for the page's handler, which the host hands on:
+    /// `pane_from_outside` on that Dock. `None`: nothing here takes it.
+    pub fn drop_outside_pane(&mut self, page: &Page, rects: &[RectEpx], at: PointEpx) -> Option<Event> {
+        let (dock, landing) = self.outside_landing_at(page, rects, at)?;
+        self.show_drop_mark(dock, None);
+        self.outside_landing = Some((dock, landing.drop));
+        Some(Event { node: dock, kind: EventKind::PaneFromOutside, action: event_action(page, dock, "pane_from_outside") })
+    }
+
+    /// Forgets the place a pane from outside was let go at
+    /// (`drop_outside_pane`). Called by the host once the page's handler
+    /// returned: a handler that took nothing leaves it behind.
+    pub fn forget_outside_landing(&mut self) {
+        self.outside_landing = None;
+    }
+
+    /// The keys of the panes in the pane window `id`, in the order of its
+    /// groups and their tabs: those that are rows of a `repeat`. A pane the
+    /// file writes by itself has no key and is left out.
+    ///
+    /// Needed by a host that offers a held pane window to another page: that
+    /// page's code asks the page they are of about each key.
+    pub fn pane_window_keys(&self, id: PaneWindowId) -> Vec<ItemKey> {
+        let mut keys: Vec<ItemKey> = Vec::new();
+        if let Some(window) = self.docks.iter().find_map(|dock| dock.windows.iter().find(|window| window.id == id)) {
+            window.root.each(&mut |part| keys.extend(part.group().into_iter().flat_map(|group| group.tabs.iter().filter(|tab| tab.is_here()).filter_map(|tab| tab.key.clone()))));
+        }
+        keys
+    }
+
+    /// Puts `panes`, panes of the Dock that just heard `pane_from_outside`,
+    /// where the pane from outside was let go: the first one there, each
+    /// next one a tab behind it. Called by the page's code in that handler,
+    /// after it made the panes (`set_items`), which open where any new pane
+    /// does.
+    ///
+    /// Needed because only the page's code can make a pane for what came
+    /// from another page, and only gogo knows where the mark was.
+    ///
+    /// Returns false, with nothing moved, when no drop waits, or none of
+    /// `panes` is a pane of that Dock.
+    pub fn land_panes_from_outside(&mut self, page: &Page, panes: &[NodeId]) -> bool {
+        let Some((dock, mut drop)) = self.outside_landing.take() else { return false };
+        let Some(at) = self.docks.iter().position(|of| page.docks[of.plan].dock == dock) else { return false };
+        let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        let mut has_landed: bool = false;
+        for pane in panes {
+            if let Some(next) = docks[at].land_pane(page, *pane, drop) {
+                (drop, has_landed) = (next, true);
+            }
+        }
+        docks[at].write_looks_of_panes(self, page);
+        self.docks = docks;
+        self.dirty = true;
+        has_landed
+    }
+
     /// Moves what was dragged in the Dock `holder` to where it was dropped,
     /// and picks it there.
     ///
@@ -583,6 +687,54 @@ impl Dock {
         self.is_stale = true;
         let group: &Group = self.group(used)?;
         group.shown().map(|at| group.tabs[at].tab).filter(|tab| Some(*tab) != shown)
+    }
+
+    /// Moves the pane `pane` to where `drop` says, and picks it there. By the
+    /// pane, not by its tab: a pane made in this frame has no tab yet.
+    ///
+    /// Returns where a pane that follows it goes: a tab behind it. `None`,
+    /// with nothing moved, for a node that is no pane of this Dock.
+    fn land_pane(&mut self, page: &Page, pane: NodeId, drop: TabDrop) -> Option<TabDrop> {
+        let source: u32 = self.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane)))?.id;
+        let (_, group) = self.group_mut(|part, _| part.id == source)?;
+        let from: usize = group.tabs.iter().position(|tab| tab.pane == pane)?;
+        let tab: DockTab = group.take(from);
+        let (used, next): (u32, TabDrop) = match drop {
+            TabDrop::Strip { group: id, at } => {
+                let at: usize = if id == source && from < at { at - 1 } else { at };
+                let (_, group) = self.group_mut(|part, _| part.id == id)?;
+                let at: usize = at.min(group.tabs.len());
+                group.tabs.insert(at, tab);
+                group.picked = at;
+                (id, TabDrop::Strip { group: id, at: at + 1 })
+            }
+            TabDrop::Join(id) => {
+                let (_, group) = self.group_mut(|part, _| part.id == id)?;
+                group.tabs.push(tab);
+                group.picked = group.tabs.len() - 1;
+                (id, TabDrop::Join(id))
+            }
+            TabDrop::Beside(..) | TabDrop::Edge(..) => {
+                let id: u32 = self.new_id();
+                let made = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: vec![tab], picked: 0 }) };
+                match drop {
+                    TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
+                    TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
+                    _ => {}
+                }
+                (id, TabDrop::Join(id))
+            }
+            // A pane from outside lands in no window of its own.
+            TabDrop::Window { .. } => {
+                let (_, group) = self.group_mut(|part, _| part.id == source)?;
+                group.tabs.insert(from.min(group.tabs.len()), tab);
+                return None;
+            }
+        };
+        self.prune(page);
+        self.note_use(used);
+        (self.is_changed, self.is_stale) = (true, true);
+        Some(next)
     }
 
     /// Puts the boxes of the pane window at `window` of `self.windows` where

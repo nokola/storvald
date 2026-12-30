@@ -1,6 +1,7 @@
 //! Panes of a `Dock` in a window of their own, run with no real window.
 
 use gogo_ui::dock::PANE_WINDOWS_APART_EPX;
+use gogo_ui::runtime::{Item, ItemKey, ItemValue};
 use gogo_ui::{Draw, Epx, Phase, PointEpx, RectEpx};
 
 use crate::screen::SizeEpx;
@@ -180,6 +181,121 @@ fn a_pane_window_held_over_its_page_shows_where_it_lands() {
     assert!(program.show_pane_window_landing(window, Some(PointEpx::new(100.0, 300.0))));
     assert!(program.drop_pane_window(window, PointEpx::new(100.0, 300.0)));
     assert!(!has_mark(&program));
+}
+
+const DESK: ui::desk_test_page::Names = ui::desk_test_page::NAMES;
+const OTHER_DESK: crate::WindowName = crate::WindowName::new("other desk");
+
+/// A page with a Dock of open files, which takes the files of another such
+/// page when their panes are let go over it.
+struct DeskPage {
+    files: Vec<String>,
+}
+
+impl DeskPage {
+    fn of(files: &[&str]) -> DeskPage {
+        DeskPage { files: files.iter().map(|file| file.to_string()).collect() }
+    }
+
+    /// Hands the Dock a pane for each file. Not `show`: a page has a hook of
+    /// that name, which a call on `&mut self` finds first.
+    fn show_files(&self, host: &mut Host<'_, ()>) {
+        let items: Vec<Item> = self.files.iter().map(|path| Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone()))])).collect();
+        host.ui.set_items(DESK.open, &items).expect("each file is open once");
+    }
+
+    /// The pane of the file `path`.
+    fn pane_of(ui: &crate::prelude::PageUi, path: &str) -> Option<gogo_ui::NodeId> {
+        ui.rows(DESK.open).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::Str(path.to_string())))
+    }
+}
+
+impl Page<()> for DeskPage {
+    const PAGE: &'static crate::BuiltPage = &ui::desk_test_page::PAGE;
+    type Handler = ui::desk_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        self.show_files(host);
+    }
+
+    fn handle(&mut self, host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {
+            // The page the panes are of gives its files away; this one opens
+            // them, where the person let go.
+            ui::desk_test_page::Handler::PanesArrived => {
+                let mut came: Vec<String> = Vec::new();
+                host.with_page_of_outside_panes(|from: &mut DeskPage, host, keys| {
+                    for key in keys {
+                        if let ItemKey::Str(path) = key {
+                            from.files.retain(|file| file != path);
+                            came.push(path.clone());
+                        }
+                    }
+                    from.show_files(host);
+                });
+                self.files.extend(came.iter().cloned());
+                self.show_files(host);
+                let panes: Vec<gogo_ui::NodeId> = came.iter().filter_map(|path| DeskPage::pane_of(host.ui, path)).collect();
+                host.ui.land_panes_from_outside(&panes);
+            }
+        }
+    }
+}
+
+/// A pane of one page, held in its pane window over the Dock of another
+/// page in another window, shows that Dock's mark, and let go there it is a
+/// pane of that page: the page it came from has it no more, and its window
+/// closes. A Dock takes this only with `on:pane_from_outside=`, and a page
+/// is not "another" to itself.
+///
+/// Red when a file of one project let go over another project's panes stays
+/// in its window, or shows in both projects.
+#[test]
+fn a_pane_let_go_over_another_pages_dock_is_that_pages() {
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), DeskPage::of(&["a", "b"])).expect("the test page can be shown");
+    program.frame(VIEW, DT);
+    let options = crate::WindowOptions { title: "Other".to_string(), size: VIEW, stays_over: crate::StaysOver::Nothing, remembers_place: false, held_at: None };
+    assert!(program.with_page::<DeskPage>(|_, host| host.nav.show_window(OTHER_DESK, options, || DeskPage::of(&["x"]))));
+    let Some(WindowsAsk::Open { id: other, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    let frames = |program: &mut Program<()>| {
+        for _ in 0..3 {
+            program.frame(VIEW, DT);
+            program.in_window(other, |program| program.frame_window_pages(VIEW, DT));
+        }
+    };
+    frames(&mut program);
+    assert!(program.with_page::<DeskPage>(|_, host| {
+        let b: gogo_ui::NodeId = DeskPage::pane_of(host.ui, "b").expect("b is open");
+        assert!(host.ui.move_pane_to_window(b, PANE_VIEW).is_some());
+    }));
+    program.frame(VIEW, DT);
+    let Some(WindowsAsk::OpenPaneWindow { id: held, .. }) = program.take_windows_ask() else { panic!("the program asks for the pane's window") };
+    frames(&mut program);
+
+    // Held over the open files of the other window's page.
+    let over: PointEpx = PointEpx::new(500.0, 300.0);
+    let has_mark = |program: &mut Program<()>| program.in_window(other, |program| program.ui().runtime.drop_mark(&program.ui().page).is_some());
+    assert_eq!(program.in_window(other, |program| program.show_outside_pane_landing(held, Some(over))), Some(true));
+    assert_eq!(has_mark(&mut program), Some(true));
+    assert!(!program.show_outside_pane_landing(held, Some(over)), "its own page takes it as its pane window, not from outside");
+    assert_eq!(program.in_window(other, |program| program.show_outside_pane_landing(held, None)), Some(false));
+    assert_eq!(has_mark(&mut program), Some(false));
+
+    // Let go there.
+    assert!(!program.drop_pane_window_outside(held, over), "not over its own page");
+    assert_eq!(program.in_window(other, |program| program.drop_pane_window_outside(held, over)), Some(true));
+    frames(&mut program);
+    assert_eq!(program.page::<DeskPage>().expect("the first page").files, ["a"]);
+    let in_other = program.in_window(other, |program| {
+        let b: gogo_ui::NodeId = DeskPage::pane_of(program.ui(), "b").expect("b is open in the other page");
+        (program.page::<DeskPage>().expect("the other page").files.clone(), program.ui().layout().expect("laid out").rect(b).w > Epx(0.0))
+    });
+    assert_eq!(in_other, Some((vec!["x".to_string(), "b".to_string()], true)), "b shows there, picked");
+    let mut asks: Vec<WindowsAsk> = Vec::new();
+    while let Some(ask) = program.take_windows_ask() {
+        asks.push(ask);
+    }
+    assert_eq!(asks, [WindowsAsk::Close { id: held }], "the pane's window has no pane left");
 }
 
 /// A page's saved layout holds where the window of its pane window was on

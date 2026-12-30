@@ -910,10 +910,30 @@ sub-line.
     makes a new page for the same file, chat or terminal, and what was
     typed is saved first. Claude recommends (a).
   - The steps, once that is answered:
-    - WN22.1 <span style='color:red'>TODO</span>: gogo and TurboDot: a Dock
+    - WN22.1 <span style='color:lightgreen'>DONE</span>: gogo and TurboDot: a Dock
       with `on:pane_from_outside=` shows its mark under a pane window of
       another page and hears the drop; the page's code asks what came and
       puts its own pane at the marked place.
+      - DECIDED 2026-12-29 (the user), on what moves with a pane: "(a)
+        The page moves as it is (recommended). yes".
+      - DONE 2026-12-29: the event word `pane_from_outside`, a Dock's
+        alone (G0072 elsewhere), with a plain handler. gogo:
+        `Runtime::show_outside_pane_landing`, `drop_outside_pane`,
+        `land_panes_from_outside`, `pane_window_keys`. TurboDot: the loop
+        offers a held pane window to the windows of other pages
+        (`Program::show_outside_pane_landing`,
+        `Program::drop_pane_window_outside`); in the handler the page's
+        code calls `Host::with_page_of_outside_panes` and
+        `PageUi::land_panes_from_outside`. Card
+        `docs/cards/event/pane_from_outside.md`, the reference. Checks:
+        `dock::a_pane_from_outside_lands_where_the_dock_showed_its_mark`,
+        `a_pane_let_go_over_another_pages_dock_is_that_pages` (both seen
+        red). The loop's part ran in no test.
+      - Limits, each a call of Claude's: only a pane that is a row of a
+        `repeat` comes from outside (not a project's tree, which the
+        file writes by itself); panes of a window with several groups
+        arrive as tabs, one behind the other; two pages in ONE window
+        are not offered each other's panes by the loop yet.
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's

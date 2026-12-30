@@ -119,7 +119,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "pointer", "pointer_multi", "hover", "wheel", "zoom", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect", "drag_out"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "pointer", "pointer_multi", "hover", "wheel", "zoom", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect", "drag_out", "pane_from_outside"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -11064,6 +11064,9 @@ impl Compiler<'_> {
             }
             "drag_out" if kind != Kind::Tabs => {
                 self.error("G0072", line, format!("`on:drag_out` is a `Tabs`': it says that the user dragged a tab its `repeat` makes out of the strip, and where the pointer is — a {kind:?} never emits it"));
+            }
+            "pane_from_outside" if kind != Kind::Dock => {
+                self.error("G0072", line, format!("`on:pane_from_outside` is a `Dock`'s: it says that the user let go of a pane of another page over the Dock, for the page's code to take — a {kind:?} never emits it"));
             }
             "open" if !matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu) => {
                 self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side (and a `Menu`'s: it is about to show) — a {kind:?} never emits it"));

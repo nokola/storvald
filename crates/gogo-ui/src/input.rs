@@ -625,6 +625,12 @@ pub enum EventKind {
     /// takes the tab's item out of its list and does what it leaves for: a
     /// window of its own.
     DragOut(PointEpx),
+    /// The person let go of a pane of another page over a Dock
+    /// (`on:pane_from_outside=`), on the `Dock`. Nothing has moved: the
+    /// page's code adds a pane of its own for what came, and puts it where
+    /// the mark was (`Runtime::land_panes_from_outside`). A host raises it
+    /// (`Runtime::drop_outside_pane`), for gogo knows one page.
+    PaneFromOutside,
     /// Two taps or clicks in a row on one node (`on:double_click=`), right
     /// after the second one's `Activate`: the first tap has raised its own
     /// `Activate` at once, for nothing waits to see if a second one comes.
@@ -684,6 +690,7 @@ impl Event {
             EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Reorder(_) => event_action(page, node, "reorder"),
             EventKind::DragOut(_) => event_action(page, node, "drag_out"),
+            EventKind::PaneFromOutside => event_action(page, node, "pane_from_outside"),
             EventKind::DoubleClick => event_action(page, node, "double_click"),
             EventKind::Reselect => event_action(page, node, "reselect"),
             EventKind::Select => event_action(page, node, "select"),
@@ -794,7 +801,7 @@ impl Page {
             EventKind::Activate if self.nodes[event.node].kind == Kind::Button => self.hears(event.node, "change"),
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DragOut(_) | EventKind::DoubleClick | EventKind::Reselect => true,
+            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DragOut(_) | EventKind::PaneFromOutside | EventKind::DoubleClick | EventKind::Reselect => true,
             // A List's new selection, told on the row that changed it.
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem | Kind::WindowButton),

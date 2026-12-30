@@ -809,6 +809,18 @@ impl PageUi {
         self.runtime.show_drop_line(&self.page, rects, tabs.node(), among, at)
     }
 
+    /// Puts `panes`, panes of the Dock that just heard
+    /// `on:pane_from_outside=`, where the person let go of the panes from
+    /// outside: the first one there, each next one a tab behind it
+    /// (`gogo_ui::Runtime::land_panes_from_outside`). Called in that
+    /// handler, after `set_items` made the panes.
+    ///
+    /// Returns false, with nothing moved, outside that handler, and when
+    /// none of `panes` is a pane of that Dock.
+    pub fn land_panes_from_outside(&mut self, panes: &[NodeId]) -> bool {
+        self.runtime.land_panes_from_outside(&self.page, panes)
+    }
+
     /// Moves `pane`, a pane of a Dock, into a pane window of its own, `size`
     /// large: a window of the program shows it from the next frame on, and
     /// the pane stays a pane of this page

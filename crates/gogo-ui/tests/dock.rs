@@ -1479,6 +1479,55 @@ fn a_pane_window_with_two_groups_lands_whole_under_its_mark() {
     assert_eq!(fx.rect_of(b), files, "the pane that showed first in the window shows");
 }
 
+/// A Dock whose line says `on:pane_from_outside=` shows its mark under a pane
+/// of another page, hears the drop, and puts the pane its page then makes
+/// where the mark was. A Dock without the word takes nothing.
+///
+/// Red when a file of one project let go over another project's panes does
+/// nothing, or opens at the end of the tabs and not where the mark showed.
+#[test]
+fn a_pane_from_outside_lands_where_the_dock_showed_its_mark() {
+    let mut fx = Fx::new(&WORK.replace("on:close=Closed {", "on:close=Closed, on:pane_from_outside=Arrived {"));
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let dock: NodeId = fx.id("work");
+    let files: RectEpx = fx.rect_of(fx.pane_of("a.rs"));
+    let over_right: PointEpx = PointEpx::new(files.right().0 - 20.0, 200.0);
+
+    // Held there: a tint of the right half of the open files.
+    assert!(fx.rt.show_outside_pane_landing(&fx.page, fx.kept.rects(), Some(over_right)));
+    let Some(Draw::Quad { rect: mark, .. }) = fx.rt.drop_mark(&fx.page) else { panic!("a tint shows where it lands") };
+    assert!(mark.x.0 > files.x.0 + 200.0 && mark.right() == files.right(), "the right half of {files:?}: {mark:?}");
+    assert!(!fx.rt.show_outside_pane_landing(&fx.page, fx.kept.rects(), Some(PointEpx::new(450.0, 3000.0))), "beside the Dock");
+    assert!(fx.rt.drop_mark(&fx.page).is_none());
+    assert!(fx.rt.show_outside_pane_landing(&fx.page, fx.kept.rects(), Some(over_right)));
+    assert!(!fx.rt.show_outside_pane_landing(&fx.page, fx.kept.rects(), None));
+    assert!(fx.rt.drop_mark(&fx.page).is_none());
+
+    // Let go there: the Dock hears it, and nothing has moved.
+    assert!(fx.rt.drop_outside_pane(&fx.page, fx.kept.rects(), PointEpx::new(450.0, 3000.0)).is_none());
+    assert!(fx.rt.show_outside_pane_landing(&fx.page, fx.kept.rects(), Some(over_right)));
+    let event = fx.rt.drop_outside_pane(&fx.page, fx.kept.rects(), over_right).expect("the Dock takes it");
+    assert_eq!((event.node, event.kind, fx.page.handler_name(&event)), (dock, EventKind::PaneFromOutside, Some("Arrived")));
+    assert!(fx.rt.drop_mark(&fx.page).is_none(), "the mark goes with the drop");
+    // The page's code makes its panes for what came, then puts them there:
+    // side by side with the files that were open, c.rs in front of d.rs.
+    fx.open(&["a.rs", "b.rs", "c.rs", "d.rs"]);
+    let (c, d): (NodeId, NodeId) = (fx.pane_of("c.rs"), fx.pane_of("d.rs"));
+    assert!(fx.rt.land_panes_from_outside(&fx.page, &[c, d]));
+    fx.frame();
+    fx.frame();
+    let (of_a, of_d): (RectEpx, RectEpx) = (fx.rect_of(fx.pane_of("a.rs")), fx.rect_of(d));
+    assert!(of_d.x.0 > files.x.0 + 200.0 && of_d.right() == files.right() && of_a.x == files.x && of_a.right() <= of_d.x, "a.rs keeps the left half, d.rs shows in the right: {of_a:?} {of_d:?}");
+    assert!(fx.rect_of(fx.tab(c)).x < fx.rect_of(fx.tab(d)).x && fx.rect_of(fx.tab(c)).x.0 > of_a.right().0 - 1.0, "c.rs is a tab in front of d.rs there");
+    assert!(!fx.rt.land_panes_from_outside(&fx.page, &[c]), "no drop waits any more");
+
+    // Without the word: no mark, no event.
+    let mut plain = Fx::work(&["a.rs", "b.rs"]);
+    assert!(!plain.rt.show_outside_pane_landing(&plain.page, plain.kept.rects(), Some(over_right)));
+    assert!(plain.rt.drop_outside_pane(&plain.page, plain.kept.rects(), over_right).is_none());
+}
+
 /// A layout that is saved names each pane window after the Dock's own
 /// boxes, with its window's size and place on the desktop. Put back, the
 /// pane window is there again, and the host hears of it.

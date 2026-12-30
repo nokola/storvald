@@ -4070,6 +4070,23 @@ View page {
     inside another), every pane stays in the Dock.
   - Code moves a pane the same way with no word on the line:
     `host.ui.move_pane_to_window(NAMES.files, size)`.
+- **`on:pane_from_outside=` takes panes of another page.** Written on the
+  Dock's line. A pane window of another page that is held over the Dock
+  shows the Dock's mark there, as a tab dragged in the Dock does. Let go,
+  the Dock's page hears the event, and nothing has moved: its code takes
+  the panes (Windows).
+  - `host.with_page_of_outside_panes(|from: &mut P, host, keys| …)` calls
+    the page the panes are of, with the keys of their rows there, in the
+    order of their tabs. That page takes them out of its list; its pane
+    window closes with its last pane.
+  - The page that heard the event adds them to its own list
+    (`set_items`), and `host.ui.land_panes_from_outside(&panes)` puts
+    the new panes where the mark was: the first one there, each next one
+    a tab behind it.
+  - Only a pane that is a row of a `repeat` comes from outside. A pane
+    the file writes by itself stays in its page.
+  - A page that shows in a pane's `ChildPage` box goes along when the
+    code moves it: `Nav::move_child_page_here`.
 - **The bars are there by themselves**, one between each two boxes, and
   they are `Splitter`s: the same grab room, cursor, keys and looks
   (Properties § Splitter). A `Splitter` line in a Dock does not build.
@@ -5286,6 +5303,7 @@ View settings {
 | `reselect` | the tab that is picked already was pressed, or got Enter or Space, before its `activate`: where a press on another tab raises `change`. The second click of a double click that picked the tab raises none. On a `Tabs` or a `Tab` (G0072 on another kind) | the tab, as the Tabs' enum: the handler is `Handler::TabReselected(Tab)` |
 | `reorder` | a tab was dragged to another place in the strip of its `Tabs`. On a `Tabs` with a `repeat` (G0072 on another kind). Nothing has moved yet: the page orders its items | the tab, then its new place among the `repeat`'s tabs (`usize`) |
 | `drag_out` | a tab was dragged out of the strip of its `Tabs`, 24 epx or more. On a `Tabs` with a `repeat` (G0072 on another kind). It comes once, while the pointer is down, and the drag is over. Nothing has moved yet: the page takes the item out of its list | the tab, then where the pointer is, in the page's epx (`PointEpx`) |
+| `pane_from_outside` | the person let go of a pane of another page over a `Dock`: of the window that pane was dragged out into. On a `Dock` (G0072 on another kind). A host raises it. Nothing has moved yet: the page's code takes the panes (`Host::with_page_of_outside_panes`, `PageUi::land_panes_from_outside`) | none: the handler is `Handler::PanesArrived` |
 | `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem`; on a `Menu`, as it opens (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)`; a Menu's has the row's key alone |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |

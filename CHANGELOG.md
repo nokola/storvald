@@ -4,6 +4,9 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **In a gogo page of your own, a `Dock` takes the panes of another page**: with
+  `on:pane_from_outside=` on its line, a pane's window held over it shows where the pane
+  lands, and your code moves the pane when you let go (Windows).
 - **A project you closed opens as you left it**: its open files, its tree, the sizes of its
   panes, and each pane you gave a window of its own.
 - **A project's tab closed in a window of its own goes back to Storvald's first window**,

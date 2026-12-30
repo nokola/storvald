@@ -11,7 +11,7 @@
 //! (`PageUi::relayout`) and one at a page's end.
 
 use gogo_ui::dock::{PANE_WINDOWS_APART_EPX, PaneWindowId, PaneWindowLook};
-use gogo_ui::{Epx, PointEpx, RectEpx, SizeEpx};
+use gogo_ui::{Epx, ItemKey, PointEpx, RectEpx, SizeEpx};
 
 use super::Program;
 use crate::app::App;
@@ -212,6 +212,80 @@ impl<A: App> Program<A> {
         let page: &mut PageUi = self.stack.get_mut(view.page);
         let at: Option<PointEpx> = at.map(|at| page.to_page(at));
         page.runtime.show_pane_window_landing(&page.page, page.kept.rects(), view.pane_window, at)
+    }
+
+    /// The pages drawn in the window whose turn it is, but for `own`: those
+    /// a pane of `own` can be let go over.
+    fn pages_under_outside_pane(&self, own: PageId) -> Vec<PageId> {
+        self.stack.order.iter().copied().filter(|page| *page != own && !(self.sleeper_count != 0 && self.is_in_hidden_box(*page))).collect()
+    }
+
+    /// Shows where the panes of the pane window that window `id` shows land
+    /// in ANOTHER page, one drawn in the window whose turn it is, if the
+    /// person lets go of window `id` with the pointer at `at` of the window
+    /// in turn: the mark of a Dock there whose line says
+    /// `on:pane_from_outside=`. `None` takes the mark away.
+    ///
+    /// Needed by a loop that moves the window with the pointer over a
+    /// window of another page, as a file of one project over another
+    /// project's panes.
+    ///
+    /// Returns whether a mark shows: let go there, that page hears the
+    /// drop (`drop_pane_window_outside`). False for a pane window none of
+    /// whose panes is a row of a `repeat`.
+    #[cold]
+    #[inline(never)]
+    pub fn show_outside_pane_landing(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
+        door!(self.show_outside_pane_landing_body(id: WindowId, at: Option<PointEpx>) -> bool)
+    }
+
+    fn show_outside_pane_landing_body(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
+        let Some(view) = self.pane_view(id) else { return false };
+        let has_keys: bool = !self.stack.get(view.page).runtime.pane_window_keys(view.pane_window).is_empty();
+        let mut lands: bool = false;
+        for page in self.pages_under_outside_pane(view.page) {
+            let page: &mut PageUi = self.stack.get_mut(page);
+            // The first page that takes it shows the mark; the others none.
+            let at: Option<PointEpx> = at.filter(|_| has_keys && !lands).map(|at| page.to_page(at));
+            lands |= page.runtime.show_outside_pane_landing(&page.page, page.kept.rects(), at);
+        }
+        lands
+    }
+
+    /// The person let go of window `id`, which shows a pane window, with the
+    /// pointer at `at` of the window whose turn it is, over ANOTHER page
+    /// than the pane window's own. A page there with a Dock that takes
+    /// panes from outside hears `on:pane_from_outside=`, and its code moves
+    /// the panes (`Host::with_page_of_outside_panes`,
+    /// `PageUi::land_panes_from_outside`).
+    ///
+    /// Returns whether a page heard it. The pane window closes once its
+    /// page has no pane left in it.
+    #[cold]
+    #[inline(never)]
+    pub fn drop_pane_window_outside(&mut self, id: WindowId, at: PointEpx) -> bool {
+        door!(self.drop_pane_window_outside_body(id: WindowId, at: PointEpx) -> bool)
+    }
+
+    fn drop_pane_window_outside_body(&mut self, id: WindowId, at: PointEpx) -> bool {
+        let Some(view) = self.pane_view(id) else { return false };
+        let keys: Vec<ItemKey> = self.stack.get(view.page).runtime.pane_window_keys(view.pane_window);
+        if keys.is_empty() {
+            return false;
+        }
+        for page in self.pages_under_outside_pane(view.page) {
+            let page_ui: &mut PageUi = self.stack.get_mut(page);
+            let at: PointEpx = page_ui.to_page(at);
+            let Some(event) = page_ui.runtime.drop_outside_pane(&page_ui.page, page_ui.kept.rects(), at) else { continue };
+            self.nav.panes_from_outside = Some((view.page, keys));
+            self.hand_events(page, &[event]);
+            self.nav.panes_from_outside = None;
+            if self.stack.contains(page) {
+                self.stack.get_mut(page).runtime.forget_outside_landing();
+            }
+            return true;
+        }
+        false
     }
 
     /// Whether the page whose pane window the window `id` shows is drawn

@@ -1496,7 +1496,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 
 - **Press**: `on:activate=`, `on:double_click=`, `on:press=`, `on:release=`, `on:autorepeat=`
 - **A new value**: `on:change=`, `on:edit=`, `on:select=`
-- **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:drag_out=`, `on:reselect=`
+- **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:drag_out=`, `on:reselect=`, `on:pane_from_outside=`
 - **Links and tasks**: `on:run_activate=`, `on:task_toggle=`
 - **Keys and the mouse**: `on:key=`, `on:hover=`, `on:wheel=`, `on:zoom=`, `on:pointer=`, `on:pointer_multi=`
 - **A box shows and hides**: `on:show=`, `on:hide=`
@@ -1697,6 +1697,32 @@ Tree files width=240, height=120, on:open=FolderOpened {
 ```
 
 The handler carries the row's key and whether it is open now: `Handler::FolderOpened(key, true)`.
+
+<!-- event pane_from_outside -->
+When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here. With this line the Dock shows its mark under such a window and hears the drop. Nothing has moved yet: the page's code takes what came.
+
+```gogo
+View page {
+    Dock work can_drag_panes_out=true, width=fill, height=fill, on:pane_from_outside=PanesArrived {
+        template Tab $title="" { Label title text=$title, padding=8 }
+        layout Row {
+            Tabs editors {
+                repeat open by $item.path {
+                    Pane file title=$item.path { Label body text=$item.path }
+                }
+                empty { Label nothing text="Nothing is open" }
+            }
+        }
+    }
+}
+```
+
+In the handler, with TurboDot:
+
+- `host.with_page_of_outside_panes(|from: &mut NotesPage, host, keys| …)` calls the page the panes are of, with the keys of their rows there. That page takes them out of its own list.
+- This page adds them to its list (`set_items`). Then `host.ui.land_panes_from_outside(&panes)` puts the new panes where the mark was.
+
+Only a pane that is a row of a `repeat` comes from outside: a pane the file writes by itself stays in its page. Without the line, a pane let go over the Dock stays in its window. Windows only: no other system moves a window with the pointer.
 
 <!-- event pointer, event pointer_multi -->
 A press on a box that the code handles itself, from the touch to the lift, at each move: a drawing, a map, a knob. The box needs `interactive=true`.

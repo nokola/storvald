@@ -1,0 +1,29 @@
+// The program's own tests (`src/program/pane_windows_test.rs`) show this page
+// in two windows, and let go of a pane of the one over the Dock of the other,
+// which takes panes from outside.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View deskTestPage {
+    Dock desk can_drag_panes_out=true, width=fill, height=fill, on:pane_from_outside=PanesArrived {
+        template Tab $title="" {
+            Label title text=$title, padding=6
+        }
+        template Tabs height=30
+        layout Row {
+            Pane side title="Side", width=200 {
+                Label inSide text="The side"
+            }
+            Tabs editors {
+                repeat open by $item.path {
+                    Pane file title=$item.path {
+                        Label body text=$item.path
+                    }
+                }
+                empty { Label nothing text="Nothing is open" }
+            }
+        }
+    }
+}

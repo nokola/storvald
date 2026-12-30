@@ -514,7 +514,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let id: crate::WindowId = self.more_windows[at].id;
         self.tell_held_window_left(id);
         self.set_see_through(at, false);
-        let Some((under, pointer)) = self.window_under_held(at) else { return };
+        let Some((under, pointer)) = self.window_under_held(at, true) else { return };
         if let Some(under) = under {
             self.turn_to_more(under);
         }
@@ -530,15 +530,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// `more_windows`, `None` for the first window, and where the pointer is
     /// in it, in its pixels.
     ///
+    /// `with_pane_windows`: whether a window that shows a pane window counts.
+    /// It has no pages of its own.
+    ///
     /// Returns `None` when the pointer is over no other window of the
     /// program.
     #[cfg(target_os = "windows")]
-    fn window_under_held(&self, at: usize) -> Option<(Option<usize>, gogo_ui::PointPx)> {
+    fn window_under_held(&self, at: usize, with_pane_windows: bool) -> Option<(Option<usize>, gogo_ui::PointPx)> {
         let held: Arc<Window> = self.more_windows[at].kept.window.clone()?;
         // The first window, then each other one: with its place among
         // `more_windows`, `None` for the first.
         let first = self.in_turn.window.iter().map(|window| (None, window.clone()));
-        let more = self.more_windows.iter().enumerate().filter(|(other, _)| *other != at).filter_map(|(other, more)| Some((Some(other), more.kept.window.clone()?)));
+        let more = self.more_windows.iter().enumerate().filter(|(other, more)| *other != at && (with_pane_windows || !more.is_pane_window)).filter_map(|(other, more)| Some((Some(other), more.kept.window.clone()?)));
         let others: Vec<(Option<usize>, Arc<Window>)> = first.chain(more).collect();
         let windows: Vec<&Window> = others.iter().map(|(_, window)| &**window).collect();
         let (under, pointer) = crate::window_place::window_under_pointer(&held, &windows)?;
@@ -558,13 +561,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     #[cfg(target_os = "windows")]
     fn held_window_moved(&mut self, at: usize) {
         let id: crate::WindowId = self.more_windows[at].id;
-        let under: Option<(Option<usize>, gogo_ui::PointPx)> = self.window_under_held(at);
+        let under: Option<(Option<usize>, gogo_ui::PointPx)> = self.window_under_held(at, true);
         let over: Option<crate::WindowId> = under.map(|(under, _)| under.map_or(crate::WindowId::FIRST, |under| self.more_windows[under].id));
         if self.held_over != over {
             self.tell_held_window_left(id);
         }
         let lands: bool = match (over, under) {
-            (Some(over), Some((_, pointer))) => self.tell_window_held(over, id, Some(pointer)),
+            (Some(over), Some((_, pointer))) => self.tell_window_held(over, id, Some(pointer), false),
             _ => false,
         };
         self.held_over = over;
@@ -580,16 +583,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// last that the pointer left it, or let go: their mark goes.
     fn tell_held_window_left(&mut self, held: crate::WindowId) {
         if let Some(before) = self.held_over.take() {
-            self.tell_window_held(before, held, None);
+            self.tell_window_held(before, held, None, false);
         }
     }
 
     /// Tells the pages of window `over` that the pointer holds window `held`
-    /// over them at `pointer`, in `over`'s pixels; `None`: no more. With the
-    /// first window in turn.
+    /// over them at `pointer`, in `over`'s pixels; `None`: no more.
+    /// `is_let_go`: the person let go there. A window with pages is told to
+    /// the pages (`Program::window_held_here`; let go, the loop tells
+    /// `window_dropped_here` itself); one that shows a pane window is
+    /// offered to the Docks of other pages
+    /// (`Program::show_outside_pane_landing`,
+    /// `Program::drop_pane_window_outside`). With the first window in turn.
     ///
-    /// Returns whether a page said a drop there lands.
-    fn tell_window_held(&mut self, over: crate::WindowId, held: crate::WindowId, pointer: Option<gogo_ui::PointPx>) -> bool {
+    /// Returns whether a page said a drop there lands, or took the drop.
+    fn tell_window_held(&mut self, over: crate::WindowId, held: crate::WindowId, pointer: Option<gogo_ui::PointPx>, is_let_go: bool) -> bool {
         let more: Option<usize> = self.more_windows.iter().position(|more| more.id == over);
         if more.is_none() && over != crate::WindowId::FIRST {
             return false;
@@ -598,7 +606,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.turn_to_more(more);
         }
         let at: Option<PointEpx> = pointer.map(|pointer| pointer / self.px_per_epx());
-        let lands: bool = self.ui.program.window_held_here(held, at);
+        let is_pane_window: bool = self.ui.program.pane_window_view(held).is_some();
+        let lands: bool = match (is_pane_window, is_let_go, at) {
+            (true, true, Some(at)) => self.ui.program.drop_pane_window_outside(held, at),
+            (true, ..) => self.ui.program.show_outside_pane_landing(held, at),
+            (false, ..) => self.ui.program.window_held_here(held, at),
+        };
         if more.is_some() {
             self.turn_to_first();
         }
@@ -651,8 +664,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// The system moved the other window at `at`, which shows a pane window
     /// and which the pointer holds: the page shows where the pane window
     /// lands if the person lets go now (`Program::show_pane_window_landing`),
-    /// and the held window is see-through while it can land. With the first
-    /// window in turn.
+    /// or a page of another window does, whose Dock takes panes from outside
+    /// (`Program::show_outside_pane_landing`). The held window is
+    /// see-through while it can land. With the first window in turn.
     ///
     /// Needed because the held window covers the place it lands in: without
     /// the mark, and the window that lets it show, a person drops a pane
@@ -662,7 +676,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let id: crate::WindowId = self.more_windows[at].id;
         let Some(view) = self.ui.program.pane_window_view(id) else { return };
         let over: Option<PointEpx> = self.pointer_in_page_of_pane_window(at);
-        let lands: bool = self.ui.program.in_window(view.of, |program| program.show_pane_window_landing(id, over)).unwrap_or(false);
+        let mut lands: bool = self.ui.program.in_window(view.of, |program| program.show_pane_window_landing(id, over)).unwrap_or(false);
+        // Over no part of its own page: a window of another page may take
+        // its panes.
+        let outside: Option<(Option<usize>, gogo_ui::PointPx)> = if over.is_none() { self.window_under_held(at, false) } else { None };
+        let outside_window: Option<crate::WindowId> = outside.map(|(under, _)| under.map_or(crate::WindowId::FIRST, |under| self.more_windows[under].id));
+        if self.held_over != outside_window {
+            self.tell_held_window_left(id);
+        }
+        if let (Some(window), Some((_, pointer))) = (outside_window, outside) {
+            lands |= self.tell_window_held(window, id, Some(pointer), false);
+        }
+        self.held_over = outside_window;
         self.set_see_through(at, lands);
         self.ask_for_frame();
     }
@@ -691,9 +716,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// The person let go of the other window at `at`, which shows a pane
     /// window and which the system moved with the pointer: over the window
     /// of its page, or over another pane window of that page, its panes land
-    /// there (`Program::drop_pane_window`). Anywhere else it stays a window.
-    /// The mark of where it lands goes, and the window is solid again. With
-    /// the first window in turn.
+    /// there (`Program::drop_pane_window`). Over a window of another page, a
+    /// Dock there that takes panes from outside hears of them
+    /// (`Program::drop_pane_window_outside`). Anywhere else it stays a
+    /// window. The mark of where it lands goes, and the window is solid
+    /// again. With the first window in turn.
     ///
     /// Needed for a pane dragged out of its Dock to go into a pane window
     /// that is open already, and back into the Dock.
@@ -702,13 +729,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let id: crate::WindowId = self.more_windows[at].id;
         let Some(view) = self.ui.program.pane_window_view(id) else { return };
         let over: Option<PointEpx> = self.pointer_in_page_of_pane_window(at);
+        let outside: Option<(Option<usize>, gogo_ui::PointPx)> = if over.is_none() { self.window_under_held(at, false) } else { None };
         self.set_see_through(at, false);
+        self.tell_held_window_left(id);
         self.ui.program.in_window(view.of, |program| {
             program.show_pane_window_landing(id, None);
             if let Some(at_page) = over {
                 program.drop_pane_window(id, at_page);
             }
         });
+        // Over a window of another page: a Dock there may take the panes.
+        if let Some((under, pointer)) = outside {
+            let window: crate::WindowId = under.map_or(crate::WindowId::FIRST, |under| self.more_windows[under].id);
+            self.tell_window_held(window, id, Some(pointer), true);
+        }
     }
 
     /// No other system moves a window with the pointer.
