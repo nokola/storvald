@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 3da63a32175db28ab6b3582f245cc1ffd037cf3a: instructions by function, 1784869 in all.
+# `open_list_page_again` at commit bc1f30119d3f614d15fa15f012c361b8a26cd216: instructions by function, 1784876 in all.
 # A function's own code only: what it calls is counted at the called function.
 250040 _int_malloc
 159469 __memcpy_avx_unaligned_erms
@@ -13,8 +13,8 @@
 41300 alloc::fmt::format::format_inner
 39985 <gogo_ui::runtime::Runtime>::grow
 33600 core::fmt::write
+32821 __memcmp_avx2_movbe
 32816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32814 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter

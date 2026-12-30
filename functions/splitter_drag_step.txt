@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 3da63a32175db28ab6b3582f245cc1ffd037cf3a: instructions by function, 7842985 in all.
+# `splitter_drag_step` at commit bc1f30119d3f614d15fa15f012c361b8a26cd216: instructions by function, 7842985 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
