@@ -23,7 +23,8 @@ What changed in Storvald for the people who use it, newest first.
   own project's: its row is in that project's tree, where a press shows you the pane where it
   is, and a link in it opens that project's file. Close the project, and Storvald saves what
   you typed in its panes and closes them with it.
-- **While panes of several projects lie together, each tab names its project.** With one
+- **While panes of several projects lie together, each tab names its project**, also the tab
+  "Project". With one
   project's panes, no tab does.
 - **Ctrl+P finds files of every open project**, each with its project's name; those of the
   project you are in come first among files that match alike. It works everywhere: on Home, in

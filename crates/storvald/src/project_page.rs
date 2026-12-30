@@ -77,7 +77,7 @@ use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
 use crate::ui::assets::icons;
-use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
+use crate::ui::project_page::{Handler, NAMES, PAGE, Pane, Theme};
 use crate::ui::project_tree_page::{Handler as TreeHandler, NAMES as TREE};
 use crate::zoom_parts;
 use crate::{AppState, ShownIn, UnsavedFile};
@@ -1621,6 +1621,9 @@ impl ProjectPage {
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
+        // The tab of the pane "Project" is no row of them.
+        let name_on_tab: String = if is_mixed { project_name(&self.folder) } else { String::new() };
+        host.ui.set_theme_text(Theme::ProjectName, &name_on_tab);
         self.tell_looks(host);
         // Before the first rows nothing says which lists have them.
         if self.left.is_none() && self.open_elsewhere(&self.side_rows) != self.files_elsewhere {

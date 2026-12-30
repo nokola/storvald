@@ -8,6 +8,10 @@
 uses "look.gogo"
 uses "window_buttons.gogo"
 
+// The project's name on the tab of its pane "Project", while panes of another
+// project lie here too; the code writes it (`ProjectPage::show_open_files`).
+$projectName = ""
+
 View projectPage background=$back {
     Dock panes can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept, on:pane_from_outside=PanesArrived {
         // In italic: a file that was looked at. The next one opened in its
@@ -62,7 +66,7 @@ View projectPage background=$back {
         }
         layout Row {
             // Dragged wider, it makes room for long file names.
-            Pane sidePane title="Project", icon="res://assets/icons/folder.svg", close_button=gone, width=300, min_width=160, background=$side {
+            Pane sidePane title="Project", folder=$projectName, folder_shows=visible, icon="res://assets/icons/folder.svg", close_button=gone, width=300, min_width=160, background=$side {
                 // The tree: a page of its own (`project_tree_page.gogo`), so
                 // the pane's page moves as a file's does.
                 ChildPage tree page="project_tree_page.gogo", width=fill, height=fill

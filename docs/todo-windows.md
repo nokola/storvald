@@ -1567,7 +1567,7 @@ sub-line.
             of `open_new_panes_near`). Checks, each seen red:
             `guests::a_file_opens_in_one_place_from_any_tree`, gogo
             `dock::a_new_pane_opens_in_the_window_it_was_asked_for`.
-        - WN22.16 <span style='color:red'>TODO</span>: the tab of the pane "Project"
+        - WN22.16 <span style='color:lightgreen'>DONE</span>: the tab of the pane "Project"
           in its own project's page says no project while the other tabs
           there do. Found 2026-12-30: a page's code cannot write into the
           tab of a `Pane` that the file writes by itself (gogo gives code
@@ -1586,6 +1586,10 @@ sub-line.
             Cost: the tab is 6 epx wider while it says no project (the gap
             of its Row); the page is laid out whole when the name comes or
             goes, not in other frames. The user decides.
+          - Landed 2026-12-30 as proposed (the user: "yes, build the design
+            for project as you recommend"). Check:
+            `guests::tabs_say_their_projects_while_panes_of_two_lie_together`,
+            which counted one name fewer without it.
         - WN22.15 <span style='color:lightgreen'>DONE</span>: Ctrl+P over every
           open project, from anywhere. The user, 2026-12-30: "Ctrl+p -
           make it search in any project showing for each match it's

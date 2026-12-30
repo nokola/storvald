@@ -252,7 +252,7 @@ pub fn count_of(program: &Program<AppState>, words: &str) -> usize {
 }
 
 /// While panes of two projects lie in one page, the tab of each says its
-/// project, and what stands over a file stays as it was in its own project.
+/// project, that of the pane "Project" too, and what stands over a file stays as it was in its own project.
 /// With one project's panes alone, no tab does.
 ///
 /// Red when a person with a `main.rs` of each of two projects open cannot
@@ -270,7 +270,7 @@ fn tabs_say_their_projects_while_panes_of_two_lie_together() {
 
     let guest: String = guest_path(&place.folder, "main.rs");
     assert_eq!(page(&program).open_files(), ["notes.txt".to_string(), guest.clone()]);
-    assert_eq!((count_of(&program, "Moon Lander"), count_of(&program, "Rover")), (1, 1), "the tab of each file");
+    assert_eq!((count_of(&program, "Moon Lander"), count_of(&program, "Rover")), (1, 2), "the tab of each file, and that of the pane \"Project\"");
     let over: project_page::OpenFilesSlot = PROJECT.open_files.at(pane_of(&program, &guest));
     assert!(is_shown(&program, over.wrap_lines), "\"Wrap\" is over it");
     assert_eq!(content(&program).text_of(over.file_path), Some("main.rs"), "its path in its own project");
