@@ -3443,6 +3443,8 @@ a pane's tab shows (`template Tab`), how the strips and the bars look
 the panes are at the start (`layout Row { … }` or `layout Column { … }`).
 A fourth may be added: the title bar of a window a pane is dragged into
 (`template TitleBar`, which says `show_under_system_title_bar_macos_linux=`).
+A `PaneTabs` line says where that window's tabs sit in the bar: once, with
+no name and no block, and in that template alone.
 What a pane shows goes inside its `Pane`. The message says which line
 breaks this, and what to write there.
 

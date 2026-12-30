@@ -8913,6 +8913,10 @@ impl Compiler<'_> {
                 self.error_in(n.origin, "G2011", n.line, format!("`{}` is not a node — an `atlas` line sits at the top of a file, its `slice` lines inside its block", n.type_word));
                 Kind::Custom
             }
+            None if n.type_word == dock::PANE_TABS && !self.widgets.contains_key(&n.type_word) => {
+                self.error_in(n.origin, "G7028", n.line, "`PaneTabs` outside a Dock's `template TitleBar` — it says where the tabs of a pane's window sit in that window's title bar: `template TitleBar height=34, show_under_system_title_bar_macos_linux=false { PaneTabs  WindowButton close action=close, text=\"x\" }`");
+                Kind::Custom
+            }
             None => {
                 let mut pool: Vec<String> = KIND_WORDS.iter().map(|(w, _)| *w).chain(OWN_WIDGETS.iter().map(|own| own.name)).map(str::to_string).collect();
                 pool.extend(self.widgets.keys().cloned());

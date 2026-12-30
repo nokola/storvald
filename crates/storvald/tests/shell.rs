@@ -941,24 +941,33 @@ fn with_side_pane_in_a_window(folder: &Path) -> (Program<AppState>, WindowId) {
 }
 
 /// A project's pane in a window of its own has Storvald's title bar: the
-/// pane's name moves the window, and the bar's close button puts the pane
-/// back among the project's panes and closes that window alone.
+/// pane's tab sits in it, the free room beside the tab moves the window,
+/// and the bar's close button puts the pane back among the project's panes
+/// and closes that window alone.
 ///
 /// Red when a pane's window shows the plain bar gogo draws, with other
-/// buttons than Storvald's other windows have, or when its close button
-/// closes Storvald.
+/// buttons than Storvald's other windows have, when the bar repeats the
+/// pane's name over its tab, or when its close button closes Storvald.
 #[test]
 fn a_projects_pane_window_has_storvalds_title_bar() {
     let folder: PathBuf = test_folder("pane_window_bar");
     let (mut program, window) = with_side_pane_in_a_window(&folder);
     // The bar is 34 epx high; its three buttons, 46 epx each, end it.
-    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 17.0)), Some(TitleBarPart::MovesWindow), "the pane's name");
+    let corner: Epx = Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX);
+    let tab: RectEpx = {
+        let page = &content(&program).page;
+        let tab = page.children(PROJECT.side_pane).find(|child| page.nodes[*child].kind == turbodot::gogo::page::Kind::Tab).expect("the pane's tab");
+        content(&program).layout().expect("laid out").rect(tab)
+    };
+    assert!(tab.x == corner && tab.y >= Epx::ZERO && tab.bottom() == Epx(34.0) && tab.right() < Epx(corner.0 + 160.0), "the pane's tab is in the bar: {tab:?}");
+    let in_window = |x: f32, y: f32| PointEpx::new(x - corner.0, y);
+    assert_eq!(program.pane_window_title_bar_part_at(window, in_window(tab.center().x.0, tab.center().y.0)), None, "the tab takes its own press");
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(170.0, 17.0)), Some(TitleBarPart::MovesWindow), "the free room beside the tab");
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 69.0, 17.0)), Some(TitleBarPart::Maximize));
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 23.0, 17.0)), None, "the close button takes its own press");
-    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 40.0)), None, "under the bar: the pane's tab");
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 40.0)), None, "under the bar: the pane");
     let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
-    let corner: Epx = Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX);
-    assert_eq!((side(&program).x, side(&program).y), (corner, Epx(34.0 + 34.0)), "under the bar and the strip of its tab");
+    assert_eq!((side(&program).x, side(&program).y), (corner, Epx(34.0)), "under the bar, with no second row for its tab");
 
     // The close button, as the loop sends the press: from the page's corner.
     let on_close: PointEpx = PointEpx::new(corner.0 + 320.0 - 23.0, 17.0);
@@ -978,8 +987,7 @@ fn a_projects_pane_window_has_storvalds_title_bar() {
 }
 
 /// The window of a project's pane, drawn on a real GPU: Storvald's bar
-/// with the pane's icon and name and the three window buttons, over the
-/// pane's tab. Leaves a picture at `target/pictures/pane_window_bar.png`
+/// with the pane's tab and the three window buttons, over the pane. Leaves a picture at `target/pictures/pane_window_bar.png`
 /// to look at.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]

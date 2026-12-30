@@ -341,7 +341,7 @@ impl<'a> Rows<'a> {
         let is_in_rows: bool = self.spot.items().next().is_some();
         let is_in_choice: bool = self.heads().any(|head| head == "choice");
         self.push_names(NameKind::Widget);
-        let is_in_title_bar: bool = self.heads().any(|head| head == "TitleBar");
+        let is_in_title_bar: bool = self.heads().any(|head| head == "TitleBar") || self.is_in_docks_title_bar();
         // A row holds no list of its own, a `choice` no other one. A page has
         // one title bar, written once, and the window's buttons are in it.
         let is_out = |word: &str| {
@@ -353,6 +353,13 @@ impl<'a> Rows<'a> {
         self.push_lines(&kinds_anywhere().filter(|word| !is_out(word)).collect::<Vec<&str>>());
         // One that the file has a widget of its own for is that one.
         self.push_lines(&OWN_WIDGETS.iter().map(|own| own.name).collect::<Vec<&str>>());
+    }
+
+    /// Whether the line is in the block of a Dock's `template TitleBar`: the
+    /// title bar of the windows its panes are dragged into.
+    fn is_in_docks_title_bar(&self) -> bool {
+        let is_title_bar = |line: &[Word<'a>]| line.first().is_some_and(|word| word.text == "template") && line.get(1).is_some_and(|word| word.text == "TitleBar");
+        self.spot.block(0).is_some_and(is_title_bar) && self.spot.block_head(1) == Some("Dock")
     }
 
     /// The first words of the blocks the line is in, the innermost first.
@@ -408,7 +415,13 @@ impl<'a> Rows<'a> {
                     }
                 }
             }
-            "template" => self.push_kinds(),
+            "template" => {
+                self.push_kinds();
+                // Where the tabs of a pane's window sit in its bar.
+                if self.is_in_docks_title_bar() {
+                    self.push_lines(&["PaneTabs"]);
+                }
+            }
             "widget" | "control" => {
                 self.push_kinds();
                 self.push_lines(&IN_WIDGET);

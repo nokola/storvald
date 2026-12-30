@@ -210,10 +210,12 @@ View page {
   its own that you can move to another monitor. The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
-- `template TitleBar $title="", height=34, show_under_system_title_bar_macos_linux=false { … }`
-  writes the title bar of those windows: its block is what the bar holds,
-  and `$title` is the `title=` of the pane the window shows. Left out, the
-  Dock draws a plain bar with the pane's name and three buttons.
+- `template TitleBar height=34, show_under_system_title_bar_macos_linux=false { … }`
+  writes the title bar of those windows: its block is what the bar holds.
+  A `PaneTabs` line there is where the window's tabs sit, so the window
+  has one row on top. A `$title` on its line is the `title=` of the pane
+  the window shows. Left out, the Dock draws a plain bar with the window's
+  tabs and three buttons.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:
@@ -604,6 +606,41 @@ Row spacing=12 {
 - In another language "On" and "Off" are the keys `switchOn` and `switchOff`.
 
 For a plain switch with your own words beside it: `Toggle`. OnOffSwitch is written in gogo, and needs no `uses`. A widget of your own called `OnOffSwitch` is used in its place.
+
+<!-- line PaneTabs -->
+Where the tabs of a pane's window sit in that window's title bar. A line in a Dock's `template TitleBar`.
+
+```gogo
+View page {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
+        template Tab $title="" {
+            Label title text=$title, padding=8
+            when selected background=#2C2F38
+        }
+        template Tabs height=34
+        template TitleBar height=34, background=#20232B, show_under_system_title_bar_macos_linux=false {
+            PaneTabs
+            WindowButton close action=close, text="×", width=46, height=fill
+        }
+        layout Row {
+            Pane files title="Files", width=260 { Label one text="The files" }
+            Tabs editors {
+                Pane readme title="readme.md" { Label two text="Read me" }
+                Pane plan title="plan.md" { Label three text="The plan" }
+            }
+        }
+    }
+}
+```
+
+- A window with one group of tabs has one row on top: its tabs, then what else the bar holds. The tabs stand on the bar's lower edge, on the pane they pick.
+- The free room beside the tabs moves the window, as the bar's own free room does (Windows).
+- A window split into several groups keeps each group's tabs over its panes. The room in the bar is empty then, and moves the window.
+- Without the line the tabs stay under the bar, and the bar names the pane as its block writes it (`Label text=$title`).
+- It fills what the bar's other boxes leave. `width=` and `height=` on its line say otherwise.
+- It takes no name and no block: the Dock's `template Tab` and `template Tabs` write the tabs. A bar has one `PaneTabs`, and the line builds in a Dock's `template TitleBar` alone (G7028).
+- The plain bar a Dock draws with no `template TitleBar` holds the tabs the same way.
+- Where the system draws the window's title bar and the Dock's bar is gone (`show_under_system_title_bar_macos_linux=false`), the tabs are over their panes.
 
 <!-- line Panel -->
 A box with a look: `background=`, `corner_radius=`, and `border_color=` with `border_thickness=`. `padding=` keeps what is in it away from its edges. With none of these it draws nothing.
@@ -1425,6 +1462,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Splitter`
 - `Dock`
 - `Pane`
+- `PaneTabs`
 - `ChildPage`
 - `backdrop`
 - `AdBanner`
@@ -3630,10 +3668,10 @@ View page {
 
 - The pane stays a pane of its page: its name, its events and its code work as before.
 - In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
-- The new window has a title bar the Dock draws: the name of the pane that shows, and buttons that minimize, maximize and close the window (Windows). On macOS and Linux the window keeps the title bar of the system.
-- To write that bar yourself, add `template TitleBar $title="", show_under_system_title_bar_macos_linux=false { … }` to the Dock: its block is what the bar holds, and `$title` is the `title=` of the pane the window shows.
+- The new window has a title bar the Dock draws: the window's tabs, and buttons that minimize, maximize and close the window (Windows). On macOS and Linux the window keeps the title bar of the system, and its tabs are over its panes.
+- To write that bar yourself, add `template TitleBar show_under_system_title_bar_macos_linux=false { … }` to the Dock: its block is what the bar holds, and a `PaneTabs` line there is where the window's tabs sit.
 - Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows). While you hold it there, the Dock shows where it lands, and the held window is see-through.
-- To put a pane back by hand, drag the new window by its title bar, or by the pane's tab, and let go over the Dock.
+- To put a pane back by hand, drag the new window by the free room of its title bar, or by the pane's tab, and let go over the Dock.
 - The window's close button puts its panes back into the Dock.
 - The last pane that the Dock itself shows stays in the Dock.
 - `host.ui.save_layout()` keeps the new window with its place on the desktop, and `host.ui.restore_layout(&saved)` opens it again.

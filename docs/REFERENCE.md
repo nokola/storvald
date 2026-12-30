@@ -4066,12 +4066,16 @@ View page {
   - A pane window with one pane moves by that pane's tab: drag the tab,
     or its strip, and the window follows the pointer again. Let go over
     the Dock and the pane is back in it (Windows).
-  - A pane window has a title bar the Dock draws, 36 epx high: the name
-    of the pane its first group shows (the words of that pane's tab), and
-    buttons that minimize, maximize and close the window. The bar's free
-    room moves the window as a `TitleBar`'s does, and a window moved by it
-    lands as one dragged by its tab (Windows). On macOS and Linux the
-    window keeps the system's title bar, and the Dock draws none.
+  - A pane window has a title bar the Dock draws, 36 epx high: the
+    window's tabs, and buttons that minimize, maximize and close the
+    window. The bar's free room moves the window as a `TitleBar`'s does,
+    and a window moved by it lands as one dragged by its tab (Windows).
+    On macOS and Linux the window keeps the system's title bar, and the
+    Dock draws none.
+  - The tabs of a window with one group sit in the bar, standing on the
+    pane they pick: the window has one row on top. The free room beside
+    them moves the window. A window split into several groups keeps each
+    group's tabs over its panes, and its bar holds the buttons alone.
   - The taskbar names a pane window by that pane and then by the program:
     "notes.txt - Storvald". The name is the words of the pane's tab
     (`Runtime::pane_window_name`), also where `template TitleBar` writes
@@ -4080,6 +4084,20 @@ View page {
     takes a `Row`'s words (`height=`, `background=`, `spacing=`), its
     block is what the bar holds, and a `WindowButton` in it acts on the
     pane's window.
+
+    ```gogo partial
+    template TitleBar height=34, background=#20232B, show_under_system_title_bar_macos_linux=false {
+        PaneTabs
+        WindowButton close action=close, text="×", width=46, height=fill
+    }
+    ```
+
+    - **`PaneTabs` is where the window's tabs sit in the bar.** It fills
+      what the bar's other boxes leave; `width=` and `height=` on its
+      line say otherwise. It takes no name and no block, a bar has one,
+      and it builds in a Dock's `template TitleBar` alone (G7028).
+      Without the line the tabs stay under the bar, and the bar names
+      the pane itself:
 
     ```gogo partial
     template TitleBar $title="", height=34, background=#20232B, show_under_system_title_bar_macos_linux=false {
@@ -4097,8 +4115,8 @@ View page {
       item set again with another name, and the bar shows it.
     - `show_under_system_title_bar_macos_linux=` is required, as on a
       page's `TitleBar`: `false`, the bar is gone where the system draws
-      a window's title bar; `true`, it stays as a row under the system's,
-      with its `WindowButton`s gone.
+      a window's title bar, and the tabs are over their panes; `true`, it
+      stays as a row under the system's, with its `WindowButton`s gone.
     - A `$param` cannot have the name of a word a `Pane` takes itself
       (`$width`), nor `$window` (G7028).
   - The window's close button puts its panes back where a new pane of

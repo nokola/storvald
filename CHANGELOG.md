@@ -4,6 +4,9 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **A pane's window has one row on top: its tabs, then the window's buttons.** The bar no
+  longer repeats the pane's name over its tab. Drag the window by the free room beside the
+  tabs.
 - **The taskbar names a pane's window by its pane**: "notes.txt - Storvald", where each such
   window said "Storvald".
 - **Drag a file from one project into the panes of another**: drag its tab out of its
@@ -11,8 +14,8 @@ What changed in Storvald for the people who use it, newest first.
   (Windows). The file is open there with what you typed, your caret and your place, and it
   stays there when its own project closes. Chats and terminals do not move yet.
 - **In a gogo page of your own, a `Dock` writes the title bar of its panes' windows**: a
-  `template TitleBar $title="" { … }` in the Dock, with your own buttons and the name of the
-  pane the window shows. Without it the window has a plain bar.
+  `template TitleBar { … }` in the Dock, with your own buttons. A `PaneTabs` line in it is
+  where the window's tabs sit. Without the template the window has a plain bar.
 - **In a gogo page of your own, a `Dock` takes the panes of another page**: with
   `on:pane_from_outside=` on its line, a pane's window held over it shows where the pane
   lands, and your code moves the pane when you let go (Windows).

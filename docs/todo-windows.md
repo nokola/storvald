@@ -785,6 +785,39 @@ sub-line.
           - TRIED (2026-12-29, the user), with a file's pane in a window of
             its own: "window title on taskbar to be \"<file name> -
             Storvald\"".
+          - TRIED (2026-12-29, the user), same message: "I expect when I
+            drag out the tab to appeat in the window title". Claude read it
+            as: the tabs sit in the title bar itself, in place of a bar
+            that repeats the pane's name over the strip of tabs, and showed
+            three ways: the tabs in the bar; the strip hidden while the
+            window has one tab; as it is.
+          - DECIDED 2026-12-29 (the user, in two dialogs): "Tabs in the bar
+            (Recommended)", and for the word that says in
+            `template TitleBar` where the tabs sit: "PaneTabs
+            (Recommended)" (not `Tabs`, not `WindowTabs`). A window split
+            into several groups keeps each group's tabs, and its bar holds
+            the buttons; gogo's plain bar holds the tabs too.
+          - landed 2026-12-29: `PaneTabs`, a line in a Dock's
+            `template TitleBar`: the room the strip of a window's tabs is
+            seated in while the window has one group
+            (`dock::PaneWindow::strip_in_bar`, `DockPlan::has_tabs_in_bar`,
+            `compile::dock::Compiler::dock_tabs_room`). The strip stands on
+            the bar's lower edge; its free room moves the window as the
+            bar's does (`PaneWindowBar::tabs`, `TitleBarPlace::read_bar_of`).
+            A window split into groups, and a bar that is gone under the
+            system's, keep each strip over its panes. gogo's plain bar has
+            the room in place of its title. A window that opens under the
+            pointer is sized and held by the bar's own height
+            (`Dock::pane_window_bar_height`). Storvald's project page
+            writes `PaneTabs` and `WindowButtons`. Completion offers the
+            line; the card `docs/cards/PaneTabs.md`. Checks:
+            `dock::a_pane_window_has_a_title_bar`,
+            `dock::a_written_title_bar_says_where_the_windows_tabs_sit`,
+            `dock::the_build_refuses_a_title_bar_template_that_cannot_work`,
+            `a_pane_windows_title_bar_moves_and_closes_that_window`,
+            `shell::a_projects_pane_window_has_storvalds_title_bar`, and a
+            picture of Storvald's pane window that was looked at. Not done:
+            the VS Code extension does not color `PaneTabs` as a kind.
           - landed 2026-12-29: the loop titles a pane's window "<the pane's
             name> - <the program's title>" at each picture where the name
             is another (`title_pane_window_in_turn`,

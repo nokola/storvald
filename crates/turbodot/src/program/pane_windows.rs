@@ -198,7 +198,8 @@ impl<A: App> Program<A> {
         let Some(view) = self.pane_view(id) else { return };
         let page: &PageUi = self.stack.get(view.page);
         let Some(bar) = page.runtime.pane_window_bar(&page.page, view.pane_window) else { return };
-        place.read_bar_of(page, bar.bar, (bar.maximize != gogo_ui::NO_NODE).then_some(bar.maximize), view.place.origin());
+        let given = |node: gogo_ui::NodeId| (node != gogo_ui::NO_NODE).then_some(node);
+        place.read_bar_of(page, bar.bar, given(bar.maximize), given(bar.tabs), view.place.origin());
     }
 
     /// The name of the pane window that window `id` shows: the words on

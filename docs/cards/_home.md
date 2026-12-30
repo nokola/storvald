@@ -69,6 +69,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Splitter`
 - `Dock`
 - `Pane`
+- `PaneTabs`
 - `ChildPage`
 - `backdrop`
 - `AdBanner`

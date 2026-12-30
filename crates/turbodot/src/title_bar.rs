@@ -119,18 +119,21 @@ impl TitleBarPlace {
     /// Reads the title bar `bar` of `page`, which another window than the
     /// page's shows from `corner` of the page on: the bar of a pane window
     /// (`Program::read_pane_window_title_bar_place`). `maximize`: the bar's
-    /// button that makes the window as large as its screen.
+    /// button that makes the window as large as its screen. `tabs`: the
+    /// strip of the window's tabs, when it sits in the bar.
     ///
     /// What takes a press in the bar is every box of the page that does and
-    /// lies over it. The places are that window's: from its own corner.
-    pub(crate) fn read_bar_of(&mut self, page: &PageUi, bar: NodeId, maximize: Option<NodeId>, corner: PointEpx) {
+    /// lies over it, but the strip `tabs` itself: its tabs take a press, and
+    /// its free room moves the window as the bar's does. The places are
+    /// that window's: from its own corner.
+    pub(crate) fn read_bar_of(&mut self, page: &PageUi, bar: NodeId, maximize: Option<NodeId>, tabs: Option<NodeId>, corner: PointEpx) {
         let in_window = |rect: RectEpx| rect.moved(PointEpx { x: -corner.x, y: -corner.y });
         let Some(bar_rect) = shown_rect(page, bar) else { return };
         self.bar = Some(in_window(bar_rect));
         self.maximize = maximize.and_then(|maximize| shown_rect(page, maximize)).map(in_window);
         gogo_ui::input_boxes(&page.page, page.kept.frame(), &mut self.boxes);
         for &node in &self.boxes {
-            if node != bar {
+            if node != bar && Some(node) != tabs {
                 self.taken.extend(shown_rect(page, node).filter(|rect| is_over(*rect, bar_rect)).map(in_window));
             }
         }

@@ -326,16 +326,21 @@ impl Runtime {
             return None;
         }
         let group: RectEpx = rects[dock.find(&|part| part.id == source)?.node];
-        // The window's title bar lies over its first strip of tabs.
-        let bar: Epx = crate::dock::PANE_WINDOW_BAR_HEIGHT_EPX;
+        // The window's title bar lies over its first strip of tabs, or
+        // holds that strip, which stands on the bar's lower edge.
+        let plan: &crate::dock::DockPlan = &page.docks[dock.plan];
+        let bar: Epx = dock.pane_window_bar_height(page, &self.resolved);
+        let strip: Epx = rects[strip_in(page, dock.find(&|part| part.id == source)?.node)].h;
+        let top_of = |tall: Epx| if plan.has_tabs_in_bar { (bar - tall).max(Epx::ZERO) } else { bar };
         let held_at: PointEpx = match drag.what {
             // Its tab is the window's first: the middle of that tab.
-            Dragged::Tab(tab) => PointEpx { x: rects[tab].w / 2.0, y: bar + rects[tab].h / 2.0 },
+            Dragged::Tab(tab) => PointEpx { x: rects[tab].w / 2.0, y: top_of(rects[tab].h) + rects[tab].h / 2.0 },
             // The strip comes whole: the point of it the pointer is at.
-            Dragged::Group(strip) => PointEpx { x: (at.x - group.x).max(Epx::ZERO).min(group.w), y: bar + rects[strip].h / 2.0 },
+            Dragged::Group(strip) => PointEpx { x: (at.x - group.x).max(Epx::ZERO).min(group.w), y: top_of(rects[strip].h) + rects[strip].h / 2.0 },
         };
-        // As large as the group was, with the bar over it.
-        let size: crate::units::SizeEpx = crate::units::SizeEpx { w: group.w, h: group.h + bar };
+        // The group's panes keep their size: the bar lies over the group,
+        // or takes the room of its strip.
+        let size: crate::units::SizeEpx = crate::units::SizeEpx { w: group.w, h: group.h + bar - if plan.has_tabs_in_bar { strip } else { Epx::ZERO } };
         self.move_to_pane_window(page, drag.holder, drag.what, size, Some(held_at))
     }
 

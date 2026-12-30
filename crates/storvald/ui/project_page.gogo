@@ -55,12 +55,11 @@ View projectPage background=$back {
         // than one without.
         template Tabs background=$side, height=34, on:zoom=TabsZoomed
         template Splitter color=$rule
-        // The title bar of the window a pane is dragged into: the pane's
-        // icon and name, and the window's buttons as Storvald's other
-        // windows have them. Its close button puts the pane back.
-        template TitleBar $title="", $icon="", height=34, spacing=8, padding_left=12, background=$side, show_under_system_title_bar_macos_linux=false {
-            Image paneIcon source=$icon, width=16, height=16, valign=center
-            Label paneTitle text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=center
+        // The title bar of the window a pane is dragged into: the window's
+        // tabs, and the window's buttons as Storvald's other windows have
+        // them. Its close button puts the pane back.
+        template TitleBar height=34, background=$side, show_under_system_title_bar_macos_linux=false {
+            PaneTabs
             WindowButtons close_name="Move back into project"
         }
         layout Row {

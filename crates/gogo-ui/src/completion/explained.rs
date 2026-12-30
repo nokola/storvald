@@ -135,6 +135,7 @@ words! {
     "FindBar" => "A field that finds words in a Document, for Ctrl+F.",
     "Dock" => "Panes that the person moves, resizes and stacks as tabs.",
     "Pane" => "One pane of a Dock, with its tab.",
+    "PaneTabs" => "Where the tabs of a pane's window sit in its title bar.",
     "Toolbar" => "A row of tools: buttons, switches, choices.",
     "TitleBar" => "The row that is the window's title bar. Its free room moves the window.",
     "WindowButton" => "A button that minimizes, maximizes or closes the window.",

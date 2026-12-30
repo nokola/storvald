@@ -26,7 +26,7 @@
 use crate::page::{Kind, Len, NO_NODE, NO_STR, NodeId, NodeName, Page, PropKey, StrId, Value, Visibility};
 use crate::new_numbers::NewNumbers;
 use crate::prop::{PropValue, Sizing};
-use crate::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED};
+use crate::runtime::{Item, ItemKey, ItemValue, Resolved, Runtime, SELECTED};
 use crate::saved_layout::{SavedBox, SavedPart, SavedWindow};
 use crate::splitter::SplitBar;
 use crate::units::{Epx, PointEpx, RectEpx, SizeEpx};
@@ -54,6 +54,12 @@ pub const PANE_WINDOWS_APART_EPX: f32 = 65536.0;
 /// (`compile::dock`), and the point a new pane window is held by, which
 /// lies on its first tab, under the bar.
 pub(crate) const PANE_WINDOW_BAR_HEIGHT_EPX: Epx = Epx(36.0);
+
+/// The name of the box, in the title bar of a Dock's pane windows, that
+/// the strip of a window's tabs is seated in: the build gives it to the
+/// `Row` a `PaneTabs` line becomes (`compile::dock`). No name a file writes
+/// has a `#`.
+pub(crate) const TABS_ROOM: &str = "#tabs";
 
 /// The field of a pane window's item that names the window: the row of
 /// the Dock's pool for it is kept by it (`Dock::give_nodes`).
@@ -135,6 +141,38 @@ impl PaneWindow {
         page.descendants(bar).find(|inside| page.window_action(*inside) == Some(action)).unwrap_or(NO_NODE)
     }
 
+    /// The room for the window's tabs in its title bar (`TABS_ROOM`);
+    /// `NO_NODE` for a bar with none.
+    fn tabs_room(&self, page: &Page) -> NodeId {
+        let bar: NodeId = self.bar(page);
+        if bar == NO_NODE {
+            return NO_NODE;
+        }
+        let is_room = |inside: &NodeId| page.nodes[*inside].name != NO_STR && page.str(page.nodes[*inside].name).ends_with(TABS_ROOM);
+        page.descendants(bar).find(is_room).unwrap_or(NO_NODE)
+    }
+
+    /// Where the strip of the window's tabs sits while it sits in the
+    /// window's title bar: the room in the bar, and the strip.
+    ///
+    /// Needed so a window with one group of tabs has one row on top, its
+    /// tabs and then the window's buttons, where it had the bar with the
+    /// pane's name over the strip.
+    ///
+    /// Returns `None`, and the strip stays over its panes, for a window
+    /// split into several groups (no one strip is the window's), for a bar
+    /// with no room for tabs, and for a bar that is gone under a title bar
+    /// the system draws. `plan`: the window's Dock.
+    fn strip_in_bar(&self, page: &Page, plan: &DockPlan) -> Option<(NodeId, NodeId)> {
+        let is_bar_shown: bool = !self.is_bar_left_to_system || plan.is_bar_shown_under_system;
+        if !plan.has_tabs_in_bar || !is_bar_shown || self.root.node == NO_NODE {
+            return None;
+        }
+        self.root.group().filter(|group| group.shown().is_some())?;
+        let (room, strip): (NodeId, NodeId) = (self.tabs_room(page), strip_in(page, self.root.node));
+        (room != NO_NODE && strip != NO_NODE).then_some((room, strip))
+    }
+
     /// Whether `node` is in the window's title bar, however deep.
     fn has_in_bar(&self, page: &Page, node: NodeId) -> bool {
         let bar: NodeId = self.bar(page);
@@ -159,13 +197,12 @@ impl PaneWindow {
         group.shown().map(|at| group.tabs[at].tab).filter(|tab| *tab != NO_NODE)
     }
 
-    /// Shows the bar, or hides it where the system draws one. On the plain
-    /// bar, which no file writes, it writes the name of the pane its first
-    /// group shows: the words of that pane's tab.
+    /// Shows the bar, or hides it where the system draws one, and tells
+    /// its button that maximizes whether the window is as large as its
+    /// screen.
     ///
-    /// The name is the tab's first Label with words, as the file or code
-    /// wrote them last. A bar the file writes (`template TitleBar`) has its
-    /// words from the pane's line (`Dock::window_item`).
+    /// A bar the file writes (`template TitleBar`) has its words from the
+    /// pane's line (`Dock::window_item`).
     ///
     /// `plan`: the window's Dock.
     fn write_bar(&self, rt: &mut Runtime, page: &Page, plan: &DockPlan) {
@@ -189,23 +226,6 @@ impl PaneWindow {
         if maximize != NO_NODE {
             rt.set_window_maximized(page, maximize, self.is_maximized);
         }
-        if plan.is_bar_written {
-            return;
-        }
-        let Some(title) = page.children(bar).find(|child| page.nodes[*child].kind == Kind::Label) else { return };
-        let tab: Option<NodeId> = self.shown_tab();
-        let words_of = |label: NodeId| -> Option<Value> {
-            if page.nodes[label].kind != Kind::Label {
-                return None;
-            }
-            let words: Value = rt.written_value(label, PropKey::Text).or_else(|| page.prop(label, PropKey::Text))?;
-            matches!(words, Value::VText { .. } | Value::VRich(_) | Value::VRef { .. }).then_some(words)
-        };
-        let words: Option<Value> = tab.and_then(|tab| page.descendants(tab).find_map(words_of));
-        match words {
-            Some(words) => write(rt, title, PropKey::Text, words),
-            None => rt.clear_prop(title, PropKey::Text),
-        }
     }
 }
 
@@ -219,6 +239,10 @@ pub struct PaneWindowBar {
     /// Its button that makes the window as large as its screen; `NO_NODE`
     /// for a bar with none.
     pub maximize: NodeId,
+    /// The strip of the window's tabs, while it sits in the bar
+    /// (`PaneTabs`); `NO_NODE` while it sits over its panes. The strip's
+    /// own free room moves the window too: only its tabs take a press.
+    pub tabs: NodeId,
 }
 
 /// A point of the desktop: the top left corner of a host's window with its
@@ -281,6 +305,11 @@ pub struct DockPlan {
     /// (`show_under_system_title_bar_macos_linux=true` on the template's
     /// line). False: it is gone there.
     pub is_bar_shown_under_system: bool,
+    /// The title bar of its pane windows has room for a window's tabs: the
+    /// plain bar, and a written one whose block says `PaneTabs`. The strip
+    /// of a window with one group of tabs sits there, and that window has
+    /// one row on top. False also for a Dock with no pane windows.
+    pub has_tabs_in_bar: bool,
     /// Its boxes in `Page::dock_parts` (first, count). The first is the one
     /// after the word `layout`.
     pub parts: (u32, u32),
@@ -1231,6 +1260,24 @@ impl Dock {
             write(rt, root, PropKey::Overlay, Value::VBool(false));
         }
         self.write_bars(rt, page);
+        // A strip in a window's title bar stands on the bar's lower edge,
+        // on the panes its tabs pick. The strip of every other group lies
+        // as its line says: its node may have been in a bar before.
+        let plan: &DockPlan = &page.docks[self.plan];
+        if plan.has_tabs_in_bar {
+            self.each(&mut |part| {
+                // A group whose panes all hide has no node.
+                let strip: NodeId = if part.group().is_some() && part.node != NO_NODE { strip_in(page, part.node) } else { NO_NODE };
+                if strip == NO_NODE {
+                    return;
+                }
+                if self.windows.iter().any(|window| window.strip_in_bar(page, plan).is_some_and(|(_, in_bar)| in_bar == strip)) {
+                    write(rt, strip, PropKey::Valign, crate::prop::Valign::Bottom.into_value());
+                } else {
+                    rt.clear_prop(strip, PropKey::Valign);
+                }
+            });
+        }
         // The `empty` blocks of groups with a pane, or that are gone.
         let (first, count): (u32, u32) = page.docks[self.plan].parts;
         for at in first..first + count {
@@ -1256,6 +1303,10 @@ impl Dock {
         for window in self.windows.iter().filter(|window| window.frame != NO_NODE && window.root.node != NO_NODE) {
             seats.push((NodeId::new(0), window.frame));
             seats.push((window.frame, window.root.node));
+            // The tabs of a window with one group sit in its title bar.
+            if let Some(seat) = window.strip_in_bar(page, plan) {
+                seats.push(seat);
+            }
         }
         let mut free_bars = bars.iter().copied();
         self.each_open(page, &mut |part| match &part.holds {
@@ -1987,9 +2038,11 @@ impl Runtime {
     /// (`leave_pane_window_bar_to_system`), whose boxes are not placed yet,
     /// and for no pane window of this page.
     pub fn pane_window_bar(&self, page: &Page, id: PaneWindowId) -> Option<PaneWindowBar> {
-        let window: &PaneWindow = self.pane_window(id).filter(|window| !window.is_bar_left_to_system)?;
+        let dock: &Dock = self.docks.iter().find(|dock| dock.windows.iter().any(|window| window.id == id))?;
+        let window: &PaneWindow = dock.windows.iter().find(|window| window.id == id && !window.is_bar_left_to_system)?;
         let bar: NodeId = window.bar(page);
-        (bar != NO_NODE).then(|| PaneWindowBar { bar, maximize: window.button(page, crate::prop::WindowAction::Maximize) })
+        let tabs: NodeId = window.strip_in_bar(page, &page.docks[dock.plan]).map_or(NO_NODE, |(_, strip)| strip);
+        (bar != NO_NODE).then(|| PaneWindowBar { bar, maximize: window.button(page, crate::prop::WindowAction::Maximize), tabs })
     }
 
     /// The name of the pane window `id`: the words on the tab of the pane
@@ -2227,6 +2280,24 @@ impl Dock {
         self.prune(page);
         (self.has_window_news, self.is_changed, self.is_stale) = (true, true, true);
         true
+    }
+
+    /// How high the title bar of the Dock's pane windows is, as the lines
+    /// of the pool's row say it.
+    ///
+    /// Needed before a pane has its window: the window opens as large as
+    /// its panes were, with the bar, and with the dragged tab under the
+    /// pointer.
+    ///
+    /// Returns the plain bar's height for a bar whose line writes no
+    /// height in epx.
+    pub(crate) fn pane_window_bar_height(&self, page: &Page, look: &Resolved) -> Epx {
+        let windows: NodeId = page.docks[self.plan].windows;
+        let bar: Option<NodeId> = if windows == NO_NODE { None } else { page.children(windows).flat_map(|frame| page.children(frame)).find(|inside| page.nodes[*inside].kind == Kind::Row) };
+        match bar.and_then(|bar| look.placement.get(bar.index())).map(|placement| placement.height) {
+            Some(Len::Exact(height)) => height,
+            _ => PANE_WINDOW_BAR_HEIGHT_EPX,
+        }
     }
 
     /// Shows or hides the title bar of each pane window, and writes on it

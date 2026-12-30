@@ -5,7 +5,7 @@ use gogo_ui::compile;
 use gogo_ui::draw::Draw;
 use gogo_ui::input::{Buttons, EventKind, EventList, Input, Key, Mods, Phase, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Kind, NodeId, Page, Value};
+use gogo_ui::page::{Kind, NO_NODE, NodeId, Page, Value};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED};
 use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx, SavedBox, SavedLayout, SavedPart, Side, TabName, TabsName};
 
@@ -1220,9 +1220,9 @@ fn a_pane_moves_into_a_window_of_its_own() {
     assert!(fx.rt.take_pane_windows_news() && !fx.rt.take_pane_windows_news(), "said once");
     let place: RectEpx = RectEpx::new(APART, 0.0, 600.0, 300.0);
     assert_eq!(fx.rt.pane_windows(&fx.page), vec![gogo_ui::dock::PaneWindowLook { id: window, dock: fx.id("work"), place, pane: b, at_desktop: None }]);
-    assert_eq!(fx.rect_of(b), RectEpx::new(APART, BAR + 30.0, 600.0, 270.0 - BAR), "under its window's bar and its strip, in all the rest of its window");
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, BAR, 600.0, 300.0 - BAR), "under its window's bar, in all the rest of its window");
     let tab: RectEpx = fx.rect_of(fx.tab(b));
-    assert!(tab.x.0 >= APART && tab.y.0 >= BAR && tab.bottom().0 <= BAR + 30.0, "{tab:?}");
+    assert!(tab.x.0 >= APART && tab.y.0 >= 0.0 && tab.bottom().0 == BAR, "its tab is in the bar, on the pane: {tab:?}");
     assert_eq!((fx.rect("v"), fx.rect_of(a)), (before, RectEpx::new(201.0, 30.0, 500.0, 371.0)), "the page is as large as it was, and a.rs shows in the Dock");
     assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("b.rs")), "the pane in use");
     let found: Option<NodeId> = gogo_ui::hit(&fx.page, fx.kept.frame(), PointEpx::new(APART + 300.0, 150.0), true);
@@ -1232,7 +1232,7 @@ fn a_pane_moves_into_a_window_of_its_own() {
     // The window is sized: its boxes follow.
     assert!(fx.rt.set_pane_window_place(window, RectEpx::new(APART, 0.0, 800.0, 500.0)));
     fx.frame();
-    assert_eq!(fx.rect_of(b), RectEpx::new(APART, BAR + 30.0, 800.0, 470.0 - BAR));
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, BAR, 800.0, 500.0 - BAR));
 
     // Its one pane has no other window to go to.
     assert_eq!(fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(100.0, 100.0)), None);
@@ -1260,7 +1260,7 @@ fn panes_are_arranged_in_a_pane_window() {
     fx.frame();
     // Into the middle of the window: behind a tab of its group.
     fx.drag(tab_center(&fx, a), (APART + 300.0, 165.0));
-    assert_eq!(fx.rect_of(a), RectEpx::new(APART, BAR + 30.0, 600.0, 270.0 - BAR));
+    assert_eq!(fx.rect_of(a), RectEpx::new(APART, BAR, 600.0, 300.0 - BAR));
     assert!(fx.rect_of(fx.tab(b)).x < fx.rect_of(fx.tab(a)).x);
     // To its right side: half of it, a bar between.
     let (mark, _) = fx.drag(tab_center(&fx, a), (APART + 590.0, 165.0));
@@ -1268,6 +1268,9 @@ fn panes_are_arranged_in_a_pane_window() {
     let (left, right): (RectEpx, RectEpx) = (fx.rect_of(b), fx.rect_of(a));
     assert!(left.x.0 == APART && left.right() < right.x && right.right().0 == APART + 600.0, "{left:?} {right:?}");
     assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
+    // Two groups: each has its tabs over its panes again, under the bar.
+    let (tab_b, tab_a): (RectEpx, RectEpx) = (fx.rect_of(fx.tab(b)), fx.rect_of(fx.tab(a)));
+    assert!(tab_b.y.0 == BAR && tab_a.y.0 == BAR && tab_b.bottom() == left.y && tab_a.x >= right.x, "{tab_b:?} {tab_a:?}");
     // Both back into the Dock: the window closes with its last pane. That
     // one's tab takes the window along, and the host lands the window where
     // the person lets go of it.
@@ -1319,9 +1322,9 @@ fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
     fx.touch(Phase::Move, from.0, -30.0);
     let windows = fx.rt.pane_windows(&fx.page);
     assert_eq!(windows.len(), 1, "30 epx over it: the pane has a window");
-    assert_eq!((windows[0].pane, windows[0].place), (b, RectEpx::new(APART, 0.0, 500.0, 401.0 + BAR)), "as large as the group of the open files, with its bar over it");
+    assert_eq!((windows[0].pane, windows[0].place), (b, RectEpx::new(APART, 0.0, 500.0, 401.0 - 30.0 + BAR)), "its pane as large as it was among the open files: the bar takes the room of the strip");
     assert_eq!(fx.mark(), None, "the drag is over");
-    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(tab.w.0 / 2.0, BAR + tab.h.0 / 2.0)), "the middle of its tab, under the window's bar, is under the pointer");
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(tab.w.0 / 2.0, BAR - tab.h.0 / 2.0)), "the middle of its tab, which stands on the lower edge of the window's bar, is under the pointer");
     assert_eq!(fx.rt.take_held_pane_window(windows[0].id), None, "said once");
     assert!(fx.touch(Phase::Up, from.0, -30.0).is_empty());
     assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
@@ -1557,14 +1560,17 @@ fn a_pane_from_outside_lands_where_the_dock_showed_its_mark() {
 }
 
 /// A pane window has a title bar the Dock draws: a row over its panes, as
-/// wide as the window, with the name of the pane that shows and three
-/// buttons. Its close button closes the pane window, the other two ask the
-/// host for what its window does. Where the system draws the window's title
-/// bar, the host says so and the Dock's is gone.
+/// wide as the window, with the window's tabs and three buttons. The tabs
+/// of a window with one group sit in the bar, and take a tap there; split
+/// into two groups, each has its tabs over its panes. Its close button
+/// closes the pane window, the other two ask the host for what its window
+/// does. Where the system draws the window's title bar, the host says so
+/// and the Dock's is gone.
 ///
 /// Red when a pane's window has no bar to take it by once the host took the
-/// system's off, when its close button closes the program's own window, and
-/// when a window on macOS shows two title bars.
+/// system's off, when the bar repeats the pane's name over the strip of
+/// tabs, when its close button closes the program's own window, and when a
+/// window on macOS shows two title bars.
 #[test]
 fn a_pane_window_has_a_title_bar() {
     use gogo_ui::prop::WindowAction;
@@ -1575,27 +1581,39 @@ fn a_pane_window_has_a_title_bar() {
     fx.frame();
     let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the pane window has a bar");
     assert_eq!(fx.rect_of(bar.bar), RectEpx::new(APART, 0.0, 600.0, BAR), "over all its window's width");
-    let title: NodeId = fx.page.children(bar.bar).find(|child| fx.page.nodes[*child].kind == Kind::Label).expect("the bar has a title");
-    assert_eq!(fx.rt.text_of(&fx.page, title), Some("b.rs"), "the name on the tab of the pane that shows");
-    assert!(fx.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, text, .. } if rect.y.0 < BAR && rect.x.0 >= APART && fx.page.str(*text) == "b.rs")), "drawn in the bar");
+    // The window's tabs sit in the bar, before its buttons, and stand on
+    // the pane they pick.
+    let strip: RectEpx = fx.rect_of(bar.tabs);
+    assert_eq!((strip.x.0, strip.bottom().0, strip.right().0), (APART, BAR, APART + 600.0 - 3.0 * 46.0), "the strip has what the three buttons leave: {strip:?}");
+    let tab: RectEpx = fx.rect_of(fx.tab(b));
+    assert!(tab.x.0 >= APART && tab.bottom().0 == BAR && tab.right() < strip.right(), "{tab:?}");
+    assert_eq!(fx.rect_of(b).y.0, BAR, "no second row between the bar and the pane");
+    assert_eq!(fx.draws.iter().filter(|draw| matches!(draw, Draw::Text { rect, text, .. } if rect.x.0 >= APART && fx.page.str(*text) == "b.rs" && rect.y.0 < BAR)).count(), 1, "the pane's name is drawn once in the bar, on its tab");
     let buttons: Vec<NodeId> = fx.page.children(bar.bar).filter(|child| fx.page.nodes[*child].kind == Kind::WindowButton).collect();
     let actions: Vec<Option<WindowAction>> = buttons.iter().map(|button| fx.page.window_action(*button)).collect();
     assert_eq!(actions, vec![Some(WindowAction::Minimize), Some(WindowAction::Maximize), Some(WindowAction::Close)]);
     assert_eq!(bar.maximize, buttons[1]);
     assert_eq!(fx.rect_of(buttons[2]).right().0, APART + 600.0, "the close button ends the bar");
 
-    // Another pane shows in the window: the bar names that one.
+    // A second pane joins the window's group: its tab is in the bar too,
+    // and a tap on a tab there picks its pane.
     fx.drag(tab_center(&fx, a), (APART + 300.0, BAR + 150.0));
-    assert_eq!(fx.rt.text_of(&fx.page, title), Some("a.rs"));
+    assert!(fx.rect_of(fx.tab(a)).bottom().0 == BAR && fx.rect_of(a).y.0 == BAR, "a.rs shows, its tab in the bar");
     fx.tap_tab(b);
-    assert_eq!(fx.rt.text_of(&fx.page, title), Some("b.rs"), "a tap on the other tab of the window");
-    // The item of the pane that shows gets another name.
-    let items: Vec<Item> = [("a.rs", "a.rs"), ("b.rs", "lib.rs"), ("c.rs", "c.rs")].iter().map(|(path, name)| Item::Record(vec![("path".to_string(), ItemValue::Str(path.to_string())), ("name".to_string(), ItemValue::Str(name.to_string()))])).collect();
-    let open: NodeId = fx.id("open");
-    fx.rt.set_items(&mut fx.page, open, &items).expect("the items fit");
-    fx.frame();
-    assert_eq!(fx.rt.text_of(&fx.page, title), Some("lib.rs"));
-    assert!(fx.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, text, .. } if rect.y.0 < BAR && rect.x.0 >= APART && fx.page.str(*text) == "lib.rs")), "the bar draws the new name");
+    assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("b.rs")), "a tap on the other tab of the window");
+    // Dropped at the window's right side, a.rs has a group of its own: no
+    // one strip is the window's, and each group has its tabs over its
+    // panes, under a bar that holds the buttons alone.
+    fx.drag(tab_center(&fx, a), (APART + 590.0, BAR + 150.0));
+    let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the bar stays");
+    assert_eq!(bar.tabs, NO_NODE, "no strip in the bar");
+    assert!(fx.rect_of(fx.tab(a)).y.0 == BAR && fx.rect_of(fx.tab(b)).y.0 == BAR && fx.rect_of(b).y.0 == BAR + 30.0, "the tabs under the bar, the panes under the tabs");
+    // Back behind b.rs: one group, and its tabs are in the bar again.
+    let behind: RectEpx = fx.rect_of(b);
+    fx.drag(tab_center(&fx, a), (behind.x.0 + behind.w.0 / 2.0, behind.y.0 + behind.h.0 / 2.0));
+    let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the bar stays");
+    assert!(bar.tabs != NO_NODE && fx.rect_of(fx.tab(a)).bottom().0 == BAR && fx.rect_of(fx.tab(b)).bottom().0 == BAR, "one group again");
+    fx.tap_tab(b);
 
     // Minimize and maximize are the host's: it has the window.
     fx.rt.take_pane_windows_news();
@@ -1767,6 +1785,52 @@ fn a_docks_file_writes_its_pane_windows_title_bar() {
     assert_eq!((fx.rect_of(bar), fx.rect_of(close).w.0, fx.rect_of(b)), (RectEpx::new(APART, 0.0, 600.0, 40.0), 0.0, RectEpx::new(APART, 70.0, 600.0, 230.0)), "the row stays, its button is gone");
 }
 
+/// A Dock's `template TitleBar` says where the tabs of a pane's window sit:
+/// a `PaneTabs` line in its block. A window with one group of tabs then has
+/// one row on top, the tabs standing on the pane, and the bar's other boxes
+/// keep their places. Without the line the strip stays over its panes, under
+/// the bar. Where the system draws the window's title bar and the Dock's is
+/// gone, the strip is over its panes again.
+///
+/// Red when a pane's window shows its pane's name twice, in the bar and on
+/// the tab under it, or when its tabs sit in a bar that does not show.
+#[test]
+fn a_written_title_bar_says_where_the_windows_tabs_sit() {
+    let with_tabs = |under: &str| -> String { WRITTEN_BAR.replace("{under}", under).replace("Label name text=$title, width=fill, valign=center", "PaneTabs") };
+    assert!(with_tabs("false") != WRITTEN_BAR.replace("{under}", "false"), "the line is in the page");
+    let floated = |src: &str| -> (Fx, NodeId, gogo_ui::dock::PaneWindowId) {
+        let mut fx = Fx::new(src);
+        fx.open(&["a.rs", "b.rs"]);
+        fx.frame();
+        let b: NodeId = fx.pane_of("b.rs");
+        let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
+        fx.frame();
+        (fx, b, window)
+    };
+    let (mut fx, b, window) = floated(&with_tabs("false"));
+    let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the pane window has a bar");
+    let (strip, close): (RectEpx, RectEpx) = (fx.rect_of(bar.tabs), fx.rect_of(fx.page.children(bar.bar).find(|child| fx.page.window_action(*child).is_some()).expect("the template's button")));
+    assert_eq!((fx.rect_of(bar.bar), fx.rect_of(b)), (RectEpx::new(APART, 0.0, 600.0, 40.0), RectEpx::new(APART, 40.0, 600.0, 260.0)), "one row over the pane");
+    assert!(strip.x.0 == APART && strip.bottom().0 == 40.0 && strip.right() < close.x && close.right().0 == APART + 600.0, "the tabs, the pane's path, the button: {strip:?} {close:?}");
+    assert_eq!(fx.rect_of(fx.tab(b)).bottom().0, 40.0, "the tab stands on its pane");
+    // The system draws the window's title bar, and the Dock's is gone: the
+    // strip is over its panes.
+    assert!(fx.rt.leave_pane_window_bar_to_system(window));
+    fx.frame();
+    assert_eq!((fx.rect_of(fx.tab(b)).y.0, fx.rect_of(b)), (0.0, RectEpx::new(APART, 30.0, 600.0, 270.0)));
+
+    // A bar that stays as a row under the system's keeps the tabs.
+    let (mut fx, b, window) = floated(&with_tabs("true"));
+    assert!(fx.rt.leave_pane_window_bar_to_system(window));
+    fx.frame();
+    assert_eq!((fx.rect_of(fx.tab(b)).bottom().0, fx.rect_of(b)), (40.0, RectEpx::new(APART, 40.0, 600.0, 260.0)));
+
+    // No line: the bar as the block writes it, and the strip under it.
+    let (fx, b, window) = floated(&WRITTEN_BAR.replace("{under}", "false"));
+    assert_eq!(fx.rt.pane_window_bar(&fx.page, window).expect("a bar").tabs, NO_NODE);
+    assert_eq!((fx.rect_of(fx.tab(b)).y.0, fx.rect_of(b).y.0), (40.0, 70.0));
+}
+
 /// The build refuses a `template TitleBar` of a Dock that cannot work, and
 /// says how to write it.
 #[test]
@@ -1780,6 +1844,11 @@ fn the_build_refuses_a_title_bar_template_that_cannot_work() {
     refused(", show_under_system_title_bar_macos_linux=false", "", "says whether the bar shows on macOS and Linux");
     refused("$path=\"none\"", "$width=\"none\"", "a word a `Pane` takes itself");
     refused("template Tabs height=30", "template Tabs height=30\n        template TitleBar show_under_system_title_bar_macos_linux=true { }", "a second `template TitleBar`");
+    // `PaneTabs`: once, with no name and no block, and in no other place.
+    refused("Label where text=$path, valign=center", "PaneTabs\n            PaneTabs", "a second `PaneTabs`");
+    refused("Label where text=$path, valign=center", "PaneTabs tabs", "takes no name and holds nothing");
+    refused("Label where text=$path, valign=center", "PaneTabs { Label text=\"x\" }", "takes no name and holds nothing");
+    refused("Pane files title=\"Files\", width=200 { }", "Pane files title=\"Files\", width=200 { PaneTabs }", "outside a Dock's `template TitleBar`");
 }
 
 /// A layout that is saved names each pane window after the Dock's own
@@ -1811,7 +1880,7 @@ fn a_pane_window_is_saved_and_put_back() {
     let b: NodeId = again.pane_of("b.rs");
     assert_eq!(windows.len(), 1);
     assert_eq!((windows[0].place, windows[0].pane, windows[0].at_desktop), (RectEpx::new(APART, 0.0, 600.0, 300.0), b, Some(gogo_ui::dock::DesktopPoint { x: 2100, y: -40 })));
-    assert_eq!(again.rect_of(b), RectEpx::new(APART, BAR + 30.0, 600.0, 270.0 - BAR));
+    assert_eq!(again.rect_of(b), RectEpx::new(APART, BAR, 600.0, 300.0 - BAR));
     assert_eq!(again.rect_of(again.pane_of("a.rs")), RectEpx::new(201.0, 30.0, 500.0, 371.0), "a.rs has the Dock's place for open files alone");
     assert_eq!(again.rt.save_layout(&again.page), saved, "saved again, it is the same");
 
