@@ -936,6 +936,21 @@ sub-line.
         are not offered each other's panes by the loop yet.
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
+      - Found 2026-12-29, and asked of the user before building: the
+        pages of panes carry their project already (`FilePage::new(folder,
+        path)`, `ChatPage::new(folder, session, ..)`, a terminal's page
+        its terminal); their calls to the parent are asks to the page
+        they lie in ("open this link beside me"). And a project's page
+        already shows a file that lies outside the project, under its
+        full path (`ProjectPage::open_elsewhere`). So a first step is
+        small: a FILE of another project arrives as such a file, with its
+        page as it is (what was typed, caret, scroll); it stays when its
+        project's tab closes, and over a restart, with no more code. What
+        that step lacks: the tab does not say the project, "Run" and the
+        build's marks are the host project's, and chats and terminals do
+        not move (a chat's key and title are its own project's; a
+        terminal's number is the program's, so it is the easier of the
+        two). The whole of it: each open pane's entry holds its project.
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.
