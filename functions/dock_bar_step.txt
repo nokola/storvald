@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit 1870eea0202fcf4e20f84a786b0793caddc37814: instructions by function, 8750350 in all.
+# `dock_bar_step` at commit 49923c83c1765f789c6f2137c674448db44292aa: instructions by function, 8750338 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -15,7 +15,7 @@
 81868 <gogo_ui::layout::LookCopy>::diff
 80063 <gogo_ui::layout::Lay>::stack_min'2
 78936 <gogo_ui::layout::Lay>::inner_inset
-76379 __memcpy_avx_unaligned_erms
+76367 __memcpy_avx_unaligned_erms
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 64036 <gogo_ui::layout::Lay>::content_min'2
@@ -24,7 +24,7 @@
 56402 <gogo_ui::layout::Lay>::text_extent
 54945 gogo_text::parley_parts::layout_key
 52466 <gogo_ui::layout::Lay>::show_under
-50451 gogo_ui::runtime::resolve_into
+50447 gogo_ui::runtime::resolve_into
 49882 <gogo_ui::layout::Lay>::place_children'2
 47636 <gogo_ui::layout::Lay>::main_min
 43148 <gogo_ui::layout::Lay>::bare_image_in_column
@@ -104,7 +104,7 @@
 390 gogo_ui::input::panes_of
 366 <gogo_ui::runtime::Runtime>::tick
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-355 <gogo_ui::input::Input>::drag_splitter
+358 <gogo_ui::input::Input>::drag_splitter
 317 <gogo_ui::layout::Lay>::place_alone
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
@@ -114,7 +114,7 @@
 237 <gogo_text::TextEngine>::take_long
 216 <gogo_ui::input::Input>::tell_kept
 208 <gogo_ui::draw::DrawCache>::emit
-206 <gogo_ui::input::Input>::tick
+204 <gogo_ui::input::Input>::tick
 198 <parley::layout::line_break::SubtreeHistory>::current
 196 gogo_ui::draw::walk::{closure#2}
 180 <gogo_text::TextEngine>::narrowest_wrap
@@ -122,7 +122,7 @@
 171 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 170 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 170 <turbodot::pages::PageUi>::frame
-163 <gogo_ui::draw::DrawCache>::remember
+165 <gogo_ui::draw::DrawCache>::remember
 153 <gogo_ui::layout::LayoutCache>::run
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 145 gogo_ui::layout::scroll_axes_of
@@ -152,7 +152,7 @@
 88 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 87 gogo_ui::runtime::compose_anim
 86 __memset_avx2_unaligned_erms
-84 <gogo_ui::input::Input>::touch
+85 <gogo_ui::input::Input>::touch
 80 parley::layout::line_break::hangs::<()>
 78 <gogo_ui::runtime::Runtime>::is_moving
 78 gogo_ui::runtime::ladder_node::<false>

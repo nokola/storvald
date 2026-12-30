@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 1870eea0202fcf4e20f84a786b0793caddc37814: instructions by function, 198103597 in all.
+# `long_line_letter_typed` at commit 49923c83c1765f789c6f2137c674448db44292aa: instructions by function, 198103591 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -114,7 +114,7 @@
 1176 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 1101 malloc
 1088 _int_free_chunk
-1085 gogo_ui::runtime::resolve_into
+1081 gogo_ui::runtime::resolve_into
 1018 free
 985 gogo_ui::draw::walk'2
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
@@ -193,9 +193,9 @@
 234 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
 234 <parley_engine::shape::shaped_text::ShapedText as core::clone::Clone>::clone
 230 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
-229 <gogo_ui::input::Input>::tick
 228 <read_fonts::model::font::Font>::feature_variations
 228 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
+227 <gogo_ui::input::Input>::tick
 224 <parley::layout::run::Clusters<u16>>::new
 219 <gogo_ui::input::Input>::tell_kept
 216 <fontique::font::FontInfo>::synthesis
@@ -350,7 +350,7 @@
 66 <turbodot::pages::PageStack>::one_and_other_slots
 66 clock_gettime@@GLIBC_2.17
 66 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
-64 0x0000000005273680
+64 0x0000000005274680
 64 <fontique::collection::Collection>::generic_families
 64 <gogo_ui::document::DocumentView>::set_looks
 64 core::ptr::drop_glue::<parley::style::TextStyle<()>>

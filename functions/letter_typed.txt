@@ -1,6 +1,6 @@
-# `letter_typed` at commit 1870eea0202fcf4e20f84a786b0793caddc37814: instructions by function, 653066 in all.
+# `letter_typed` at commit 49923c83c1765f789c6f2137c674448db44292aa: instructions by function, 653020 in all.
 # A function's own code only: what it calls is counted at the called function.
-59744 __memcpy_avx_unaligned_erms
+59708 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 28674 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -82,8 +82,8 @@
 1203 <gogo_ui::rich::RichText>::push_run
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
-1085 gogo_ui::runtime::resolve_into
-1077 __memcmp_avx2_movbe
+1081 gogo_ui::runtime::resolve_into
+1073 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
@@ -185,10 +185,10 @@
 234 <gogo_ui::runtime::Resolved>::follow
 234 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
 230 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
-229 <gogo_ui::input::Input>::tick
 229 gogo_ui::scroll_bar::bars_of
 228 <read_fonts::model::font::Font>::feature_variations
 228 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
+227 <gogo_ui::input::Input>::tick
 224 <parley::layout::run::Clusters<u16>>::new
 224 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 219 <gogo_ui::input::Input>::tell_kept
@@ -428,7 +428,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 gogo_edit::letters::next_letter
-24 0x0000000005273680
+24 0x0000000005274680
 24 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter

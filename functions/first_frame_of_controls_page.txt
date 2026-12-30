@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit 1870eea0202fcf4e20f84a786b0793caddc37814: instructions by function, 4176414 in all.
+# `first_frame_of_controls_page` at commit 49923c83c1765f789c6f2137c674448db44292aa: instructions by function, 4175664 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-135780 __memcpy_avx_unaligned_erms
+135036 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 93850 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -18,7 +18,7 @@
 52072 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 51736 <parley_engine::shape::shaped_text::ShapedText>::push_run
 51522 <fontique::family_name::NameKey>::from_str
-51176 gogo_ui::runtime::resolve_into
+51168 gogo_ui::runtime::resolve_into
 50950 harfrust::shape::shape_with_font
 38812 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 37962 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
@@ -73,7 +73,7 @@
 11160 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 10963 <harfrust::ot::lookup::CachedSubtable>::coverage_index_uncached
 10800 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
-10788 <gogo_ui::tree::PlacedTree>::build
+10789 <gogo_ui::tree::PlacedTree>::build
 10602 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 10472 <gogo_ui::layout::Lay>::bare_image_in_column
 10230 <fontique::collection::Inner>::family
@@ -305,8 +305,8 @@
 228 <gogo_ui::runtime::Resolved>::follow
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
 205 <gogo_ui::layout::LayoutCache>::patch
+200 <gogo_ui::draw::DrawCache>::remember
 199 <gogo_ui::layout::LayoutCache>::run
-198 <gogo_ui::draw::DrawCache>::remember
 198 gogo_ui::runtime::kind_visual_default
 196 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
@@ -331,13 +331,13 @@
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
-103 <gogo_ui::input::Input>::tick
+102 <gogo_ui::input::Input>::tick
 98 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005273680
+74 0x0000000005274680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 73 <gogo_ui::runtime::Runtime>::is_page_slot_playing
