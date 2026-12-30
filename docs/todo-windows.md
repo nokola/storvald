@@ -1249,6 +1249,39 @@ sub-line.
         its page asks goes to its own project's page; closing its tab
         does what it does at home. The tree: a step of its own, after it
         became a page.
+      - DECIDED 2026-12-30 (the user, in a dialog). Whose such a pane is:
+        "Guest, stays A's (Recommended)": its row stays in its project's
+        tree, a press there shows it where it is, its tab says its
+        project, links and Run live act in its own project, closing its
+        tab does what it does at home. Its project's tab closed while it
+        is a guest: "Closes with A (Recommended)", as today when a project
+        closes; files moved to the other project stay. The tree: "Now,
+        before the rest": the tree becomes a page of its own first, then
+        all four kinds move.
+      - The steps of that, in this order (Claude's plan, 2026-12-30):
+        - WN22.10 <span style='color:red'>TODO</span>: the tree is a page of
+          its own (`ProjectTreePage`, `ui/project_tree_page.gogo`) in a
+          box of the pane "Project". The project's page keeps every
+          list and rule; it writes into the tree's page, and what the
+          person does in the tree comes to it at the start of the next
+          frame (a page whose function runs cannot be called back, so the
+          tree's page only notes what happened). USER SEES: nothing new.
+          - Trap: the Storvald that runs from this folder follows
+            `ui/project_page.gogo` with the code it was built from. So
+            that file changes by ADDING lines only (the box for the
+            tree's page) until the new build runs; the old tree's lines
+            leave it in a last save of their own.
+        - WN22.11 <span style='color:red'>TODO</span>: a terminal, a chat
+          and what runs live are guests in another project's panes or
+          floating window: the page moves as it is, its tab says its
+          project, its row stays in its own tree and a press there shows
+          it where it is, and it closes with its project. USER SEES: a
+          chat of one project beside the files of another.
+        - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
+          the same way. gogo offers a pane the file writes by itself to
+          another page (today only a row of a `repeat`).
+        - WN22.13 <span style='color:red'>TODO</span>: `tabs.json` keeps
+          where each guest shows; the next start puts it back.
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.
