@@ -58,10 +58,10 @@ fn file(path: &str) -> Option<Pane> {
 }
 
 /// Ctrl+P lists the files of every open project, also of one whose tab was
-/// not picked in this run, each with its project's name: those of the project
-/// the person is in first, among files that answer alike. A file of another
-/// project opens where the person is; in that one, Ctrl+P lists its project's
-/// files first.
+/// not picked in this run, each with its folder from its project's name on:
+/// those of the project the person is in first, among files that answer alike.
+/// A file of another project opens where the person is; in that one, Ctrl+P
+/// lists its project's files first.
 ///
 /// Red when a person has to know which project a file is in, and go there, to
 /// find it, or cannot tell two of one name apart.
@@ -69,6 +69,8 @@ fn file(path: &str) -> Option<Pane> {
 fn ctrl_p_finds_files_of_every_open_project() {
     let (place, rover, program) = two_projects("go_to_all", &[("main.rs", "moon\n"), ("plan.txt", "plan\n")]);
     std::fs::write(rover.join("main.rs"), "rover\n").expect("the file can be written");
+    std::fs::create_dir_all(rover.join("docs/maps")).expect("the folder can be made");
+    std::fs::write(rover.join("docs/maps/crater.txt"), "rover\n").expect("the file can be written");
     let mut program: Program<AppState> = started_again(&place, program);
     open_and_keep(&mut program, "plan.txt");
     let [of_moon, of_rover]: [(PathBuf, String); 2] = [&place.folder, &rover].map(|folder| (folder.clone(), "main.rs".to_string()));
@@ -82,7 +84,14 @@ fn ctrl_p_finds_files_of_every_open_project() {
         let ui: &PageUi = go_to_ui(program).expect("the box");
         (0..ui.page.nodes.len()).map(NodeId::from_index).any(|node| ui.text_of(node) == Some(words) && ui.layout().expect("laid out").rect(node).w > Epx::ZERO)
     };
-    assert!(says(&program, "Moon Lander") && says(&program, "Rover"), "each with its project's name");
+    assert!(says(&program, "Moon Lander") && says(&program, "Rover"), "at the top of its project");
+    assert!(program.back());
+    frames(&mut program);
+    ask_for(&mut program, "crater");
+    assert!(says(&program, "Rover/docs/maps") && !says(&program, "Rover"), "the project's name is the first of its folders");
+    assert!(program.back());
+    frames(&mut program);
+    ask_for(&mut program, "main");
 
     press_keys(&mut program, &[Key::Down, Key::Enter]);
     let guest: String = guest_path(&rover, "main.rs");

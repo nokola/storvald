@@ -23,10 +23,9 @@ View goToPage {
                     Row width=fill, spacing=10 {
                         Image source=$item.icon, width=16, height=16, valign=center
                         Label text=$item.name, font_size=13, font_color=$ink, valign=baseline
-                        // Its folder: two files may have one name.
+                        // Its folder: two files may have one name. With several
+                        // projects open, from its project's name on.
                         Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=baseline
-                        // With several projects open.
-                        Label text=$item.project, visibility=$item.project_shows, font_size=11, font_color=$ink, valign=baseline
                     }
                     when hovered background=$hover
                     when selected background=$pick

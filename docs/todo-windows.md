@@ -1614,6 +1614,10 @@ sub-line.
             Checks, each seen red: `crates/storvald/tests/go_to.rs`, two in
             `go_to_page.rs`, and those of a terminal and of Run live.
             In no test: real windows with a real keyboard.
+          - CHANGED 2026-12-30 (the user, with a picture: "I don't want the
+            project name on the very right side of Ctrl+P. I want it as
+            part of the folder e.g. storvald/perf/ui"): the name is the
+            first of the folders beside a file's name.
           - Not as asked, the user may change it: the project's name shows
             only while more than one project is open; a file that is open
             shows where it is and does not move here; over an app that

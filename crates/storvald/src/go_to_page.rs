@@ -157,20 +157,23 @@ impl GoToPage {
         found.sort_by_key(|(file, _, _)| file.rank);
         found.truncate(GO_TO_ROWS);
         host.ui.set_text(NAMES.nothing, if self.unknown_count > 0 { "Looking through your projects…" } else { "No matching files" });
-        let project_shows: &str = if project_count > 1 { "visible" } else { "gone" };
         let keys: Vec<String> = found.iter().map(|(file, _, folder)| guest_path(folder, &file.path)).collect();
         let items: Vec<Item> = found
             .into_iter()
             .zip(&keys)
             .map(|((file, project, _), key)| {
                 let (folder, name): (&str, &str) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+                // With one project open nobody asks whose the file is.
+                let folder: String = match (project_count > 1, folder) {
+                    (false, folder) => folder.to_string(),
+                    (true, "") => project,
+                    (true, folder) => format!("{project}/{folder}"),
+                };
                 Item::Record(vec![
                     ("key".to_string(), ItemValue::Str(key.clone())),
                     ("name".to_string(), ItemValue::Str(name.to_string())),
                     ("icon".to_string(), ItemValue::Picture(file.icon)),
-                    ("folder".to_string(), ItemValue::Str(folder.to_string())),
-                    ("project".to_string(), ItemValue::Str(project)),
-                    ("project_shows".to_string(), ItemValue::Str(project_shows.to_string())),
+                    ("folder".to_string(), ItemValue::Str(folder)),
                 ])
             })
             .collect();

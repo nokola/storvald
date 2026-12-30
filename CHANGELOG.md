@@ -26,11 +26,12 @@ What changed in Storvald for the people who use it, newest first.
 - **While panes of several projects lie together, each tab names its project**, also the tab
   "Project". With one
   project's panes, no tab does.
-- **Ctrl+P finds files of every open project**, each with its project's name; those of the
-  project you are in come first among files that match alike. It works everywhere: on Home, in
-  Settings, in a pane's own window, in a terminal and over your app in Run live. The file opens
-  where you are, or shows where it is open already. Before, Ctrl+P knew one project's files,
-  and did nothing on Home and in a terminal.
+- **Ctrl+P finds files of every open project**, each with its project's name before its
+  folder ("storvald/perf/ui"). Those of the project you are in come first among files that
+  match alike. It works everywhere: on Home, in Settings, in a pane's own window, in a
+  terminal and over your app in Run live. The file opens where you are, or shows where it is
+  open already. Before, Ctrl+P knew one project's files, and did nothing on Home and in a
+  terminal.
 - **Storvald starts with every pane where you left it**, whichever tab is picked: a file of
   one project among another's, and each pane in its own window. Before, a pane's window came
   back once you picked its project's tab.
