@@ -68,6 +68,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         docks: leak(&page.docks),
         dock_parts: leak(&page.dock_parts),
         dock_panes: leak(&page.dock_panes),
+        dock_bar_words: leak(&page.dock_bar_words),
         has_backdrop: page.has_backdrop,
         backdrop_in: page.backdrop_in,
         backdrop_page: page.backdrop_page,

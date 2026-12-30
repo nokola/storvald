@@ -2316,7 +2316,9 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   is a place many panes share, behind tabs, and a `Pane` holds what is
   shown. The tabs are made from the Dock's `template Tab`; the strips and
   the bars are the Dock's own, with the looks of `template Tabs` and
-  `template Splitter`. A pane is the Dock's child at all times: the
+  `template Splitter`. A window a pane is dragged into
+  (`can_drag_pane_to_new_window=true`) has the title bar the Dock's
+  `template TitleBar` writes, or a plain one. A pane is the Dock's child at all times: the
   layout says only which rectangle it has, so a change makes and frees no
   node. What is in a pane has no say in the size of the panes. The build
   writes the panes as an enum (`Dock work` gives `WorkPane`), as it does

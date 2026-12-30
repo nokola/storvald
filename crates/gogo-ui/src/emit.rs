@@ -2200,6 +2200,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     out.push_str(&format!("            docks: {},\n", slice(&page.docks)));
     out.push_str(&format!("            dock_parts: {},\n", slice(&page.dock_parts)));
     out.push_str(&format!("            dock_panes: {},\n", slice(&page.dock_panes)));
+    out.push_str(&format!("            dock_bar_words: {},\n", slice(&page.dock_bar_words)));
     out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
     out.push_str(&format!("            backdrop_in: {:?},\n", page.backdrop_in));
     out.push_str(&format!("            backdrop_page: {:?},\n", page.backdrop_page));

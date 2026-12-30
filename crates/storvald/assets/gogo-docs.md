@@ -210,6 +210,10 @@ View page {
   its own that you can move to another monitor. The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
+- `template TitleBar $title="", height=34, show_under_system_title_bar_macos_linux=false { … }`
+  writes the title bar of those windows: its block is what the bar holds,
+  and `$title` is the `title=` of the pane the window shows. Left out, the
+  Dock draws a plain bar with the pane's name and three buttons.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:
@@ -3627,6 +3631,7 @@ View page {
 - The pane stays a pane of its page: its name, its events and its code work as before.
 - In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
 - The new window has a title bar the Dock draws: the name of the pane that shows, and buttons that minimize, maximize and close the window (Windows). On macOS and Linux the window keeps the title bar of the system.
+- To write that bar yourself, add `template TitleBar $title="", show_under_system_title_bar_macos_linux=false { … }` to the Dock: its block is what the bar holds, and `$title` is the `title=` of the pane the window shows.
 - Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows). While you hold it there, the Dock shows where it lands, and the held window is see-through.
 - To put a pane back by hand, drag the new window by its title bar, or by the pane's tab, and let go over the Dock.
 - The window's close button puts its panes back into the Dock.

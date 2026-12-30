@@ -919,6 +919,89 @@ fn a_projects_pane_window_opens_again_at_the_next_start() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A program on a project whose side pane is in a window of its own, 320 by
+/// 480 epx, with that window's id.
+fn with_side_pane_in_a_window(folder: &Path) -> (Program<AppState>, WindowId) {
+    let lander: PathBuf = project_in(folder, "Moon Lander");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    open(&mut program, &lander, 2.0);
+    while program.take_windows_ask().is_some() {}
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: Epx(320.0), h: Epx(480.0) }).is_some())));
+    let mut window: Option<WindowId> = None;
+    for _ in 0..4 {
+        frame(&mut program, 1.0 / 60.0);
+        while let Some(ask) = program.take_windows_ask() {
+            if let WindowsAsk::OpenPaneWindow { id, .. } = ask {
+                window = Some(id);
+            }
+        }
+    }
+    (program, window.expect("the program asks for the pane's window"))
+}
+
+/// A project's pane in a window of its own has Storvald's title bar: the
+/// pane's name moves the window, and the bar's close button puts the pane
+/// back among the project's panes and closes that window alone.
+///
+/// Red when a pane's window shows the plain bar gogo draws, with other
+/// buttons than Storvald's other windows have, or when its close button
+/// closes Storvald.
+#[test]
+fn a_projects_pane_window_has_storvalds_title_bar() {
+    let folder: PathBuf = test_folder("pane_window_bar");
+    let (mut program, window) = with_side_pane_in_a_window(&folder);
+    // The bar is 34 epx high; its three buttons, 46 epx each, end it.
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 17.0)), Some(TitleBarPart::MovesWindow), "the pane's name");
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 69.0, 17.0)), Some(TitleBarPart::Maximize));
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 23.0, 17.0)), None, "the close button takes its own press");
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 40.0)), None, "under the bar: the pane's tab");
+    let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
+    let corner: Epx = Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX);
+    assert_eq!((side(&program).x, side(&program).y), (corner, Epx(34.0 + 34.0)), "under the bar and the strip of its tab");
+
+    // The close button, as the loop sends the press: from the page's corner.
+    let on_close: PointEpx = PointEpx::new(corner.0 + 320.0 - 23.0, 17.0);
+    program.touch(Phase::Down, on_close, 5.0);
+    program.touch(Phase::Up, on_close, 5.1);
+    frame(&mut program, 1.0 / 60.0);
+    let mut asks: Vec<WindowsAsk> = Vec::new();
+    while let Some(ask) = program.take_windows_ask() {
+        asks.push(ask);
+    }
+    assert_eq!(asks, vec![WindowsAsk::Close { id: window }], "the pane's window closes");
+    assert_eq!(program.take_platform_ask(), None, "Storvald's own window is asked nothing");
+    frame(&mut program, 1.0 / 60.0);
+    assert!(side(&program).x < corner, "the pane is back among the project's panes: {:?}", side(&program));
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The window of a project's pane, drawn on a real GPU: Storvald's bar
+/// with the pane's icon and name and the three window buttons, over the
+/// pane's tab. Leaves a picture at `target/pictures/pane_window_bar.png`
+/// to look at.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_projects_pane_window_is_drawn_with_storvalds_title_bar() {
+    let folder: PathBuf = test_folder("pane_window_bar_drawn");
+    let (mut program, window) = with_side_pane_in_a_window(&folder);
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let picture: Picture = gpu.draw_pane_window(&mut program, window).expect("the pane's window is drawn");
+    let pictures: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
+    picture.save_png(&Path::new(pictures).join("pane_window_bar.png")).expect("the picture is saved");
+    // The bar's own color fills its free room, and letters and signs are
+    // drawn in it.
+    let free: [u8; 4] = picture.at(200, 17);
+    let inked: usize = (0..34).flat_map(|y| (0..picture.width).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) != free).count();
+    assert!(free[3] == 0xFF && inked > 150, "the bar has a color of its own, and {inked} pixels of name and signs");
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A project whose tab was closed opens as its page was left: here, with its
 /// pane in a window of its own where the person left that window. Also when
 /// Storvald started again between the close and the open.

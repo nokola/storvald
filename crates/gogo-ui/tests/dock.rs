@@ -1622,6 +1622,116 @@ fn a_pane_window_has_a_title_bar() {
     assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0), "b.rs is back among the open files");
 }
 
+/// A Dock whose windows' title bar the file writes. `{under}`: whether the
+/// bar stays under a title bar the system draws.
+const WRITTEN_BAR: &str = "View v {
+    Dock work width=fill, height=fill {
+        template Tab $title=\"\" { Label title text=$title }
+        template TitleBar $title=\"\", $path=\"none\", height=40, show_under_system_title_bar_macos_linux={under} {
+            Label name text=$title, width=fill, valign=center
+            Label where text=$path, valign=center
+            WindowButton close action=close, text=\"x\", width=30, height=fill
+        }
+        template Tabs height=30
+        layout Row {
+            Pane files title=\"Files\", width=200 { }
+            Tabs editors {
+                repeat open by $item.path { Pane file title=$item.name, path=$item.path { } }
+            }
+        }
+    }
+}";
+
+/// A Dock's file writes the title bar of its pane windows
+/// (`template TitleBar`): the bar has the template's height and holds what
+/// its block writes, and each `$param` is the word of the pane the window
+/// shows, from that pane's line: a text, a field of its item, or what the
+/// template says for a word the line leaves out. Another pane picked, or an
+/// item named anew, and the bar follows. Under a title bar the system
+/// draws, the bar is gone or stays with no `WindowButton`, as its line says.
+///
+/// Red when a pane's window shows the plain bar where the program's other
+/// windows have their own, or a bar with the name of a pane it does not
+/// show.
+#[test]
+fn a_docks_file_writes_its_pane_windows_title_bar() {
+    use gogo_ui::prop::WindowAction;
+    let mut fx = Fx::new(&WRITTEN_BAR.replace("{under}", "false"));
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
+    fx.frame();
+    let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the pane window has a bar");
+    assert_eq!(fx.rect_of(bar.bar), RectEpx::new(APART, 0.0, 600.0, 40.0), "as high as the template's line says");
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, 70.0, 600.0, 230.0), "the pane is under the bar and its strip");
+    let words = |fx: &Fx, bar: NodeId| -> Vec<String> { fx.page.children(bar).filter(|child| fx.page.nodes[*child].kind == Kind::Label).map(|label| fx.rt.text_of(&fx.page, label).unwrap_or_default().to_string()).collect() };
+    assert_eq!(words(&fx, bar.bar), ["b.rs", "b.rs"], "the pane's `title=` and its `path=`, fields of its item");
+    assert_eq!(bar.maximize, gogo_ui::NO_NODE, "the template writes no button that maximizes");
+
+    // Another pane shows in the window, then its item has another name.
+    fx.drag(tab_center(&fx, a), (APART + 300.0, 150.0));
+    assert_eq!(words(&fx, bar.bar), ["a.rs", "a.rs"]);
+    fx.tap_tab(b);
+    assert_eq!(words(&fx, bar.bar), ["b.rs", "b.rs"], "a tap on the other tab of the window");
+    let items: Vec<Item> = [("a.rs", "a.rs"), ("b.rs", "lib.rs")].iter().map(|(path, name)| Item::Record(vec![("path".to_string(), ItemValue::Str(path.to_string())), ("name".to_string(), ItemValue::Str(name.to_string()))])).collect();
+    let open: NodeId = fx.id("open");
+    fx.rt.set_items(&mut fx.page, open, &items).expect("the items fit");
+    fx.frame();
+    assert_eq!(words(&fx, bar.bar), ["lib.rs", "b.rs"]);
+    assert!(fx.shows("lib.rs"));
+
+    // A pane the file writes out: its text, and for the word it leaves out
+    // what the template says.
+    let files = fx.rt.move_pane_to_window(&fx.page, fx.id("files"), gogo_ui::SizeEpx::new(300.0, 300.0)).expect("the pane \"Files\" has a tab");
+    fx.frame();
+    let files_bar = fx.rt.pane_window_bar(&fx.page, files).expect("the second pane window has a bar");
+    assert!(files_bar.bar != bar.bar, "a bar a window");
+    assert_eq!((words(&fx, files_bar.bar), words(&fx, bar.bar)), (vec!["Files".to_string(), "none".to_string()], vec!["lib.rs".to_string(), "b.rs".to_string()]));
+
+    // The bar's own button closes its window, and no other.
+    let close: NodeId = fx.page.children(files_bar.bar).find(|child| fx.page.window_action(*child) == Some(WindowAction::Close)).expect("the template's close button");
+    assert!(fx.rt.press_pane_window_button(&fx.page, close));
+    fx.frame();
+    assert_eq!(fx.rt.pane_windows(&fx.page).iter().map(|look| look.id).collect::<Vec<_>>(), vec![window]);
+    assert_eq!(words(&fx, bar.bar), ["lib.rs", "b.rs"], "the other window's bar is as it was");
+
+    // Where the system draws the window's title bar: gone, as the line says.
+    assert!(fx.rt.leave_pane_window_bar_to_system(window));
+    fx.frame();
+    assert_eq!((fx.rt.pane_window_bar(&fx.page, window), fx.rect_of(b)), (None, RectEpx::new(APART, 30.0, 600.0, 270.0)));
+
+    // Or a row under the system's, with the window's buttons the system's.
+    let mut fx = Fx::new(&WRITTEN_BAR.replace("{under}", "true"));
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let b: NodeId = fx.pane_of("b.rs");
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
+    fx.frame();
+    let bar: NodeId = fx.rt.pane_window_bar(&fx.page, window).expect("the pane window has a bar").bar;
+    let close: NodeId = fx.page.children(bar).find(|child| fx.page.window_action(*child) == Some(WindowAction::Close)).expect("the template's close button");
+    assert_eq!(fx.rect_of(close).w.0, 30.0);
+    assert!(fx.rt.leave_pane_window_bar_to_system(window));
+    fx.frame();
+    assert_eq!(fx.rt.pane_window_bar(&fx.page, window), None, "the system's bar moves the window");
+    assert_eq!((fx.rect_of(bar), fx.rect_of(close).w.0, fx.rect_of(b)), (RectEpx::new(APART, 0.0, 600.0, 40.0), 0.0, RectEpx::new(APART, 70.0, 600.0, 230.0)), "the row stays, its button is gone");
+}
+
+/// The build refuses a `template TitleBar` of a Dock that cannot work, and
+/// says how to write it.
+#[test]
+fn the_build_refuses_a_title_bar_template_that_cannot_work() {
+    let refused = |from: &str, to: &str, says: &str| {
+        let src: String = WRITTEN_BAR.replace("{under}", "false").replace(from, to);
+        assert!(src != WRITTEN_BAR.replace("{under}", "false"), "`{from}` is in the page");
+        let found: Vec<String> = messages(&src);
+        assert!(found.iter().any(|message| message.contains("G7028") && message.contains(says)), "{to}: {found:#?}");
+    };
+    refused(", show_under_system_title_bar_macos_linux=false", "", "says whether the bar shows on macOS and Linux");
+    refused("$path=\"none\"", "$width=\"none\"", "a word a `Pane` takes itself");
+    refused("template Tabs height=30", "template Tabs height=30\n        template TitleBar show_under_system_title_bar_macos_linux=true { }", "a second `template TitleBar`");
+}
+
 /// A layout that is saved names each pane window after the Dock's own
 /// boxes, with its window's size and place on the desktop. Put back, the
 /// pane window is there again, and the host hears of it.

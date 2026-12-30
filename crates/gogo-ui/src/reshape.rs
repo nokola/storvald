@@ -684,6 +684,8 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         docks,
         dock_parts,
         dock_panes,
+        // Names lines of `dock_panes` by their place, and no node.
+        dock_bar_words: _,
         backdrop_in,
         drivers,
         behaviors,

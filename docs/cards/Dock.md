@@ -46,6 +46,10 @@ View page {
   its own that you can move to another monitor. The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
+- `template TitleBar $title="", height=34, show_under_system_title_bar_macos_linux=false { … }`
+  writes the title bar of those windows: its block is what the bar holds,
+  and `$title` is the `title=` of the pane the window shows. Left out, the
+  Dock draws a plain bar with the pane's name and three buttons.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:

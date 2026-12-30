@@ -920,7 +920,7 @@ pub struct ValueFollow {
     pub step: f32,
 }
 
-pub use crate::dock::{DockPane, DockPart, DockPlan};
+pub use crate::dock::{DockBarWord, DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
 pub use crate::menu::MenuInfo;
 pub use crate::drop_down::DropDownInfo;
@@ -3864,6 +3864,8 @@ pub struct StaticPage {
     pub docks: &'static [DockPlan],
     pub dock_parts: &'static [DockPart],
     pub dock_panes: &'static [DockPane],
+    /// See `Page::dock_bar_words`.
+    pub dock_bar_words: &'static [DockBarWord],
     /// See `Page::has_backdrop`.
     pub has_backdrop: bool,
     /// See `Page::backdrop_in`.
@@ -4011,6 +4013,10 @@ pub struct Page {
     /// The `Pane` lines of each Dock, in the order the file writes them
     /// (`DockPart::panes`).
     pub dock_panes: Vec<DockPane>,
+    /// What each `Pane` line gives each `$param` of its Dock's
+    /// `template TitleBar`, a line's words together. Empty for a page
+    /// whose Docks write no such template.
+    pub dock_bar_words: Vec<DockBarWord>,
     /// For each `Tabs` and `Dock` that is the whole body of a widget: its
     /// node's name, which is the widget's copy's (`frame`), and the one its
     /// own line gives (`work`).
@@ -4443,6 +4449,7 @@ impl Page {
             docks: s.docks.to_vec(),
             dock_parts: s.dock_parts.to_vec(),
             dock_panes: s.dock_panes.to_vec(),
+            dock_bar_words: s.dock_bar_words.to_vec(),
             tabs_roots: Vec::new(),
             has_backdrop: s.has_backdrop,
             backdrop_in: s.backdrop_in,

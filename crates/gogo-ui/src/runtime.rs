@@ -6408,6 +6408,15 @@ impl Runtime {
         pool.live.iter().filter_map(|slot| pool.keyed[*slot as usize].as_ref().map(|(key, _)| (key.clone(), pool.slots[*slot as usize]))).collect()
     }
 
+    /// The item the row with key `key` of the keyed `repeat` shows.
+    ///
+    /// Needed by a Dock: the title bar of a pane's window shows fields of
+    /// the item its pane was made for.
+    pub(crate) fn keyed_item(&self, repeat: NodeId, key: &ItemKey) -> Option<&Item> {
+        let pool: &Pool = self.pools.iter().find(|pool| pool.repeat == repeat)?;
+        pool.live.iter().find_map(|slot| pool.keyed[*slot as usize].as_ref().filter(|(of, _)| of == key).map(|(_, item)| item))
+    }
+
     /// Lights `tab` as a picked one, over its neighbours, or puts it out.
     pub(crate) fn light_tab(&mut self, tab: NodeId, is_picked: bool) {
         self.set_state_by_id(tab, SELECTED, is_picked);

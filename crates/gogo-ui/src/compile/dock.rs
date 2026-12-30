@@ -4,7 +4,7 @@
 
 use super::{Compiler, kind_name};
 use crate::ast::{AstItem, AstNode, AstProp, AstValue};
-use crate::dock::{DockPane, DockPart, DockPlan, NO_PART};
+use crate::dock::{DockBarWord, DockPane, DockPart, DockPlan, NO_PART, WINDOW_FIELD};
 use crate::page::{Kind, Len, NO_NODE, NO_STR, NodeId, PropKey, StrId, Value, Visibility, legal};
 use crate::prop::{PropValue, Sizing};
 use crate::runtime::SELECTED;
@@ -20,6 +20,20 @@ pub(super) struct DockDraft {
     /// their names, one set of nodes a copy.
     scope: String,
     parts: Vec<PartDraft>,
+    /// The Dock's file writes the title bar of its pane windows
+    /// (`template TitleBar`).
+    is_bar_written: bool,
+    /// That bar stays, as a row under the system's title bar, where the
+    /// system draws one (`show_under_system_title_bar_macos_linux=true`).
+    is_bar_shown_under_system: bool,
+}
+
+/// The words a Pane's line may write besides a Pane's own: the `$params`
+/// of the Dock's `template Tab`, and those of its `template TitleBar`
+/// with what each is when a line leaves it out.
+struct PaneWords {
+    tab: Vec<String>,
+    bar: Vec<AstProp>,
 }
 
 /// A box of a `layout` block (`DockPart`).
@@ -43,6 +57,11 @@ struct PaneDraft {
     most: [Option<Epx>; 2],
     is_hidden: bool,
     line: u32,
+    /// What its line gives each `$param` of the Dock's `template TitleBar`,
+    /// or what the template says for a word the line leaves out.
+    bar_words: Vec<AstProp>,
+    /// The name its `repeat` gives an item (`as $file`); `item` with none.
+    binding: String,
 }
 
 /// The nodes of `n`'s block.
@@ -141,6 +160,7 @@ impl Compiler<'_> {
         out.flags.push(READ.to_string());
         out.children.clear();
         let (mut tab, mut tabs, mut bar, mut layout): (Option<&AstNode>, Option<&AstNode>, Option<&AstNode>, Option<&AstNode>) = (None, None, None, None);
+        let mut title_bar: Option<&AstNode> = None;
         for item in &n.children {
             let AstItem::Node(child) = item else {
                 out.children.push(item.clone());
@@ -151,8 +171,9 @@ impl Compiler<'_> {
                 ("template", Some("Tab")) => &mut tab,
                 ("template", Some("Tabs")) => &mut tabs,
                 ("template", Some("Splitter")) => &mut bar,
+                ("template", Some("TitleBar")) => &mut title_bar,
                 ("template", _) => {
-                    self.error_in(child.origin, "G7028", child.line, format!("`template {}` in a Dock — a Dock has three: `template Tab` (the body of each pane's tab), `template Tabs` (the look of each strip of tabs) and `template Splitter` (the look of each bar)", of.unwrap_or_default()));
+                    self.error_in(child.origin, "G7028", child.line, format!("`template {}` in a Dock — a Dock has four: `template Tab` (the body of each pane's tab), `template Tabs` (the look of each strip of tabs), `template Splitter` (the look of each bar) and `template TitleBar` (the title bar of each window a pane is dragged into)", of.unwrap_or_default()));
                     continue;
                 }
                 ("layout", _) => &mut layout,
@@ -191,7 +212,10 @@ impl Compiler<'_> {
                 Vec::new()
             }
         };
-        let mut draft = DockDraft { name: name.clone(), scope: self.prefix.join("/"), parts: Vec::new() };
+        // The title bar of its pane windows: the file's, or the plain one.
+        let written_bar: Option<(AstNode, bool)> = title_bar.and_then(|template| self.dock_title_bar(template));
+        let params: PaneWords = PaneWords { tab: params, bar: title_bar.filter(|_| written_bar.is_some()).map(|template| template.params.clone()).unwrap_or_default() };
+        let mut draft = DockDraft { name: name.clone(), scope: self.prefix.join("/"), parts: Vec::new(), is_bar_written: written_bar.is_some(), is_bar_shown_under_system: written_bar.as_ref().is_some_and(|(_, is_shown)| *is_shown) };
         let mut panes: Vec<AstNode> = Vec::new();
         self.dock_stack(layout, layout.name.as_deref() == Some("Row"), (NO_PART, Len::Fill(1.0)), &params, &mut draft, &mut panes);
         if draft.parts.iter().all(|part| part.panes.is_empty()) {
@@ -221,11 +245,81 @@ impl Compiler<'_> {
             ("rows", made(n, "Row", None, Vec::new(), Vec::new())),
             ("columns", made(n, "Column", None, Vec::new(), Vec::new())),
             ("bars", splitter),
-            ("windows", pane_window_lines(n)),
+            ("windows", written_bar.map_or_else(|| pane_window_lines(n), |(bar, _)| made(n, "Column", None, Vec::new(), vec![bar]))),
         ];
-        out.children.extend(pools.into_iter().map(|(pool, row)| AstItem::Node(made(n, "repeat", Some(format!("{name}#{pool}")), Vec::new(), vec![row]))));
+        out.children.extend(pools.into_iter().map(|(pool, row)| {
+            let mut repeat: AstNode = made(n, "repeat", Some(format!("{name}#{pool}")), Vec::new(), vec![row]);
+            // A pane window's box is kept by its window, and gets the words
+            // of the pane it shows as an item's fields.
+            if pool == "windows" {
+                repeat.clauses.push(("by".to_string(), AstValue::Ref { name: format!("item.{WINDOW_FIELD}"), opacity: None, pos: None }));
+            }
+            AstItem::Node(repeat)
+        }));
         self.dock_drafts.push(draft);
         out
+    }
+
+    /// Reads the Dock's `template TitleBar` line `template`: the title bar
+    /// of each window a pane is dragged into. Its words are the bar's look,
+    /// as a `Row`'s, its block is what the bar holds, and each `$param` is
+    /// the word of that name on the line of the Pane the window shows.
+    ///
+    /// Needed so a pane's window has the bar the program's other windows
+    /// have: its icons, its colors, a button of its own.
+    ///
+    /// Mechanism: the template becomes a widget, and the row of the Dock's
+    /// pool of pane windows holds one copy whose `$params` read the fields
+    /// of that row's item. The Dock writes the item as the window shows
+    /// another pane (`dock::Dock::give_nodes`).
+    ///
+    /// Returns the copy's line, and whether the bar stays under a title bar
+    /// the system draws. `None` for a line that was refused.
+    fn dock_title_bar(&mut self, template: &AstNode) -> Option<(AstNode, bool)> {
+        const UNDER_SYSTEM: &str = "show_under_system_title_bar_macos_linux";
+        let mut look: Vec<AstProp> = Vec::new();
+        let mut is_shown_under_system: Option<bool> = None;
+        for p in &template.props {
+            match (&p.value, p.key.as_str()) {
+                (AstValue::Bool(is_shown), UNDER_SYSTEM) => is_shown_under_system = Some(*is_shown),
+                (_, UNDER_SYSTEM) => {
+                    self.error_in(p.origin, "G7028", p.line, format!("`{UNDER_SYSTEM}=` is `true` or `false`"));
+                    return None;
+                }
+                _ => look.push(p.clone()),
+            }
+        }
+        let Some(is_shown_under_system) = is_shown_under_system else {
+            self.error_in(template.origin, "G7028", template.line, format!("a Dock's `template TitleBar` says whether the bar shows on macOS and Linux, where the system draws a window's title bar, on its own line: `{UNDER_SYSTEM}=true` (it is a row under the system's: for tools) or `{UNDER_SYSTEM}=false` (it takes no room there: for a title and the window's buttons alone)"));
+            return None;
+        };
+        // A `$param` and a word of the Pane itself would be one word with
+        // two meanings on a Pane's line.
+        for p in &template.params {
+            let is_panes_own: bool = PropKey::from_word(&p.key).is_some_and(|key| match key {
+                PropKey::Other(_) => false,
+                // A Pane's size in its split, how small and large it goes, and
+                // whether it shows are the Dock's to read.
+                PropKey::Width | PropKey::Height | PropKey::MinWidth | PropKey::MinHeight | PropKey::MaxWidth | PropKey::MaxHeight | PropKey::Visibility => true,
+                key => legal(Kind::Pane, key),
+            });
+            if is_panes_own || p.key == "selected" {
+                self.error_in(p.origin, "G7028", p.line, format!("`${}` is named as a word a `Pane` takes itself — on a Pane's line `{}=` would mean two things; give the parameter a name of its own", p.key, p.key));
+                return None;
+            }
+            if p.key == WINDOW_FIELD {
+                self.error_in(p.origin, "G7028", p.line, format!("`${WINDOW_FIELD}` is the Dock's own name for the window the bar is in; give the parameter another name"));
+                return None;
+            }
+        }
+        let widget: String = format!("template TitleBar {}:{}", self.origin, template.line);
+        let mut bar: AstNode = made(template, "Row", None, look, Vec::new());
+        bar.styles = template.styles.clone();
+        bar.children = template.children.clone();
+        let declared = AstNode { type_word: "widget".to_string(), name: Some(widget.clone()), params: template.params.clone(), children: vec![AstItem::Node(bar)], line: template.line, origin: template.origin, ..AstNode::default() };
+        self.widget(&declared);
+        let words: Vec<AstProp> = template.params.iter().map(|p| AstProp { key: p.key.clone(), value: AstValue::Ref { name: format!("item.{}", p.key), opacity: None, pos: None }, line: template.line, origin: template.origin }).collect();
+        Some((AstNode { type_word: widget, props: words, line: template.line, origin: template.origin, ..AstNode::default() }, is_shown_under_system))
     }
 
     /// Refuses what a `template Tabs` or a `template Splitter` line has no
@@ -262,7 +356,7 @@ impl Compiler<'_> {
 
     /// Reads a Row or a Column of a `layout` block, with all in it.
     /// `place`: the box it is in and its size there.
-    fn dock_stack(&mut self, n: &AstNode, is_sideways: bool, place: (u32, Len), params: &[String], draft: &mut DockDraft, panes: &mut Vec<AstNode>) {
+    fn dock_stack(&mut self, n: &AstNode, is_sideways: bool, place: (u32, Len), params: &PaneWords, draft: &mut DockDraft, panes: &mut Vec<AstNode>) {
         let at: u32 = draft.parts.len() as u32;
         draft.parts.push(PartDraft { parent: place.0, kind: if is_sideways { Kind::Row } else { Kind::Column }, size: place.1, name: None, empty: None, panes: Vec::new() });
         self.refuse_dock_words(n, if is_sideways { "Row" } else { "Column" });
@@ -303,7 +397,7 @@ impl Compiler<'_> {
 
     /// Reads a `Tabs` of a `layout` block: a group of panes. `place`: the
     /// box it is in and its size there.
-    fn dock_group(&mut self, n: &AstNode, place: (u32, Len), params: &[String], draft: &mut DockDraft, panes: &mut Vec<AstNode>) {
+    fn dock_group(&mut self, n: &AstNode, place: (u32, Len), params: &PaneWords, draft: &mut DockDraft, panes: &mut Vec<AstNode>) {
         self.refuse_dock_words(n, "Tabs");
         let Some(name) = n.name.clone() else {
             self.error_in(n.origin, "G7028", n.line, "a `Tabs` of a Dock needs a name: a saved layout finds the group by it — `Tabs editors { … }`");
@@ -333,7 +427,11 @@ impl Compiler<'_> {
                     }
                     self.refuse_pane_size(row);
                     let Some((pane, node)) = self.dock_pane(row, params, true) else { continue };
-                    part.panes.push(PaneDraft { node: repeat, ..pane });
+                    let binding: String = child.clauses.iter().find_map(|(word, value)| match value {
+                        AstValue::Ref { name, .. } if word == "as" => Some(name.clone()),
+                        _ => None,
+                    }).unwrap_or(pane.binding.clone());
+                    part.panes.push(PaneDraft { node: repeat, binding, ..pane });
                     let mut lines: AstNode = (*child).clone();
                     lines.children = vec![AstItem::Node(node)];
                     panes.push(lines);
@@ -363,7 +461,7 @@ impl Compiler<'_> {
     ///
     /// Returns the pane, and the lines to build for it: the Pane with its
     /// `Tab` in it, each with its words. `None` for a line that was refused.
-    fn dock_pane(&mut self, n: &AstNode, params: &[String], is_repeat: bool) -> Option<(PaneDraft, AstNode)> {
+    fn dock_pane(&mut self, n: &AstNode, params: &PaneWords, is_repeat: bool) -> Option<(PaneDraft, AstNode)> {
         let Some(name) = n.name.clone() else {
             self.error_in(n.origin, "G7028", n.line, "a `Pane` needs a name: it is the pane's variant in the page's handlers (`Pane files` gives `Pane::Files`), and a saved layout finds it by it");
             return None;
@@ -379,9 +477,11 @@ impl Compiler<'_> {
         let mut is_hidden: bool = false;
         for p in &n.props {
             let key: Option<PropKey> = PropKey::from_word(&p.key);
-            let is_tabs_own: bool = params.contains(&p.key) || matches!(p.key.as_str(), "on:change" | "on:close" | "on:activate") || p.key == "selected" && !is_repeat;
+            let is_tabs_own: bool = params.tab.contains(&p.key) || matches!(p.key.as_str(), "on:change" | "on:close" | "on:activate") || p.key == "selected" && !is_repeat;
             if is_tabs_own {
                 of_tab.push(p.clone());
+            } else if params.bar.iter().any(|param| param.key == p.key) {
+                // Read below: the title bar of the pane's window takes it.
             } else if p.key.starts_with("on:") || key.is_some_and(|key| !matches!(key, PropKey::Other(_)) && legal(Kind::Pane, key)) {
                 of_pane.push(p.clone());
             } else if let Some(key @ (PropKey::MinWidth | PropKey::MinHeight | PropKey::MaxWidth | PropKey::MaxHeight)) = key {
@@ -403,8 +503,8 @@ impl Compiler<'_> {
             } else if !matches!(p.key.as_str(), "width" | "height" | "selected") {
                 // `title=` with no `$title`: the slip a reader makes first.
                 let hint: String = match key {
-                    _ if params.is_empty() => format!("a word of its own is a `$param` of the Dock's template: `template Tab ${}=\"\" {{ … }}`", p.key),
-                    _ => format!("the Dock's `template Tab` takes {}", params.iter().map(|word| format!("`{word}=`")).collect::<Vec<_>>().join(", ")),
+                    _ if params.tab.is_empty() => format!("a word of its own is a `$param` of the Dock's template: `template Tab ${}=\"\" {{ … }}`", p.key),
+                    _ => format!("the Dock's `template Tab` takes {}", params.tab.iter().map(|word| format!("`{word}=`")).collect::<Vec<_>>().join(", ")),
                 };
                 self.error_in(p.origin, "G7028", p.line, format!("`{}=` is no word of a Pane — {hint}", p.key));
             }
@@ -412,7 +512,9 @@ impl Compiler<'_> {
         let mut pane: AstNode = made(n, "Pane", Some(name.clone()), of_pane, vec![made(n, "Tab", None, of_tab, Vec::new())]);
         pane.styles = n.styles.clone();
         pane.children.extend(n.children.iter().cloned());
-        Some((PaneDraft { node: name.clone(), name, is_repeat, least, most, is_hidden, line: n.line }, pane))
+        // A word the line leaves out is what the template says for it.
+        let bar_words: Vec<AstProp> = params.bar.iter().map(|param| n.props.iter().find(|p| p.key == param.key).unwrap_or(param).clone()).collect();
+        Some((PaneDraft { node: name.clone(), name, is_repeat, least, most, is_hidden, line: n.line, bar_words, binding: "item".to_string() }, pane))
     }
 
     /// The `Tab` in the pane `pane`.
@@ -477,6 +579,28 @@ impl Compiler<'_> {
                         has_start = true;
                     }
                     let name: StrId = self.intern(&pane.name);
+                    let at: u32 = self.page.dock_panes.len() as u32;
+                    for word in &pane.bar_words {
+                        let field: Option<&str> = match &word.value {
+                            AstValue::Ref { name, .. } if pane.is_repeat => name.strip_prefix(pane.binding.as_str()).and_then(|rest| rest.strip_prefix('.')),
+                            _ => None,
+                        };
+                        let (value, field): (Value, StrId) = match (&word.value, field) {
+                            (_, Some(field)) => (Value::VBool(false), self.intern(field)),
+                            // A word is kept as written: the bar's property
+                            // reads it (`visibility=$shows` with `shows=gone`).
+                            (AstValue::Ident { word, .. }, None) => (Value::VIdent(self.intern(word)), NO_STR),
+                            (written, None) => {
+                                // As the property takes it that the bar puts
+                                // the `$param` into: a picture for `source=`.
+                                let key: PropKey = crate::dock::bar_word_key(&self.page, windows, &word.key).unwrap_or(PropKey::Text);
+                                let value: Value = self.value(written, word.line, Some(key)).for_key(key);
+                                (crate::runtime::deref(&self.page, NO_STR, value), NO_STR)
+                            }
+                        };
+                        let param: StrId = self.intern(&word.key);
+                        self.page.dock_bar_words.push(DockBarWord { pane: at, param, value, field });
+                    }
                     self.page.dock_panes.push(DockPane { node, place, name, is_repeat: pane.is_repeat, least: pane.least, most: pane.most, is_hidden: pane.is_hidden });
                     place += 1;
                 }
@@ -486,7 +610,7 @@ impl Compiler<'_> {
                 let parent: u32 = if part.parent == NO_PART { NO_PART } else { first + part.parent };
                 self.page.dock_parts.push(DockPart { parent, kind: part.kind, size: part.size, name, empty, panes });
             }
-            self.page.docks.push(DockPlan { dock, groups, rows, columns, bars, windows, parts: (first, draft.parts.len() as u32) });
+            self.page.docks.push(DockPlan { dock, groups, rows, columns, bars, windows, parts: (first, draft.parts.len() as u32), is_bar_written: draft.is_bar_written, is_bar_shown_under_system: draft.is_bar_shown_under_system });
         }
         // A Pane anywhere else has no Dock to show it.
         for at in 0..self.page.nodes.len() {

@@ -4019,6 +4019,9 @@ View page {
   - `template Tabs` says how every strip of tabs looks (`height=30,
     background=…, spacing=2`), `template Splitter` how every bar looks
     (`thickness=`, `color=`, a `when hovered`). Both may be left out.
+  - `template TitleBar` is the title bar of each window a pane is
+    dragged into (`can_drag_pane_to_new_window=true`). It may be left
+    out: the Dock then draws a plain bar.
   - `layout Row` puts the panes side by side, `layout Column` one over
     the other.
 - **In the `layout` block**: a `Row` or a `Column` splits the room, a
@@ -4068,6 +4071,31 @@ View page {
     room moves the window as a `TitleBar`'s does, and a window moved by it
     lands as one dragged by its tab (Windows). On macOS and Linux the
     window keeps the system's title bar, and the Dock draws none.
+  - **`template TitleBar` writes that bar in the page's file.** Its line
+    takes a `Row`'s words (`height=`, `background=`, `spacing=`), its
+    block is what the bar holds, and a `WindowButton` in it acts on the
+    pane's window.
+
+    ```gogo partial
+    template TitleBar $title="", height=34, background=#20232B, show_under_system_title_bar_macos_linux=false {
+        Label name text=$title, width=fill, padding_left=12, valign=center
+        WindowButton close action=close, text="×", width=46, height=fill
+    }
+    ```
+
+    - Each `$param` is the word of that name on the line of the `Pane`
+      the window shows (`title="Files"`, `title=$item.name`), the same
+      line that gives `template Tab` its words. A word only the bar
+      takes is written there too. A line that leaves a word out gets
+      what the template says for it (`$title=""`).
+    - The bar follows the pane: another tab picked in the window, or an
+      item set again with another name, and the bar shows it.
+    - `show_under_system_title_bar_macos_linux=` is required, as on a
+      page's `TitleBar`: `false`, the bar is gone where the system draws
+      a window's title bar; `true`, it stays as a row under the system's,
+      with its `WindowButton`s gone.
+    - A `$param` cannot have the name of a word a `Pane` takes itself
+      (`$width`), nor `$window` (G7028).
   - The window's close button puts its panes back where a new pane of
     their line opens.
   - The last pane the Dock itself shows stays in it.

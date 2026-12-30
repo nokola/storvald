@@ -8,6 +8,9 @@ What changed in Storvald for the people who use it, newest first.
   project, hold its window over the other project's panes, and let go where the mark shows
   (Windows). The file is open there with what you typed, your caret and your place, and it
   stays there when its own project closes. Chats and terminals do not move yet.
+- **In a gogo page of your own, a `Dock` writes the title bar of its panes' windows**: a
+  `template TitleBar $title="" { … }` in the Dock, with your own buttons and the name of the
+  pane the window shows. Without it the window has a plain bar.
 - **In a gogo page of your own, a `Dock` takes the panes of another page**: with
   `on:pane_from_outside=` on its line, a pane's window held over it shows where the pane
   lands, and your code moves the pane when you let go (Windows).
@@ -20,7 +23,8 @@ What changed in Storvald for the people who use it, newest first.
   monitor: a file, a terminal, a chat, the project's tree. The window follows the pointer
   until you let go (Windows): over another such window, the two panes share it. Its close
   button puts the pane back among the project's panes.
-  The window has a title bar in Storvald's place of Windows' own, with the pane's name.
+  The window has Storvald's title bar in the place of Windows' own, with the pane's icon
+  and name.
   Drag the window by that bar, or by its pane's tab, back over the project to put the pane
   back: the project shows where it lands, and the held window is see-through meanwhile. A
   window that holds several panes side by side lands whole.
