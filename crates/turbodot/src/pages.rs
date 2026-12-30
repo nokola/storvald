@@ -1037,7 +1037,9 @@ pub struct PageUi {
     child_classes: Vec<(NodeId, ScreenClass)>,
     /// The keys the page hears before the control that has the keyboard
     /// (`hear_first`).
-    pub(crate) first_keys: Vec<gogo_ui::Key>,
+    first_keys: Vec<gogo_ui::Key>,
+    /// The page hears every key first (`hear_every_key_first`).
+    hears_every_key_first: bool,
     /// The boxes of this page whose child page's layouts it hears of
     /// (`hear_layouts_of`).
     heard: Vec<NodeId>,
@@ -1198,6 +1200,7 @@ impl PageUi {
             child_sizes: Vec::new(),
             child_classes: Vec::new(),
             first_keys: Vec::new(),
+            hears_every_key_first: false,
             heard: Vec::new(),
             guest_inputs: Default::default(),
             marks: Vec::new(),
@@ -1479,6 +1482,25 @@ impl PageUi {
     pub fn hear_first(&mut self, keys: &[gogo_ui::Key]) {
         self.first_keys.clear();
         self.first_keys.extend_from_slice(keys);
+    }
+
+    /// While `is_on`, the page hears every key before the control of it that has
+    /// the keyboard, whatever is held with it, as a shortcut (`Page::shortcut`):
+    /// one it returns false for does what it does otherwise.
+    ///
+    /// Needed by a page that shows something until the next key, whichever that
+    /// is: "Press Esc again to stop, any other key to dismiss".
+    ///
+    /// Gotcha: Escape is the back request (`Page::back`), and a key pressed in a
+    /// `Menu` that is open is the menu's.
+    pub fn hear_every_key_first(&mut self, is_on: bool) {
+        self.hears_every_key_first = is_on;
+    }
+
+    /// Whether the page hears `key`, pressed with `mods` held, before its
+    /// control that has the keyboard (`hear_first`, `hear_every_key_first`).
+    pub(crate) fn does_hear_first(&self, key: gogo_ui::Key, mods: gogo_ui::Mods) -> bool {
+        self.hears_every_key_first || (mods == gogo_ui::Mods::NONE && self.first_keys.contains(&key))
     }
 
     /// Marks each box of `marks`: a line around it and a tint over it, as

@@ -2597,6 +2597,14 @@ when that returns `false`. `hear_first(&[])` gives them back. Storvald's
 list of words that fit at the caret does so
 (`src/file_page/completing.rs`).
 
+A page that shows something until the next key, whichever that is, asks
+for every key: `host.ui.hear_every_key_first(true)`. Each one, also with
+Ctrl, Alt or Shift held, comes to `Page::shortcut` first and does what it
+does when that returns `false`; `hear_every_key_first(false)` ends it.
+Esc is not among them: it is the back request. Storvald's chat does so
+after the first Esc: "Press Esc again to stop, any other key to dismiss"
+(`src/chat_page.rs`).
+
 Back (Esc on a PC) closes the field: a page under the page on top is
 asked `Page::back` while it, or a page it holds, has the keyboard, before
 the page on top and before a selection is dropped. Return `Back::Stay`

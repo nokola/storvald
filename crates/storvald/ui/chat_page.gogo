@@ -75,6 +75,11 @@ View chatPage background=$back {
                 }
                 Label nothingSaid text="What do you want to make or change?",
                     halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone
+                // After the first Esc while Claude works, over "Stop". It lies over
+                // what was said, so nothing moves.
+                Label stopAsked text="Press Esc again to stop, any other key to dismiss", halign=right, valign=bottom, margin=12,
+                    padding=6, padding_left=10, padding_right=10, background=$side, border_color=$rule, border_thickness=1, corner_radius=6,
+                    font_size=12, font_color=$ink, visibility=gone
             }
             // What Claude asks: whether it may do something, with the command or
             // the lines it would change; or questions with choices.

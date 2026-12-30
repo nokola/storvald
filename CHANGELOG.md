@@ -13,6 +13,13 @@ What changed in Storvald for the people who use it, newest first.
   your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
   one animation plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
+- **Esc in a chat no longer stops Claude at once.** The first Esc shows "Press Esc again to
+  stop, any other key to dismiss", and the second one stops Claude. The "Stop" button stops at
+  one press, as before.
+- **Esc held down goes back once**, in Storvald and in every TurboDot program. Before, it
+  closed one page after another for as long as you held it.
+- **For a TurboDot program: a page can hear the next key, whichever it is**, before the field
+  that is typed in: `host.ui.hear_every_key_first(true)`.
 - **A queued message shows its pictures small**, beside its words, where it said "(1 picture)":
   press one to see it large. **Edit** beside "Remove" puts the message back into the box, words
   and pictures; Claude gets it when you send it again.

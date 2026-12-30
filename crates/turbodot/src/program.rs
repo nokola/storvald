@@ -3364,22 +3364,23 @@ impl<A: App> Program<A> {
     ///
     /// Returns whether a page took it. Another key with neither Ctrl nor Alt
     /// asks no page, but for one that the page with the keyboard hears first
-    /// (`PageUi::hear_first`).
+    /// (`offer_first`).
     pub fn shortcut(&mut self, key: Key, mods: Mods) -> bool {
         door!(self.shortcut_body(key: Key, mods: Mods) -> bool)
     }
 
     fn shortcut_body(&mut self, key: Key, mods: Mods) -> bool {
-        if let Some(id) = self.stack.focused().filter(|id| mods == Mods::NONE && self.stack.get(*id).first_keys.contains(&key)) {
-            let is_taken: bool = self.call(id, |page, host| page.shortcut(host, key, mods));
-            self.carry_out_requests();
-            return is_taken;
+        let is_offered: bool = self.stack.focused().is_some_and(|id| self.stack.get(id).does_hear_first(key, mods));
+        if is_offered && self.offer_first(key, mods) {
+            return true;
         }
         if !(mods.ctrl || mods.alt || matches!(key, Key::F(_))) {
             return false;
         }
         if let Some(focused) = self.stack.focused() {
-            return self.shortcut_from(focused, key, mods).is_none();
+            // The page that heard it first is not asked again.
+            let from: Option<PageId> = if is_offered { self.parent_of[focused.index()].map(|(parent, _)| parent) } else { Some(focused) };
+            return from.is_some_and(|from| self.shortcut_from(from, key, mods).is_none());
         }
         for place in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[place];
@@ -3393,6 +3394,21 @@ impl<A: App> Program<A> {
             }
         }
         false
+    }
+
+    /// Offers a key to the page that has the keyboard, when it asked to hear
+    /// that one before its control (`PageUi::hear_first`,
+    /// `PageUi::hear_every_key_first`).
+    ///
+    /// Needed apart from `shortcut` for the keys the loop has a use for itself:
+    /// Ctrl+C copies, and asks no page for a shortcut.
+    ///
+    /// Returns whether the page took it.
+    pub(crate) fn offer_first(&mut self, key: Key, mods: Mods) -> bool {
+        let Some(id) = self.stack.focused().filter(|id| self.stack.get(*id).does_hear_first(key, mods)) else { return false };
+        let is_taken: bool = self.call(id, |page, host| page.shortcut(host, key, mods));
+        self.carry_out_requests();
+        is_taken
     }
 
     /// Offers a shortcut to page `id`, then to each page that holds it.

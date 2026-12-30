@@ -1213,7 +1213,8 @@ pub trait Page<A = ()>: Sized + 'static {
     /// text the keyboard, and Ctrl+F there is the page's.
     ///
     /// A key that the page asked to hear first (`PageUi::hear_first`) comes
-    /// here too, with nothing held, and to this page alone.
+    /// here too, with nothing held, and to this page alone. So does every key,
+    /// after `PageUi::hear_every_key_first`.
     ///
     /// Returns whether the page took the key: no other page hears it, and
     /// no control. Unless a page writes it, none does.

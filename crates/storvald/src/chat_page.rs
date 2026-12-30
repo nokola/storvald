@@ -181,6 +181,9 @@ pub struct ChatPage {
     is_send_due: bool,
     /// A picture lies over the chat (`show_large`).
     is_large_shown: bool,
+    /// Esc was pressed once while Claude works: the next one stops it
+    /// (`ask_to_stop`).
+    is_stop_asked: bool,
     /// The person pressed the model's button before Claude Code said which
     /// models there are: their list opens once it did.
     is_model_list_due: bool,
@@ -206,7 +209,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -333,6 +336,10 @@ impl ChatPage {
             ChatPage::show_queued(host, chat.folder(), &look.queued);
         }
         host.ui.set_visible(NAMES.stop, look.is_working);
+        // The turn is over, or "Stop" was pressed: nothing is left to ask.
+        if !look.is_working || look.doing == Doing::Stopping {
+            self.ask_to_stop(host, false);
+        }
         if look.question != self.look.question {
             self.show_question(host, look.question.as_ref());
         }
@@ -674,6 +681,25 @@ impl ChatPage {
         host.focus(NAMES.prompt);
     }
 
+    /// Shows "Press Esc again to stop, any other key to dismiss" (`is_on`), or
+    /// takes it away.
+    ///
+    /// Needed because Esc is pressed by mistake: it closes so much else, and
+    /// what Claude was at is lost when it stops.
+    fn ask_to_stop(&mut self, host: &mut Host<AppState>, is_on: bool) {
+        if self.is_stop_asked == is_on {
+            return;
+        }
+        self.is_stop_asked = is_on;
+        host.ui.set_visible(NAMES.stop_asked, is_on);
+        // The next key, whichever it is, comes to `shortcut`.
+        host.ui.hear_every_key_first(is_on);
+        if is_on {
+            let asked: String = host.ui.text_of(NAMES.stop_asked).unwrap_or_default().to_string();
+            host.platform.announce(&asked);
+        }
+    }
+
     /// Takes in the pictures that were written to their files, and shows them
     /// above the box. The message goes once all are there, when it was sent.
     fn take_pasted(&mut self, host: &mut Host<AppState>) {
@@ -806,8 +832,18 @@ impl Page<AppState> for ChatPage {
 
     /// Needed beside `quitting`: a Storvald that is ended by force while
     /// another window has the keyboard gets no other call.
+    ///
+    /// Whoever comes back to the window presses Esc twice again.
     fn focus_lost(&mut self, host: &mut Host<AppState>) {
         self.keep_draft(host);
+        self.ask_to_stop(host, false);
+    }
+
+    /// Any key after the first Esc: it takes away what that one asked, and does
+    /// what it does otherwise.
+    fn shortcut(&mut self, host: &mut Host<AppState>, _key: Key, _mods: Mods) -> bool {
+        self.ask_to_stop(host, false);
+        false
     }
 
     fn picture_pasted(&mut self, host: &mut Host<AppState>, picture: Picture) {
@@ -824,16 +860,22 @@ impl Page<AppState> for ChatPage {
         true
     }
 
-    /// Back (Esc) closes a picture shown large, else stops Claude, as in its
-    /// own terminal.
+    /// Back (Esc) closes a picture shown large, else asks whether to stop Claude
+    /// (`ask_to_stop`). Pressed again, it stops Claude.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
         if self.is_large_shown {
             self.close_large(host);
             return Back::Stay;
         }
         match &self.chat {
+            Some(_) if self.look.doing == Doing::Stopping => Back::Stay,
             Some(chat) if self.look.is_working => {
-                chat.stop();
+                let chat: Arc<Chat> = chat.clone();
+                let is_asked: bool = self.is_stop_asked;
+                self.ask_to_stop(host, !is_asked);
+                if is_asked {
+                    chat.stop();
+                }
                 Back::Stay
             }
             _ => Back::Leave,

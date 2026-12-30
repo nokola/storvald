@@ -2164,6 +2164,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
+    /// A key of the window went down. `is_repeat`: it is held, and the OS says it
+    /// again.
+    ///
+    /// Needed so a held Esc is one back request: the repeats closed page after
+    /// page, and answered what the first one asked. A Surface that hears every
+    /// key gets them: a program in a terminal has its own use for them.
+    fn key_down(&mut self, key: winit::keyboard::Key, is_repeat: bool) {
+        use winit::keyboard::{Key as W, NamedKey};
+        let goes_back: bool = matches!(key, W::Named(NamedKey::Escape | NamedKey::GoBack | NamedKey::BrowserBack));
+        if is_repeat && goes_back && !self.is_every_key_taken() {
+            return;
+        }
+        self.key_raw(key);
+    }
+
     /// winit's key → the gogo vocabulary; unmapped keys drop. The Android back
     /// key goes back.
     fn key_raw(&mut self, k: winit::keyboard::Key) {
@@ -2202,7 +2217,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         };
         match (key, act.filter(|_| mods.ctrl)) {
             (_, Some(act)) => {
-                if !self.menu_key(key, mods) {
+                if !self.menu_key(key, mods) && !(self.ui.stack.focused().is_none() && self.ui.program.offer_first(key, mods)) {
                     self.clipboard(act);
                 }
             }
@@ -3861,7 +3876,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         match event {
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
                 if self.in_turn.keys_from_elsewhere.is_press_here(event.physical_key, event.state, is_synthetic, event.repeat) {
-                    self.key_raw(event.logical_key.clone());
+                    self.key_down(event.logical_key.clone(), event.repeat);
                 }
             }
             WindowEvent::ModifiersChanged(m) => self.set_mods(Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() }),
@@ -4796,6 +4811,77 @@ pub(crate) mod tests {
         assert_eq!(device.clipboard_get().as_deref(), Some("a text"));
         app.key_raw(WinitKey::Character("v".into()));
         assert_eq!(take(), ["Ctrl+Char('v')", "pasted Some(\"a text\")"]);
+    }
+
+    /// Esc held down goes back once, though the OS says it again and again. A
+    /// letter repeats, and so does Esc in a Surface that hears every key.
+    ///
+    /// Red when a held Esc closes page after page, or answers yes to what its
+    /// own first press asked.
+    #[test]
+    fn a_held_esc_goes_back_once() {
+        use winit::keyboard::{Key as WinitKey, NamedKey};
+        let page: HearsKeys = HearsKeys::default();
+        let heard: Arc<std::sync::Mutex<Vec<String>>> = page.0.clone();
+        let take = || std::mem::take(&mut *heard.lock().unwrap());
+        let program: Program<()> = Program::new(&ui::BUILT, (), page).expect("the test page can be shown");
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+        let hold = |app: &mut Loop<(), NoHooks>, key: WinitKey| [false, true, true].into_iter().for_each(|is_repeat| app.key_down(key.clone(), is_repeat));
+        hold(&mut app, WinitKey::Named(NamedKey::Escape));
+        assert_eq!(take(), ["back"]);
+        let at: PointEpx = app.ui.program.ui().layout().expect("laid out").rect(ui::loop_test_page::NAMES.grid).center();
+        app.ui.program.pointer(Touch::mouse(Phase::Down, at, 0.0, Buttons::PRIMARY));
+        app.ui.program.pointer(Touch::mouse(Phase::Up, at, 0.1, Buttons::NONE));
+        for (key, says) in [(WinitKey::Named(NamedKey::Escape), "Escape"), (WinitKey::Character("a".into()), "Char('a')")] {
+            hold(&mut app, key);
+            assert_eq!(take(), [says; 3], "a terminal's program has its own use for it");
+        }
+    }
+
+    /// A page that asked for it hears every key once, before the field that has
+    /// the keyboard, whatever is held; the key then does what it does: a letter
+    /// is typed, Ctrl+C copies. One the page takes does nothing more.
+    ///
+    /// Red when a hint that says "any other key to dismiss" stays after one.
+    #[test]
+    fn a_page_hears_every_key_first_when_it_asks() {
+        use winit::keyboard::{Key as WinitKey, NamedKey};
+        let device: Arc<KeepsClipboard> = Arc::new(KeepsClipboard::default());
+        let page: HearsKeys = HearsKeys::default();
+        let heard: Arc<std::sync::Mutex<Vec<String>>> = page.0.clone();
+        let take = || std::mem::take(&mut *heard.lock().unwrap());
+        let program: Program<()> = Program::new(&ui::BUILT, (), page).expect("the test page can be shown");
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, program, NoHooks);
+        app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+        let field: NodeId = ui::loop_test_page::NAMES.field;
+        let set = |app: &mut Loop<(), NoHooks>, is_on: bool, takes: Option<gogo_ui::Key>| {
+            assert!(app.ui.program.with_page(|page: &mut HearsKeys, host| {
+                host.focus(field);
+                host.ui.hear_every_key_first(is_on);
+                page.1 = takes;
+            }));
+        };
+        set(&mut app, true, None);
+        app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+        for key in [WinitKey::Character("a".into()), WinitKey::Named(NamedKey::ArrowLeft), WinitKey::Named(NamedKey::F5)] {
+            app.key_raw(key);
+        }
+        assert_eq!(take(), ["shortcut Char('a')", "shortcut Left", "shortcut F(5)"], "each once");
+        assert_eq!(app.ui.program.ui().text_of(field), Some("a"));
+        app.ui.program.select_all();
+        app.in_turn.mods = Mods::CTRL;
+        app.key_raw(WinitKey::Character("c".into()));
+        assert_eq!((take(), device.clipboard_get().as_deref()), (vec!["shortcut Char('c')".to_string()], Some("a")));
+        app.in_turn.mods = Mods::NONE;
+        set(&mut app, true, Some(gogo_ui::Key::Char('b')));
+        app.key_raw(WinitKey::Character("b".into()));
+        assert_eq!((take(), app.ui.program.ui().text_of(field)), (vec!["shortcut Char('b')".to_string()], Some("a")), "the page took it");
+        set(&mut app, false, None);
+        app.key_raw(WinitKey::Named(NamedKey::ArrowLeft));
+        assert!(take().is_empty(), "no longer");
     }
 
     /// Red when a person without a mouse can't get into a page before something

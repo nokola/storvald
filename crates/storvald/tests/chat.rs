@@ -425,7 +425,7 @@ fn a_recorded_talk_shows_and_is_kept() {
 
     say(&mut program, &count);
     until(&mut program, |program| doing_words(program, &session) == "Claude is writing…");
-    assert!(program.back(), "Esc stops Claude");
+    assert!(program.back() && program.back(), "Esc twice stops Claude");
     until(&mut program, is_at_rest);
     let said: String = talk(&program, &session);
     assert!(said.contains("one\ntwo\nthree\n") && said.ends_with("\n\n*Stopped.*") && !said.contains("interrupted by user"), "{said}");
@@ -582,6 +582,67 @@ fn a_message_waits_for_the_turn_to_end() {
     assert_eq!(talk(&program, &session), "> First\n\nI will do it.\n\n> Second  \n>   \n> Third");
     until(&mut program, |_| claude.messages() == ["First", "Second\n\nThird"]);
     assert!(queued(&program, &session).is_empty() && !is_there(&program, &session, CHAT.queued_list));
+}
+
+/// Esc while Claude works asks first, and a second Esc stops Claude. Any other
+/// key takes the question away and does what it does, and so does the end of
+/// the turn.
+///
+/// Red when one Esc, pressed by mistake, stops Claude, or a key pressed long
+/// after the first Esc leaves the next one to stop Claude.
+#[test]
+fn esc_twice_stops_claude() {
+    let place: Place = Place::new("chat_esc", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let asks = |program: &Program<AppState>| is_there(program, &session, CHAT.stop_asked);
+    let stops = || claude.sent.lock().unwrap().iter().filter(|line| line["request"]["subtype"] == "interrupt").count();
+    let esc = |program: &mut Program<AppState>| {
+        assert!(program.back());
+        frame(program);
+    };
+    say(&mut program, "Work");
+    until(&mut program, |_| claude.messages() == ["Work"]);
+    let talk_place: RectEpx = place_of(&program, &session, CHAT.talk_area);
+    esc(&mut program);
+    assert!(asks(&program) && stops() == 0);
+    assert_eq!((label(&program, &session, CHAT.stop_asked).as_str(), place_of(&program, &session, CHAT.talk_area)), ("Press Esc again to stop, any other key to dismiss", talk_place), "and nothing moves");
+
+    for (key, mods) in [(Key::Char('a'), Mods::NONE), (Key::Left, Mods::NONE), (Key::Home, SHIFT), (Key::Char('c'), Mods::CTRL), (Key::F(5), Mods::NONE)] {
+        program.key(key, mods);
+        frame(&mut program);
+        assert!(!asks(&program), "{key:?} takes it away");
+        esc(&mut program);
+        assert!(asks(&program) && stops() == 0, "the next Esc is a first one again, after {key:?}");
+    }
+    assert_eq!(typed(&program, &session), "a", "a letter is typed too");
+    // Another window has the keyboard: whoever comes back presses twice.
+    program.focus_lost();
+    frame(&mut program);
+    assert!(!asks(&program));
+
+    esc(&mut program);
+    esc(&mut program);
+    assert!(!asks(&program));
+    until(&mut program, |_| stops() == 1);
+    esc(&mut program);
+    assert!(!asks(&program) && stops() == 1, "it stops already");
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+
+    // The turn ends by itself.
+    say(&mut program, "More");
+    until(&mut program, |_| claude.messages().len() == 2);
+    esc(&mut program);
+    assert!(asks(&program));
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+    frame(&mut program);
+    assert!(!asks(&program), "nothing is left to stop");
 }
 
 /// A chat whose tab is closed while Claude works goes on to the end of the
@@ -1990,6 +2051,8 @@ fn a_chat_is_drawn() {
         frame(&mut program);
     }
     draw(&mut program, "chat_queued_pictures.png");
+    assert!(program.back(), "Esc once");
+    draw(&mut program, "chat_stop_asked.png");
     drop(program);
 
     // Pictures: one in the talk, two in the message that is written.
