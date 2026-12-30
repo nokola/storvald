@@ -1683,7 +1683,7 @@ Button file text="Hero", on:activate=ShowFile, on:double_click=KeepFile
 No key raises it: give the keyboard another way to the same thing.
 
 <!-- event drag_out -->
-When the person drags a tab out of its strip: 24 epx or more away from it, with the pointer still down. With this line, the tabs of a `repeat` can leave the strip. Nothing has moved yet: the code takes the tab out of its own list, and gives what the tab showed another place, such as a window of its own.
+When the person drags a tab out of its strip: 24 epx or more away from it, with the pointer still down. Where the host moves a window with the pointer (TurboDot on Windows), the tab leaves at the strip's edge, 4 epx out of it with a mouse, so its window is under the pointer at once. With this line, the tabs of a `repeat` can leave the strip. Nothing has moved yet: the code takes the tab out of its own list, and gives what the tab showed another place, such as a window of its own.
 
 ```gogo
 Tabs tabs width=fill, height=hug, on:drag_out=TabDraggedOut {
@@ -1743,7 +1743,7 @@ Tree files width=240, height=120, on:open=FolderOpened {
 The handler carries the row's key and whether it is open now: `Handler::FolderOpened(key, true)`.
 
 <!-- event pane_from_outside -->
-When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here. With this line the Dock shows its mark under such a window and hears the drop. Nothing has moved yet: the page's code takes what came.
+When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here. With this line the Dock shows its mark under such a window and hears the drop, also where that window is held over a pane of this Dock that has a window of its own. Nothing has moved yet: the page's code takes what came.
 
 ```gogo
 View page {

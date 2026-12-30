@@ -488,6 +488,79 @@ fn a_pane_let_go_over_another_pages_dock_is_that_pages() {
     assert_eq!(asks, [WindowsAsk::Close { id: held }], "the pane's window has no pane left");
 }
 
+/// A pane's window held over the pane window of ANOTHER page: that page's
+/// Dock shows its mark there, and let go, the pane is a tab of that pane
+/// window. Over a pane window of its own page it is no pane from outside.
+///
+/// Red when a file of one project let go over another project's file, which
+/// has a window of its own, stays in its window.
+#[test]
+fn a_pane_let_go_over_another_pages_pane_window_is_a_tab_there() {
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), DeskPage::of(&["a", "b"])).expect("the test page can be shown");
+    program.frame(VIEW, DT);
+    let options = crate::WindowOptions { title: "Other".to_string(), size: VIEW, stays_over: crate::StaysOver::Nothing, remembers_place: false, held_at: None };
+    assert!(program.with_page::<DeskPage>(|_, host| host.nav.show_window(OTHER_DESK, options, || DeskPage::of(&["x", "y"]))));
+    let Some(WindowsAsk::Open { id: other, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    let frames = |program: &mut Program<()>| {
+        for _ in 0..3 {
+            program.frame(VIEW, DT);
+            program.in_window(other, |program| program.frame_window_pages(VIEW, DT));
+        }
+    };
+    frames(&mut program);
+    // A pane of each page in a window of its own.
+    assert!(program.with_page::<DeskPage>(|_, host| {
+        let b: gogo_ui::NodeId = DeskPage::pane_of(host.ui, "b").expect("b is open");
+        assert!(host.ui.move_pane_to_window(b, PANE_VIEW).is_some());
+    }));
+    program.frame(VIEW, DT);
+    let Some(WindowsAsk::OpenPaneWindow { id: held, .. }) = program.take_windows_ask() else { panic!("the program asks for the window of b") };
+    assert_eq!(
+        program.in_window(other, |program| {
+            program.with_page::<DeskPage>(|_, host| {
+                let y: gogo_ui::NodeId = DeskPage::pane_of(host.ui, "y").expect("y is open");
+                assert!(host.ui.move_pane_to_window(y, PANE_VIEW).is_some());
+            })
+        }),
+        Some(true)
+    );
+    frames(&mut program);
+    let Some(WindowsAsk::OpenPaneWindow { id: target, of, .. }) = program.take_windows_ask() else { panic!("the program asks for the window of y") };
+    assert_eq!(of, other);
+    frames(&mut program);
+    assert!(program.is_page_of_pane_window_seen_in(held, WindowId::FIRST), "the window of b's own page");
+    assert!(!program.is_page_of_pane_window_seen_in(held, other));
+    assert!(!program.is_page_of_pane_window_seen_in(held, target), "the pane window of another page");
+    assert!(program.is_page_of_pane_window_seen_in(target, other));
+
+    // Held over the pane of the other page's pane window: a point beside
+    // that page, where the pane window's boxes lie.
+    let corner: PointEpx = program.pane_window_view(target).expect("y has a window").place.origin();
+    let over: PointEpx = PointEpx::new(corner.x.0 + 150.0, corner.y.0 + 200.0);
+    let has_mark = |program: &mut Program<()>| program.in_window(other, |program| program.ui().runtime.drop_mark(&program.ui().page).is_some());
+    assert_eq!(program.in_window(other, |program| program.show_outside_pane_landing(held, Some(over))), Some(true));
+    assert_eq!(has_mark(&mut program), Some(true));
+    assert_eq!(program.in_window(other, |program| program.show_outside_pane_landing(target, Some(over))), Some(false), "its own page's pane window");
+    assert_eq!(program.in_window(other, |program| program.show_outside_pane_landing(held, None)), Some(false));
+    assert_eq!(has_mark(&mut program), Some(false));
+
+    // Let go there.
+    assert_eq!(program.in_window(other, |program| program.drop_pane_window_outside(held, over)), Some(true));
+    frames(&mut program);
+    assert_eq!(program.page::<DeskPage>().expect("the first page").files, ["a"]);
+    let in_other = program.in_window(other, |program| {
+        let b: gogo_ui::NodeId = DeskPage::pane_of(program.ui(), "b").expect("b is open in the other page");
+        let place: gogo_ui::RectEpx = program.ui().layout().expect("laid out").rect(b);
+        (program.page::<DeskPage>().expect("the other page").files.clone(), place.x >= corner.x && place.w > Epx(0.0))
+    });
+    assert_eq!(in_other, Some((vec!["x".to_string(), "y".to_string(), "b".to_string()], true)), "b shows in the pane window of y, picked");
+    let mut asks: Vec<WindowsAsk> = Vec::new();
+    while let Some(ask) = program.take_windows_ask() {
+        asks.push(ask);
+    }
+    assert_eq!(asks, [WindowsAsk::Close { id: held }], "the window of b has no pane left; that of y stays");
+}
+
 /// A page's saved layout holds where the window of its pane window was on
 /// the desktop. Put back in another run, the program asks for that window
 /// again, at that place and of that size.

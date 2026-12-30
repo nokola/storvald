@@ -1,4 +1,4 @@
-When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here. With this line the Dock shows its mark under such a window and hears the drop. Nothing has moved yet: the page's code takes what came.
+When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here. With this line the Dock shows its mark under such a window and hears the drop, also where that window is held over a pane of this Dock that has a window of its own. Nothing has moved yet: the page's code takes what came.
 
 ```gogo
 View page {

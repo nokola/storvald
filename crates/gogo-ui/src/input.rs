@@ -4801,12 +4801,15 @@ impl Input {
         let at: PointEpx = place_in_layout(page, f, drag.holder, t.at);
         let landing: Option<Landing> = rt.landing_at(page, f.look(), f.rects(), &drag, at);
         if t.phase != Phase::Up {
+            // Where the host's windows follow the pointer, a tab leaves at
+            // its strip's edge, as far out as a press may shake.
+            let out_of_strip: Option<Epx> = self.can_windows_follow_pointer.then(|| rt.dead_zone(DeadZone::Tap, t.tool));
             // Far enough out of a strip that says `on:drag_out=`: the tab
             // leaves, and the drag is over.
             if let Dragged::Tab(tab) = drag.what
                 && page.nodes[drag.holder].kind == Kind::Tabs
                 && let Some(action) = event_action(page, tab, "drag_out")
-                && crate::tab_drag::is_dragged_out(f.rects()[drag.holder], at)
+                && crate::tab_drag::is_dragged_out(f.rects()[drag.holder], at, out_of_strip)
             {
                 self.let_go_of_tab(rt);
                 self.push_event(page, rt, &mut events, tab, EventKind::DragOut(t.at), Some(action));
@@ -4814,11 +4817,10 @@ impl Input {
             }
             // Far enough out of a Dock that says `can_drag_pane_to_new_window=true`: the
             // pane has a pane window, and the drag is over. The host moves
-            // that window with the pointer. Where it can, the tab leaves at
-            // its strip's edge, as far out as a press may shake.
+            // that window with the pointer.
             if page.nodes[drag.holder].kind == Kind::Dock
                 && f.look().bool(page, drag.holder, PropKey::CanDragPaneToNewWindow).unwrap_or(false)
-                && rt.pane_window_of_dragged_out(page, f.rects(), &drag, at, self.can_windows_follow_pointer.then(|| rt.dead_zone(DeadZone::Tap, t.tool))).is_some()
+                && rt.pane_window_of_dragged_out(page, f.rects(), &drag, at, out_of_strip).is_some()
             {
                 self.let_go_of_tab(rt);
                 return events;

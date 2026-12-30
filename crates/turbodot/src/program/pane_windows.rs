@@ -414,21 +414,48 @@ impl<A: App> Program<A> {
         page.runtime.show_pane_window_landing(&page.page, page.kept.rects(), view.pane_window, at)
     }
 
-    /// The pages drawn in the window whose turn it is, but for `own`: those
-    /// a pane of `own` can be let go over.
-    fn pages_under_outside_pane(&self, own: PageId) -> Vec<PageId> {
-        self.stack.order.iter().copied().filter(|page| *page != own && !(self.sleeper_count != 0 && self.is_in_hidden_box(*page))).collect()
+    /// The pages of the window whose turn it is that a pane of `own` can be
+    /// let go over at `at`: those drawn there but for `own`, and the page
+    /// whose pane window lies at `at`. `None`: each of them, whose mark is
+    /// to go.
+    ///
+    /// Needed because a page whose box is not drawn, as a project's behind
+    /// another tab, still shows its pane windows: a file let go over one of
+    /// them is that page's, while a point of the window itself is not.
+    fn pages_under_outside_pane(&self, own: PageId, at: Option<PointEpx>) -> Vec<PageId> {
+        let Some(at) = at else { return self.stack.order.iter().copied().filter(|page| *page != own).collect() };
+        let in_pane_window: Option<PageId> = self.windows.pane_views.iter().find(|view| view.place.contains(at)).map(|view| view.page);
+        self.stack.order.iter().copied().filter(|page| *page != own && (Some(*page) == in_pane_window || !(self.sleeper_count != 0 && self.is_in_hidden_box(*page)))).collect()
+    }
+
+    /// Whether window `over` shows the page whose pane window window `id`
+    /// shows: the page's own window while the page's box is drawn, or a
+    /// window with another pane window of that page.
+    ///
+    /// Needed by a loop that moves window `id` with the pointer: over such
+    /// a window the pane goes back among its page's panes
+    /// (`drop_pane_window`), over any other it is offered to the pages
+    /// there (`drop_pane_window_outside`). A project's page behind another
+    /// tab is in its window and shows nothing there.
+    pub fn is_page_of_pane_window_seen_in(&self, id: WindowId, over: WindowId) -> bool {
+        let Some(view) = self.pane_view(id) else { return false };
+        match self.pane_view(over) {
+            Some(other) => other.page == view.page,
+            None => over == self.facts.window_id_of(view.page) && !self.is_in_hidden_box(view.page),
+        }
     }
 
     /// Shows where the panes of the pane window that window `id` shows land
-    /// in ANOTHER page, one drawn in the window whose turn it is, if the
-    /// person lets go of window `id` with the pointer at `at` of the window
-    /// in turn: the mark of a Dock there whose line says
-    /// `on:pane_from_outside=`. `None` takes the mark away.
+    /// in ANOTHER page, one of the window whose turn it is, if the person
+    /// lets go of window `id` with the pointer at `at`: the mark of a Dock
+    /// there whose line says `on:pane_from_outside=`. `at` is a point of
+    /// the window in turn, or of the rectangle that a pane window of one of
+    /// its pages shows, as `drop_pane_window` takes it. `None` takes the
+    /// mark away.
     ///
     /// Needed by a loop that moves the window with the pointer over a
     /// window of another page, as a file of one project over another
-    /// project's panes.
+    /// project's panes, or over that project's file in a window of its own.
     ///
     /// Returns whether a mark shows: let go there, that page hears the
     /// drop (`drop_pane_window_outside`). False for a pane window none of
@@ -443,7 +470,7 @@ impl<A: App> Program<A> {
         let Some(view) = self.pane_view(id) else { return false };
         let has_keys: bool = !self.stack.get(view.page).runtime.pane_window_keys(view.pane_window).is_empty();
         let mut lands: bool = false;
-        for page in self.pages_under_outside_pane(view.page) {
+        for page in self.pages_under_outside_pane(view.page, at) {
             let page: &mut PageUi = self.stack.get_mut(page);
             // The first page that takes it shows the mark; the others none.
             let at: Option<PointEpx> = at.filter(|_| has_keys && !lands).map(|at| page.to_page(at));
@@ -453,8 +480,9 @@ impl<A: App> Program<A> {
     }
 
     /// The person let go of window `id`, which shows a pane window, with the
-    /// pointer at `at` of the window whose turn it is, over ANOTHER page
-    /// than the pane window's own. A page there with a Dock that takes
+    /// pointer at `at` (a point as `show_outside_pane_landing` takes it),
+    /// over ANOTHER page than the pane window's own, one of the window
+    /// whose turn it is. A page there with a Dock that takes
     /// panes from outside hears `on:pane_from_outside=`, and its code moves
     /// the panes (`Host::with_page_of_outside_panes`,
     /// `PageUi::land_panes_from_outside`).
@@ -473,7 +501,7 @@ impl<A: App> Program<A> {
         if keys.is_empty() {
             return false;
         }
-        for page in self.pages_under_outside_pane(view.page) {
+        for page in self.pages_under_outside_pane(view.page, Some(at)) {
             let page_ui: &mut PageUi = self.stack.get_mut(page);
             let at: PointEpx = page_ui.to_page(at);
             let Some(event) = page_ui.runtime.drop_outside_pane(&page_ui.page, page_ui.kept.rects(), at) else { continue };

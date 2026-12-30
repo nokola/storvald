@@ -1162,15 +1162,49 @@ sub-line.
           a project whose tab was never picked in this run has no page
           yet, so its floating panes open when its tab is picked first;
           typing in a floating pane behind another tab ran in no test.
-      - WN22.7 <span style='color:red'>TODO</span>: the loop offers a held
+      - WN22.7 <span style='color:lightgreen'>DONE</span>: the loop offers a held
         pane's window to the pane windows of other pages. USER SEES: a
         file of one project let go over the window of another project's
         file is a tab there.
-      - WN22.8 <span style='color:red'>TODO</span>: the strip of project
+        - DONE 2026-12-30. The loop asks for the topmost window of the
+          program under the held one, pane windows too, and a hidden one
+          never (`under_held_pane_window`): where that window shows the
+          held pane's own page (`Program::is_page_of_pane_window_seen_in`:
+          its window while its box is drawn, or another pane window of
+          it), the pane lands as before; where the page takes nothing, the
+          other pages there are asked. Over a pane window, the page asked
+          is the one whose pane window it is, also while that page is
+          behind another tab (`pages_under_outside_pane`); a point of
+          `Program::show_outside_pane_landing` and
+          `drop_pane_window_outside` may lie in a pane window, as
+          `drop_pane_window`'s. gogo needed no change. With it, a held
+          pane's window whose project is behind another tab no longer
+          lands in that project's hidden panes, and two pages in ONE
+          window are offered each other's panes. Checks:
+          `a_pane_let_go_over_another_pages_pane_window_is_a_tab_there`,
+          `shell::a_file_let_go_over_another_projects_file_window_is_a_tab_there`
+          (the second seen red). The loop's part ran in no test: it needs
+          a real pointer.
+        - Found and fixed with it, in no test either: a window of tabs
+          held over a window that shows a pane window was told to that
+          pane's page as a point of the page's own window
+          (`tell_window_held`, `held_window_let_go`), so a project's
+          window held over the top of a floating file could show its line
+          in the strip of project tabs behind, and land there. The point
+          is one of the pane window now, where no strip of project tabs
+          lies.
+      - WN22.8 <span style='color:lightgreen'>DONE</span>: the strip of project
         tabs lets a tab go 4 epx out of it where windows follow the
         pointer.
         - DECIDED 2026-12-29 (the user), on which tabs move: "Except
           Storvald Home tab". Home's tab stays in its strip.
+        - DONE 2026-12-30, in gogo, for every `Tabs` with `on:drag_out=`:
+          where the host's windows follow the pointer, a tab leaves as far
+          out of its strip as a press may shake (4 epx with a mouse), in
+          place of 24 epx (`tab_drag::is_dragged_out`). Home's tab is
+          written in the file, and such a tab never leaves. Check:
+          `tabs::a_tab_is_dragged_out_of_its_strip` (seen red). The
+          reference and the card of `drag_out` say it.
       - WN22.9 <span style='color:red'>TODO</span>: a project's tab closed:
         the tabs of other projects in its pane windows go back to their
         own project.
@@ -1191,6 +1225,30 @@ sub-line.
         not move (a chat's key and title are its own project's; a
         terminal's number is the program's, so it is the easier of the
         two). The whole of it: each open pane's entry holds its project.
+      - Found 2026-12-30, before a chat, a terminal or what runs live
+        was moved, and asked of the user: each is tied to its project in
+        three ways a file is not. (1) Its page asks the page it lies in
+        for things of its OWN project, 7 calls in `chat_page.rs` and
+        `live_page.rs` (`host.with_parent_page::<ProjectPage>`; a
+        terminal's page has none): a link
+        pressed in a chat opens "beside me" by a path in its project,
+        "Run live" starts its project's app, a pick in the live app opens
+        its `.gogo` file. In another project's page those would open,
+        start and save in the wrong project. (2) Its project's tree lists
+        it, names its tab (`ProjectPage::sessions`, `terminals`) and ends
+        it: a terminal at rest ends with its pane
+        (`ProjectPage::leave_terminal`), Claude ends its turn in a chat
+        nobody sees (`free_page`). (3) `tabs.json` keeps it under its
+        project (`OpenProject::open_files`). And the tree is no page of
+        its own: it is the project's page itself (`Pane sidePane` written
+        in `ui/project_page.gogo`, most of `project_page.rs`), and gogo
+        takes only a row of a `repeat` from outside.
+        PROPOSED (Claude): such a pane stays its own project's and is a
+        guest where it shows: its row stays in its project's tree and a
+        press there shows it where it is; its tab says its project; what
+        its page asks goes to its own project's page; closing its tab
+        does what it does at home. The tree: a step of its own, after it
+        became a page.
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.

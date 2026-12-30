@@ -139,8 +139,12 @@ fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bo
 }
 
 /// Whether a pointer at `at` has dragged a tab out of the strip `strip`.
-pub(crate) fn is_dragged_out(strip: RectEpx, at: PointEpx) -> bool {
-    is_farther_out(strip, at, DRAG_OUT_EPX)
+///
+/// `out_of_strip`: how far out of the strip a tab leaves it, where the
+/// host's windows follow the pointer: as far as a press may shake. `None`:
+/// as far as no hand shakes (`DRAG_OUT_EPX`).
+pub(crate) fn is_dragged_out(strip: RectEpx, at: PointEpx, out_of_strip: Option<Epx>) -> bool {
+    is_farther_out(strip, at, out_of_strip.unwrap_or(DRAG_OUT_EPX))
 }
 
 /// Whether `at` is farther than `far` outside `rect`, to any side.
@@ -328,7 +332,7 @@ impl Runtime {
         let source: u32 = dock.group_dragged(page, drag.what)?;
         if dock.is_all_of_its_root(source, drag.what) {
             let root: usize = dock.root_of(source);
-            if root == 0 || (out_of_strip.is_none() && !is_dragged_out(rects[drag.what.node()], at)) {
+            if root == 0 || (out_of_strip.is_none() && !is_dragged_out(rects[drag.what.node()], at, None)) {
                 return None;
             }
             return Some(self.docks[dock_at].hold_window_again(root, at));
@@ -339,7 +343,7 @@ impl Runtime {
                 let strip: NodeId = strip_in(page, source_node);
                 strip != NO_NODE && is_farther_out(rects[strip], at, far)
             }
-            None => is_dragged_out(rects[drag.holder], at) && dock.windows.iter().all(|window| is_dragged_out(window.place, at)),
+            None => is_dragged_out(rects[drag.holder], at, None) && dock.windows.iter().all(|window| is_dragged_out(window.place, at, None)),
         };
         if !has_left {
             return None;

@@ -1,4 +1,4 @@
-When the person drags a tab out of its strip: 24 epx or more away from it, with the pointer still down. With this line, the tabs of a `repeat` can leave the strip. Nothing has moved yet: the code takes the tab out of its own list, and gives what the tab showed another place, such as a window of its own.
+When the person drags a tab out of its strip: 24 epx or more away from it, with the pointer still down. Where the host moves a window with the pointer (TurboDot on Windows), the tab leaves at the strip's edge, 4 epx out of it with a mouse, so its window is under the pointer at once. With this line, the tabs of a `repeat` can leave the strip. Nothing has moved yet: the code takes the tab out of its own list, and gives what the tab showed another place, such as a window of its own.
 
 ```gogo
 Tabs tabs width=fill, height=hug, on:drag_out=TabDraggedOut {

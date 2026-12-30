@@ -350,10 +350,13 @@ fn a_tab_is_dragged_to_another_place() {
 /// strip, and the page hears the tab with the pointer's place, once, while
 /// the mouse is still down. The drag is over with it: no mark shows, and the
 /// lift picks and moves nothing. Near the strip the tab stays in it. The one
-/// tab of a `repeat` leaves too; a tab the file writes never does.
+/// tab of a `repeat` leaves too; a tab the file writes never does. Where the
+/// host's windows follow the pointer, the tab leaves at the strip's edge,
+/// and along the strip it stays.
 ///
 /// Red when a tab cannot leave its strip, leaves at a shake of the hand, or
-/// is told twice.
+/// is told twice; or when a tab whose window follows the pointer comes loose
+/// far from where the person took it.
 #[test]
 fn a_tab_is_dragged_out_of_its_strip() {
     let src: String = STRIP.replace("on:close=TabClosed {\n", "on:close=TabClosed, on:reorder=TabMoved, on:drag_out=TabDraggedOut {\n");
@@ -387,6 +390,18 @@ fn a_tab_is_dragged_out_of_its_strip() {
     touch(&mut fx, Phase::Down, home.center());
     let heard = touch(&mut fx, Phase::Move, PointEpx { x: home.center().x, y: home.bottom() + gogo_ui::Epx(60.0) });
     assert_eq!(heard, []);
+
+    // A host whose windows follow the pointer.
+    let mut fx: Fx = Fx::new(&src, &[7, 8]);
+    fx.input.set_can_windows_follow_pointer(true);
+    let rows: Vec<NodeId> = fx.rows();
+    let (strip, tab): (RectEpx, RectEpx) = (fx.rect(fx.tabs.node()), fx.rect(rows[1]));
+    let start: PointEpx = tab.center();
+    touch(&mut fx, Phase::Down, start);
+    let along: PointEpx = PointEpx { x: start.x + gogo_ui::Epx(30.0), y: strip.bottom() - gogo_ui::Epx(1.0) };
+    assert!(touch(&mut fx, Phase::Move, along).iter().all(|(_, kind, _)| !matches!(kind, EventKind::DragOut(_))), "along the strip the tab stays in it");
+    let out: PointEpx = PointEpx { x: along.x, y: strip.bottom() + gogo_ui::Epx(6.0) };
+    assert_eq!(touch(&mut fx, Phase::Move, out), [("TabDraggedOut".to_string(), EventKind::DragOut(out), rows[1])], "just out of the strip");
 
     for (src, part) in [("View v { Button b text=\"b\", on:drag_out=Out }", "G0072"), ("View v { Tabs tabs on:drag_out=Out { layout Row { Tab a { Label text=\"a\" } } } }", "G9020")] {
         let text: String = messages(src);
