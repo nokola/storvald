@@ -45,6 +45,7 @@ sub-line.
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
+| WN26: The compiler builds the look compare longer since the pane window's title bar | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; one step of a tab's drag runs 1.3 % more instructions, and GitHub's perf job stayed green for it |
 | WN25: Every Dock carries the lines of a pane window's title bar | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | nothing to see; a pane dropped in a Dock costs 2.3 % more instructions, and GitHub's perf job was red once, at `84d7b86` |
 | WN24: The count `color_code` moves with every change of the program | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job is red at a push that made nothing slower (`4280b4e`) |
 | WN20: A page's compile costs 0.2 % more since the word `pane_windows=` | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `a66c7c1` |
@@ -1089,6 +1090,37 @@ sub-line.
     and `dock_drop` places 454 nodes again
     (`perf/expected_counts.txt`). Owed: the read of `dock_drop` on
     `perf-data` after the push.
+  - GITHUB (`c78ae3f`, 2026-12-29): perf job green. `dock_drop`
+    2,117,862 instructions: 412 over the check's 2,117,450 (+0.02 %).
+    The 9 nodes are gone; the 412 are code the compiler moved between
+    functions (`dock::write` is a function of its own now) and 110 in
+    `PlacedTree::build`. `dock_bar_step` 8,753,412 (+0.04 % over
+    `bc1f301`). `dock_drag_step` 562,456 (+1.33 %) did not come back:
+    another cause, WN26.
+
+- P2 · <span style='color:orange'>LATER</span> · **WN26: The compiler builds the look compare longer since the pane window's title bar.**
+  GitHub's counts at `c78ae3f` (2026-12-29), against `bc1f301`:
+  `dock_drag_step` 555,048 to 562,456 instructions (+1.33 %),
+  `dock_bar_step` 8,749,805 to 8,753,412 (+0.04 %). The rise is in the
+  own code of `gogo_ui::layout::LookCopy::diff`: 82,126 to 89,468 in
+  `dock_drag_step`, 81,868 to 89,176 in `dock_bar_step`
+  (`storvald-perf functions-moved` on `functions/<scenario>.txt` of
+  `perf-data`). What `diff` calls counts the same in both runs (the
+  sorts, `Value::eq`, the slice compare): `diff` compares the same nodes
+  and runs more instructions for each. The rise came with `84d7b86`,
+  which did not change `diff`; it changed `content_free` in the same
+  file, `layout.rs`. The perf job was red at `84d7b86` for WN25's nodes
+  too, and green after: it compares each run with the run before.
+  USER SEES: nothing. One step of a tab's drag runs 7,400 instructions
+  more.
+  PROPOSED, not tried: read what the compiler puts inline into `diff` in
+  both builds, on Linux with Valgrind's counts by line; then keep the
+  rare branches (`mark_differing`, the compare of the code's writes) out
+  of the loop with `#[cold] #[inline(never)]`.
+  Check: `LookCopy::diff` in `functions/dock_drag_step.txt` on
+  `perf-data` at or under 82,126.
+  SILENT-DROP, confidence medium: what the compiler changed inside
+  `diff` is not read.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN24: The count `color_code` moves with every change of the program.**
   GitHub's perf job at `4280b4e` (2026-12-29) was red for two counts,
