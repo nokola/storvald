@@ -51,9 +51,19 @@ View chatPage background=$back {
                     // As tall as its words, so that what Claude does is right under
                     // the last of them, and no taller than the room over that line:
                     // code writes that room (`ChatPage::after_layout`).
-                    Document talk width=fill, height=hug, max_height=1, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
-                        accessibility_name="Chat",
-                        on:run_activate=LinkPressed
+                    Layers width=fill, height=hug {
+                        Document talk width=fill, height=hug, max_height=1, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
+                            accessibility_name="Chat",
+                            on:run_activate=LinkPressed
+                        // While the person reads further up: back to the end.
+                        Button toEnd 32x32, halign=center, valign=bottom, margin_bottom=8, padding=8, corner_radius=16,
+                            background=$side, border_color=$dim, border_thickness=1, visibility=gone,
+                            accessibility_name="Jump to bottom", on:activate=EndPressed {
+                            Image source="res://assets/icons/arrow-down.svg", width=16, height=16
+                            when hovered background=$hover
+                            when held background=$pick
+                        }
+                    }
                     // What Claude does now. As tall with a tool's line as with an
                     // animation, so what was said does not move between the two.
                     Row doingLine width=fill, height=40, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {

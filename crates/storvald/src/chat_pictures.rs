@@ -10,9 +10,15 @@ use std::path::{Path, PathBuf};
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 
 use crate::cannot::{cannot, name_at};
+use crate::settings::write_whole;
 
 /// Their folder, in the session's.
 const FOLDER: &str = "pictures";
+
+/// The file in the session's folder that says which of them go with the message
+/// that is written now (`Pasted`): a list of their paths. There is none while
+/// none does.
+const PASTED_FILE_NAME: &str = "draft_pictures.json";
 
 /// The most pixels of a picture's longer side: Claude takes no larger one in
 /// a chat with many of them.
@@ -82,8 +88,12 @@ pub fn keep(picture: Picture, session_folder: &Path) -> Result<String, String> {
     unreachable!("a number is free")
 }
 
-/// The pictures of the message a person writes. Those that were not sent are
-/// deleted with it.
+/// The pictures of the message a person writes, kept with it until it is sent
+/// (`PASTED_FILE_NAME`).
+///
+/// Needed on the disk because Storvald may end meanwhile: for an update, with
+/// the PC, or by force. The next start had the words in the box and none of the
+/// pictures.
 #[derive(Debug, Default)]
 pub struct Pasted {
     session_folder: PathBuf,
@@ -92,8 +102,23 @@ pub struct Pasted {
 }
 
 impl Pasted {
-    pub fn new(session_folder: PathBuf) -> Pasted {
-        Pasted { session_folder, paths: Vec::new() }
+    /// Those that an earlier page of the chat kept in `session_folder`. One
+    /// whose file is gone is not among them.
+    pub fn kept_in(session_folder: PathBuf) -> Pasted {
+        let text: Vec<u8> = std::fs::read(session_folder.join(PASTED_FILE_NAME)).unwrap_or_default();
+        let kept: Vec<String> = serde_json::from_slice(&text).unwrap_or_default();
+        let paths: Vec<String> = kept.into_iter().filter(|path| session_folder.join(path).is_file()).collect();
+        Pasted { session_folder, paths }
+    }
+
+    /// Writes which they are, for the next page of the chat.
+    ///
+    /// Gotcha: a disk that is full keeps the list as it was. The pictures show
+    /// and go with the message all the same.
+    fn keep(&self) {
+        let file: PathBuf = self.session_folder.join(PASTED_FILE_NAME);
+        // An error: see above; or the file is gone already.
+        let _ = if self.paths.is_empty() { std::fs::remove_file(file).map_err(|why| why.to_string()) } else { write_whole(&file, &self.paths) };
     }
 
     pub fn is_empty(&self) -> bool {
@@ -102,18 +127,27 @@ impl Pasted {
 
     pub fn add(&mut self, path: String) {
         self.paths.push(path);
+        self.keep();
     }
 
     /// Takes the one at `at` out of the message, and deletes its file.
     pub fn remove(&mut self, at: usize) {
         if at < self.paths.len() {
             let _ = std::fs::remove_file(self.session_folder.join(self.paths.remove(at)));
+            self.keep();
         }
     }
 
-    /// Their paths, for the message that is sent: they stay.
-    pub fn take(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.paths)
+    /// Their paths, for the message that is sent.
+    pub fn paths(&self) -> &[String] {
+        &self.paths
+    }
+
+    /// The message was sent, and has them: the next one starts with none.
+    /// Their files stay.
+    pub fn forget(&mut self) {
+        self.paths.clear();
+        self.keep();
     }
 
     /// All of them side by side as Markdown, each with a link that takes it
@@ -121,14 +155,6 @@ impl Pasted {
     /// Markdown makes one of several plain ones.
     pub fn markdown(&self) -> String {
         self.paths.iter().enumerate().map(|(at, path)| format!("{}\u{2002}[Remove](remove:{at})", in_markdown(&self.session_folder, path))).collect::<Vec<_>>().join("\u{2003}\u{2003}")
-    }
-}
-
-impl Drop for Pasted {
-    fn drop(&mut self) {
-        while !self.paths.is_empty() {
-            self.remove(0);
-        }
     }
 }
 
@@ -209,10 +235,11 @@ mod tests {
         }
     }
 
-    /// Red when a picture that was taken out, or whose message was never
-    /// sent, stays on the disk, or a sent one is deleted.
+    /// Red when a picture that was taken out stays on the disk, a sent one is
+    /// deleted or shows over the next message, or one that waits is lost with
+    /// its page.
     #[test]
-    fn what_is_not_sent_is_deleted() {
+    fn a_picture_waits_until_it_is_sent_or_taken_out() {
         let folder: PathBuf = folder("sent");
         std::fs::create_dir_all(folder.join(FOLDER)).unwrap();
         let write = |name: &str| {
@@ -221,7 +248,7 @@ mod tests {
             path
         };
         let there = || -> Vec<String> { std::fs::read_dir(folder.join(FOLDER)).unwrap().map(|file| file.unwrap().file_name().to_string_lossy().into_owned()).collect() };
-        let mut pasted: Pasted = Pasted::new(folder.clone());
+        let mut pasted: Pasted = Pasted::kept_in(folder.clone());
         pasted.add(write("a"));
         pasted.add(write("b"));
         let whole: String = folder.display().to_string().replace('\\', "/");
@@ -229,10 +256,14 @@ mod tests {
         pasted.remove(0);
         pasted.remove(7);
         assert_eq!(there(), ["b.png"]);
-        assert_eq!(pasted.take(), ["pictures/b.png"]);
+        assert_eq!(Pasted::kept_in(folder.clone()).paths(), ["pictures/b.png"], "the next page has it");
+        pasted.forget();
+        assert_eq!((there(), Pasted::kept_in(folder.clone()).paths().len()), (vec!["b.png".to_string()], 0));
         pasted.add(write("c"));
+        pasted.add(write("d"));
         drop(pasted);
-        assert_eq!(there(), ["b.png"]);
+        std::fs::remove_file(folder.join("pictures/c.png")).expect("deleted by the person");
+        assert_eq!(Pasted::kept_in(folder.clone()).paths(), ["pictures/d.png"]);
         std::fs::remove_dir_all(&folder).expect("deleted");
     }
 

@@ -219,8 +219,8 @@ impl ChatPage {
     /// end meanwhile: for an update, with the PC, or by force. The person
     /// found an empty box at the next start.
     ///
-    /// Gotcha: keeps the words alone. The pictures of a message that is not
-    /// sent are deleted with the page (`Pasted`).
+    /// Gotcha: keeps the words alone. The pictures are kept as each is added
+    /// (`Pasted`).
     ///
     /// WARNING: writes a file. Call when the typing rests
     /// (`KEEP_DRAFT_AFTER_SECS`) or the page goes, never at each letter.
@@ -309,6 +309,7 @@ impl ChatPage {
         }
         host.ui.set_visible(NAMES.nothing_said, self.shown == 0);
         self.end.keep(host.ui, NAMES.talk, !more.is_empty() || look != self.look);
+        host.ui.set_visible(NAMES.to_end, self.end.has_gone_back());
         if look == self.look {
             return;
         }
@@ -749,7 +750,8 @@ impl ChatPage {
             return;
         }
         if self.start(host, &chat) {
-            chat.say(Message { words, pictures: self.pasted.take() });
+            chat.say(Message { words, pictures: self.pasted.paths().to_vec() });
+            self.pasted.forget();
             host.ui.set_text(NAMES.prompt, "");
             // At once: words that were sent must not come back at the next start.
             self.keep_draft(host);
@@ -770,7 +772,8 @@ impl Page<AppState> for ChatPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         let chat: Arc<Chat> = host.app.chat(&self.folder, &self.session);
         chat.set_has_page(true);
-        self.pasted = Pasted::new(chat.folder().to_path_buf());
+        self.pasted = Pasted::kept_in(chat.folder().to_path_buf());
+        self.show_pasted(host);
         let (to_page, of_thread) = mpsc::channel();
         let (of_chat, reader): (Arc<Chat>, TextReader) = (chat.clone(), host.ui.text_reader(NAMES.talk));
         // An error: the OS has no thread to give, and the page hears that the
@@ -949,6 +952,10 @@ impl Page<AppState> for ChatPage {
                 if let (Some(chat), Some(task)) = (&self.chat, self.look.background.tasks.get(row)) {
                     chat.stop_task(&task.id);
                 }
+                host.focus(NAMES.prompt);
+            }
+            Handler::EndPressed => {
+                host.ui.set_scroll(NAMES.talk, PAST_THE_END);
                 host.focus(NAMES.prompt);
             }
             // Said meanwhile: it stays where it is, in the talk.

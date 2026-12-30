@@ -1840,17 +1840,70 @@ fn a_pasted_picture_goes_with_the_message() {
     }
     until(&mut program, is_at_rest);
 
-    // Pasted and never sent: gone with the page.
+    // Pasted and not sent: over the box again at the next start, however this
+    // one ended.
     program.paste_picture(picture(20, 20, [0, 0, 0]));
     until(&mut program, |program| shown(program, CHAT.pasted.node()) == 1);
-    assert_eq!(kept_pictures(&place, &session).len(), 3);
+    let kept: Vec<String> = kept_pictures(&place, &session);
+    assert_eq!(kept.len(), 3);
     let said: String = talk(&program, &session);
-    program.quitting();
+    program.focus_lost();
     drop(program);
-    assert_eq!(kept_pictures(&place, &session).len(), 2);
     let mut again: Program<AppState> = place.start();
-    until(&mut again, |program| !talk(program, &session).is_empty());
-    assert_eq!(talk(&again, &session), said);
+    until(&mut again, |program| pane_of(program, &session).is_some() && !talk(program, &session).is_empty());
+    assert_eq!((talk(&again, &session), shown(&again, CHAT.pasted.node())), (said, 1));
+    assert!(is_there(&again, &session, CHAT.pasted));
+
+    // Sent from there: it goes with the message, and does not come back.
+    press(&mut again, &session, CHAT.prompt);
+    say(&mut again, "And this?");
+    until(&mut again, |_| pieces(&place, &session).last().is_some_and(|piece| piece.text == "And this?" && piece.pictures.len() == 1));
+    again.quitting();
+    drop(again);
+    let mut last: Program<AppState> = place.start();
+    until(&mut last, |program| talk(program, &session).contains("And this?"));
+    assert_eq!((shown(&last, CHAT.pasted.node()), kept_pictures(&place, &session)), (0, kept));
+}
+
+/// While the person reads further up in a chat, a round button with an arrow
+/// lies over its last lines, and a press on it goes to the end, where the
+/// chat then stays as it grows. At the end there is none.
+///
+/// Red when a person who read back has to scroll all the way down again.
+#[test]
+fn an_arrow_jumps_to_the_end_of_a_chat() {
+    let place: Place = Place::new("chat_jump", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Count");
+    let lines = |from: u32| (from..from + 80).map(|number| format!("- {number}")).collect::<Vec<_>>().join("\n");
+    for line in reply(&lines(0)) {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+    let scrolled = |program: &Program<AppState>| (chat_ui(program, &session).scroll_of(CHAT.talk).y, chat_ui(program, &session).scroll_range(CHAT.talk).y);
+    let settle = |program: &mut Program<AppState>| (0..5).for_each(|_| { frame(program); });
+    settle(&mut program);
+    assert!(scrolled(&program).1 > Epx(200.0) && !is_there(&program, &session, CHAT.to_end), "at the end");
+
+    let talk: RectEpx = place_of(&program, &session, CHAT.talk);
+    program.wheel(talk.center(), 3.0, Mods::NONE);
+    settle(&mut program);
+    assert!(scrolled(&program).0 < scrolled(&program).1 && is_there(&program, &session, CHAT.to_end), "{:?}", scrolled(&program));
+    let arrow: RectEpx = place_of(&program, &session, CHAT.to_end);
+    assert!(talk.contains(arrow.origin()) && (arrow.center().x - talk.center().x).0.abs() < 1.0 && arrow.bottom() < talk.bottom(), "{arrow:?} in {talk:?}");
+
+    press(&mut program, &session, CHAT.to_end);
+    settle(&mut program);
+    assert!(!is_there(&program, &session, CHAT.to_end) && (scrolled(&program).0 - scrolled(&program).1).0.abs() < 1.0, "{:?}", scrolled(&program));
+    assert_eq!(chat_ui(&program, &session).input.focused(), Some(CHAT.prompt), "the person writes on");
+    say(&mut program, "On");
+    for line in reply(&lines(80)) {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+    settle(&mut program);
+    assert!((scrolled(&program).0 - scrolled(&program).1).0.abs() < 1.0, "it follows again");
 }
 
 /// A queued message shows its pictures small beside its words, in a row as
@@ -2053,6 +2106,20 @@ fn a_chat_is_drawn() {
     draw(&mut program, "chat_queued_pictures.png");
     assert!(program.back(), "Esc once");
     draw(&mut program, "chat_stop_asked.png");
+    drop(program);
+
+    // Scrolled back: the arrow to the end lies over the last lines.
+    let place: Place = Place::new("chat_drawn_arrow", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    say(&mut program, "What does a level hold?");
+    for line in reply(&(0..60).map(|number| format!("- Row {number} of the level: its ships, their paths, and what falls as each one goes")).collect::<Vec<_>>().join("\n")) {
+        place.programs.chat(0).say(line);
+    }
+    until(&mut program, is_at_rest);
+    draw(&mut program, "chat_at_end.png");
+    let talk: RectEpx = place_of(&program, &session, CHAT.talk);
+    program.wheel(talk.center(), 3.0, Mods::NONE);
+    draw(&mut program, "chat_scrolled_back.png");
     drop(program);
 
     // Pictures: one in the talk, two in the message that is written.

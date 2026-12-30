@@ -27,6 +27,11 @@ impl Default for EndInView {
 }
 
 impl EndInView {
+    /// Whether the person scrolled back in the text: it grows out of view.
+    pub(crate) fn has_gone_back(&self) -> bool {
+        !self.is_in_view
+    }
+
     /// Keeps the end of the Document `text` in view, unless the person scrolled
     /// back in it. Call it in each frame; `has_news`: the text grows in this
     /// one, or what is under it does.

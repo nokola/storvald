@@ -23,6 +23,9 @@ What changed in Storvald for the people who use it, newest first.
 - **A queued message shows its pictures small**, beside its words, where it said "(1 picture)":
   press one to see it large. **Edit** beside "Remove" puts the message back into the box, words
   and pictures; Claude gets it when you send it again.
+- **Pictures of a message you did not send are kept**, as its words are: after a restart they
+  are over the chat's box again.
+- **An arrow over a chat's last lines jumps to its end**, while you read further up.
 - **Fixed: of two pictures dropped on a chat at once, one could show twice** and the other was
   lost.
 - **Fixed: a message Claude did not have yet was lost when Storvald closed**: one you sent
