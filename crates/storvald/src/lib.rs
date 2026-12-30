@@ -152,6 +152,7 @@ pub mod project_tree_page;
 pub mod quiet_build;
 pub mod session_watch;
 mod screen_size;
+mod seconds_ticker;
 pub mod sessions;
 pub mod settings;
 pub mod settings_page;

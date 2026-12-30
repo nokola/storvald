@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use turbodot::gogo::anim::Finish;
 use turbodot::gogo::markdown::markdown_words;
@@ -33,6 +33,7 @@ use crate::claude_anims::{AnimFor, ShownAnim};
 use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
+use crate::seconds_ticker::SecondsTicker;
 use crate::sessions::chat_path;
 use crate::ui::chat_page::{Anim, Handler, NAMES, PAGE};
 use crate::zoom_parts;
@@ -57,7 +58,6 @@ const KEEP_DRAFT_AFTER_SECS: f32 = 1.0;
 /// has the words of the animation beside it (`ClaudeAnim::caption`).
 const WRITING: &str = "Claude is writing…";
 const STOPPING: &str = "Stopping…";
-/// Before how long Claude has compacted the conversation (`time_spent`).
 const COMPACTING: &str = "Compacting…";
 /// While a message waits for it.
 const STARTING: &str = "Claude Code is starting…";
@@ -191,8 +191,11 @@ pub struct ChatPage {
     keep_draft_in_secs: Option<f32>,
     /// The animation beside what Claude does.
     anim: ShownAnim,
-    /// The seconds of compacting that the line under the chat says.
-    compacting_seconds_said: u64,
+    /// The seconds that the line under the chat says something has taken.
+    seconds_said: u64,
+    /// Wakes the window each second while a tool's line counts: no
+    /// animation keeps the frames coming beside it.
+    ticker: Option<SecondsTicker>,
     /// The most room the Document `talk` takes, as written on it last
     /// (`after_layout`).
     talk_room: Epx,
@@ -203,7 +206,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), compacting_seconds_said: 0, talk_room: Epx::ZERO }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -315,12 +318,17 @@ impl ChatPage {
         let anim_for: Option<AnimFor> = match look.doing {
             Doing::Nothing | Doing::Starting => None,
             Doing::Compacting { .. } => Some(AnimFor::Compacting),
-            Doing::Thinking | Doing::Writing | Doing::Uses(_) | Doing::Stopping => Some(AnimFor::Work),
+            Doing::Thinking | Doing::Writing | Doing::Uses { .. } | Doing::Stopping => Some(AnimFor::Work),
         };
         if self.anim.show_for(anim_for) {
             ChatPage::play_anim(host, &self.anim);
         }
-        self.compacting_seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing);
+        let since: Option<Instant> = ChatPage::counts_since(&look);
+        self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing, since);
+        let ticks_since: Option<Instant> = since.filter(|_| !ChatPage::is_beside_anim(&look.doing));
+        if self.ticker.as_ref().map(SecondsTicker::since) != ticks_since {
+            self.ticker = ticks_since.map(|since| SecondsTicker::start(host.waker(), since));
+        }
         if look.queued != self.look.queued {
             ChatPage::show_queued(host, &look.queued);
         }
@@ -478,35 +486,44 @@ impl ChatPage {
         matches!(doing, Doing::Thinking | Doing::Writing | Doing::Compacting { .. } | Doing::Stopping)
     }
 
+    /// Since when the time on the line under the chat counts: a tool and
+    /// compacting since they began, thinking, writing and stopping since
+    /// Claude began to work on what the person said. `None`: the line
+    /// says no time.
+    fn counts_since(look: &Look) -> Option<Instant> {
+        match &look.doing {
+            Doing::Uses { since, .. } | Doing::Compacting { since } => Some(*since),
+            Doing::Thinking | Doing::Writing | Doing::Stopping => look.turn_since,
+            Doing::Nothing | Doing::Starting => None,
+        }
+    }
+
     /// Says what Claude does on the line under the chat, which takes no
     /// room while Claude does nothing: beside the animation in Claude's
     /// color, a tool's line and a program that starts in words alone. While
-    /// Claude thinks, the words are the animation's.
+    /// Claude thinks, the words are the animation's. After the words: how
+    /// long it has taken since `since` (`counts_since`), from the first
+    /// second on.
     ///
-    /// Returns the seconds of compacting the line says, 0 for any other
-    /// line.
-    fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing) -> u64 {
-        let mut compacting_seconds: u64 = 0;
-        let compacting: String;
+    /// Returns the seconds the line says, 0 with no time.
+    fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing, since: Option<Instant>) -> u64 {
         let words: &str = match doing {
             Doing::Nothing => "",
             Doing::Starting => STARTING,
             Doing::Thinking => shown.anim().map_or("", |anim| anim.caption),
             Doing::Writing => WRITING,
-            Doing::Uses(what_the_tool_does) => what_the_tool_does,
-            Doing::Compacting { since } => {
-                compacting_seconds = since.elapsed().as_secs();
-                compacting = format!("{COMPACTING} {}", time_spent(compacting_seconds));
-                &compacting
-            }
+            Doing::Uses { what, .. } => what,
+            Doing::Compacting { .. } => COMPACTING,
             Doing::Stopping => STOPPING,
         };
         let is_beside_anim: bool = ChatPage::is_beside_anim(doing);
         host.ui.set_visible(NAMES.claude_anim, is_beside_anim);
         ChatPage::say(host, NAMES.doing_beside_anim, if is_beside_anim { words } else { "" });
         ChatPage::say(host, NAMES.doing, if is_beside_anim { "" } else { words });
+        let seconds: u64 = since.map_or(0, |since| since.elapsed().as_secs());
+        ChatPage::say(host, NAMES.doing_time, &if seconds == 0 { String::new() } else { time_spent(seconds) });
         host.ui.set_visible(NAMES.doing_line, !words.is_empty());
-        compacting_seconds
+        seconds
     }
 
     /// Writes `words` on the Label `label`, which takes no room with none.
@@ -734,15 +751,16 @@ impl Page<AppState> for ChatPage {
         self.take_read(host, Duration::ZERO);
         self.take_pasted(host);
         self.follow(host);
-        // The animation's time counts while it shows, the compacting's on
-        // the clock: the line says each new second.
+        // The animation's time counts while it shows, the line's on the
+        // clock: the line says each new second.
         let is_anim_new: bool = ChatPage::is_beside_anim(&self.look.doing) && self.anim.advance(Seconds(dt_sec));
         if is_anim_new {
             ChatPage::play_anim(host, &self.anim);
         }
-        let is_second_new: bool = matches!(self.look.doing, Doing::Compacting { since } if since.elapsed().as_secs() != self.compacting_seconds_said);
+        let since: Option<Instant> = ChatPage::counts_since(&self.look);
+        let is_second_new: bool = since.is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
         if is_anim_new || is_second_new {
-            self.compacting_seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing);
+            self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing, since);
         }
         if let Some(secs) = &mut self.keep_draft_in_secs {
             *secs -= dt_sec;

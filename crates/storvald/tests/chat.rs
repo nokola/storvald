@@ -83,6 +83,12 @@ fn doing_words(program: &Program<AppState>, session: &str) -> String {
     beside_anim + &alone
 }
 
+/// How long the line under the chat says that what Claude does has taken;
+/// "" while it says no time.
+fn doing_time(program: &Program<AppState>, session: &str) -> String {
+    label(program, session, CHAT.doing_time)
+}
+
 /// Where `node` of the chat's page is in the window.
 fn place_of(program: &Program<AppState>, session: &str, node: impl NodeName) -> RectEpx {
     chat_ui(program, session).layout().expect("laid out").rect(node)
@@ -1286,7 +1292,7 @@ fn a_chat_is_compacted() {
     until(&mut program, |_| claude.messages() == ["/compact"]);
     assert!(claude.asked_for_a_name.lock().unwrap().is_empty());
     claude.say(json!({ "type": "system", "subtype": "status", "status": "compacting" }));
-    until(&mut program, |program| doing_words(program, &session) .starts_with("Compacting… "));
+    until(&mut program, |program| doing_words(program, &session)  == "Compacting…");
     claude.say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 480_000, "post_tokens": 36_000 } }));
     if let Some(about) = place.programs.about_claude.lock().unwrap().as_mut() {
         about.tokens = 36_000;
@@ -1863,6 +1869,11 @@ fn a_chat_is_drawn() {
     // The keyboard on the last "Remove".
     program.key(Key::TabBack, SHIFT);
     draw(&mut program, "chat_link.png");
+    // A command too long for the pane, a second after it began: its time shows.
+    place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
+    until(&mut program, |program| doing_words(program, &session).starts_with("Bash"));
+    std::thread::sleep(Duration::from_millis(1100));
+    draw(&mut program, "chat_command.png");
 }
 
 /// Ctrl and the wheel zoom the whole chat, the box one writes in too. What
@@ -1931,16 +1942,18 @@ fn every_control_has_a_name() {
 /// While Claude thinks, an animation plays beside its own words. A tool's line
 /// is words alone, and the animation goes on after it. Another takes its place
 /// once it was shown for its time. While Claude compacts, one of those for
-/// compacting plays until that is over, beside how long it has taken. The line
-/// goes with the turn. It is right under the last words of the chat, in a chat
+/// compacting plays until that is over. Right after its words the line says
+/// how long it has taken: a command, Claude's turn, compacting. The line goes
+/// with the turn. It is right under the last words of the chat, in a chat
 /// longer than its pane too.
 ///
 /// Red when no picture shows or plays while Claude thinks, when one shows
 /// beside a tool's line, when each tool starts another picture, when the words
 /// beside a picture are another one's, when a picture stays for ever, when
-/// the picture changes while Claude compacts or the seconds stand, when the
-/// line of a short chat is at the pane's bottom, or when a long chat pushes the
-/// line out of the pane.
+/// the picture changes while Claude compacts, when a line's seconds stand or
+/// a long command pushes them out of the pane, when the line of a short chat
+/// is at the pane's bottom, or when a long chat pushes the line out of the
+/// pane.
 #[test]
 fn an_animation_plays_beside_what_claude_does() {
     let place: Place = Place::new("chat_anim", &["main.rs"]);
@@ -1958,8 +1971,8 @@ fn an_animation_plays_beside_what_claude_does() {
 
     // A tool's line is words alone, as tall as the line with a picture.
     let before_tool: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
-    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Edit", "input": { "file_path": place.folder.join("main.rs").display().to_string() } }] } }));
-    until(&mut program, |program| doing_words(program, &session) == "Edit: main.rs");
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
+    until(&mut program, |program| doing_words(program, &session).starts_with("Bash: cargo test cargo test"));
     assert!(shown_anim(&program, &session).is_none(), "a tool's line has no animation");
     assert_eq!(ends(&program)[1], line, "the line is as tall");
     // The animation's time stands while it is hidden: a minute of the tool
@@ -1984,7 +1997,7 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "the next picture moves");
 
     claude.say(json!({ "type": "system", "subtype": "status", "status": "compacting" }));
-    until(&mut program, |program| doing_words(program, &session) .starts_with("Compacting… "));
+    until(&mut program, |program| doing_words(program, &session)  == "Compacting…");
     let compacting: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
     assert!(is_one_of(COMPACTING, compacting), "{compacting:?}");
     for _ in 0..120 {
@@ -1994,10 +2007,13 @@ fn an_animation_plays_beside_what_claude_does() {
     // The line says how long Claude has compacted, by the clock.
     std::thread::sleep(Duration::from_millis(1100));
     frame(&mut program);
-    let said: String = doing_words(&program, &session);
-    assert!(said != "Compacting… 0s" && said.starts_with("Compacting… ") && said.ends_with('s'), "{said}");
+    assert!(doing_time(&program, &session).ends_with('s'), "{:?}", doing_time(&program, &session));
     claude.say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "auto", "pre_tokens": 480_000, "post_tokens": 36_000 } }));
     until(&mut program, |program| says_claude_thinks(program, &session));
+    // Beside the animation, right after its words: how long Claude has worked
+    // on what was said, which is more than a second by now.
+    let (words, time): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing_beside_anim), place_of(&program, &session, CHAT.doing_time));
+    assert!(doing_time(&program, &session).ends_with('s') && (time.x.0 - (words.x.0 + words.w.0) - 8.0).abs() < 1.0, "{:?} {words:?} {time:?}", doing_time(&program, &session));
 
     claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
     until(&mut program, |program| !is_there(program, &session, CHAT.stop));
@@ -2036,6 +2052,17 @@ fn an_animation_plays_beside_what_claude_does() {
     let zoom: f32 = chat_ui(&program, &session).runtime.resolved().zoom_of(CHAT.talk);
     assert!(zoom > 1.1, "the chat is zoomed: {zoom}");
     assert!((line.0 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "zoomed: {talk:?} {line:?} {area:?}");
+
+    // A command too wide for the pane, a second after it began: the pane cuts
+    // its words, and how long it has run stands right after them.
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "long", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
+    until(&mut program, |program| doing_words(program, &session).starts_with("Bash: cargo test cargo test"));
+    std::thread::sleep(Duration::from_millis(1100));
+    frame(&mut program);
+    let (words, time, row): (RectEpx, RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing), place_of(&program, &session, CHAT.doing_time), place_of(&program, &session, CHAT.doing_line));
+    assert!(doing_time(&program, &session).ends_with('s'), "a second later the line says so: {:?}", doing_time(&program, &session));
+    assert!(words.w > Epx(300.0) && (time.x.0 - (words.x.0 + words.w.0) - 8.0 * zoom).abs() < 1.0, "the time is right after the words: {words:?} {time:?}");
+    assert!(time.w > Epx::ZERO && time.x.0 + time.w.0 <= row.x.0 + row.w.0 - 16.0 * zoom + 0.5, "and in the pane: {time:?} {row:?}");
 }
 
 /// While Claude asks something, an animation knocks beside its title, again

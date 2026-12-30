@@ -152,8 +152,9 @@ pub enum Doing {
     Starting,
     Thinking,
     Writing,
-    /// It uses a tool: what the tool does, in words (`chat_text::doing`).
-    Uses(String),
+    /// It uses a tool since `since`: what the tool does, in words
+    /// (`chat_text::doing`).
+    Uses { what: String, since: Instant },
     /// It sums the conversation up, since `since`.
     Compacting { since: Instant },
     /// The person pressed Stop, and the turn is not over yet.
@@ -218,11 +219,14 @@ struct State {
     /// says is not heard.
     program: u32,
     is_working: bool,
+    /// Since when it works on what the person said. For a turn that began
+    /// before a restart: since this window hears it.
+    turn_since: Option<Instant>,
     /// The person pressed Stop, and the turn is not over yet.
     is_stopping: bool,
     doing: Doing,
-    /// The tools in use, by the agent's numbers.
-    uses: HashMap<String, ToolCall>,
+    /// The tools in use, each with when it began, by the agent's numbers.
+    uses: HashMap<String, (ToolCall, Instant)>,
     questions: VecDeque<Question>,
     /// What the person said while Claude was at work: said once its turn is
     /// over.
@@ -370,6 +374,9 @@ pub struct Look {
     pub more: String,
     pub is_working: bool,
     pub doing: Doing,
+    /// Since when Claude works on what the person said. `None` while it
+    /// waits for the person.
+    pub turn_since: Option<Instant>,
     /// What it asks first, and how many more it asks.
     pub question: Option<Question>,
     pub more_questions: usize,
@@ -476,6 +483,7 @@ impl Chat {
         let Some((agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         (state.is_working, state.is_stopping, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.said, note.is_nameless, note.answered);
+        state.turn_since = state.is_working.then(Instant::now);
         (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
         if matches!(state.remote_control, RemoteControl::On(_) | RemoteControl::Reconnecting(_)) {
             // The window before may be of a Storvald that did not keep it.
@@ -669,6 +677,7 @@ impl Chat {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             is_working: state.is_working,
             doing,
+            turn_since: state.turn_since,
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
             queued: state.queued.clone(),
@@ -854,6 +863,7 @@ impl Chat {
             }
         }
         (state.has_begun, state.is_working) = (true, true);
+        state.turn_since = Some(Instant::now());
         state.doing = Doing::Thinking;
         // A picture alone gives no name, and neither does a command of Claude
         // Code (`/compact`): the next words do.
@@ -968,6 +978,8 @@ impl Chat {
         match event {
             AgentEvent::TurnBegan => {
                 state.is_working = true;
+                // Said from here, the turn began with the words.
+                state.turn_since.get_or_insert_with(Instant::now);
                 if !state.is_stopping {
                     state.doing = Doing::Thinking;
                 }
@@ -1000,15 +1012,16 @@ impl Chat {
                 None => self.keep(&mut state, Author::Claude, words),
             },
             AgentEvent::Uses(id, call) => {
-                state.doing = Doing::Uses(doing(&call, &self.project));
-                state.uses.insert(id, call);
+                let since: Instant = Instant::now();
+                state.doing = Doing::Uses { what: doing(&call, &self.project), since };
+                state.uses.insert(id, (call, since));
             }
             AgentEvent::Used(id, end) => {
-                if let Some(call) = state.uses.remove(&id) {
+                if let Some((call, _)) = state.uses.remove(&id) {
                     let text: String = used(&call, &end, &self.project);
                     self.keep(&mut state, Author::Tool, text);
                 }
-                state.doing = state.uses.values().next().map_or(Doing::Thinking, |call| Doing::Uses(doing(call, &self.project)));
+                state.doing = state.uses.values().next().map_or(Doing::Thinking, |(call, since)| Doing::Uses { what: doing(call, &self.project), since: *since });
             }
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1106,12 +1119,13 @@ impl Chat {
             }
             AgentEvent::Said(_) => state.unfinished.clear(),
             AgentEvent::Uses(id, call) => {
-                state.doing = Doing::Uses(doing(&call, &self.project));
-                state.uses.insert(id, call);
+                let since: Instant = Instant::now();
+                state.doing = Doing::Uses { what: doing(&call, &self.project), since };
+                state.uses.insert(id, (call, since));
             }
             AgentEvent::Used(id, _) => {
                 state.uses.remove(&id);
-                state.doing = state.uses.values().next().map_or(Doing::Thinking, |call| Doing::Uses(doing(call, &self.project)));
+                state.doing = state.uses.values().next().map_or(Doing::Thinking, |(call, since)| Doing::Uses { what: doing(call, &self.project), since: *since });
             }
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1142,6 +1156,7 @@ impl Chat {
             self.write(state, Author::Claude, words);
         }
         (state.is_working, state.is_stopping) = (false, false);
+        state.turn_since = None;
         state.uses.clear();
         state.questions.clear();
     }

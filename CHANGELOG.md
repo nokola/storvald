@@ -8,8 +8,10 @@ What changed in Storvald for the people who use it, newest first.
   orange, with a line of its own ("Fishing for the cause…"). Another one takes its place
   every few seconds. A tool's line shows without one. Before, the line said "Claude is
   thinking…".
-- **While Claude compacts the conversation, the line says how long it has taken**
-  ("Compacting… 1m 23s"), beside one animation that plays until Claude is done.
+- **The line under a chat says how long it has taken**, right after its words: a command
+  since it began ("Bash: cargo test 1m 23s"), thinking and writing since Claude began on
+  your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
+  one animation plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
 - **A chat, a terminal and your app in Run live move into another project's panes**, as a
   file does (Windows): drag the tab out, hold its window over the other project's panes or
