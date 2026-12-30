@@ -501,9 +501,9 @@ impl ChatPage {
     /// Says what Claude does on the line under the chat, which takes no
     /// room while Claude does nothing: beside the animation in Claude's
     /// color, a tool's line and a program that starts in words alone. While
-    /// Claude thinks, the words are the animation's. After the words: how
-    /// long it has taken since `since` (`counts_since`), from the first
-    /// second on.
+    /// Claude thinks, the words are the animation's. After the words, in
+    /// their size and color: how long it has taken since `since`
+    /// (`counts_since`), from the first second on.
     ///
     /// Returns the seconds the line says, 0 with no time.
     fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing, since: Option<Instant>) -> u64 {
@@ -521,7 +521,9 @@ impl ChatPage {
         ChatPage::say(host, NAMES.doing_beside_anim, if is_beside_anim { words } else { "" });
         ChatPage::say(host, NAMES.doing, if is_beside_anim { "" } else { words });
         let seconds: u64 = since.map_or(0, |since| since.elapsed().as_secs());
-        ChatPage::say(host, NAMES.doing_time, &if seconds == 0 { String::new() } else { time_spent(seconds) });
+        let time: String = if seconds == 0 { String::new() } else { time_spent(seconds) };
+        ChatPage::say(host, NAMES.doing_beside_anim_time, if is_beside_anim { &time } else { "" });
+        ChatPage::say(host, NAMES.doing_time, if is_beside_anim { "" } else { &time });
         host.ui.set_visible(NAMES.doing_line, !words.is_empty());
         seconds
     }

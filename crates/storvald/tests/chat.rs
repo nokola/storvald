@@ -84,9 +84,13 @@ fn doing_words(program: &Program<AppState>, session: &str) -> String {
 }
 
 /// How long the line under the chat says that what Claude does has taken;
-/// "" while it says no time.
+/// "" while it says no time. The time is on the Label that looks as the
+/// line's words do: one beside the animation, one after words alone.
 fn doing_time(program: &Program<AppState>, session: &str) -> String {
-    label(program, session, CHAT.doing_time)
+    let (beside_anim, alone): (String, String) = (label(program, session, CHAT.doing_beside_anim_time), label(program, session, CHAT.doing_time));
+    let is_beside_anim: bool = !label(program, session, CHAT.doing_beside_anim).is_empty();
+    assert!(if is_beside_anim { alone.is_empty() } else { beside_anim.is_empty() }, "the time looks as its words do: {beside_anim:?} {alone:?}");
+    beside_anim + &alone
 }
 
 /// Where `node` of the chat's page is in the window.
@@ -2010,10 +2014,12 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(doing_time(&program, &session).ends_with('s'), "{:?}", doing_time(&program, &session));
     claude.say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "auto", "pre_tokens": 480_000, "post_tokens": 36_000 } }));
     until(&mut program, |program| says_claude_thinks(program, &session));
-    // Beside the animation, right after its words: how long Claude has worked
-    // on what was said, which is more than a second by now.
-    let (words, time): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing_beside_anim), place_of(&program, &session, CHAT.doing_time));
+    // Beside the animation, right after its words and as large as they are:
+    // how long Claude has worked on what was said, which is more than a
+    // second by now.
+    let (words, time): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing_beside_anim), place_of(&program, &session, CHAT.doing_beside_anim_time));
     assert!(doing_time(&program, &session).ends_with('s') && (time.x.0 - (words.x.0 + words.w.0) - 8.0).abs() < 1.0, "{:?} {words:?} {time:?}", doing_time(&program, &session));
+    assert!(time.h > Epx::ZERO && time.h == words.h, "the time is as large as the words: {words:?} {time:?}");
 
     claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
     until(&mut program, |program| !is_there(program, &session, CHAT.stop));
@@ -2062,6 +2068,7 @@ fn an_animation_plays_beside_what_claude_does() {
     let (words, time, row): (RectEpx, RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing), place_of(&program, &session, CHAT.doing_time), place_of(&program, &session, CHAT.doing_line));
     assert!(doing_time(&program, &session).ends_with('s'), "a second later the line says so: {:?}", doing_time(&program, &session));
     assert!(words.w > Epx(300.0) && (time.x.0 - (words.x.0 + words.w.0) - 8.0 * zoom).abs() < 1.0, "the time is right after the words: {words:?} {time:?}");
+    assert!(time.h == words.h, "and as large as they are: {words:?} {time:?}");
     assert!(time.w > Epx::ZERO && time.x.0 + time.w.0 <= row.x.0 + row.w.0 - 16.0 * zoom + 0.5, "and in the pane: {time:?} {row:?}");
 }
 

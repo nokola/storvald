@@ -54,12 +54,16 @@ View chatPage background=$back {
                         // While Claude thinks, writes or compacts: an animation, whose
                         // picture code picks (`src/claude_anims.rs`), and words in
                         // Claude's color, as large as what was said.
+                        //
+                        // Right after the words: how long it has taken, in their
+                        // size and color. A narrow pane cuts the words and keeps
+                        // the time.
                         Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$claude, valign=center, visibility=gone
                         Label doingBesideAnim text="", clip_text=end, valign=center, font_size=14, font_color=$claude, visibility=gone
-                        // A tool's line, and a program that starts: words alone.
+                        Label doingBesideAnimTime text="", valign=center, font_size=14, font_color=$claude, visibility=gone
+                        // A tool's line, and a program that starts: words alone,
+                        // with their time as the words are.
                         Label doing text="", clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
-                        // Right after the words: how long it has taken. A narrow
-                        // pane cuts the words and keeps the time.
                         Label doingTime text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                     }
                 }
