@@ -9,11 +9,11 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-30T08:15:15Z, commit [bfc8027](https://github.com/nokola/storvald/commit/bfc80272d575d02c40ae7a01b1435bebb201b7db), rustc 1.101.0, machine `github-ubuntu26`. 712 runs so far.
+2026-12-30T08:19:47Z, commit [76c22ab](https://github.com/nokola/storvald/commit/76c22ab41a47e388adc0eb7f62b9a9ff8140af72), rustc 1.101.0, machine `github-ubuntu26`. 713 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,332,153 | -0.0 % | 3,210 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,332,221 | +0.0 % | 3,210 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 813,363 | +0.0 % | 249 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 146,886 | +0.0 % | 48 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,175,916 | +0.0 % | 386 | 115 | 192 |
@@ -29,7 +29,7 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,849,851 | +0.0 % | 2 | 413 | 708 |
 | `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,757,073 | +0.0 % | 2 | 436 | 718 |
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 562,611 | +0.0 % | 0 | 0 | 0 |
-| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,118,041 | -0.0 % | 7 | 454 | 40 |
+| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,118,041 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 68,449 | +0.0 % | 3 | 0 | 2 |
 | `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 127,782,977 | +0.0 % | 884 | 2 | 4 |
 | `letter_typed` | letter is typed into the middle of that code, and the frame after | 653,102 | +0.0 % | 53 | 0 | 2 |
