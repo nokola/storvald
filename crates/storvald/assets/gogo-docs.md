@@ -206,8 +206,9 @@ View page {
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
 - `can_drag_pane_to_new_window=true` on the Dock's line lets a pane leave the window:
-  drag its tab 24 epx out of the Dock, and the pane opens in a window of
-  its own that you can move to another monitor. The window's close button
+  drag its tab out of its strip, and the pane opens in a window of its
+  own that follows the pointer (Windows; elsewhere 24 epx out of the
+  Dock, and the window opens where the system puts it). The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
 - `template TitleBar height=34, show_under_system_title_bar_macos_linux=false { … }`
@@ -3652,7 +3653,7 @@ View page {
 ```
 
 <!-- property can_drag_pane_to_new_window, step can_drag_pane_to_new_window -->
-With `can_drag_pane_to_new_window=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
+With `can_drag_pane_to_new_window=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab out of its strip, or the empty room of a strip of tabs to take the whole strip. The window follows the pointer and lands where you let go (Windows). On macOS and Linux a tab leaves 24 epx out of the Dock, and its window opens where the system puts it.
 
 ```gogo
 View page {

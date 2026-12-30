@@ -1,4 +1,4 @@
-With `can_drag_pane_to_new_window=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
+With `can_drag_pane_to_new_window=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab out of its strip, or the empty room of a strip of tabs to take the whole strip. The window follows the pointer and lands where you let go (Windows). On macOS and Linux a tab leaves 24 epx out of the Dock, and its window opens where the system puts it.
 
 ```gogo
 View page {

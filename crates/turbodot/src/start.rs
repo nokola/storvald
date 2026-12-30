@@ -3125,7 +3125,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     fn redraw(&mut self) {
         self.stamp_clock();
-        self.ui.program.set_shows_one_window(cfg!(target_os = "android") || self.gpu_refused || self.is_inside());
+        let shows_one_window: bool = cfg!(target_os = "android") || self.gpu_refused || self.is_inside();
+        self.ui.program.set_shows_one_window(shows_one_window);
+        // Windows alone moves a window with the pointer that holds it.
+        self.ui.program.set_can_windows_follow_pointer(cfg!(target_os = "windows") && !shows_one_window);
         #[cfg(feature = "live")]
         self.take_live_news();
         // First in the frame: every touch since the last frame, before

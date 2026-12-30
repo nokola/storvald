@@ -1419,6 +1419,77 @@ fn a_pane_window_of_a_zoomed_page_is_as_large_as_its_window() {
     assert_eq!((pane.x.0, pane.w.0, pane.bottom().0), (APART, 600.0, 300.0), "{pane:?}");
 }
 
+/// Where the host's windows follow the pointer, a tab has its window as soon
+/// as the pointer takes it out of its strip, as far out as a press may
+/// shake: along the strip it goes to another place there, with a line. The
+/// one tab of a pane window takes that window along at the first step of
+/// its drag.
+///
+/// Red when a tab has to be dragged past the edge of the whole window
+/// before it is seen to leave: 200 epx and more along a wide strip.
+#[test]
+fn a_tab_dragged_out_of_its_strip_gets_a_window_that_follows_the_pointer() {
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
+    fx.input.set_can_windows_follow_pointer(true);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let tab: RectEpx = fx.rect_of(fx.tab(b));
+    let from: (f32, f32) = tab_center(&fx, b);
+    fx.touch(Phase::Down, from.0, from.1);
+    // Along its strip, over the first half of the tab before it.
+    fx.touch(Phase::Move, fx.rect_of(fx.tab(a)).x.0 + 2.0, from.1);
+    assert!(fx.mark().is_some_and(|line| line.w.0 <= 3.0) && fx.rt.pane_windows(&fx.page).is_empty(), "a line before a.rs, and no window: {:?}", fx.mark());
+    // Under its strip, which is as tall as its tabs.
+    fx.touch(Phase::Move, from.0, tab.bottom().0 + 3.0);
+    assert!(fx.rt.pane_windows(&fx.page).is_empty(), "3 epx under the strip: the hand shook");
+    fx.touch(Phase::Move, from.0, tab.bottom().0 + 5.0);
+    let windows = fx.rt.pane_windows(&fx.page);
+    assert_eq!(windows.len(), 1, "5 epx under it: the pane has a window");
+    assert_eq!((windows[0].pane, windows[0].place), (b, RectEpx::new(APART, 0.0, 500.0, 401.0 - 30.0 + BAR)));
+    assert_eq!(fx.mark(), None, "the drag is over: the host moves the window");
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(tab.w.0 / 2.0, BAR - tab.h.0 / 2.0)), "the middle of its tab is under the pointer");
+    fx.touch(Phase::Up, from.0, tab.bottom().0 + 5.0);
+    assert_eq!((fx.rt.pane_windows(&fx.page).len(), fx.rect_of(a)), (1, RectEpx::new(201.0, 30.0, 500.0, 371.0)), "a.rs stays in the Dock");
+
+    // The one tab of that window: the window follows the pointer at once.
+    let from: (f32, f32) = tab_center(&fx, b);
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, from.0 + 4.0, from.1);
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), None, "4 epx: a press that shook");
+    fx.touch(Phase::Move, from.0 + 5.0, from.1);
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(from.0 + 5.0 - APART, from.1)), "still on its tab, and the window is held");
+    fx.touch(Phase::Up, from.0 + 5.0, from.1);
+    assert_eq!(fx.rt.pane_windows(&fx.page), windows, "the same window, and no other");
+}
+
+/// A pane window let go over the tabs of another pane window, which sit in
+/// that window's title bar, lands among them: one pane alone goes between
+/// the two tabs nearest the pointer, as its tab dragged there would, and a
+/// line shows where.
+///
+/// Red when a file's window let go on the tabs of another file's window
+/// stays a window: nothing happens.
+#[test]
+fn a_pane_window_let_go_over_tabs_in_a_title_bar_lands_between_them() {
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let size = gogo_ui::SizeEpx::new(600.0, 300.0);
+    let of_b = fx.rt.move_pane_to_window(&fx.page, b, size).expect("a window");
+    let of_a = fx.rt.move_pane_to_window(&fx.page, a, size).expect("a second window");
+    fx.frame();
+    // The first half of b.rs's tab, in the bar of its window.
+    let tab_b: RectEpx = fx.rect_of(fx.tab(b));
+    assert!(tab_b.x.0 == APART && tab_b.bottom().0 == BAR, "{tab_b:?}");
+    let before_b: PointEpx = PointEpx::new(tab_b.x.0 + 2.0, tab_b.center().y.0);
+    assert!(fx.rt.show_pane_window_landing(&fx.page, fx.kept.rects(), of_a, Some(before_b)), "a drop there lands");
+    assert!(fx.mark().is_some_and(|line| line.w.0 <= 3.0 && line.bottom().0 <= BAR), "a line in the bar, before b.rs: {:?}", fx.mark());
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), of_a, before_b));
+    fx.frame();
+    assert_eq!(fx.rt.pane_windows(&fx.page).iter().map(|window| window.id).collect::<Vec<_>>(), vec![of_b], "one window holds both");
+    let (tab_a, tab_b): (RectEpx, RectEpx) = (fx.rect_of(fx.tab(a)), fx.rect_of(fx.tab(b)));
+    assert!(tab_a.x < tab_b.x && tab_a.bottom().0 == BAR && tab_b.bottom().0 == BAR, "a.rs before b.rs, both in the bar: {tab_a:?} {tab_b:?}");
+    assert_eq!(fx.rect_of(a), RectEpx::new(APART, BAR, 600.0, 300.0 - BAR), "a.rs shows");
+}
+
 /// A pane window let go over the Dock lands there, as a group dragged by its
 /// strip does; over another pane window it joins that one; anywhere else it
 /// stays a window.

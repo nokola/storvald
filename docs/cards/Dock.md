@@ -42,8 +42,9 @@ View page {
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
 - `can_drag_pane_to_new_window=true` on the Dock's line lets a pane leave the window:
-  drag its tab 24 epx out of the Dock, and the pane opens in a window of
-  its own that you can move to another monitor. The window's close button
+  drag its tab out of its strip, and the pane opens in a window of its
+  own that follows the pointer (Windows; elsewhere 24 epx out of the
+  Dock, and the window opens where the system puts it). The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
 - `template TitleBar height=34, show_under_system_title_bar_macos_linux=false { … }`

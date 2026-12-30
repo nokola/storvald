@@ -138,6 +138,28 @@ fn a_tab_dragged_out_asks_for_a_window_under_the_pointer() {
     assert!(program.pane_window_view(id).is_some() && program.take_windows_ask().is_none(), "the lift changes nothing");
 }
 
+/// Where the loop's windows follow the pointer, a tab asks for its window
+/// as soon as the pointer takes it out of its strip.
+///
+/// Red when a tab has to be dragged past the edge of the program's window
+/// before it gets a window of its own.
+#[test]
+fn a_tab_dragged_out_of_its_strip_asks_for_a_window_where_windows_follow_the_pointer() {
+    let mut program: Program<()> = with_dock();
+    program.set_can_windows_follow_pointer(true);
+    assert!(program.take_windows_ask().is_none());
+    // The tab "Shown", in a strip 30 epx high.
+    let on_tab: PointEpx = PointEpx::new(215.0, 15.0);
+    program.touch(Phase::Down, on_tab, 1.0);
+    program.touch(Phase::Move, PointEpx::new(215.0, 33.0), 1.1);
+    program.frame(VIEW, DT);
+    assert!(program.take_windows_ask().is_none(), "3 epx under its strip: the hand shook");
+    program.touch(Phase::Move, PointEpx::new(215.0, 36.0), 1.2);
+    program.frame(VIEW, DT);
+    let Some(WindowsAsk::OpenPaneWindow { options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert!(options.held_at.is_some(), "the pointer holds it");
+}
+
 /// A pane window whose window is let go over its page's Dock lands there:
 /// the pane is a pane of the Dock again, and the program asks the loop to
 /// close the window. Let go beside the page, it stays a window.

@@ -140,9 +140,14 @@ fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bo
 
 /// Whether a pointer at `at` has dragged a tab out of the strip `strip`.
 pub(crate) fn is_dragged_out(strip: RectEpx, at: PointEpx) -> bool {
-    let across: Epx = (strip.x - at.x).max(at.x - strip.right());
-    let down: Epx = (strip.y - at.y).max(at.y - strip.bottom());
-    across.max(down) > DRAG_OUT_EPX
+    is_farther_out(strip, at, DRAG_OUT_EPX)
+}
+
+/// Whether `at` is farther than `far` outside `rect`, to any side.
+fn is_farther_out(rect: RectEpx, at: PointEpx, far: Epx) -> bool {
+    let across: Epx = (rect.x - at.x).max(at.x - rect.right());
+    let down: Epx = (rect.y - at.y).max(at.y - rect.bottom());
+    across.max(down) > far
 }
 
 /// Whether the tabs of `strip` lie one under the other.
@@ -294,43 +299,57 @@ impl Runtime {
     /// (`take_held_pane_window`).
     ///
     /// What is dragged may be every pane a pane window shows: its one tab,
-    /// or its one strip. Then the pointer holds that window again, once it
-    /// is farther than a hand shakes (`DRAG_OUT_EPX`) from the tab or the
-    /// strip. Needed to bring a pane back: the host moves the window with
-    /// the pointer, and lands it where the person lets go
-    /// (`drop_pane_window_at`).
+    /// or its one strip. Then the pointer holds that window again. Needed
+    /// to bring a pane back: the host moves the window with the pointer,
+    /// and lands it where the person lets go (`drop_pane_window_at`).
     ///
     /// Gotcha: every pane the Dock itself shows stays in it: such a drag
     /// goes on.
     ///
-    /// Anything else leaves once `at` is farther than a hand shakes from
-    /// the Dock and from each of its pane windows.
+    /// `out_of_strip`: how far out of its strip the pointer takes a tab
+    /// before the tab has a window, where the host's windows follow the
+    /// pointer (`Input::set_can_windows_follow_pointer`): along its strip a
+    /// tab goes to another place there, and anywhere else its window lands
+    /// where the person lets go. The one tab of a pane window takes its
+    /// window along at once. `None`, where a new window stays where the
+    /// system puts it: what is dragged leaves once `at` is farther than a
+    /// hand shakes (`DRAG_OUT_EPX`) from the Dock and from each of its pane
+    /// windows, and a pane window's one tab once it is that far from the
+    /// tab. Until then the drag shows its marks in the Dock.
     ///
     /// WARNING: call only for a Dock whose line says `can_drag_pane_to_new_window=true`.
     ///
     /// Returns the pane window; `None` when the drag goes on.
     #[cold]
     #[inline(never)]
-    pub(crate) fn pane_window_of_dragged_out(&mut self, page: &Page, rects: &[RectEpx], drag: &TabDrag, at: PointEpx) -> Option<PaneWindowId> {
+    pub(crate) fn pane_window_of_dragged_out(&mut self, page: &Page, rects: &[RectEpx], drag: &TabDrag, at: PointEpx, out_of_strip: Option<Epx>) -> Option<PaneWindowId> {
         let dock_at: usize = self.docks.iter().position(|dock| page.docks[dock.plan].dock == drag.holder)?;
         let dock: &Dock = &self.docks[dock_at];
         let source: u32 = dock.group_dragged(page, drag.what)?;
         if dock.is_all_of_its_root(source, drag.what) {
             let root: usize = dock.root_of(source);
-            if root == 0 || !is_dragged_out(rects[drag.what.node()], at) {
+            if root == 0 || (out_of_strip.is_none() && !is_dragged_out(rects[drag.what.node()], at)) {
                 return None;
             }
             return Some(self.docks[dock_at].hold_window_again(root, at));
         }
-        if !is_dragged_out(rects[drag.holder], at) || dock.windows.iter().any(|window| !is_dragged_out(window.place, at)) {
+        let source_node: NodeId = dock.find(&|part| part.id == source)?.node;
+        let has_left: bool = match out_of_strip {
+            Some(far) => {
+                let strip: NodeId = strip_in(page, source_node);
+                strip != NO_NODE && is_farther_out(rects[strip], at, far)
+            }
+            None => is_dragged_out(rects[drag.holder], at) && dock.windows.iter().all(|window| is_dragged_out(window.place, at)),
+        };
+        if !has_left {
             return None;
         }
-        let group: RectEpx = rects[dock.find(&|part| part.id == source)?.node];
+        let group: RectEpx = rects[source_node];
         // The window's title bar lies over its first strip of tabs, or
         // holds that strip, which stands on the bar's lower edge.
         let plan: &crate::dock::DockPlan = &page.docks[dock.plan];
         let bar: Epx = dock.pane_window_bar_height(page, &self.resolved);
-        let strip: Epx = rects[strip_in(page, dock.find(&|part| part.id == source)?.node)].h;
+        let strip: Epx = rects[strip_in(page, source_node)].h;
         let top_of = |tall: Epx| if plan.has_tabs_in_bar { (bar - tall).max(Epx::ZERO) } else { bar };
         let held_at: PointEpx = match drag.what {
             // Its tab is the window's first: the middle of that tab.
@@ -576,18 +595,32 @@ impl Dock {
             return None;
         }
         // One group lands as its strip dragged there does; several are in
-        // no group that a drop could be a drop back into.
+        // no group that a drop could be a drop back into. One pane alone
+        // lands as its tab does: between two tabs of a strip.
         let source: u32 = if root.group().is_some() { root.id } else { NO_PART };
-        self.landing_of(page, res, rects, Moved { source, from: 0, is_all: true, is_tab: false }, at)
+        let is_tab: bool = root.group().is_some_and(|group| group.tabs.iter().filter(|tab| tab.is_here()).count() == 1);
+        self.landing_of(page, res, rects, Moved { source, from: 0, is_all: true, is_tab }, at)
     }
 
     fn landing_of(&self, page: &Page, res: &Resolved, rects: &[RectEpx], moved: Moved, at: PointEpx) -> Option<Landing> {
         let Moved { source, from, is_all, is_tab } = moved;
         // The Dock itself or the pane window the pointer is over: a drop
-        // lands among the boxes of that one.
-        let root: &Part = self.roots().find(|root| root.node != NO_NODE && rects[root.node].contains(at))?;
+        // lands among the boxes of that one. A strip first: the one of a
+        // pane window's tabs may sit in that window's title bar, over the
+        // window's boxes.
+        let has_strip_at = |part: &Part| -> bool {
+            let strip: NodeId = if part.node != NO_NODE && part.group().is_some_and(|group| group.shown().is_some()) { strip_in(page, part.node) } else { NO_NODE };
+            strip != NO_NODE && rects[strip].contains(at)
+        };
+        let by_strip: Option<(&Part, &Part)> = self.roots().find_map(|root| Some((root, root.find(&has_strip_at)?)));
+        let (root, part): (&Part, &Part) = match by_strip {
+            Some(found) => found,
+            None => {
+                let root: &Part = self.roots().find(|root| root.node != NO_NODE && rects[root.node].contains(at))?;
+                (root, root.find(&|part| part.group().is_some() && part.node != NO_NODE && rects[part.node].contains(at))?)
+            }
+        };
         let whole: RectEpx = rects[root.node];
-        let part: &Part = root.find(&|part| part.group().is_some() && part.node != NO_NODE && rects[part.node].contains(at))?;
         let group: &Group = part.group()?;
         let room: RectEpx = rects[part.node];
         let strip: NodeId = strip_in(page, part.node);

@@ -1515,6 +1515,9 @@ pub struct Input {
     surface_cursors: Vec<(NodeId, MouseCursor)>,
     /// Device pixels per epx (`set_px_per_epx`).
     px_per_epx: PxPerEpx,
+    /// The host's windows follow the pointer
+    /// (`set_can_windows_follow_pointer`).
+    can_windows_follow_pointer: bool,
     /// The editor of the field a person typed in last, with its undo, and
     /// which field that is (`edit_of`). Made at the first key that needs it.
     field: Option<(NodeId, Box<TextEdit>)>,
@@ -2567,6 +2570,21 @@ impl Input {
     /// this. A host says it when it lays the page out.
     pub fn set_px_per_epx(&mut self, px_per_epx: PxPerEpx) {
         self.px_per_epx = px_per_epx;
+    }
+
+    /// Says whether a window the host opens for a pane follows the pointer
+    /// that dragged the pane's tab out of its Dock, until the person lets
+    /// go. False until said.
+    ///
+    /// Needed for where a dragged tab gets its window
+    /// (`can_drag_pane_to_new_window=true`). With such a host a tab has a
+    /// window as soon as the pointer takes it out of its strip, and that
+    /// window lands where the person lets go. With any other host a new
+    /// window stays where the system puts it, so the tab stays in its Dock,
+    /// with marks where a drop puts it, until the pointer is out of the
+    /// Dock.
+    pub fn set_can_windows_follow_pointer(&mut self, can_windows_follow_pointer: bool) {
+        self.can_windows_follow_pointer = can_windows_follow_pointer;
     }
 
     /// Says how far apart two presses of the mouse may land and still be a
@@ -4796,10 +4814,11 @@ impl Input {
             }
             // Far enough out of a Dock that says `can_drag_pane_to_new_window=true`: the
             // pane has a pane window, and the drag is over. The host moves
-            // that window with the pointer.
+            // that window with the pointer. Where it can, the tab leaves at
+            // its strip's edge, as far out as a press may shake.
             if page.nodes[drag.holder].kind == Kind::Dock
                 && f.look().bool(page, drag.holder, PropKey::CanDragPaneToNewWindow).unwrap_or(false)
-                && rt.pane_window_of_dragged_out(page, f.rects(), &drag, at).is_some()
+                && rt.pane_window_of_dragged_out(page, f.rects(), &drag, at, self.can_windows_follow_pointer.then(|| rt.dead_zone(DeadZone::Tap, t.tool))).is_some()
             {
                 self.let_go_of_tab(rt);
                 return events;

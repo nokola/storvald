@@ -1863,6 +1863,10 @@ pub struct PageStack {
     touched: Vec<(u64, PageId)>,
     /// Whether a page was removed since `take_freed` was last asked.
     was_page_removed: bool,
+    /// The host's windows follow the pointer
+    /// (`Program::set_can_windows_follow_pointer`): each page hears it with
+    /// its next touch.
+    pub(crate) can_windows_follow_pointer: bool,
 }
 
 /// Every page of a stack but one (`PageStack::one_and_others`).
@@ -1951,7 +1955,7 @@ impl Default for PageStack {
 
 impl PageStack {
     pub fn new() -> PageStack {
-        PageStack { pages: Vec::new(), order: Vec::new(), touched: Vec::new(), was_page_removed: false }
+        PageStack { pages: Vec::new(), order: Vec::new(), touched: Vec::new(), was_page_removed: false, can_windows_follow_pointer: false }
     }
 
     /// Adds a page on top of the order.
@@ -2324,8 +2328,12 @@ impl PageStack {
             self.touched.push((finger, id));
         }
         let measure = assets.page_measure(px_per_epx);
+        let can_windows_follow_pointer: bool = self.can_windows_follow_pointer;
         let page: &mut PageUi = self.get_mut(id);
         let touch: Touch = Touch { at: page.to_page(touch.at), ..touch };
+        // Here and not when the host says it: a page made later hears it
+        // too, and no page is touched before this.
+        page.input.set_can_windows_follow_pointer(can_windows_follow_pointer);
         let events: EventList = page.input.touch(&page.page, &mut page.runtime, page.kept.frame(), &measure, touch);
         if matches!(touch.phase, Phase::Up | Phase::Cancel) {
             self.touched.retain(|(other, _)| *other != finger);

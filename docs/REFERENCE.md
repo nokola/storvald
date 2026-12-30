@@ -4047,10 +4047,17 @@ View page {
   mark a drop does nothing, and Escape puts everything back. The dropped
   pane is picked; `on:change=` comes when it did not show before.
 - **`can_drag_pane_to_new_window=true` lets a pane leave the window.** Written on the
-  Dock's line. A tab dragged 24 epx out of the Dock, or the empty room of
-  a strip with all its tabs, opens in a window of its own: a pane window.
-  It opens under the pointer and follows it until the button lifts
-  (Windows; elsewhere it opens where the system puts it).
+  Dock's line. A tab dragged out of its strip, or the empty room of a
+  strip with all its tabs, opens in a window of its own: a pane window.
+  It opens under the pointer and follows it until the button lifts, and
+  lands where the person lets go (Windows).
+  - Along its strip a tab goes to another place there, with a line
+    between two tabs. It has its window once the pointer is out of the
+    strip, as far as a press may shake (4 epx with a mouse).
+  - Where a host's windows do not follow the pointer (macOS, Linux), the
+    tab stays in the Dock, with the marks of a drop there, until it is
+    24 epx out of the Dock. Its window opens where the system puts it.
+    A host says which it is: `Input::set_can_windows_follow_pointer`.
   - The pane stays a pane of its page: its nodes, its name in the enum,
     its events. A page shown in it (`ChildPage`) goes along.
   - A pane window has the Dock's places: a tab dragged inside it joins a
@@ -4059,7 +4066,8 @@ View page {
     and its pane lands there, as a strip dragged there does (Windows). So
     two panes share one window. While the window is held there, the Dock
     shows the mark of where it lands, and the window is see-through so
-    the mark shows under it.
+    the mark shows under it. One pane alone lands between two tabs of a
+    strip it is let go over, also where those tabs sit in a title bar.
   - A pane window with several groups lands whole. Beside a place, or
     beside everything, its groups lie as they did. Behind the tabs of a
     place its panes are tabs there, in the order of its groups.

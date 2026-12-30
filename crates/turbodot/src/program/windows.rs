@@ -307,6 +307,19 @@ impl<A: App> Program<A> {
         self.facts.shows_one_window = shows_one_window;
     }
 
+    /// Says whether a window the host opens for a pane follows the pointer
+    /// that dragged the pane's tab out of its Dock, until the person lets go
+    /// (`WindowOptions::held_at`). False until said.
+    ///
+    /// Needed for where a dragged tab gets its window
+    /// (`gogo_ui::Input::set_can_windows_follow_pointer`): at the edge of
+    /// its strip with such a host, where the window then lands under the
+    /// pointer; at the edge of its Dock with any other, where a new window
+    /// stays where the system puts it.
+    pub fn set_can_windows_follow_pointer(&mut self, can_windows_follow_pointer: bool) {
+        self.stack.can_windows_follow_pointer = can_windows_follow_pointer;
+    }
+
     /// Carries out `Nav::show_window`: opens a window named `name` with the
     /// page `make` gives, laid out for `options.size` until the loop says the
     /// window's own. A window of that name that is open comes to the front,

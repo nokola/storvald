@@ -818,6 +818,37 @@ sub-line.
             `shell::a_projects_pane_window_has_storvalds_title_bar`, and a
             picture of Storvald's pane window that was looked at. Not done:
             the VS Code extension does not color `PaneTabs` as a kind.
+          - TRIED (2026-12-29, the user, with the tabs in the bar): "I
+            dragged file1 out into a window, then satrted dragging file2 to
+            put it as a tab, but it didn't work - nothing happened", and
+            "If I hold on a tab and drag, the drag operation starts once
+            I'm out of the tab strip - sometimes 200+px away. I'd like it
+            to start within default drag area".
+          - DECIDED 2026-12-29 (the user, in a dialog of three ways):
+            "Window once out of strip (Recommended)": along its strip a
+            tab reorders; once the pointer is the default drag distance
+            past the strip's edge the tab is a window that follows the
+            pointer; the one tab of a pane window moves that window at
+            once.
+          - landed 2026-12-29: both. Found: a held window let go over tabs
+            that sit in a title bar landed nowhere, since the search for
+            the place began at the window's boxes under the bar
+            (`Dock::landing_of` asks the strips first now), and a held
+            window with one pane lands between two tabs, with a line
+            (`landing_of_window`). The rule
+            (`Runtime::pane_window_of_dragged_out`, `out_of_strip`): where
+            the host's windows follow the pointer
+            (`Input::set_can_windows_follow_pointer`,
+            `Program::set_can_windows_follow_pointer`, the loop says it on
+            Windows), a tab leaves 4 epx out of its strip, and a pane
+            window's one tab holds its window at the first step of its
+            drag; elsewhere the rule is as it was (24 epx out of the
+            Dock). Checks:
+            `dock::a_tab_dragged_out_of_its_strip_gets_a_window_that_follows_the_pointer`,
+            `dock::a_pane_window_let_go_over_tabs_in_a_title_bar_lands_between_them`,
+            `a_tab_dragged_out_of_its_strip_asks_for_a_window_where_windows_follow_the_pointer`
+            (each seen red). The loop's part ran in no test. Not changed: a
+            `Tabs` with `on:drag_out=` still leaves at 24 epx.
           - landed 2026-12-29: the loop titles a pane's window "<the pane's
             name> - <the program's title>" at each picture where the name
             is another (`title_pane_window_in_turn`,

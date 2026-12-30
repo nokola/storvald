@@ -4,6 +4,9 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **A tab dragged out of its strip is a window at once** (Windows): it follows the pointer and
+  lands where you let go, also between the tabs in another window's title bar. Along its
+  strip the tab changes its place. Before, the tab had to leave the whole window.
 - **A pane's window has one row on top: its tabs, then the window's buttons.** The bar no
   longer repeats the pane's name over its tab. Drag the window by the free room beside the
   tabs.
