@@ -55,6 +55,7 @@ sub-line.
 | WN21: A project whose tab was closed opens as new | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user: "go with: Recommended") | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
 | WN23: A tab closed in a window of tabs closes its project | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user) | DESIGN | the cross on a project's tab in a second window closes the project, while that window's own cross puts its tabs back |
 | WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> landed 2026-12-30: every pane moves between projects, Ctrl+P finds files of all; remaining: WN22.16, for the user to decide | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
+| WN27: Projects side by side in one window | P2 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1629,6 +1630,46 @@ sub-line.
       - CUT 2026-12-30 (the user, dialog): "Closes with A
         (Recommended)": a project that closes takes its panes along
         (WN22.14).
+
+- P2 · <span style='color:red'>TODO</span> · **WN27: Projects side by side in one window.**
+  The user, 2026-12-30: "I want to be able to put any project pane in any
+  other pane. e.g. put Makepad on the right inside Scribefu or even
+  side-by-side with scribe fu (more important) so that my top line in
+  Storvald contains 2 or more groups of tabs", "my goal is to sometimes
+  have 2 projects side-by-side so I can see output from 2 AIs, sometimes I
+  may want to drag a project pane (the top level) just as any other tab
+  around. The only difference between a top-level project tab and regular
+  tab is that the top-level project tab never disappears until it's closed
+  from the top (weird now that I said it). maybe I'm digging myself in
+  with layout decisions".
+  USER SEES: a window shows one project at a time.
+  PROPOSED (Claude), for the user to decide. Two levels that never mix: the
+  top line holds projects, a project's page holds panes.
+  - The window's strip (`Tabs tabs` in `ui/shell_page.gogo`) and the one box
+    under it become a `Dock` whose panes are the projects: each group has
+    its own tabs in the top line and shows one project. A project's tab
+    dragged to the side of the window makes a group there; into another
+    group's tabs, it joins them. Side by side alone, not one over the
+    other: the strips stay in the top line.
+  - Not a project inside another project's page: the inner one has no tab
+    in the top line, closing the outer one has to close or move it, and two
+    projects could lie in each other.
+  - Not one flat Dock with no project tabs: a press on one tab brings all
+    panes of a project back today.
+  - Issues. (1) gogo has no Dock whose strips are the window's title bar:
+    room for the window's buttons in the last strip, free room that moves
+    the window. New syntax, a design round of its own. (2) Storvald counts
+    on one shown project a window (`OpenTabs::picked`, `is_picked`, the
+    box `content` in `shell_page.rs` and `tabs_window_page.rs`): it becomes
+    the projects that show, and the one in use, for Ctrl+P, Ctrl+Tab and
+    the window's title. (3) Two trees and two sets of files need width: a
+    key that hides the tree. (4) `tabs.json` gets the groups. (5) Two pages
+    are laid out and drawn in a frame: to measure.
+  - Tried 2026-12-30 in a test that was not kept: a Dock in a pane of a Dock
+    is laid out and gets its frames, also while a pane of each is in a
+    window of its own. Not tried: input there.
+  - A window of tabs (`TabsWindowPage`) could then be a pane window of that
+    Dock, which takes that page and its own drag code away.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:
