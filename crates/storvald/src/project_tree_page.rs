@@ -103,6 +103,14 @@ fn beside_row(row: RectEpx, zoom: f32, size: SizeEpx, page: SizeEpx) -> PointEpx
 
 impl ProjectTreePage {
     /// The tree of the project whose page has the box `home` for it.
+    /// Whether `home` is the box of its project's page it was made in.
+    ///
+    /// Needed by that page to find its tree where the tree is a guest, in
+    /// another project's page.
+    pub(crate) fn is_of(&self, home: ChildPageBoxId) -> bool {
+        self.home == home
+    }
+
     pub(crate) fn new(home: ChildPageBoxId, start: TreeStart) -> ProjectTreePage {
         ProjectTreePage { home, start: Some(start), zoom: PageZoom::new(zoom_parts::PROJECT_TREE), row_focus_due: None, name_focus_due: None, question: None }
     }

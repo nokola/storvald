@@ -38,6 +38,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use turbodot::ChildPageBoxId;
+use turbodot::gogo::dock::OutsidePane;
 use turbodot::gogo::{ImageKey, Key, Mods, Side};
 use turbodot::prelude::*;
 
@@ -57,7 +58,7 @@ use crate::live_pick::Line;
 use crate::live_program::{LiveProgram, LivePrograms};
 use crate::needed::{self, Needed};
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
-use crate::pane_kind::{LIVE_PATH, PaneKind, guest_path};
+use crate::pane_kind::{LIVE_PATH, PaneKind, TREE_PATH, guest_path};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
@@ -338,6 +339,8 @@ pub struct ProjectPage {
     is_in_view: bool,
     /// The page got its own `frame` since `work_on_unseen` last asked.
     had_frame: bool,
+    /// What the person did in the tree is being carried out (`handle_tree`).
+    is_opening_from_tree: bool,
     /// Whether the files' tabs say their folders, as the setting was when the
     /// tab of this project was picked last.
     shows_folder_names: bool,
@@ -486,6 +489,7 @@ impl ProjectPage {
             chats: Vec::new(),
             is_in_view: false,
             had_frame: false,
+            is_opening_from_tree: false,
             shows_folder_names: false,
             is_set_up: false,
             run_command: None,
@@ -654,12 +658,25 @@ impl ProjectPage {
     /// its own in the pane "Project" (`project_tree_page`), and its rows, its
     /// words and what is open in it are read and written there.
     ///
+    /// The tree may be a guest in another project's page: it is found there
+    /// by the box it was made in.
+    ///
     /// Returns `None` when `call` did not run: the tree's page is not made
     /// yet, a moment after this page's `loaded`.
     pub(crate) fn in_tree<R>(host: &mut Host<AppState>, call: impl FnOnce(&mut ProjectTreePage, &mut Host<AppState>) -> R) -> Option<R> {
         let mut call = Some(call);
         let mut answer: Option<R> = None;
         host.with_child_page(NAMES.tree, |tree: &mut ProjectTreePage, host| answer = call.take().map(|call| call(tree, host)));
+        if call.is_some() {
+            let home: turbodot::ChildPageBoxId = host.child_page_box_id(NAMES.tree);
+            host.with_every_page(|tree: &mut ProjectTreePage, host| {
+                if tree.is_of(home)
+                    && let Some(call) = call.take()
+                {
+                    answer = Some(call(tree, host));
+                }
+            });
+        }
         answer
     }
 
@@ -1604,6 +1621,9 @@ impl ProjectPage {
     /// What the tab of this project's pane at `path` says where the pane is
     /// a guest.
     fn guest_look(&self, host: &Host<AppState>, path: &str) -> GuestLook {
+        if path == TREE_PATH {
+            return GuestLook { title: "Project".to_string(), icon: icons::FOLDER, project: project_name(&self.folder) };
+        }
         let (title, icon): (Option<String>, ImageKey) = self.tab_of(host, path);
         GuestLook { title: title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string()), icon, project: project_name(&self.folder) }
     }
@@ -1677,8 +1697,29 @@ impl ProjectPage {
             PaneKind::Terminal(id) => self.leave_terminal(host, id),
             PaneKind::Live => host.app.end_live_run(&self.folder),
             PaneKind::Chat(session) => self.leave_chat(host, session),
+            PaneKind::Tree => self.take_tree_home(host),
             _ => {}
         }
+    }
+
+    /// The tree, which was a guest in another project's page, is in its own
+    /// pane again, and the pane shows: with a page made anew, the rows open
+    /// that were open where it was.
+    ///
+    /// Needed when the tree's tab closes there, or that project's tab: the
+    /// page that showed the tree goes with its box.
+    fn take_tree_home(&mut self, host: &mut Host<AppState>) {
+        let (home, start): (ChildPageBoxId, TreeStart) = self.tree_start(host);
+        host.nav.show_child_page(NAMES.tree, TREE_KEY, move || ProjectTreePage::new(home, start));
+        host.ui.set_visible(NAMES.side_pane, true);
+    }
+
+    /// What a page of this project's tree is made with: the box here it is
+    /// of, and what it shows from its start, with the rows open that the
+    /// tree's page has open now.
+    fn tree_start(&self, host: &mut Host<AppState>) -> (ChildPageBoxId, TreeStart) {
+        let open: Vec<ItemKey> = ProjectPage::in_tree(host, |_, host| host.ui.opened_keys(TREE.lists).to_vec()).unwrap_or_default();
+        (host.child_page_box_id(NAMES.tree), TreeStart { name: project_name(&self.folder), path: self.folder.display().to_string(), open })
     }
 
     /// The pane at `path` of this project shows as a guest in the page of
@@ -1692,6 +1733,9 @@ impl ProjectPage {
     /// that is closing: it opens here again, with a page made anew.
     fn take_guest_back(&mut self, host: &mut Host<AppState>, path: &str) {
         self.shown_elsewhere.retain(|(shown, _)| shown != path);
+        if path == TREE_PATH {
+            return self.take_tree_home(host);
+        }
         if !self.open_files.iter().any(|open| open == path) {
             self.open_files.push(path.to_string());
             self.show_open_files(host);
@@ -1741,6 +1785,8 @@ impl ProjectPage {
                     // Its page came with it. One whose pane never showed in
                     // its own project is made here, from what the program
                     // has of it.
+                    // Among the open files only as a guest's own path.
+                    PaneKind::Tree => {}
                     PaneKind::Guest { path: own, project } => match PaneKind::of(own) {
                         PaneKind::Terminal(id) => {
                             if let Some(terminal) = host.app.terminals.iter().find(|terminal| terminal.id == id).cloned() {
@@ -1755,6 +1801,14 @@ impl ProjectPage {
                         PaneKind::Chat(session) => {
                             let (of, session): (PathBuf, String) = (PathBuf::from(project), session.to_string());
                             host.nav.show_child_page(content, path.clone(), move || ChatPage::new(of, session, is_keyboard_due));
+                        }
+                        // One made here starts as its project's page says.
+                        PaneKind::Tree => {
+                            let mut start: Option<(ChildPageBoxId, TreeStart)> = None;
+                            ProjectPage::with_project_page(host, Path::new(project), |page, host| start = Some(page.tree_start(host)));
+                            if let Some((home, start)) = start {
+                                host.nav.show_child_page(content, path.clone(), move || ProjectTreePage::new(home, start));
+                            }
                         }
                         _ => {}
                     },
@@ -1794,7 +1848,7 @@ impl ProjectPage {
                     PaneKind::Live => host.with_child_page(content, |live: &mut LivePage, host| live.take_keyboard(host)),
                     PaneKind::Chat(_) => host.with_child_page(content, |chat: &mut ChatPage, host| chat.take_keyboard(host)),
                     PaneKind::File => host.with_child_page(content, |file: &mut FilePage, host| file.take_keyboard(host)),
-                    PaneKind::Guest { .. } => false,
+                    PaneKind::Guest { .. } | PaneKind::Tree => false,
                 }
             });
         self.keyboard_due = (!has_page).then(|| path.to_string());
@@ -1956,7 +2010,7 @@ impl ProjectPage {
         let session: &str = match PaneKind::of(path) {
             PaneKind::Terminal(id) => return self.leave_terminal(host, id),
             PaneKind::Live => return host.app.end_live_run(&self.folder),
-            PaneKind::File => return,
+            PaneKind::File | PaneKind::Tree => return,
             // Its own project does what it does when its pane closes there.
             PaneKind::Guest { path: own, project } => {
                 let (own, project): (String, PathBuf) = (own.to_string(), PathBuf::from(project));
@@ -2005,30 +2059,19 @@ impl ProjectPage {
         }
     }
 
-    /// Gives away the panes with the keys `keys`, to the page of the project
-    /// in `to`: each leaves this page's list. A file is that project's from
-    /// now on (`give_file`); a chat, a terminal and the program that runs
-    /// live stay this project's and are guests there (`give_guest`). A file
-    /// Storvald carries stays. `already`: the paths open in that page.
+    /// Gives away the panes `panes`, as the Dock names them, to the page of
+    /// the project in `to`: each leaves this page. A file is that project's
+    /// from now on (`give_file`); a chat, a terminal, the program that runs
+    /// live and the tree stay this project's and are guests there
+    /// (`give_guest`, `give_tree`). A file Storvald carries stays.
+    /// `already`: the paths open in that page.
     ///
     /// Needed when the person lets go of this project's panes over another
     /// project's panes (`take_panes_from_outside` there).
     ///
     /// Returns what that page needs to take each pane.
-    pub(crate) fn give_panes(&mut self, host: &mut Host<AppState>, keys: &[ItemKey], to: &Path, already: &[String]) -> Vec<GivenPane> {
-        let mut given: Vec<GivenPane> = Vec::new();
-        for key in keys {
-            let ItemKey::Str(path) = key else { continue };
-            if !self.open_files.contains(path) {
-                continue;
-            }
-            let pane: Option<GivenPane> = match PaneKind::of(path) {
-                PaneKind::File if !is_carried(path) => self.give_file(host, path, to, already),
-                PaneKind::Terminal(_) | PaneKind::Live | PaneKind::Chat(_) | PaneKind::Guest { .. } => self.give_guest(host, path, to),
-                _ => None,
-            };
-            given.extend(pane);
-        }
+    pub(crate) fn give_panes(&mut self, host: &mut Host<AppState>, panes: &[OutsidePane], to: &Path, already: &[String]) -> Vec<GivenPane> {
+        let given: Vec<GivenPane> = self.give_each(host, panes, to, already);
         if !given.is_empty() {
             self.temporary_files.retain(|path| self.open_files.contains(path));
             self.show_open_files(host);
@@ -2038,6 +2081,42 @@ impl ProjectPage {
             self.keep(host);
         }
         given
+    }
+
+    /// `give_panes` without what follows it here: the tabs shown anew, the
+    /// tree on the file now in use, the page kept.
+    fn give_each(&mut self, host: &mut Host<AppState>, panes: &[OutsidePane], to: &Path, already: &[String]) -> Vec<GivenPane> {
+        let mut given: Vec<GivenPane> = Vec::new();
+        for pane in panes {
+            let pane: Option<GivenPane> = match pane {
+                OutsidePane::Row(ItemKey::Str(path)) if self.open_files.contains(path) => match PaneKind::of(path) {
+                    PaneKind::File if !is_carried(path) => self.give_file(host, path, to, already),
+                    PaneKind::Terminal(_) | PaneKind::Live | PaneKind::Chat(_) | PaneKind::Guest { .. } => self.give_guest(host, path, to),
+                    _ => None,
+                },
+                OutsidePane::Written(node) if *node == NAMES.side_pane => Some(self.give_tree(host, to)),
+                _ => None,
+            };
+            given.extend(pane);
+        }
+        given
+    }
+
+    /// `give_panes` for the pane "Project": the tree's page goes as it is,
+    /// and the pane hides here until the tree is back (`take_tree_home`).
+    ///
+    /// Needed so the tree of one project lies beside another project's
+    /// panes. This page still writes its rows and hears what the person
+    /// does in it (`in_tree`, `take_tree_note`).
+    fn give_tree(&mut self, host: &mut Host<AppState>, to: &Path) -> GivenPane {
+        self.note_guest_shown_in(TREE_PATH, to);
+        let page: Option<(ChildPageBoxId, String)> = Some((host.child_page_box_id(NAMES.tree), TREE_KEY.to_string()));
+        // Back in the Dock, and hidden there: a window of its own closes.
+        if let Some(window) = host.ui.runtime.pane_window_of(&host.ui.page, NAMES.side_pane) {
+            host.ui.runtime.close_pane_window(&host.ui.page, window);
+        }
+        host.ui.set_visible(NAMES.side_pane, false);
+        GivenPane { path: guest_path(&self.folder, TREE_PATH), page, what: Given::Guest(self.guest_look(host, TREE_PATH)) }
     }
 
     /// `give_panes` for the open file at `path`: its page, as it is, is told
@@ -2107,19 +2186,26 @@ impl ProjectPage {
     }
 
     /// Takes the panes of another project's page that the person let go
-    /// over this page's panes, where the mark showed, each with its page as
-    /// it was. A file is open here as a file from outside the project: what
-    /// was typed, its caret, where it was scrolled to. A chat, a terminal and
-    /// a program that runs live are guests here: their tabs name their
-    /// project.
-    ///
-    /// Gotcha: the other project's tree stays in its window.
+    /// over this page's panes, where the mark showed (`take_given`).
     fn take_panes_from_outside(&mut self, host: &mut Host<AppState>) {
         let (folder, already): (PathBuf, Vec<String>) = (self.folder.clone(), self.open_files.clone());
         let mut given: Vec<GivenPane> = Vec::new();
-        host.with_page_of_outside_panes(|from: &mut ProjectPage, host, keys| given = from.give_panes(host, keys, &folder, &already));
+        host.with_page_of_outside_panes(|from: &mut ProjectPage, host, panes| given = from.give_panes(host, panes, &folder, &already));
+        self.take_given(host, &given, true);
+    }
+
+    /// Takes `given`, panes another project's page gave away, each with its
+    /// page as it was. A file is open here as a file from outside the
+    /// project: what was typed, its caret, where it was scrolled to. A chat,
+    /// a terminal, a program that runs live and a tree are guests here:
+    /// their tabs name their project. This project's own pane that was a
+    /// guest there is its pane again.
+    ///
+    /// `is_at_mark`: they land where the Dock showed its mark, as panes the
+    /// person let go here; else where any new pane opens.
+    fn take_given(&mut self, host: &mut Host<AppState>, given: &[GivenPane], is_at_mark: bool) {
         let Some(last) = given.last().map(|pane| pane.path.clone()) else { return };
-        for pane in &given {
+        for pane in given {
             match &pane.what {
                 Given::Guest(look) => {
                     self.guests.insert(pane.path.clone(), look.clone());
@@ -2127,7 +2213,8 @@ impl ProjectPage {
                 Given::Home => self.shown_elsewhere.retain(|(shown, _)| *shown != pane.path),
                 Given::File { .. } => {}
             }
-            if !self.open_files.contains(&pane.path) {
+            // The tree's pane is no open file: its page writes it by itself.
+            if pane.path != TREE_PATH && !self.open_files.contains(&pane.path) {
                 self.open_files.push(pane.path.clone());
                 if let Given::File { shows_preview: false } = pane.what {
                     self.files_without_preview.push(pane.path.clone());
@@ -2136,16 +2223,34 @@ impl ProjectPage {
         }
         self.show_open_files(host);
         let mut panes: Vec<NodeId> = Vec::new();
-        for pane in &given {
-            let Some((node, content)) = ProjectPage::box_of(host, &pane.path) else { continue };
+        for pane in given {
+            let (node, content): (NodeId, NodeId) = if pane.path == TREE_PATH {
+                // The tree is back in its own pane, which shows again.
+                host.ui.set_visible(NAMES.side_pane, true);
+                (NAMES.side_pane, turbodot::gogo::NodeName::node(NAMES.tree))
+            } else {
+                let Some(found) = ProjectPage::box_of(host, &pane.path) else { continue };
+                found
+            };
             panes.push(node);
             if let Some((from, key)) = &pane.page {
-                host.nav.move_child_page_here_as(content, *from, key.as_str(), pane.path.as_str());
+                let as_key: &str = if pane.path == TREE_PATH { TREE_KEY } else { pane.path.as_str() };
+                host.nav.move_child_page_here_as(content, *from, key.as_str(), as_key);
+            }
+            // Its box shows the page that came: no frame of this page asks
+            // for it, as `show_file_pages` does for an open file.
+            if pane.path == TREE_PATH {
+                let (home, start): (ChildPageBoxId, TreeStart) = self.tree_start(host);
+                host.nav.show_child_page(NAMES.tree, TREE_KEY, move || ProjectTreePage::new(home, start));
             }
         }
-        host.ui.land_panes_from_outside(&panes);
-        host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(last.clone())));
-        self.use_file(host, last);
+        if is_at_mark {
+            host.ui.land_panes_from_outside(&panes);
+        }
+        if last != TREE_PATH {
+            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(last.clone())));
+            self.use_file(host, last);
+        }
         // After the moves: the box shows the page that came, and makes none.
         self.show_file_pages(host, false);
         self.keep(host);
@@ -2205,6 +2310,13 @@ impl ProjectPage {
         if let Some(shown_in) = self.shown_in(&path) {
             return self.show_guest(host, &path, &shown_in);
         }
+        // A press in the tree, which is a guest in another project's page:
+        // what it opens shows there, beside the tree.
+        if self.is_opening_from_tree
+            && let Some(tree_in) = self.shown_in(TREE_PATH)
+        {
+            return self.open_where_tree_is(host, path, &tree_in);
+        }
         self.save_files(host);
         // Before the pane of the one in use can go.
         self.use_file(host, path.clone());
@@ -2227,6 +2339,41 @@ impl ProjectPage {
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
         ProjectPage::bring_window_to_front(host, &path);
+    }
+
+    /// Opens `path` in the page of the project in `to`, where this project's
+    /// tree is a guest, beside the tree: a file as one from outside that
+    /// project; a chat, a terminal and the program that runs live as
+    /// guests, a pane of theirs that is open here with its page as it is.
+    ///
+    /// Needed because the person who presses a row there looks at that
+    /// page: a pane opened here would show behind another project's tab.
+    ///
+    /// Gotcha: a file that is open here stays open here too. What was typed
+    /// in it is saved first.
+    fn open_where_tree_is(&mut self, host: &mut Host<AppState>, path: String, to: &Path) {
+        let tree: String = guest_path(&self.folder, TREE_PATH);
+        if PaneKind::of(&path) == PaneKind::File {
+            if self.open_files.contains(&path) {
+                self.save_file(host, &path);
+            }
+            // One that Storvald carries has the same path in every project.
+            let there: String = if is_carried(&path) { path } else { path_in(to, &self.folder.join(&path)) };
+            ProjectPage::with_project_page(host, to, |page, host| page.open_beside(host, &tree, there));
+            return;
+        }
+        let was_open: bool = self.open_files.contains(&path);
+        if !was_open {
+            // Given at once: no tab of it comes to show here.
+            self.open_files.push(path.clone());
+        }
+        let given: Vec<GivenPane> = self.give_each(host, &[OutsidePane::Row(ItemKey::Str(path.clone()))], to, &[]);
+        if was_open || given.is_empty() {
+            self.open_files.retain(|open| was_open || *open != path);
+            self.temporary_files.retain(|temporary| self.open_files.contains(temporary));
+            self.show_open_files(host);
+        }
+        ProjectPage::with_project_page(host, to, |page, host| page.take_beside(host, &given, &tree));
     }
 
     /// Brings the window to the front in which the pane of the open file at
@@ -2283,29 +2430,78 @@ impl ProjectPage {
     /// the file opens in another group of tabs, or in a new one when there is
     /// none.
     pub fn go_beside(&mut self, host: &mut Host<AppState>, beside: &str, path: String, line: Option<PlaceToShow>) {
-        let is_open: bool = self.open_files.contains(&path);
-        if !is_open && !self.can_open(&path) {
-            return;
+        if self.place_beside(host, beside, &path) {
+            self.go_to(host, path, line);
         }
-        let pane_of = |host: &Host<AppState>, path: &str| ProjectPage::box_of(host, path).map(|(pane, _)| pane);
-        // Each group shows one pane.
-        let shows = |open: &&String| *open != beside && pane_of(host, open).is_some_and(|pane| host.ui.is_pane_shown(pane));
-        let other: Option<&String> = self.open_files.iter().filter(shows).max_by_key(|open| PaneKind::of(open) == PaneKind::File);
+    }
+
+    /// As a press on the row of the file at `path`, with the pane at
+    /// `beside` still in view (`place_beside`): the file takes no keyboard.
+    ///
+    /// Needed for a press in a tree that is a guest here, in a pane of its
+    /// own: the tree keeps the keyboard, for its arrow keys.
+    fn open_beside(&mut self, host: &mut Host<AppState>, beside: &str, path: String) {
+        if self.place_beside(host, beside, &path) {
+            self.open_file(host, path);
+        }
+    }
+
+    /// Has the file at `path` open in another group of tabs than the pane
+    /// at `beside`, where the person is: the next pane to open goes to a
+    /// group that shows another pane, and with no such group the file gets
+    /// a new one beside.
+    ///
+    /// Returns false for a file that is not open and cannot be opened.
+    fn place_beside(&mut self, host: &mut Host<AppState>, beside: &str, path: &str) -> bool {
+        let is_open: bool = self.open_files.iter().any(|open| open == path);
+        if !is_open && !self.can_open(path) {
+            return false;
+        }
         // The group used last is that of `beside`.
-        let is_behind: bool = pane_of(host, &path).is_some_and(|pane| host.ui.is_new_pane_beside(pane));
-        if let Some(other) = other.filter(|_| !is_open) {
+        let is_behind: bool = ProjectPage::box_of(host, path).is_some_and(|(pane, _)| host.ui.is_new_pane_beside(pane));
+        if let Some(other) = self.shown_beside(host, beside).filter(|_| !is_open) {
             // Now that one is, and a new pane opens in it.
-            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(other.clone())));
+            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(other)));
         } else if !is_open || is_behind {
             if !is_open {
-                self.open_files.push(path.clone());
-                self.temporary_files.push(path.clone());
-                self.decide_preview(host, &path);
+                self.open_files.push(path.to_string());
+                self.temporary_files.push(path.to_string());
+                self.decide_preview(host, path);
                 self.show_open_files(host);
             }
-            self.move_beside(host, &path, beside);
+            self.move_beside(host, path, beside);
         }
-        self.go_to(host, path, line);
+        true
+    }
+
+    /// The pane that shows in another group of tabs than the one at
+    /// `beside`: a file's before a chat's or a terminal's. `None` with one
+    /// group alone.
+    fn shown_beside(&self, host: &Host<AppState>, beside: &str) -> Option<String> {
+        // Each group shows one pane.
+        let shows = |open: &&String| *open != beside && ProjectPage::box_of(host, open).is_some_and(|(pane, _)| host.ui.is_pane_shown(pane));
+        self.open_files.iter().filter(shows).max_by_key(|open| PaneKind::of(open) == PaneKind::File).cloned()
+    }
+
+    /// Takes `given`, panes of another project that its tree asked for,
+    /// which is a guest here in the pane at `beside`: they open in another
+    /// group of tabs than the tree, or in a new one when there is none, and
+    /// a chat, a terminal or a program that runs live takes the keyboard,
+    /// as after a press on its row at home.
+    fn take_beside(&mut self, host: &mut Host<AppState>, given: &[GivenPane], beside: &str) {
+        let other: Option<String> = self.shown_beside(host, beside);
+        if let Some(other) = &other {
+            // Now that one is the group used last, and a new pane opens in it.
+            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(other.clone())));
+        }
+        self.take_given(host, given, false);
+        let Some(last) = given.last().map(|pane| pane.path.as_str()) else { return };
+        if other.is_none() {
+            self.move_beside(host, last, beside);
+        }
+        if let PaneKind::Guest { .. } = PaneKind::of(last) {
+            self.give_keyboard(host, last);
+        }
     }
 
     /// `go_beside` the program that runs live, for the line of a box that Pick
@@ -2687,7 +2883,8 @@ impl ProjectPage {
     /// terminal at work that was a guest had no pane after a start.
     fn open_files_to_keep(&self) -> Vec<String> {
         let own = self.open_files.iter().filter(|path| !self.guests.contains_key(*path));
-        own.chain(self.shown_elsewhere.iter().map(|(path, _)| path)).cloned().collect()
+        // The tree's pane is no open file: its page writes it by itself.
+        own.chain(self.shown_elsewhere.iter().map(|(path, _)| path).filter(|path| *path != TREE_PATH)).cloned().collect()
     }
 
     /// Closes each guest here whose terminal ended with nothing to say, as
@@ -2861,7 +3058,7 @@ impl Page<AppState> for ProjectPage {
                 PaneKind::File => true,
                 PaneKind::Live => host.app.programs.is_some(),
                 // Its own project opens it again.
-                PaneKind::Guest { .. } => false,
+                PaneKind::Guest { .. } | PaneKind::Tree => false,
             };
             self.open_files = left.open_files.iter().filter(|path| is_there(path)).cloned().collect();
             if self.open_files.iter().any(|path| path == LIVE_PATH) {
@@ -3222,6 +3419,14 @@ impl ProjectPage {
     /// What the person did in the tree: `heard`, as the tree's page file
     /// names it, with what came with it.
     fn handle_tree(&mut self, host: &mut Host<AppState>, heard: TreeHandler, kind: EventKind) {
+        self.is_opening_from_tree = true;
+        self.carry_out_in_tree(host, heard, kind);
+        self.is_opening_from_tree = false;
+    }
+
+    /// `handle_tree`, between the two marks that what opens was asked for in
+    /// the tree (`is_opening_from_tree`).
+    fn carry_out_in_tree(&mut self, host: &mut Host<AppState>, heard: TreeHandler, kind: EventKind) {
         match heard {
             // A folder opened: it is open in the tree already, so the
             // rows read now show under it in this frame.

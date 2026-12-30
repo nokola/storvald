@@ -324,22 +324,24 @@ impl<'a, A: 'static> Host<'a, A> {
     }
 
     /// Calls `call` now with the page whose panes the person just let go
-    /// over a Dock of this page (`on:pane_from_outside=`), and with the keys
-    /// of those panes' rows in that page, in the order of their tabs.
+    /// over a Dock of this page (`on:pane_from_outside=`), and with those
+    /// panes as that page knows them, in the order of their tabs: a row of
+    /// a `repeat` by its key, a pane its file writes by itself by its node
+    /// (`gogo_ui::dock::OutsidePane`).
     ///
     /// Needed in the handler of that event: only the page the panes are of
-    /// knows what they show, and it takes them out of its own list. This
-    /// page then makes its panes for them and puts them where the mark was
-    /// (`PageUi::land_panes_from_outside`).
+    /// knows what they show. It takes a row out of its own list, and hides
+    /// a pane its file writes. This page then makes its panes for them and
+    /// puts them where the mark was (`PageUi::land_panes_from_outside`).
     ///
     /// WARNING: as `with_page`: a page whose function is running is not
     /// reached.
     ///
     /// Returns false when `call` did not run: no pane from outside waits
     /// (this is not that handler), or that page's struct is no `P`.
-    pub fn with_page_of_outside_panes<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>, &[ItemKey])) -> bool {
-        let Some((from, keys)) = self.nav.panes_from_outside.as_deref().cloned() else { return false };
-        self.call_other_page(from, |page: &mut P, host: &mut Host<'_, A>| call(page, host, &keys))
+    pub fn with_page_of_outside_panes<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>, &[gogo_ui::dock::OutsidePane])) -> bool {
+        let Some((from, panes)) = self.nav.panes_from_outside.as_deref().cloned() else { return false };
+        self.call_other_page(from, |page: &mut P, host: &mut Host<'_, A>| call(page, host, &panes))
     }
 
     /// Gives the keyboard to `node` of this page, as a tap on it does: a
@@ -2965,7 +2967,7 @@ pub struct Nav<A = ()> {
     /// panes are of, and the keys of their rows there
     /// (`Host::with_page_of_outside_panes`). `None` at every other time.
     /// In a box: one pointer wide while nothing waits.
-    pub(crate) panes_from_outside: Option<Box<(PageId, Vec<ItemKey>)>>,
+    pub(crate) panes_from_outside: Option<Box<(PageId, Vec<gogo_ui::dock::OutsidePane>)>>,
 }
 
 impl<A: 'static> Nav<A> {

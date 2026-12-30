@@ -5,12 +5,12 @@
 //! the drop will do: a line between two tabs, or a tint of the room the pane
 //! will get. So a step of a drag lays out nothing.
 
-use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, PaneWindow, PaneWindowId, Part, is_strip, strip_in};
+use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow, PaneWindowId, Part, is_strip, strip_in};
 use crate::draw::{Draw, Side, mul_alpha};
 use crate::input::{Event, EventKind, event_action};
 use crate::layout::{RectEpx, laying_kind, rows_box};
 use crate::page::{Kind, Len, NO_NODE, NodeId, NodeName, Page, PropKey, palette_color};
-use crate::runtime::{ItemKey, Resolved, Runtime};
+use crate::runtime::{Resolved, Runtime};
 use crate::units::{Epx, PointEpx};
 
 /// How near an edge of the whole Dock a drop lands beside everything in it.
@@ -486,18 +486,19 @@ impl Runtime {
         self.docks.iter_mut().for_each(|dock| dock.outside_drop = None);
     }
 
-    /// The keys of the panes in the pane window `id`, in the order of its
-    /// groups and their tabs: those that are rows of a `repeat`. A pane the
-    /// file writes by itself has no key and is left out.
+    /// The panes in the pane window `id`, in the order of its groups and
+    /// their tabs: a row of a `repeat` by its key, a pane the file writes by
+    /// itself by its node.
     ///
     /// Needed by a host that offers a held pane window to another page: that
-    /// page's code asks the page they are of about each key.
-    pub fn pane_window_keys(&self, id: PaneWindowId) -> Vec<ItemKey> {
-        let mut keys: Vec<ItemKey> = Vec::new();
+    /// page's code asks the page they are of about each pane.
+    pub fn pane_window_panes(&self, id: PaneWindowId) -> Vec<OutsidePane> {
+        let mut panes: Vec<OutsidePane> = Vec::new();
         if let Some(window) = self.docks.iter().find_map(|dock| dock.windows.iter().find(|window| window.id == id)) {
-            window.root.each(&mut |part| keys.extend(part.group().into_iter().flat_map(|group| group.tabs.iter().filter(|tab| tab.is_here()).filter_map(|tab| tab.key.clone()))));
+            let of = |tab: &DockTab| tab.key.clone().map_or(OutsidePane::Written(tab.pane), OutsidePane::Row);
+            window.root.each(&mut |part| panes.extend(part.group().into_iter().flat_map(|group| group.tabs.iter().filter(|tab| tab.is_here()).map(of))));
         }
-        keys
+        panes
     }
 
     /// Puts `panes`, panes of the Dock that just heard `pane_from_outside`,

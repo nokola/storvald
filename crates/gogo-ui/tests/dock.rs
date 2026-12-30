@@ -1961,3 +1961,21 @@ fn a_pane_window_is_saved_and_put_back() {
     plain.frame();
     assert!(plain.rt.pane_windows(&plain.page).is_empty(), "its file b.rs is not open: no pane shows, so the host has no window to open");
 }
+
+/// A pane window says each of its panes as its page knows it: a row of a
+/// `repeat` by its key, a pane the file writes by itself by its node.
+///
+/// Red when a host that hands the panes of a held window to another page
+/// leaves out a pane the file writes, as the tree of a project: let go over
+/// another project's panes, it stayed in its window.
+#[test]
+fn a_pane_window_says_its_panes_as_their_page_knows_them() {
+    use gogo_ui::dock::OutsidePane;
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
+    let (b, files): (NodeId, NodeId) = (fx.pane_of("b.rs"), fx.id("files"));
+    let of_row = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
+    let of_written = fx.rt.move_pane_to_window(&fx.page, files, gogo_ui::SizeEpx::new(300.0, 300.0)).expect("the pane \"Files\" has a tab in the Dock");
+    fx.frame();
+    assert_eq!(fx.rt.pane_window_panes(of_row), [OutsidePane::Row(ItemKey::from("b.rs"))]);
+    assert_eq!(fx.rt.pane_window_panes(of_written), [OutsidePane::Written(files)]);
+}

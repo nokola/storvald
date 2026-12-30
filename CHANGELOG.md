@@ -13,12 +13,14 @@ What changed in Storvald for the people who use it, newest first.
   your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
   one animation plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
-- **A chat, a terminal and your app in Run live move into another project's panes**, as a
-  file does (Windows): drag the tab out, hold its window over the other project's panes or
-  over a file's window, and let go where the mark shows. Claude and your programs work on,
-  and the tab names its project. Its row stays in its own project: press it to see the pane
-  where it is. A link in the chat or in Run live opens its project's file beside it. The
-  pane closes with its own project. Before, all three stayed in their window.
+- **A chat, a terminal, your app in Run live and the pane "Project" move into another
+  project's panes**, as a file does (Windows): drag the tab out, hold its window over the
+  other project's panes or over a file's window, and let go where the mark shows. Claude and
+  your programs work on, and the tab names its project. Its row stays in its own project:
+  press it to see the pane where it is. A link in the chat or in Run live opens its
+  project's file beside it. A press in a tree that lies in another project's panes opens
+  the file, the chat or the terminal beside the tree. The pane closes with its own project.
+  Before, all of them stayed in their window.
 - **A press on the row of a file, a chat or a terminal whose pane is in a window of its own
   brings that window to the front.** Before, the press showed nothing while the window lay
   behind others.

@@ -1428,6 +1428,43 @@ sub-line.
             left. The tree's page moves as the others do; its project's
             page reaches it wherever it is (`in_tree` by the tree's
             `home`, with `with_every_page`).
+          - Landed 2026-12-30, the engine part: gogo's
+            `Runtime::pane_window_panes` says each pane of a pane window
+            as its page knows it (`dock::OutsidePane::Row(key)`,
+            `Written(node)`), in place of `pane_window_keys`; TurboDot's
+            `Host::with_page_of_outside_panes` hands those on, and a
+            held window with a written pane alone shows the mark and
+            lands. BREAKS: the third value of that call's closure was
+            `&[ItemKey]`; `pane_window_keys` is gone. Storvald was the
+            one caller; FanRust writes no Dock. Check:
+            `dock::a_pane_window_says_its_panes_as_their_page_knows_them`
+            (seen red). The reference and the card of `pane_from_outside`
+            say it.
+          - Landed 2026-12-30, Storvald: the pane "Project", let go in its
+            window over another project's panes, is a tab there
+            (`ProjectPage::give_tree`, key `guest_path(project, TREE_PATH)`,
+            `PaneKind::Tree`): the tree's page moves as it is, its tab says
+            "Project" and its project's name, and its own project's pane
+            hides. Its project's page still writes its rows and hears it
+            (`in_tree` finds it by its `home`), and works on though its
+            tab is not picked (`work_on_unseen`). A press in it opens
+            beside it, in another group of tabs or a new one
+            (`open_where_tree_is`): a file by its full path
+            (`open_beside`), a chat, a terminal and Run live as guests
+            (`take_beside`). Its tab closed there, or that project's tab:
+            the tree is in its own pane again, made anew with the same
+            rows open (`take_tree_home`); let go over its own project's
+            panes it moves back as it is. Check:
+            `guests::a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there`
+            (seen red),
+            `guests::a_guest_tree_let_go_over_its_own_projects_panes_is_its_pane_again`
+            (seen red).
+            Not built: a file that is open in its own project stays open
+            there too when the guest tree opens it. At the next start the
+            tree is at home (WN22.13).
+            OPEN, the user decides: the pane "Project" in a window of its
+            OWN project, with another project's tab picked: a press in it
+            opens the file in its project's panes, behind that tab.
         - WN22.13 <span style='color:red'>TODO</span>: `tabs.json` keeps
           where each guest shows; the next start puts it back.
           - Found 2026-12-30, OPEN, the user decides before it is built:

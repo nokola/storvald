@@ -11,7 +11,7 @@
 //! (`PageUi::relayout`) and one at a page's end.
 
 use gogo_ui::dock::{PANE_WINDOWS_APART_EPX, PaneWindowId, PaneWindowLook};
-use gogo_ui::{Epx, ItemKey, PointEpx, RectEpx, SizeEpx};
+use gogo_ui::{Epx, PointEpx, RectEpx, SizeEpx};
 
 use super::Program;
 use crate::app::App;
@@ -472,8 +472,7 @@ impl<A: App> Program<A> {
     /// project's panes, or over that project's file in a window of its own.
     ///
     /// Returns whether a mark shows: let go there, that page hears the
-    /// drop (`drop_pane_window_outside`). False for a pane window none of
-    /// whose panes is a row of a `repeat`.
+    /// drop (`drop_pane_window_outside`).
     #[cold]
     #[inline(never)]
     pub fn show_outside_pane_landing(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
@@ -482,12 +481,12 @@ impl<A: App> Program<A> {
 
     fn show_outside_pane_landing_body(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
         let Some(view) = self.pane_view(id) else { return false };
-        let has_keys: bool = !self.stack.get(view.page).runtime.pane_window_keys(view.pane_window).is_empty();
+        let has_panes: bool = !self.stack.get(view.page).runtime.pane_window_panes(view.pane_window).is_empty();
         let mut lands: bool = false;
         for page in self.pages_under_outside_pane(view.page, at) {
             let page: &mut PageUi = self.stack.get_mut(page);
             // The first page that takes it shows the mark; the others none.
-            let at: Option<PointEpx> = at.filter(|_| has_keys && !lands).map(|at| page.to_page(at));
+            let at: Option<PointEpx> = at.filter(|_| has_panes && !lands).map(|at| page.to_page(at));
             lands |= page.runtime.show_outside_pane_landing(&page.page, page.kept.rects(), at);
         }
         lands
@@ -511,15 +510,15 @@ impl<A: App> Program<A> {
 
     fn drop_pane_window_outside_body(&mut self, id: WindowId, at: PointEpx) -> bool {
         let Some(view) = self.pane_view(id) else { return false };
-        let keys: Vec<ItemKey> = self.stack.get(view.page).runtime.pane_window_keys(view.pane_window);
-        if keys.is_empty() {
+        let panes: Vec<gogo_ui::dock::OutsidePane> = self.stack.get(view.page).runtime.pane_window_panes(view.pane_window);
+        if panes.is_empty() {
             return false;
         }
         for page in self.pages_under_outside_pane(view.page, Some(at)) {
             let page_ui: &mut PageUi = self.stack.get_mut(page);
             let at: PointEpx = page_ui.to_page(at);
             let Some(event) = page_ui.runtime.drop_outside_pane(&page_ui.page, page_ui.kept.rects(), at) else { continue };
-            self.nav.panes_from_outside = Some(Box::new((view.page, keys)));
+            self.nav.panes_from_outside = Some(Box::new((view.page, panes)));
             self.hand_events(page, &[event]);
             self.nav.panes_from_outside = None;
             if self.stack.contains(page) {

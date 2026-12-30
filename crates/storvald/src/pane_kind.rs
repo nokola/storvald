@@ -10,6 +10,11 @@ use crate::terminal::terminal_of_path;
 /// comes after a drive's letter alone.
 pub const LIVE_PATH: &str = "live:";
 
+/// The path of the pane of a project's tree, the pane "Project", where it
+/// is a guest in another project's page (`guest_path`). No file has it: `:`
+/// comes after a drive's letter alone.
+pub const TREE_PATH: &str = "tree:";
+
 /// What the path of a guest's pane starts with. No file has it: `:` comes
 /// after a drive's letter alone.
 const GUEST: &str = "guest:";
@@ -35,6 +40,9 @@ pub enum PaneKind<'a> {
     Terminal(u32),
     /// The project's program, which runs live (`live_run`).
     Live,
+    /// The project's tree. Its own project's page writes its pane by
+    /// itself: the path is among open files only where the tree is a guest.
+    Tree,
     /// A pane of another project, a guest here (`guest_path`): its path in
     /// that project, and that project's folder.
     Guest { path: &'a str, project: &'a str },
@@ -45,6 +53,9 @@ impl PaneKind<'_> {
     pub fn of(path: &str) -> PaneKind<'_> {
         if path == LIVE_PATH {
             return PaneKind::Live;
+        }
+        if path == TREE_PATH {
+            return PaneKind::Tree;
         }
         if let Some((path, project)) = path.strip_prefix(GUEST).and_then(|guest| guest.split_once('|')) {
             return PaneKind::Guest { path, project };
@@ -72,6 +83,7 @@ mod tests {
     fn a_path_says_what_its_pane_shows() {
         let (chat, terminal): (String, String) = (chat_path("2026-12-20"), terminal_path(3));
         assert_eq!([chat.as_str(), &terminal, LIVE_PATH, "src/main.rs"].map(PaneKind::of), [PaneKind::Chat("2026-12-20"), PaneKind::Terminal(3), PaneKind::Live, PaneKind::File]);
+        assert_eq!((PaneKind::of(TREE_PATH), PaneKind::of(TREE_PATH).is_on_disk()), (PaneKind::Tree, false));
         assert_eq!([chat.as_str(), &terminal, LIVE_PATH, "src/main.rs"].map(|path| PaneKind::of(path).is_on_disk()), [true, false, false, true]);
         // A guest says its path in its own project and that project's folder, one with a `|` in its name too.
         let guest: String = guest_path(Path::new("/home/ann/moon|lander"), &terminal);

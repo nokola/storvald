@@ -4148,16 +4148,20 @@ View page {
   or over a pane window of the Dock, shows the Dock's mark there, as a tab
   dragged in the Dock does. Let go, the Dock's page hears the event, and
   nothing has moved: its code takes the panes (Windows).
-  - `host.with_page_of_outside_panes(|from: &mut P, host, keys| …)` calls
-    the page the panes are of, with the keys of their rows there, in the
-    order of their tabs. That page takes them out of its list; its pane
-    window closes with its last pane.
+  - `host.with_page_of_outside_panes(|from: &mut P, host, panes| …)` calls
+    the page the panes are of, with each pane as that page knows it, in
+    the order of their tabs: `OutsidePane::Row(key)` for a row of a
+    `repeat`, `OutsidePane::Written(node)` for a pane its file writes by
+    itself. That page takes a row out of its list, and hides a pane it
+    writes (`host.ui.set_visible(pane, false)`); its pane window closes
+    with its last pane that shows.
   - The page that heard the event adds them to its own list
     (`set_items`), and `host.ui.land_panes_from_outside(&panes)` puts
     the new panes where the mark was: the first one there, each next one
     a tab behind it.
-  - Only a pane that is a row of a `repeat` comes from outside. A pane
-    the file writes by itself stays in its page.
+  - A pane the file writes by itself has no row to take away: its page
+    gives what it shows, as a page in a `ChildPage` of it, and hides the
+    pane. A page that gives nothing leaves the pane in its window.
   - A page that shows in a pane's `ChildPage` box goes along when the
     code moves it: `Nav::move_child_page_here`, or
     `Nav::move_child_page_here_as` where the two pages call the pane by

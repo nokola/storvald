@@ -1763,10 +1763,10 @@ View page {
 
 In the handler, with TurboDot:
 
-- `host.with_page_of_outside_panes(|from: &mut NotesPage, host, keys| …)` calls the page the panes are of, with the keys of their rows there. That page takes them out of its own list.
+- `host.with_page_of_outside_panes(|from: &mut NotesPage, host, panes| …)` calls the page the panes are of, with each pane as that page knows it: `OutsidePane::Row(key)` for a row of a `repeat`, `OutsidePane::Written(node)` for a pane its file writes by itself. That page takes a row out of its own list, and hides a pane it writes.
 - This page adds them to its list (`set_items`). Then `host.ui.land_panes_from_outside(&panes)` puts the new panes where the mark was.
 
-Only a pane that is a row of a `repeat` comes from outside: a pane the file writes by itself stays in its page. Without the line, a pane let go over the Dock stays in its window. Windows only: no other system moves a window with the pointer.
+A pane the file writes by itself has no row to take away: its page gives what the pane shows, and hides it. Without the line, a pane let go over the Dock stays in its window. Windows only: no other system moves a window with the pointer.
 
 <!-- event pointer, event pointer_multi -->
 A press on a box that the code handles itself, from the touch to the lift, at each move: a drawing, a map, a knob. The box needs `interactive=true`.

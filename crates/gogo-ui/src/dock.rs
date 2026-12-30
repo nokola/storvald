@@ -262,6 +262,19 @@ pub(crate) fn pane_window_place_at(docks: &[Dock], at: PointEpx) -> Option<RectE
     docks.iter().flat_map(|dock| &dock.windows).find(|window| window.place.contains(at)).map(|window| window.place)
 }
 
+/// A pane of a page, as the page hears of it when the person lets go of it
+/// over a Dock of another page (`Runtime::pane_window_panes`).
+///
+/// Needed because a page knows its panes in two ways: a row of a `repeat`
+/// by its key, a pane its file writes by itself by its node.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OutsidePane {
+    /// A row of a `repeat`: its key there.
+    Row(ItemKey),
+    /// A pane the file writes by itself: its node in its page.
+    Written(NodeId),
+}
+
 /// A pane window as a host reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaneWindowLook {

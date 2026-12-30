@@ -414,9 +414,9 @@ impl Page<()> for DeskPage {
             // them, where the person let go.
             ui::desk_test_page::Handler::PanesArrived => {
                 let mut came: Vec<String> = Vec::new();
-                host.with_page_of_outside_panes(|from: &mut DeskPage, host, keys| {
-                    for key in keys {
-                        if let ItemKey::Str(path) = key {
+                host.with_page_of_outside_panes(|from: &mut DeskPage, host, panes| {
+                    for pane in panes {
+                        if let gogo_ui::dock::OutsidePane::Row(ItemKey::Str(path)) = pane {
                             from.files.retain(|file| file != path);
                             came.push(path.clone());
                         }
