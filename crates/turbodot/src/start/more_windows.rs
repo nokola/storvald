@@ -166,7 +166,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     self.ask_for_frame();
                 }
             }
-            WindowEvent::Moved(_) => Self::note_place_of(&mut self.more_windows[at]),
+            WindowEvent::Moved(_) => {
+                Self::note_place_of(&mut self.more_windows[at]);
+                if self.more_windows[at].is_pane_window {
+                    self.tell_pane_window_desktop_place(at);
+                }
+            }
             // The system's move of a window that the pointer held is over:
             // winit says so with a lift of the button that no press came
             // before. The pages under the pointer hear where the window was
@@ -273,8 +278,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         while let Some(ask) = self.ui.program.take_windows_ask() {
             match ask {
-                WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener, false),
-                WindowsAsk::OpenPaneWindow { id, of, options } => self.open_more_window(event_loop, id, PANE_WINDOW, options, of, true),
+                WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener, false, None),
+                WindowsAsk::OpenPaneWindow { id, of, options, at_desktop } => self.open_more_window(event_loop, id, PANE_WINDOW, options, of, true, at_desktop),
+                WindowsAsk::FollowPointer { id } => self.follow_pointer(id),
                 WindowsAsk::BringToFront { id } => {
                     if let Some(window) = self.more_windows.iter().find(|more| more.id == id).and_then(|more| more.kept.window.as_ref()) {
                         window.set_minimized(false);
@@ -311,7 +317,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// `is_pane_window`: the window shows a pane window of a page of window
     /// `opener` (`WindowsAsk::OpenPaneWindow`). It keeps the system's title
     /// bar, with the program's title, and has no screen reader.
-    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, options: WindowOptions, opener: crate::WindowId, is_pane_window: bool) {
+    ///
+    /// `at_desktop`: where a pane window's window was when its page's layout
+    /// was saved. It opens there when a screen of now shows enough of its
+    /// title bar to take it by, and no larger than that screen: a monitor
+    /// may be gone since.
+    #[allow(clippy::too_many_arguments)]
+    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, options: WindowOptions, opener: crate::WindowId, is_pane_window: bool, at_desktop: Option<gogo_ui::dock::DesktopPoint>) {
         let close = |app: &mut Self| if is_pane_window { app.ui.program.close_pane_window(id) } else { app.ui.program.close_window(id) };
         let Some(gfx) = self.gfx.as_ref().filter(|_| !cfg!(target_os = "android") && !self.is_inside()) else {
             close(self);
@@ -331,7 +343,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         #[cfg(not(target_os = "windows"))]
         let _ = (opener, StaysOver::Opener);
         #[cfg(not(target_os = "android"))]
-        let mut place: Option<crate::window_place::KeptWindowPlace> = (options.remembers_place && self.options.hears_earlier_runs).then(|| crate::window_place::KeptWindowPlace::read_named(&self.device.data_dir(), name.as_str()));
+        let mut place: Option<crate::window_place::KeptWindowPlace> = match at_desktop {
+            Some(at) => Some(crate::window_place::KeptWindowPlace::told((at.x, at.y), (f64::from(options.size.w.0), f64::from(options.size.h.0)))),
+            None => (options.remembers_place && self.options.hears_earlier_runs).then(|| crate::window_place::KeptWindowPlace::read_named(&self.device.data_dir(), name.as_str())),
+        };
         // A window that opens in the person's hand (`WindowOptions::held_at`):
         // where on the screen its outside is, so that its point is under the
         // pointer. It takes no kept place: that one may be another screen's,
@@ -383,7 +398,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             cursor: PointPx::ZERO,
             dropped_files: Vec::new(),
             #[cfg(not(target_os = "android"))]
-            window_place: place,
+            // A pane window's place is kept by its page's layout, in no file.
+            window_place: place.filter(|_| !is_pane_window),
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
         self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false });
@@ -413,8 +429,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // the panes out for the real one before the window's first picture.
         if is_pane_window {
             self.tell_pane_window_size(at);
+            self.tell_pane_window_desktop_place(at);
         }
-        window.set_visible(true);
+        // A pane window whose page is not drawn, as one of a project behind
+        // another tab at the program's start, stays off the screen
+        // (`redraw_pane_window` shows it with its page).
+        let is_shown: bool = !is_pane_window || self.ui.program.is_pane_window_shown(id);
+        self.more_windows[at].is_hidden = !is_shown;
+        window.set_visible(is_shown);
         window.set_ime_allowed(true);
         // The system moves the window with the pointer from here on, until
         // its button lifts. That lift never reaches the window the pointer
@@ -591,6 +613,40 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             event => event,
         })
     }
+
+    /// Tells the program where on the desktop the other window at `at` is,
+    /// which shows a pane window (`Program::set_pane_window_desktop_place`):
+    /// its page's saved layout keeps the place for the next run. A
+    /// minimized window says nothing: Windows puts it far off the desktop.
+    fn tell_pane_window_desktop_place(&mut self, at: usize) {
+        let more: &MoreWindow = &self.more_windows[at];
+        let Some(window) = more.kept.window.as_ref().filter(|window| window.is_minimized() != Some(true)) else { return };
+        let Ok(corner) = window.outer_position() else { return };
+        self.ui.program.set_pane_window_desktop_place(more.id, Some(gogo_ui::dock::DesktopPoint { x: corner.x, y: corner.y }));
+    }
+
+    /// Has the other window `id` follow the pointer, which holds a button
+    /// down in it (`WindowsAsk::FollowPointer`). With the first window in
+    /// turn.
+    ///
+    /// The system moves the window from here on. The lift of the button
+    /// reaches no page: what the pointer held is let go now.
+    #[cfg(target_os = "windows")]
+    fn follow_pointer(&mut self, id: crate::WindowId) {
+        let Some(at) = self.more_windows.iter().position(|more| more.id == id) else { return };
+        let Some(window) = self.more_windows[at].kept.window.clone() else { return };
+        let of: crate::WindowId = self.ui.program.pane_window_view(id).map_or(id, |view| view.of);
+        self.cancel_mouse_press_in(of);
+        self.more_windows[at].kept.mouse_buttons = Buttons::NONE;
+        match window.drag_window() {
+            Ok(()) => self.held_window = Some(id),
+            Err(why) => log::warn!("TURBODOT_WINDOW window `{}` does not follow the pointer: {why}", self.more_windows[at].name.as_str()),
+        }
+    }
+
+    /// No other system moves a window with the pointer.
+    #[cfg(not(target_os = "windows"))]
+    fn follow_pointer(&mut self, _id: crate::WindowId) {}
 
     /// Measures the other window at `at`, which shows a pane window, and
     /// tells the program its size (`Program::set_pane_window_size`). With
@@ -1018,6 +1074,73 @@ mod tests {
         pump(&mut event_loop, &mut app, "the Dock's layout", |app| app.frames_drawn >= first_before + 3);
         assert!(app.ui.program.pane_window_views().is_empty());
         assert_eq!(inside(&app), in_dock, "back where it was");
+    }
+
+    /// A pane window opens where its page's saved layout says its window
+    /// was, when a screen shows that place. A place that no screen shows,
+    /// as after a monitor was taken away, is not taken: the window opens on
+    /// a screen.
+    ///
+    /// Red when a pane that was on a second monitor opens in a corner at the
+    /// next start, or opens where no screen is and cannot be reached.
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn a_pane_window_opens_at_its_saved_place_when_a_screen_shows_it() {
+        use gogo_ui::dock::DesktopPoint;
+        use winit::dpi::PhysicalPosition;
+
+        use crate::program::pane_windows_test::DockPage;
+        const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
+
+        /// Moves the pane "Shown" into a pane window, saves the page's layout
+        /// with that window at `at`, closes the window and puts the layout
+        /// back.
+        ///
+        /// Returns where the window that then opens is, which it closes.
+        fn opened_at(app: &mut Loop<(), NoHooks>, event_loop: &mut EventLoop<()>, at: DesktopPoint) -> PhysicalPosition<i32> {
+            assert!(app.ui.program.with_page::<DockPage>(|_, host| assert!(host.ui.move_pane_to_window(DOCK.shown, SizeEpx::new(400.0, 300.0)).is_some())));
+            pump(event_loop, app, "the pane window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
+            let id: crate::WindowId = app.more_windows[0].id;
+            app.ui.program.set_pane_window_desktop_place(id, Some(at));
+            let mut saved: Option<gogo_ui::SavedLayout> = None;
+            assert!(app.ui.program.with_page::<DockPage>(|_, host| saved = Some(host.ui.save_layout())));
+            app.ui.program.close_pane_window(id);
+            pump(event_loop, app, "the pane window's window to close", |app| app.more_windows.is_empty());
+            let saved: gogo_ui::SavedLayout = saved.expect("the page was there");
+            assert!(app.ui.program.with_page::<DockPage>(|_, host| host.ui.restore_layout(&saved)));
+            pump(event_loop, app, "the pane window of the saved layout", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
+            let corner: PhysicalPosition<i32> = app.more_windows[0].kept.window.as_ref().expect("its window").outer_position().expect("Windows says where a window is");
+            let id: crate::WindowId = app.more_windows[0].id;
+            app.ui.program.close_pane_window(id);
+            pump(event_loop, app, "the second pane window's window to close", |app| app.more_windows.is_empty());
+            corner
+        }
+
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(640.0, 480.0)), ..StartOptions::default() };
+        let program: Program<()> = Program::new(&ui::BUILT, (), DockPage).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        #[cfg(target_os = "windows")]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        #[cfg(not(target_os = "windows"))]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        assert!(app.ui.program.with_page::<DockPage>(|_, host| host.ui.set_visible(DOCK.notes, false)));
+        let first_before: u64 = app.frames_drawn;
+        pump(&mut event_loop, &mut app, "the pane \"Shown\" in the Dock", |app| app.frames_drawn >= first_before + 3);
+
+        let screen = app.in_turn.window.as_ref().expect("the first window").current_monitor().expect("it is on a screen");
+        let on_screen: DesktopPoint = DesktopPoint { x: screen.position().x + 160, y: screen.position().y + 120 };
+        let corner: PhysicalPosition<i32> = opened_at(&mut app, &mut event_loop, on_screen);
+        assert_eq!((corner.x, corner.y), (on_screen.x, on_screen.y), "where the layout says");
+
+        let nowhere: DesktopPoint = DesktopPoint { x: -30_000, y: -30_000 };
+        let corner: PhysicalPosition<i32> = opened_at(&mut app, &mut event_loop, nowhere);
+        let is_on_a_screen: bool = app.in_turn.window.as_ref().expect("the first window").available_monitors().any(|screen| {
+            let (from, size) = (screen.position(), screen.size());
+            // A window's frame reaches some pixels past what it shows.
+            (from.x - 16..from.x + size.width as i32).contains(&corner.x) && (from.y - 16..from.y + size.height as i32).contains(&corner.y)
+        });
+        assert!(is_on_a_screen, "a place no screen shows is not taken: {corner:?}");
     }
 
     /// A page opens a second window: the loop makes a real one, draws the

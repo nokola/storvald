@@ -127,7 +127,16 @@ pub enum WindowsAsk {
     ///
     /// A loop that cannot show it says so (`Program::close_pane_window`):
     /// the panes go back into their Dock.
-    OpenPaneWindow { id: WindowId, of: WindowId, options: WindowOptions },
+    ///
+    /// `at_desktop`: where its window was when the page's layout was saved
+    /// (`gogo_ui::SavedWindow`). The loop opens it there when a screen
+    /// shows that place, else where the system puts it.
+    OpenPaneWindow { id: WindowId, of: WindowId, options: WindowOptions, at_desktop: Option<gogo_ui::dock::DesktopPoint> },
+    /// Have the window follow the pointer, which holds a button down in it,
+    /// until the button lifts: the person drags a pane window by its one
+    /// tab. Let go over the page's window or over another pane window of
+    /// it, its panes land there (`Program::drop_pane_window`).
+    FollowPointer { id: WindowId },
     /// Bring the window to the front: a page asked to show one that is open.
     BringToFront { id: WindowId },
     /// Close the window: its pages are gone.

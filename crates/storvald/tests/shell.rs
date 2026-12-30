@@ -856,6 +856,63 @@ fn a_projects_pane_gets_a_window_that_sleeps_with_its_project() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A project's pane window opens again at the next start of Storvald, where
+/// the person left it and as large.
+///
+/// Red when a pane a person put on a second monitor is back in the first
+/// window after a restart.
+#[test]
+fn a_projects_pane_window_opens_again_at_the_next_start() {
+    use turbodot::gogo::dock::{DesktopPoint, PANE_WINDOWS_APART_EPX};
+    const LEFT_AT: DesktopPoint = DesktopPoint { x: 2100, y: -40 };
+    let folder: PathBuf = test_folder("pane_window_kept");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        for _ in 0..60 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        program
+    };
+    let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
+    // The window the program asks for, after the frames that lay its pane out.
+    let asked = |program: &mut Program<AppState>| -> Option<(WindowId, Option<DesktopPoint>, (Epx, Epx))> {
+        let mut found = None;
+        for _ in 0..4 {
+            frame(program, 1.0 / 60.0);
+            while let Some(ask) = program.take_windows_ask() {
+                if let WindowsAsk::OpenPaneWindow { id, options, at_desktop, .. } = ask {
+                    found = Some((id, at_desktop, (options.size.w, options.size.h)));
+                }
+            }
+        }
+        found
+    };
+    let mut program: Program<AppState> = start();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    while program.take_windows_ask().is_some() {}
+    let size: (Epx, Epx) = (Epx(320.0), Epx(480.0));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: size.0, h: size.1 }).is_some())));
+    let Some((window, None, _)) = asked(&mut program) else { panic!("the program asks for a window, at no place yet") };
+    // The person moves the window, as the loop tells it.
+    program.set_pane_window_desktop_place(window, Some(LEFT_AT));
+
+    // Storvald closes, as its loop closes it, and starts again.
+    assert!(program.may_close());
+    program.quitting();
+    drop(program);
+    let mut program: Program<AppState> = start();
+    read_to_the_end(&mut program);
+    let Some((_, at, kept_size)) = asked(&mut program) else { panic!("the pane window of the last run opens again") };
+    assert_eq!((at, kept_size), (Some(LEFT_AT), size));
+    assert!(side(&program).x >= Epx(PANE_WINDOWS_APART_EPX), "the pane lies in its window: {:?}", side(&program));
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A window of tabs let go over another window's strip joins it: its tab
 /// goes into the strip where the pointer is, shows there with its page as it
 /// is, and the window closes. Let go anywhere else, it stays a window.

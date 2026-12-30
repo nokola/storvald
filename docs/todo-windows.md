@@ -49,6 +49,8 @@ sub-line.
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, the user tried it | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
+| WN21: A project whose tab was closed opens as new | P2 | <span style='color:red'>TODO</span> asked 2026-12-29, the user's call | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
+| WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> proposed 2026-12-29, the user's call | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -591,7 +593,7 @@ sub-line.
           looks good". Which of the gestures the try held is not said: a
           tab dragged out, the window let go over the Dock or over another
           pane window, the close button.
-      - WN19.6.5 <span style='color:red'>TODO</span>: Storvald: the word on
+      - WN19.6.5 <span style='color:lightgreen'>DONE</span>: Storvald: the word on
         a project's Dock; pane windows kept between runs.
         - landed 2026-12-29: `Dock panes pane_windows=true` in
           `ui/project_page.gogo`; a pane's window is off the screen while
@@ -600,6 +602,25 @@ sub-line.
           (seen red). Remaining: pane windows kept between runs
           (`SavedLayout` has no part for them yet: a pane in a window is
           back in the Dock at the next start).
+        - DONE 2026-12-29 (the user: "Let's keep pane window between runs
+          and between open/close as well. And make sure all windows are
+          visible on some screen in case of monitor changes etc."): a
+          Dock's saved layout has each pane window after the Dock's own
+          boxes, marked `window` with its size and its corner on the
+          desktop (`SavedBox::window`, `SavedWindow`); `restore_layout`
+          opens it again. The loop tells the page where the person moved
+          the window (`Program::set_pane_window_desktop_place`) and opens
+          it there through the check every kept place gets
+          (`KeptWindowPlace::told`, `WindowPlace::on_screens`): a corner
+          no screen shows any more is not taken. Storvald changed
+          nothing: a project's layout is in `tabs.json` already.
+          Checks: `dock::a_pane_window_is_saved_and_put_back`,
+          `a_saved_layout_asks_for_its_pane_window_again`,
+          `shell::a_projects_pane_window_opens_again_at_the_next_start`,
+          and with a real window
+          `a_pane_window_opens_at_its_saved_place_when_a_screen_shows_it`
+          (each seen red).
+          "Between open/close" of a project's tab is WN21.
       - WN19.6.7 <span style='color:red'>TODO</span>: what a pane window
         still lacks, found while building it. USER SEES each:
         - a tab cannot be dragged from one window to another: a pane goes
@@ -619,6 +640,18 @@ sub-line.
             one tab dragged moves the window again); no mark shows where a
             held window will land; a pane window with panes in several
             groups does not land.
+          - landed 2026-12-29 (the user: "if I drag project pane I can't
+            drop it in the main screen project. I can only close it"): the
+            one tab of a pane window, or its strip, dragged 24 epx moves
+            the window with the pointer again (`Dock::hold_window_again`,
+            `WindowsAsk::FollowPointer`, Windows); let go over the Dock or
+            over another pane window, it lands as before. Checks:
+            `dock::a_tab_dragged_out_of_its_dock_gets_a_pane_window`,
+            `a_pane_window_dragged_by_its_one_tab_follows_the_pointer`
+            (both seen red). The loop's part ran in no test. Remaining: a
+            window moved by the system's title bar lands nowhere; no mark
+            shows where a held window will land; a pane window with panes
+            in several groups does not land.
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
         - a pane window on a monitor of another scale draws the page's
@@ -737,6 +770,43 @@ sub-line.
     window (`Windows::stand_ins`). Such a page shows once; an ask to close
     its window, its own or by the window's name, is a step back from it;
     its `TitleBar` is no window's title bar. The check was seen red.
+
+- P2 · <span style='color:red'>TODO</span> · **WN21: A project whose tab was closed opens as new.**
+  The user, 2026-12-29: "Let's keep pane window between runs and between
+  open/close as well."
+  Today `AppState::close_project` (`crates/storvald/src/lib.rs`) takes the
+  project out of `OpenTabs::projects`, and with it all `OpenProject` holds:
+  the open files, the open folders of the tree, the layout
+  (`OpenProject::layout`). `open_project` starts from `OpenProject::new`.
+  Between runs all of it is kept (`tabs.json`).
+  USER SEES: a project's tree dragged to a second monitor is back in the
+  window after the project's tab was closed and the project opened again,
+  and no file is open.
+  PROPOSED (Claude): a closed project is kept as it was left, and opens as
+  it does at a start of Storvald: files, tree, layout, pane windows. One
+  way to put a project back, the one a restart has. The other way: keep
+  the layout alone.
+  Check: `shell::` test that closes a project's tab, opens the project,
+  and finds its pane window asked for again.
+  DESIGN, confidence medium: "open/close" may also mean Storvald's own.
+
+- P2 · <span style='color:red'>TODO</span> · **WN22: Panes of two projects in one place.**
+  The user, 2026-12-29: "I would like to also have storvald project open
+  side-by-side with say PaintTest1, or even have PaintTest1 files dragged
+  into Storvald pane etc. how would that design look like?"
+  Today a project is one page (`ProjectPage`) under its tab, with one
+  `Dock panes`; a pane's key is a path inside that project
+  (`OpenProject::open_files`); a drag in gogo stays in its page. Two
+  projects side by side: one of the two tabs dragged out of the strip
+  into a window of tabs (WN19).
+  USER SEES: no file, chat or terminal of one project can lie beside
+  another project's panes.
+  PROPOSED (Claude), for the user to decide: a pane knows its project, and
+  a project's Dock takes panes of any open project. First by a tab's menu
+  ("Move to" and the other open projects), then by a drag from one window
+  to another.
+  Check: none yet.
+  DESIGN, confidence medium.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN20: A page's compile costs 0.2 % more since the word `pane_windows=`.**
   GitHub's perf job at `a66c7c1` (2026-12-29), against the run before

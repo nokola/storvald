@@ -57,10 +57,14 @@ impl<A: App> Program<A> {
             is_there
         });
         for (page, look) in found {
-            if self.windows.pane_views.iter().any(|view| view.page == page && view.pane_window == look.id) {
+            let page_ui: &mut PageUi = self.stack.get_mut(page);
+            if let Some(view) = self.windows.pane_views.iter().find(|view| view.page == page && view.pane_window == look.id) {
+                // The person drags it by its one tab.
+                if page_ui.runtime.take_held_pane_window(look.id).is_some() {
+                    self.windows.asks.push(WindowsAsk::FollowPointer { id: view.id });
+                }
                 continue;
             }
-            let page_ui: &mut PageUi = self.stack.get_mut(page);
             if self.windows.shows_one_window {
                 page_ui.runtime.close_pane_window(&page_ui.page, look.id);
                 continue;
@@ -75,7 +79,7 @@ impl<A: App> Program<A> {
             let id: WindowId = WindowId(self.windows.opened_count);
             self.windows.pane_views.push(PaneView { id, page, pane_window: look.id, place });
             let options: WindowOptions = WindowOptions { title: String::new(), size: place.size(), stays_over: StaysOver::Nothing, remembers_place: false, held_at };
-            self.windows.asks.push(WindowsAsk::OpenPaneWindow { id, of: self.facts.window_id_of(page), options });
+            self.windows.asks.push(WindowsAsk::OpenPaneWindow { id, of: self.facts.window_id_of(page), options, at_desktop: look.at_desktop });
         }
     }
 
@@ -130,6 +134,22 @@ impl<A: App> Program<A> {
         (view.place.w, view.place.h) = (size.w, size.h);
         let view: PaneView = *view;
         self.stack.get_mut(view.page).runtime.set_pane_window_place(view.pane_window, view.place);
+    }
+
+    /// Says where on the desktop window `id` is, which shows a pane window:
+    /// the corner of the window with its frame. The loop calls it as the
+    /// window opens and moves.
+    ///
+    /// Needed for the layout a page saves (`PageUi::save_layout`): it says
+    /// where each pane window's window was, and the next run opens it
+    /// there.
+    pub fn set_pane_window_desktop_place(&mut self, id: WindowId, at: Option<gogo_ui::dock::DesktopPoint>) {
+        door!(self.set_pane_window_desktop_place_body(id: WindowId, at: Option<gogo_ui::dock::DesktopPoint>))
+    }
+
+    fn set_pane_window_desktop_place_body(&mut self, id: WindowId, at: Option<gogo_ui::dock::DesktopPoint>) {
+        let Some(view) = self.pane_view(id) else { return };
+        self.stack.get_mut(view.page).runtime.set_pane_window_desktop_place(view.pane_window, at);
     }
 
     /// Closes window `id`, which shows a pane window: its panes go back

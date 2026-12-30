@@ -27,7 +27,7 @@ use crate::page::{Kind, Len, NO_NODE, NO_STR, NodeId, NodeName, Page, PropKey, S
 use crate::new_numbers::NewNumbers;
 use crate::prop::{PropValue, Sizing};
 use crate::runtime::{ItemKey, Runtime, SELECTED};
-use crate::saved_layout::{SavedBox, SavedPart};
+use crate::saved_layout::{SavedBox, SavedPart, SavedWindow};
 use crate::splitter::SplitBar;
 use crate::units::{Epx, PointEpx, RectEpx, SizeEpx};
 
@@ -70,6 +70,22 @@ pub(crate) struct PaneWindow {
     /// pane out of the Dock. `None`: code made it, or the host took the
     /// point (`Runtime::take_held_pane_window`).
     pub held_at: Option<PointEpx>,
+    /// Where the host's window is on the desktop, as the host said last
+    /// (`Runtime::set_pane_window_desktop_place`). gogo only keeps it, for
+    /// the layout a program saves.
+    pub at_desktop: Option<DesktopPoint>,
+}
+
+/// A point of the desktop: the top left corner of a host's window with its
+/// frame, in the host's own pixels.
+///
+/// Needed so a pane window opens at the next run where the person left its
+/// window. gogo knows no desktop: it keeps the two numbers and hands them
+/// back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DesktopPoint {
+    pub x: i32,
+    pub y: i32,
 }
 
 /// The rectangle of the pane window of `docks` that `at` lies in.
@@ -89,6 +105,9 @@ pub struct PaneWindowLook {
     /// The pane its first group shows: a host names the window by it.
     /// `NO_NODE`: none shows.
     pub pane: NodeId,
+    /// Where the host's window was on the desktop when the layout was
+    /// saved, or as the host said last. `None`: the host places it.
+    pub at_desktop: Option<DesktopPoint>,
 }
 
 /// A `Dock` of a page: the layout its file writes, and the pools its boxes
@@ -976,11 +995,18 @@ impl Dock {
     /// The layout as a program keeps it.
     fn saved(&self, page: &Page) -> SavedPart {
         let root: SavedBox = self.saved_box(page, &self.root, true);
-        match &self.root.holds {
-            Holds::Split { is_sideways: true, .. } => SavedPart::Row(root.row),
-            Holds::Split { is_sideways: false, .. } => SavedPart::Column(root.column),
-            Holds::Group(_) => SavedPart::Row(vec![root]),
-        }
+        // After the Dock's own boxes: each pane window's, marked `window`.
+        let windows = self.windows.iter().map(|window| {
+            let of: SavedWindow = SavedWindow { width: window.place.w.0, height: window.place.h.0, x: window.at_desktop.map(|at| at.x), y: window.at_desktop.map(|at| at.y) };
+            SavedBox { window: Some(of), ..self.saved_box(page, &window.root, true) }
+        });
+        let (is_sideways, mut boxes): (bool, Vec<SavedBox>) = match &self.root.holds {
+            Holds::Split { is_sideways: true, .. } => (true, root.row),
+            Holds::Split { is_sideways: false, .. } => (false, root.column),
+            Holds::Group(_) => (true, vec![root]),
+        };
+        boxes.extend(windows);
+        if is_sideways { SavedPart::Row(boxes) } else { SavedPart::Column(boxes) }
     }
 
     fn saved_box(&self, page: &Page, part: &Part, is_sideways: bool) -> SavedBox {
@@ -1019,9 +1045,25 @@ impl Dock {
 
     /// Puts back the layout `saved`. Names the file does not have are left
     /// out; a pane of the file it does not name goes where the file has it.
-    fn restore(&mut self, page: &Page, is_sideways: bool, saved: &[SavedBox]) {
+    ///
+    /// Returns the boxes of each pane window `saved` has, with its window:
+    /// the caller opens them (`open_window`), for a pane window's number
+    /// and place are the page's.
+    fn restore(&mut self, page: &Page, is_sideways: bool, saved: &[SavedBox]) -> Vec<(Part, SavedWindow)> {
         let mut placed: Vec<String> = Vec::new();
-        let parts: Vec<Part> = saved.iter().map(|inside| self.part_from_saved(page, inside, is_sideways, &mut placed)).collect();
+        let parts: Vec<Part> = saved.iter().filter(|inside| inside.window.is_none()).map(|inside| self.part_from_saved(page, inside, is_sideways, &mut placed)).collect();
+        // Before the panes that `saved` does not name go home: a pane in a
+        // pane window is named.
+        let mut windows: Vec<(Part, SavedWindow)> = Vec::new();
+        for inside in saved {
+            let Some(window) = inside.window else { continue };
+            let mut root: Part = self.part_from_saved(page, inside, is_sideways, &mut placed);
+            let is_empty: bool = root.prune(page) || root.find(&|part| part.group().is_some_and(|group| !group.tabs.is_empty())).is_none();
+            if !is_empty {
+                root.size = Len::Fill(1.0);
+                windows.push((root, window));
+            }
+        }
         let id: u32 = self.new_id();
         self.root = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Split { is_sideways, parts } };
         self.has_window_news |= !self.windows.is_empty();
@@ -1047,6 +1089,7 @@ impl Dock {
         self.prune(page);
         self.is_changed = true;
         self.is_stale = true;
+        windows
     }
 
     /// `placed`: every pane named so far. A pane named twice, in a file a
@@ -1213,7 +1256,9 @@ impl Runtime {
         let lines: Vec<DockPane> = panes_of(page, &page.docks[self.docks[at].plan]).copied().filter(|pane| pane.is_repeat).collect();
         for line in lines {
             let rows: Vec<(ItemKey, NodeId)> = self.keyed_rows(line.node);
-            self.docks[at].take_rows(page, line, &rows, keeps_absent);
+            if self.docks[at].take_rows(page, line, &rows, keeps_absent) {
+                self.docks[at].tell_of_pane_windows();
+            }
         }
     }
 
@@ -1226,6 +1271,7 @@ impl Runtime {
         if !self.docks[at].take_rows(page, line, &rows, false) {
             return;
         }
+        self.docks[at].tell_of_pane_windows();
         let docks: Vec<Dock> = std::mem::take(&mut self.docks);
         docks[at].write_looks_of_panes(self, page);
         self.docks = docks;
@@ -1501,23 +1547,32 @@ impl Runtime {
         }
         self.next_pane_window += 1;
         let id: PaneWindowId = PaneWindowId(self.next_pane_window);
-        // The first place beside the page that no pane window of this page
-        // has.
-        let taken = |slot: u32| self.docks.iter().flat_map(|dock| &dock.windows).any(|window| window.place.x == Epx(PANE_WINDOWS_APART_EPX * (slot + 1) as f32));
-        let slot: u32 = (0..).find(|slot| !taken(*slot)).expect("a place is free");
-        let place: RectEpx = RectEpx { x: Epx(PANE_WINDOWS_APART_EPX * (slot + 1) as f32), y: Epx::ZERO, w: size.w, h: size.h };
+        let place: RectEpx = RectEpx { x: self.free_pane_window_corner(), y: Epx::ZERO, w: size.w, h: size.h };
         self.drop_in_dock(page, dock, what, crate::tab_drag::TabDrop::Window { id, place, held_at });
         Some(id)
     }
 
+    /// The left edge of the first place beside the page that no pane window
+    /// of this page has.
+    fn free_pane_window_corner(&self) -> Epx {
+        let corner = |slot: u32| Epx(PANE_WINDOWS_APART_EPX * (slot + 1) as f32);
+        let slot: u32 = (0..).find(|slot| !self.docks.iter().flat_map(|dock| &dock.windows).any(|window| window.place.x == corner(*slot))).expect("a place is free");
+        corner(slot)
+    }
+
     /// The pane windows of the page's Docks, as a host shows them: each in a
     /// window of the program that draws `place` of this page.
+    ///
+    /// Gotcha: a pane window none of whose panes shows is left out: every
+    /// pane in it is hidden, or a layout was put back and the items of its
+    /// panes have not come. The host gets no empty window, and hears when a
+    /// pane shows (`take_pane_windows_news`).
     pub fn pane_windows(&self, page: &Page) -> Vec<PaneWindowLook> {
         let look = |dock: &Dock, window: &PaneWindow| {
             let pane: NodeId = window.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some())).and_then(Part::group).and_then(|group| group.shown().map(|at| group.tabs[at].pane)).unwrap_or(NO_NODE);
-            PaneWindowLook { id: window.id, dock: page.docks[dock.plan].dock, place: window.place, pane }
+            PaneWindowLook { id: window.id, dock: page.docks[dock.plan].dock, place: window.place, pane, at_desktop: window.at_desktop }
         };
-        self.docks.iter().flat_map(|dock| dock.windows.iter().map(move |window| look(dock, window))).collect()
+        self.docks.iter().flat_map(|dock| dock.windows.iter().map(move |window| look(dock, window))).filter(|look| look.pane != NO_NODE).collect()
     }
 
     /// Whether a pane window came or went since the last call: the host
@@ -1539,6 +1594,19 @@ impl Runtime {
     /// there, and has it follow the pointer.
     pub fn take_held_pane_window(&mut self, id: PaneWindowId) -> Option<PointEpx> {
         self.docks.iter_mut().flat_map(|dock| &mut dock.windows).find(|window| window.id == id)?.held_at.take()
+    }
+
+    /// Says where on the desktop the host's window of the pane window `id`
+    /// is now. Called as that window opens and moves.
+    ///
+    /// Needed for `save_layout`: the layout a program keeps says where each
+    /// pane window's window was. It changes nothing a page shows.
+    ///
+    /// Returns false when the page has no such pane window.
+    pub fn set_pane_window_desktop_place(&mut self, id: PaneWindowId, at: Option<DesktopPoint>) -> bool {
+        let Some(window) = self.docks.iter_mut().flat_map(|dock| &mut dock.windows).find(|window| window.id == id) else { return false };
+        window.at_desktop = at;
+        true
     }
 
     /// Says where the boxes of the pane window `id` lie from now on: its
@@ -1630,7 +1698,16 @@ impl Runtime {
     /// Puts back the Dock named `name`.
     pub(crate) fn restore_dock(&mut self, page: &Page, name: &str, is_sideways: bool, saved: &[SavedBox]) {
         let Some(at) = page.find(name).and_then(|node| self.dock_at(page, node.node())) else { return };
-        self.docks[at].restore(page, is_sideways, saved);
+        let windows: Vec<(Part, SavedWindow)> = self.docks[at].restore(page, is_sideways, saved);
+        for (root, window) in windows {
+            self.next_pane_window += 1;
+            let id: PaneWindowId = PaneWindowId(self.next_pane_window);
+            // A size that is no window's: a person may edit the text.
+            let side = |saved: f32, least: f32| Epx(if saved.is_finite() && saved >= least { saved } else { LEAST_PANE_EPX.0 * 8.0 });
+            let place: RectEpx = RectEpx { x: self.free_pane_window_corner(), y: Epx::ZERO, w: side(window.width, LEAST_PANE_EPX.0), h: side(window.height, LEAST_PANE_EPX.0) };
+            let at_desktop: Option<DesktopPoint> = window.x.zip(window.y).map(|(x, y)| DesktopPoint { x, y });
+            self.docks[at].open_window(PaneWindow { id, root, place, held_at: None, at_desktop });
+        }
         self.take_rows_of_dock(page, at, true);
         let docks: Vec<Dock> = std::mem::take(&mut self.docks);
         docks[at].write_looks_of_panes(self, page);
@@ -1655,6 +1732,23 @@ impl Runtime {
 }
 
 impl Dock {
+    /// The pointer at `at` of the page holds the pane window at `root`
+    /// again (`root_at`): its host moves that window with the pointer.
+    ///
+    /// Returns the pane window.
+    pub(crate) fn hold_window_again(&mut self, root: usize, at: PointEpx) -> PaneWindowId {
+        let window: &mut PaneWindow = &mut self.windows[root - 1];
+        window.held_at = Some(PointEpx { x: at.x - window.place.x, y: at.y - window.place.y });
+        self.has_window_news = true;
+        window.id
+    }
+
+    /// A pane came or went: one of a pane window may show now, or none
+    /// any more, and the host reads the pane windows again.
+    pub(crate) fn tell_of_pane_windows(&mut self) {
+        self.has_window_news |= !self.windows.is_empty();
+    }
+
     /// Adds the pane window `window`, which a drop just made.
     pub(crate) fn open_window(&mut self, window: PaneWindow) {
         self.windows.push(window);

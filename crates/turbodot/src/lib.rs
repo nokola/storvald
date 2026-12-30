@@ -500,7 +500,7 @@ pub mod prelude {
     pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, MotionSetting, MotionSettings, Music, OffScreenPage, Os, OsMotion, Page, PageEvent, PageGpu, PageKind, PageTransitionTuning, PageZoom, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, Waker, WheelStep, ZoomLevels, ZoomPart};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
-    pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};
+    pub use gogo_ui::{SavedBox, SavedLayout, SavedPart, SavedWindow};
     pub use gogo_ui::{Buttons, CommandSurface, DeadZone, EventKind, FontKey, GpuSurface, HoverPhase, Mods, MouseCursor, NodeId, Phase, PictureSurface, PointerSample, SurfaceCommands, Tool};
     pub use gogo_ui::{ReadText, TextReader};
     pub use gogo_ui::{Dp, EdgesEpx, Epx, Mpx, PointEpx, PointPx, Px, PxPerEpx, RectEpx, SizeEpx, WholeSizePx, prop};

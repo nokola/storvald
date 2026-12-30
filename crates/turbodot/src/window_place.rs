@@ -137,6 +137,18 @@ impl KeptWindowPlace {
         KeptWindowPlace::read_file(folder.join(format!("window-{in_file_name}.json")))
     }
 
+    /// A place that the caller knows: the corner of the window with its
+    /// frame in px of the desktop, and its inside in epx. `apply` gives it to
+    /// a window as far as the screens of now show it.
+    ///
+    /// Needed for a window whose place a page's saved layout holds.
+    ///
+    /// WARNING: it has no file: do not `write` it.
+    pub(crate) fn told(at_px: (i32, i32), size_epx: (f64, f64)) -> KeptWindowPlace {
+        let place: Option<WindowPlace> = Some(WindowPlace { at_px: Some(at_px), size_epx, is_maximized: false });
+        KeptWindowPlace { file: PathBuf::new(), now: place, written: place }
+    }
+
     fn read_file(file: PathBuf) -> KeptWindowPlace {
         let place: Option<WindowPlace> = std::fs::read_to_string(&file).ok().and_then(|json| serde_json::from_str(&json).ok());
         KeptWindowPlace { file, now: place, written: place }

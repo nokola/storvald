@@ -275,11 +275,18 @@ impl Runtime {
     /// the pane window in a window of its own, under the pointer
     /// (`take_held_pane_window`).
     ///
-    /// Gotcha: every pane the Dock itself shows stays in it, and every pane
-    /// a pane window shows stays in that window: such a drag goes on.
+    /// What is dragged may be every pane a pane window shows: its one tab,
+    /// or its one strip. Then the pointer holds that window again, once it
+    /// is farther than a hand shakes (`DRAG_OUT_EPX`) from the tab or the
+    /// strip. Needed to bring a pane back: the host moves the window with
+    /// the pointer, and lands it where the person lets go
+    /// (`drop_pane_window_at`).
     ///
-    /// It does so once `at` is farther than a hand shakes (`DRAG_OUT_EPX`)
-    /// from the Dock and from each of its pane windows.
+    /// Gotcha: every pane the Dock itself shows stays in it: such a drag
+    /// goes on.
+    ///
+    /// Anything else leaves once `at` is farther than a hand shakes from
+    /// the Dock and from each of its pane windows.
     ///
     /// WARNING: call only for a Dock whose line says `can_drag_panes_out=true`.
     ///
@@ -287,12 +294,17 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     pub(crate) fn pane_window_of_dragged_out(&mut self, page: &Page, rects: &[RectEpx], drag: &TabDrag, at: PointEpx) -> Option<PaneWindowId> {
-        let dock: &Dock = self.docks.iter().find(|dock| page.docks[dock.plan].dock == drag.holder)?;
-        if !is_dragged_out(rects[drag.holder], at) || dock.windows.iter().any(|window| !is_dragged_out(window.place, at)) {
-            return None;
-        }
+        let dock_at: usize = self.docks.iter().position(|dock| page.docks[dock.plan].dock == drag.holder)?;
+        let dock: &Dock = &self.docks[dock_at];
         let source: u32 = dock.group_dragged(page, drag.what)?;
         if dock.is_all_of_its_root(source, drag.what) {
+            let root: usize = dock.root_of(source);
+            if root == 0 || !is_dragged_out(rects[drag.what.node()], at) {
+                return None;
+            }
+            return Some(self.docks[dock_at].hold_window_again(root, at));
+        }
+        if !is_dragged_out(rects[drag.holder], at) || dock.windows.iter().any(|window| !is_dragged_out(window.place, at)) {
             return None;
         }
         let group: RectEpx = rects[dock.find(&|part| part.id == source)?.node];
@@ -472,7 +484,7 @@ impl Dock {
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
-                    TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow { id, root: made, place, held_at }),
+                    TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow { id, root: made, place, held_at, at_desktop: None }),
                     TabDrop::Strip { .. } | TabDrop::Join(_) => {}
                 }
                 // What opened in the group it was opens in the one it is.

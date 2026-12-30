@@ -65,8 +65,8 @@ fn moved_out(program: &mut Program<()>) -> WindowId {
     assert!(program.take_windows_ask().is_none());
     assert!(program.with_page::<DockPage>(|_, host| assert!(host.ui.move_pane_to_window(DOCK.shown, PANE_VIEW).is_some())));
     program.frame(VIEW, DT);
-    let Some(WindowsAsk::OpenPaneWindow { id, of, options }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    assert_eq!((of, options.size, options.held_at), (WindowId::FIRST, PANE_VIEW, None));
+    let Some(WindowsAsk::OpenPaneWindow { id, of, options, at_desktop }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!((of, options.size, options.held_at, at_desktop), (WindowId::FIRST, PANE_VIEW, None, None));
     program.frame(VIEW, DT);
     program.frame(VIEW, DT);
     id
@@ -155,6 +155,51 @@ fn a_pane_window_let_go_over_its_page_lands_in_the_dock() {
     assert!(program.pane_window_views().is_empty());
     // The place it left has no pane that shows: "Files" has all of the Dock.
     assert_eq!(inside(&program), (Epx(0.0), in_dock.1, VIEW.w), "where the pane \"Files\" is");
+}
+
+/// A page's saved layout holds where the window of its pane window was on
+/// the desktop. Put back in another run, the program asks for that window
+/// again, at that place and of that size.
+///
+/// Red when a pane that was on a second monitor is back in the Dock at the
+/// next start, or opens somewhere else.
+#[test]
+fn a_saved_layout_asks_for_its_pane_window_again() {
+    let at: gogo_ui::dock::DesktopPoint = gogo_ui::dock::DesktopPoint { x: 2100, y: 80 };
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    program.set_pane_window_desktop_place(window, Some(at));
+    let mut saved: Option<gogo_ui::SavedLayout> = None;
+    assert!(program.with_page::<DockPage>(|_, host| saved = Some(host.ui.save_layout())));
+    let saved: gogo_ui::SavedLayout = saved.expect("the page was there");
+
+    let mut again: Program<()> = Program::new(&ui::BUILT, (), DockPage).expect("the test page can be shown");
+    again.frame(VIEW, DT);
+    assert!(again.with_page::<DockPage>(|_, host| host.ui.restore_layout(&saved)));
+    again.frame(VIEW, DT);
+    let Some(WindowsAsk::OpenPaneWindow { id, options, at_desktop, .. }) = again.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!((options.size, options.held_at, at_desktop), (PANE_VIEW, None, Some(at)));
+    again.frame(VIEW, DT);
+    assert_eq!(inside(&again), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), PANE_VIEW.w), "the page in the pane is laid out in the pane window");
+    assert!(again.pane_window_view(id).is_some());
+}
+
+/// The one tab of a pane window, dragged, takes the window along: the
+/// program asks the loop to have that window follow the pointer.
+///
+/// Red when a pane in its own window cannot be dragged back into the
+/// program's window: only its close button brings it back.
+#[test]
+fn a_pane_window_dragged_by_its_one_tab_follows_the_pointer() {
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    // Its tab is the first of its strip, at the pane window's corner.
+    let on_tab: PointEpx = PointEpx::new(PANE_WINDOWS_APART_EPX + 20.0, 15.0);
+    program.touch(Phase::Down, on_tab, 1.0);
+    program.touch(Phase::Move, PointEpx::new(on_tab.x.0, 100.0), 1.1);
+    program.frame(VIEW, DT);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::FollowPointer { id: window }));
+    assert_eq!(program.pane_window_views().len(), 1, "it is the same pane window");
 }
 
 /// What a window that shows a pane window draws: the pane's tab and the page

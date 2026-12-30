@@ -15,8 +15,10 @@ View page {
 - The pane stays a pane of its page: its name, its events and its code work as before.
 - In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
 - Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows).
+- To put a pane back by hand, drag its tab in the new window: the window follows the pointer again. Let go over the Dock.
 - The window's close button puts its panes back into the Dock.
 - The last pane that the Dock itself shows stays in the Dock.
+- `host.ui.save_layout()` keeps the new window with its place on the desktop, and `host.ui.restore_layout(&saved)` opens it again.
 - A program that shows one window alone, as on a phone, keeps every pane in the Dock.
 
 Without the word, a tab let go outside the Dock goes back to where it was.

@@ -4054,10 +4054,12 @@ View page {
   - Let go of the new window over another pane window, or over the Dock,
     and its pane lands there, as a strip dragged there does (Windows). So
     two panes share one window.
+  - A pane window with one pane moves by that pane's tab: drag the tab,
+    or its strip, and the window follows the pointer again. Let go over
+    the Dock and the pane is back in it (Windows).
   - The window's close button puts its panes back where a new pane of
     their line opens.
-  - The last pane the Dock itself shows stays in it, and so does the one
-    pane of a pane window.
+  - The last pane the Dock itself shows stays in it.
   - A menu or a list opened in a pane window stays inside that window.
   - Where the program shows one window alone (a phone, a program shown
     inside another), every pane stays in the Dock.
@@ -4136,6 +4138,10 @@ View page {
   - `visibility=gone` on the `Pane`'s line hides it until code shows it.
     The Pane of a `repeat` cannot say it, and a `when` cannot write it.
   - `save_layout` keeps which panes are hidden.
+  - `save_layout` keeps each pane window: its panes, its size, and where
+    on the desktop the person left it. `restore_layout` opens it again
+    there. When no screen shows that place any more, the window opens
+    where the system puts it.
   - A `Tabs` with an `empty { }` stays when all its panes are hidden, and
     shows that block.
 - **In a widget** (a `Tabs` too): each copy has its own panes and its own

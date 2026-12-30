@@ -98,7 +98,7 @@ pub use runtime::{AnimName, PageTransitionName, ArrangementName, WidgetAnimName,
 pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, Sentence, StaticPage, StyleFormat, StrId, TextPart, TextThemeDef, Value, Visibility};
 pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translation, read_sentence};
 pub use anim::{Easing, Finish, Motion, MotionSetting, MotionSettings, OsMotion, PageTransitionTuning};
-pub use saved_layout::{SavedBox, SavedLayout, SavedPart};
+pub use saved_layout::{SavedBox, SavedLayout, SavedPart, SavedWindow};
 pub use runtime::{EditError, ItemKey, Resolved, RowAtTop, Runtime, resolve, resolve_animated};
 pub use menu::{MenuInfo, MenuKeys};
 pub use popup::{PopupAlign, PopupSide};

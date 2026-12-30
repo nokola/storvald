@@ -1216,7 +1216,7 @@ fn a_pane_moves_into_a_window_of_its_own() {
     fx.frame();
     assert!(fx.rt.take_pane_windows_news() && !fx.rt.take_pane_windows_news(), "said once");
     let place: RectEpx = RectEpx::new(APART, 0.0, 600.0, 300.0);
-    assert_eq!(fx.rt.pane_windows(&fx.page), vec![gogo_ui::dock::PaneWindowLook { id: window, dock: fx.id("work"), place, pane: b }]);
+    assert_eq!(fx.rt.pane_windows(&fx.page), vec![gogo_ui::dock::PaneWindowLook { id: window, dock: fx.id("work"), place, pane: b, at_desktop: None }]);
     assert_eq!(fx.rect_of(b), RectEpx::new(APART, 30.0, 600.0, 270.0), "under its strip, in all of its window");
     let tab: RectEpx = fx.rect_of(fx.tab(b));
     assert!(tab.x.0 >= APART && tab.bottom().0 <= 30.0, "{tab:?}");
@@ -1308,9 +1308,17 @@ fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
     assert!(fx.touch(Phase::Up, from.0, -30.0).is_empty());
     assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
 
-    // All its window shows: it has no other window to go to.
+    // All its window shows: dragged, its tab takes the window along. The
+    // pointer holds that window again, and no other is made.
     let from: (f32, f32) = tab_center(&fx, b);
-    fx.drag(from, (from.0, 500.0));
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, from.0, from.1 + 30.0);
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), None, "30 epx from the tab's middle is 15 from the tab: the hand shook");
+    fx.touch(Phase::Move, from.0, from.1 + 45.0);
+    assert!(fx.rt.take_pane_windows_news(), "the host hears of it");
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(from.0 - APART, from.1 + 45.0)), "the point of the window under the pointer");
+    assert_eq!(fx.mark(), None, "the drag is over");
+    fx.touch(Phase::Up, from.0, from.1 + 45.0);
     assert_eq!(fx.rt.pane_windows(&fx.page), windows);
 
     let mut plain = Fx::work(&["a.rs", "b.rs"]);
@@ -1408,4 +1416,44 @@ fn a_pane_window_let_go_over_the_dock_lands_there() {
     assert!(fx.rt.take_pane_windows_news() && fx.rt.pane_windows(&fx.page).is_empty());
     let lefts: Vec<f32> = fx.lefts(&["c.rs", "b.rs", "a.rs"]);
     assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2] && lefts[2] < 700.0, "after the tab that stayed: {lefts:?}");
+}
+
+/// A layout that is saved names each pane window after the Dock's own
+/// boxes, with its window's size and place on the desktop. Put back, the
+/// pane window is there again, and the host hears of it.
+///
+/// Red when a pane that was in a window of its own is back in the Dock at
+/// the program's next start.
+#[test]
+fn a_pane_window_is_saved_and_put_back() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let b: NodeId = fx.pane_of("b.rs");
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
+    assert!(fx.rt.set_pane_window_desktop_place(window, Some(gogo_ui::dock::DesktopPoint { x: 2100, y: -40 })));
+    fx.frame();
+    let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+    let Some(SavedPart::Row(boxes)) = saved.parts.get("work") else { panic!("{saved:?}") };
+    let of_window: &SavedBox = boxes.last().expect("the Dock has boxes");
+    assert_eq!(of_window.window, Some(gogo_ui::SavedWindow { width: 600.0, height: 300.0, x: Some(2100), y: Some(-40) }));
+    assert_eq!((of_window.tabs.as_slice(), boxes.iter().filter(|inside| inside.window.is_some()).count()), (["file:b.rs".to_string()].as_slice(), 1));
+
+    let mut again = Fx::new(WORK);
+    again.rt.restore_layout(&again.page, &saved);
+    again.open(&["a.rs", "b.rs"]);
+    again.frame();
+    again.frame();
+    assert!(again.rt.take_pane_windows_news(), "the host hears of the pane window");
+    let windows = again.rt.pane_windows(&again.page);
+    let b: NodeId = again.pane_of("b.rs");
+    assert_eq!(windows.len(), 1);
+    assert_eq!((windows[0].place, windows[0].pane, windows[0].at_desktop), (RectEpx::new(APART, 0.0, 600.0, 300.0), b, Some(gogo_ui::dock::DesktopPoint { x: 2100, y: -40 })));
+    assert_eq!(again.rect_of(b), RectEpx::new(APART, 30.0, 600.0, 270.0));
+    assert_eq!(again.rect_of(again.pane_of("a.rs")), RectEpx::new(201.0, 30.0, 500.0, 371.0), "a.rs has the Dock's place for open files alone");
+    assert_eq!(again.rt.save_layout(&again.page), saved, "saved again, it is the same");
+
+    // A layout from before pane windows has none.
+    let mut plain = Fx::work(&["a.rs"]);
+    plain.rt.restore_layout(&plain.page, &saved);
+    plain.frame();
+    assert!(plain.rt.pane_windows(&plain.page).is_empty(), "its file b.rs is not open: no pane shows, so the host has no window to open");
 }

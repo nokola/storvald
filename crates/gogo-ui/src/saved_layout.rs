@@ -89,6 +89,31 @@ pub struct SavedBox {
     /// A split one over the other.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub column: Vec<SavedBox>,
+    /// The box is no part of the Dock's own layout: it is a pane window's,
+    /// in this window (`can_drag_panes_out=`). Such boxes come last in the
+    /// Dock's list.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub window: Option<SavedWindow>,
+}
+
+/// The window of a pane window's boxes (`SavedBox::window`).
+///
+/// ```text
+/// { "window": { "width": 600, "height": 400, "x": 2100, "y": 80 }, "tabs": ["file:src/main.rs"] }
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
+pub struct SavedWindow {
+    /// Its inside, in epx.
+    pub width: f32,
+    pub height: f32,
+    /// The top left corner of the window with its frame on the desktop, in
+    /// the host's own pixels (`crate::dock::DesktopPoint`). Missing: the
+    /// host places the window.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub x: Option<i32>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub y: Option<i32>,
 }
 
 impl SavedLayout {
