@@ -3674,6 +3674,7 @@ View page {
 - Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows). While you hold it there, the Dock shows where it lands, and the held window is see-through.
 - To put a pane back by hand, drag the new window by the free room of its title bar, or by the pane's tab, and let go over the Dock.
 - The window's close button puts its panes back into the Dock.
+- The new window may lie behind others. In TurboDot, `host.nav.bring_pane_window_to_front(pane)` brings the window of that pane to the front.
 - The last pane that the Dock itself shows stays in the Dock.
 - `host.ui.save_layout()` keeps the new window with its place on the desktop, and `host.ui.restore_layout(&saved)` opens it again.
 - A program that shows one window alone, as on a phone, keeps every pane in the Dock.

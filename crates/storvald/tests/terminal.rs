@@ -26,7 +26,7 @@ use storvald::zoom_parts;
 use storvald::ui::terminal_page;
 use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, NodeName, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
-use turbodot::{PlatformAsk, Program, Waker};
+use turbodot::{PlatformAsk, Program, Waker, WindowId, WindowsAsk};
 
 /// Nodes of a terminal's page.
 const TERMINAL: terminal_page::Names = terminal_page::NAMES;
@@ -1113,4 +1113,55 @@ fn a_guest_terminal_goes_home_and_closes_with_its_own_project() {
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "closed with Moon Lander");
     assert!(!shell.is_running(), "a shell at rest ends with its project");
     until(&mut program, |program| program.app().terminals.is_empty());
+}
+
+/// A press on the row of a terminal whose pane is in a window of its own
+/// brings that window to the front: in its own project, and where it is a
+/// guest in another project, whose tab is then not picked.
+///
+/// Red when such a press shows nothing, the window lying behind others, or
+/// when it takes the person to the other project's tab though the terminal
+/// is in a window that shows with every tab.
+#[test]
+fn a_press_on_a_row_brings_the_window_of_its_pane_to_the_front() {
+    let place: Place = Place::new("terminal_front", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, _shell) = with_terminal(&place);
+    // The pane with the path `path`, of the project whose tab shows, goes
+    // into a window of its own.
+    let into_window = |program: &mut Program<AppState>, path: &str| -> WindowId {
+        while program.take_windows_ask().is_some() {}
+        assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+            let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the pane");
+            assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
+        }));
+        frames(program);
+        let Some(WindowsAsk::OpenPaneWindow { id, .. }) = program.take_windows_ask() else { panic!("the program asks for the pane's window") };
+        id
+    };
+    let asks = |program: &mut Program<AppState>| -> Vec<WindowsAsk> { std::iter::from_fn(|| program.take_windows_ask()).collect() };
+
+    // A guest in Rover, in a window of its own there.
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, &terminal_path(0), &rover);
+    let window: WindowId = into_window(&mut program, &guest_path(&place.folder, &terminal_path(0)));
+    show_project(&mut program, &place.folder);
+    frames(&mut program);
+    asks(&mut program);
+    tap(&mut program, &RowKey::Terminal(0));
+    frames(&mut program);
+    assert_eq!(asks(&mut program), [WindowsAsk::BringToFront { id: window }]);
+    assert_eq!(page(&program).folder(), place.folder, "Moon Lander's tab stays picked");
+
+    // At home, in a window of its own.
+    tap(&mut program, &RowKey::NewTerminal);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    frames(&mut program);
+    let window: WindowId = into_window(&mut program, &terminal_path(1));
+    asks(&mut program);
+    tap(&mut program, &RowKey::Terminal(1));
+    frames(&mut program);
+    assert_eq!(asks(&mut program), [WindowsAsk::BringToFront { id: window }]);
 }

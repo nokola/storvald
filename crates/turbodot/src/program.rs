@@ -5166,6 +5166,7 @@ impl<A: App> Program<A> {
             Request::ShowWindow { asker, name, options, make } => self.show_window(asker, name, options, make),
             Request::CloseWindow { name } => self.ask_to_close_window_named(&name),
             Request::MoveWindowWithPointer { name } => self.ask_window_to_follow_pointer(&name),
+            Request::BringPaneWindowToFront { page, pane } => self.bring_pane_window_to_front(page, pane),
         }
         if let Some(before) = turn_before {
             self.turn_to(before);

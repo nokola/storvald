@@ -1627,7 +1627,8 @@ impl ProjectPage {
     /// Shows this project's pane at `path` where it is a guest, in the page
     /// of the project in `shown_in`: the pane's tab there is picked and takes
     /// the keyboard. That project's tab is picked first, unless the pane is
-    /// in a window of its own, which shows whatever tab is picked.
+    /// in a window of its own, which shows whatever tab is picked: that
+    /// window comes to the front.
     fn show_guest(&self, host: &mut Host<AppState>, path: &str, shown_in: &Path) {
         let guest: String = guest_path(&self.folder, path);
         let mut is_in_own_window: bool = false;
@@ -1640,6 +1641,7 @@ impl ProjectPage {
         ProjectPage::with_project_page(host, shown_in, |page, host| {
             host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(guest.clone())));
             page.give_keyboard(host, &guest);
+            ProjectPage::bring_window_to_front(host, &guest);
         });
     }
 
@@ -2220,6 +2222,18 @@ impl ProjectPage {
             self.show_open_files(host);
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
+        ProjectPage::bring_window_to_front(host, &path);
+    }
+
+    /// Brings the window to the front in which the pane of the open file at
+    /// `path` shows, when it is in one of its own.
+    ///
+    /// Needed because that window may lie behind others: a press on the
+    /// file's row then showed nothing.
+    fn bring_window_to_front(host: &mut Host<AppState>, path: &str) {
+        if let Some((pane, _)) = ProjectPage::box_of(host, path) {
+            host.nav.bring_pane_window_to_front(pane);
+        }
     }
 
     /// Opens the file at `path`, when the project has it, with `line` of its

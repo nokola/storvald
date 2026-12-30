@@ -1382,6 +1382,18 @@ sub-line.
             it by a pane), Ctrl+P over a guest program.
           - DECIDED 2026-12-30 (the user, asked whether to add that call
             to TurboDot): "4. yes".
+          - Landed 2026-12-30: `Nav::bring_pane_window_to_front(pane)` in
+            TurboDot asks the loop for the window that shows that pane
+            (`WindowsAsk::BringToFront`); nothing for a pane in its Dock.
+            Storvald calls it where a file opens or is picked
+            (`ProjectPage::open_file`) and where a guest is shown
+            (`show_guest`). Checks:
+            `a_page_brings_the_window_of_its_pane_to_the_front` (TurboDot,
+            seen red),
+            `terminal::a_press_on_a_row_brings_the_window_of_its_pane_to_the_front`
+            (seen red). The reference and the card of
+            `can_drag_pane_to_new_window` say it. Not run: a real window.
+            Remaining: Ctrl+P over a guest program.
         - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).

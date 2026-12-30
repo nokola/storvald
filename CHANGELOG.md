@@ -19,6 +19,9 @@ What changed in Storvald for the people who use it, newest first.
   and the tab names its project. Its row stays in its own project: press it to see the pane
   where it is. A link in the chat or in Run live opens its project's file beside it. The
   pane closes with its own project. Before, all three stayed in their window.
+- **A press on the row of a file, a chat or a terminal whose pane is in a window of its own
+  brings that window to the front.** Before, the press showed nothing while the window lay
+  behind others.
 - **Files of two projects share one window**: hold the window of one project's file over
   the window of another project's file, and let go where the mark shows (Windows). The file
   is a tab there. Before, it stayed a window of its own.

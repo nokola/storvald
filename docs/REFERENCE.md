@@ -4073,6 +4073,10 @@ View page {
   - A pane window with several groups lands whole. Beside a place, or
     beside everything, its groups lie as they did. Behind the tabs of a
     place its panes are tabs there, in the order of its groups.
+  - A pane window may lie behind other windows. In TurboDot a page
+    brings it to the front by one of its panes:
+    `host.nav.bring_pane_window_to_front(pane)`, for a press elsewhere
+    that means that pane. For a pane in its Dock the call does nothing.
   - A pane window with one pane moves by that pane's tab: drag the tab,
     or its strip, and the window follows the pointer again. Let go over
     the Dock and the pane is back in it (Windows).

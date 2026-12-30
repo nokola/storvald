@@ -715,3 +715,32 @@ fn a_pane_window_is_drawn() {
     let _ = std::fs::create_dir_all("../../target/pictures");
     picture.save_png(std::path::Path::new("../../target/pictures/pane_window.png")).expect("the picture can be saved");
 }
+
+/// A page asks for the window of one of its panes to come to the front: the
+/// program asks the loop for that window. For a pane in its Dock it asks for
+/// nothing.
+///
+/// Red when a press on the row of a file whose pane is in a window of its
+/// own leaves that window behind the others.
+#[test]
+fn a_page_brings_the_window_of_its_pane_to_the_front() {
+    const BOX: ui::box_test_page::Names = ui::box_test_page::NAMES;
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HolderPage).expect("the test page can be shown");
+    let frames = |program: &mut Program<()>, count: u32| {
+        for _ in 0..count {
+            program.frame(VIEW, DT);
+        }
+    };
+    frames(&mut program, 3);
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| host.nav.bring_pane_window_to_front(DOCK.shown)));
+    frames(&mut program, 2);
+    assert_eq!(program.take_windows_ask(), None, "a pane in its Dock has no window to bring");
+
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| assert!(host.ui.move_pane_to_window(DOCK.shown, PANE_VIEW).is_some())));
+    frames(&mut program, 1);
+    let Some(WindowsAsk::OpenPaneWindow { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    frames(&mut program, 2);
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| host.nav.bring_pane_window_to_front(DOCK.shown)));
+    frames(&mut program, 1);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { id: window }));
+}

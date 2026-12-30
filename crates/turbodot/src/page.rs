@@ -2909,6 +2909,9 @@ pub(crate) enum Request<A> {
     /// Window `name` to move with the pointer that is down in it
     /// (`Nav::move_window_with_pointer`).
     MoveWindowWithPointer { name: WindowName },
+    /// The window that shows the pane `pane` of page `page` to come to the
+    /// front (`Nav::bring_pane_window_to_front`).
+    BringPaneWindowToFront { page: PageId, pane: NodeId },
 }
 
 impl<A> Request<A> {
@@ -2921,7 +2924,7 @@ impl<A> Request<A> {
         match self {
             Request::Go { asker, .. } | Request::Replace { asker, .. } | Request::Back { asker } | Request::Layer { asker, .. } | Request::Backdrop { asker, .. } | Request::ShowWindow { asker, .. } => *asker,
             Request::OpenInside { parent, .. } | Request::BackToFirst { parent, .. } | Request::SetChildPage { parent, .. } | Request::RemoveChildPage { parent, .. } | Request::ShowChildPage { parent, .. } | Request::CloseChildPage { parent, .. } | Request::MoveChildPageHere { parent, .. } => Some(*parent),
-            Request::ReplayPageTransition { asker, .. } => Some(*asker),
+            Request::ReplayPageTransition { asker, .. } | Request::BringPaneWindowToFront { page: asker, .. } => Some(*asker),
             Request::KeepOffScreen { keeper, .. } => Some(*keeper),
             _ => None,
         }
@@ -3351,6 +3354,24 @@ impl<A: 'static> Nav<A> {
     /// Windows).
     pub fn move_window_with_pointer(&mut self, name: &WindowName) {
         self.requests.push(Request::MoveWindowWithPointer { name: name.clone() });
+    }
+
+    /// Brings the window to the front in which the pane `pane` of this
+    /// page's Dock shows: a window of its own that the person dragged the
+    /// pane into (`can_drag_pane_to_new_window=`). A window made small comes
+    /// back to its size.
+    ///
+    /// Needed where a press elsewhere means that pane, as a press on the
+    /// row of a file whose pane is in such a window: the window may lie
+    /// behind others, and the person would see nothing happen.
+    ///
+    /// Does nothing for a pane that shows in its Dock, and where the program
+    /// has one window alone.
+    ///
+    /// WARNING: panics when no page's function is running.
+    pub fn bring_pane_window_to_front(&mut self, pane: impl gogo_ui::NodeName) {
+        let page: PageId = self.caller.expect("`Nav::bring_pane_window_to_front` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::BringPaneWindowToFront { page, pane: pane.node() });
     }
 
     /// Shows every page in the theme variant `variant`, as

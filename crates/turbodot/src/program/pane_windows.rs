@@ -352,6 +352,20 @@ impl<A: App> Program<A> {
         place.part_at(at)
     }
 
+    /// Carries out `Nav::bring_pane_window_to_front`: asks the loop to bring
+    /// the window to the front that shows the pane `pane` of page `page`
+    /// (`WindowsAsk::BringToFront`). Nothing for a pane in its Dock.
+    pub(super) fn bring_pane_window_to_front(&mut self, page: PageId, pane: gogo_ui::NodeId) {
+        if !self.stack.contains(page) {
+            return; // asking page was freed before its request's turn
+        }
+        let ui: &PageUi = self.stack.get(page);
+        let Some(pane_window) = ui.runtime.pane_window_of(&ui.page, pane) else { return };
+        if let Some(view) = self.windows.pane_views.iter().find(|view| view.page == page && view.pane_window == pane_window) {
+            self.windows.asks.push(WindowsAsk::BringToFront { id: view.id });
+        }
+    }
+
     /// Closes window `id`, which shows a pane window: its panes go back
     /// into their Dock, and the program asks the loop to close the window
     /// (`WindowsAsk::Close`). Called when the person closes the window, and
