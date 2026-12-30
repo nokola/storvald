@@ -27,7 +27,7 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::agent::{Answer, Answerer, Asked, Background, ContextUse, Model, Pick, Question, RemoteControl, Task};
 use crate::chat::{Chat, Doing, Look, Message};
-use crate::chat_pictures::{self, Pasted};
+use crate::chat_pictures::{self, Pasted, in_markdown};
 use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, time_spent, what_it_would_do};
 use crate::claude_anims::{AnimFor, ShownAnim};
 use crate::end_in_view::{EndInView, PAST_THE_END};
@@ -330,7 +330,7 @@ impl ChatPage {
             self.ticker = ticks_since.map(|since| SecondsTicker::start(host.waker(), since));
         }
         if look.queued != self.look.queued {
-            ChatPage::show_queued(host, &look.queued);
+            ChatPage::show_queued(host, chat.folder(), &look.queued);
         }
         host.ui.set_visible(NAMES.stop, look.is_working);
         if look.question != self.look.question {
@@ -358,13 +358,19 @@ impl ChatPage {
         self.look = look;
     }
 
-    /// Shows the messages that are queued, a row each.
-    fn show_queued(host: &mut Host<AppState>, queued: &[Message]) {
+    /// Shows the messages that are queued, a row each. `folder`: the session's,
+    /// where their pictures are.
+    fn show_queued(host: &mut Host<AppState>, folder: &Path, queued: &[Message]) {
         let row = |(at, message): (usize, &Message)| {
-            let words: String = in_a_line(message);
-            Item::Record([("id", at.to_string()), ("remove_name", format!("Remove {words}")), ("words", words)].map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
+            let spoken: String = in_a_line(message);
+            let pictures_show: &str = if message.pictures.is_empty() { "gone" } else { "visible" };
+            Item::Record([("id", at.to_string()), ("edit_name", format!("Edit {spoken}")), ("remove_name", format!("Remove {spoken}")), ("words", words_in_a_line(message)), ("pictures_show", pictures_show.to_string())].map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
         };
         host.ui.set_items(NAMES.queued, &queued.iter().enumerate().map(row).collect::<Vec<_>>()).expect("each message has a place of its own");
+        for (row, message) in host.ui.rows(NAMES.queued).into_iter().zip(queued) {
+            let pictures: Vec<String> = message.pictures.iter().map(|path| in_markdown(folder, path)).collect();
+            host.ui.set_markdown(NAMES.queued.at(row).queued_pictures, &pictures.join(" "));
+        }
         host.ui.set_visible(NAMES.queued_list, !queued.is_empty());
     }
 
@@ -605,18 +611,24 @@ impl ChatPage {
         if message.is_empty() {
             return;
         }
+        self.put_in_box(host, &message);
+        chat.forget_given_back(&message);
+    }
+
+    /// Puts `message` into the box, its words before what is typed there, and
+    /// its pictures over it.
+    fn put_in_box(&mut self, host: &mut Host<AppState>, message: &Message) {
         if !message.words.is_empty() {
             let typed: &str = host.ui.text_of(NAMES.prompt).unwrap_or_default();
             let words: String = if typed.is_empty() { message.words.clone() } else { format!("{}\n\n{typed}", message.words) };
             host.ui.set_text(NAMES.prompt, &words);
-            // Before the chat forgets them.
+            // At once: the chat does not keep them any more.
             self.keep_draft(host);
         }
         if !message.pictures.is_empty() {
             message.pictures.iter().for_each(|picture| self.pasted.add(picture.clone()));
             self.show_pasted(host);
         }
-        chat.forget_given_back(&message);
     }
 
     /// Has the picture `read` gives go with the message, from a file a thread
@@ -897,6 +909,21 @@ impl Page<AppState> for ChatPage {
                 }
                 host.focus(NAMES.prompt);
             }
+            // Said meanwhile: it stays where it is, in the talk.
+            Handler::EditQueued(row) => {
+                if let (Some(chat), Some(message)) = (self.chat.clone(), self.look.queued.get(row).cloned())
+                    && chat.take_queued(row, &message)
+                {
+                    self.put_in_box(host, &message);
+                }
+                host.focus(NAMES.prompt);
+            }
+            Handler::QueuedPicturePressed(_, link) => {
+                let address: Option<String> = host.ui.link_url(event.node, link).map(str::to_string);
+                if let Some(path) = address.as_deref().and_then(chat_pictures::shown_large) {
+                    self.show_large(host, path);
+                }
+            }
             Handler::RemoveQueued(row) => {
                 if let (Some(chat), Some(message)) = (&self.chat, self.look.queued.get(row)) {
                     chat.remove_queued(row, message);
@@ -990,9 +1017,15 @@ impl Page<AppState> for ChatPage {
     }
 }
 
-/// `message` in one line: its words, then how many pictures go with them.
+/// The words of `message` in one line.
+fn words_in_a_line(message: &Message) -> String {
+    message.words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `message` in one line for a screen reader: its words, then how many pictures
+/// go with them.
 fn in_a_line(message: &Message) -> String {
-    let words: String = message.words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words: String = words_in_a_line(message);
     let pictures: String = match message.pictures.len() {
         0 => return words,
         1 => "1 picture".to_string(),

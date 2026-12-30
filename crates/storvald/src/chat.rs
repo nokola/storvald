@@ -924,20 +924,31 @@ impl Chat {
         self.keep_note(&mut state);
     }
 
-    /// Takes back `message`, the one queued at `at`, with its pictures. Does
-    /// nothing once it was said.
+    /// Takes back `message`, the one queued at `at`, and deletes its pictures.
+    /// Does nothing once it was said (`take_queued`).
+    pub fn remove_queued(&self, at: usize, message: &Message) {
+        if self.take_queued(at, message) {
+            for picture in &message.pictures {
+                let _ = std::fs::remove_file(self.folder().join(picture));
+            }
+        }
+    }
+
+    /// Takes back `message`, the one queued at `at`, for the person to change.
+    /// Its pictures stay on the disk.
     ///
     /// Both are asked for: the turn can end, and all that is queued be said,
     /// between the look at it (`Look::queued`) and the press.
-    pub fn remove_queued(&self, at: usize, message: &Message) {
+    ///
+    /// Returns false, and takes nothing, once it was said.
+    pub fn take_queued(&self, at: usize, message: &Message) -> bool {
         let mut state = self.state();
-        if state.queued.get(at) != Some(message) {
-            return;
+        let is_queued: bool = state.queued.get(at) == Some(message);
+        if is_queued {
+            state.queued.remove(at);
+            self.keep_note(&mut state);
         }
-        for picture in state.queued.remove(at).pictures {
-            let _ = std::fs::remove_file(self.folder().join(picture));
-        }
-        self.keep_note(&mut state);
+        is_queued
     }
 
     /// Says what is queued, all of it at once, when Claude waits for the person.

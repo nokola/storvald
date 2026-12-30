@@ -3,6 +3,8 @@
 //! the next start (docs/todo-claude.md/CL66).
 
 use std::borrow::Cow;
+use std::fs::File;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
@@ -62,10 +64,22 @@ pub fn keep(picture: Picture, session_folder: &Path) -> Result<String, String> {
     // The time in its name: no picture has the name of one that was deleted,
     // which the chat's text would show in its place.
     let now = jiff::ZonedDateTime::now();
-    let path: String = format!("{FOLDER}/{}-{:03}.png", now.strftime("%Y-%m-%d-%H%M%S"), now.millisecond());
-    let file: PathBuf = session_folder.join(&path);
-    std::fs::create_dir_all(session_folder.join(FOLDER)).and_then(|()| std::fs::write(&file, png)).map_err(|why| cannot(format!("save picture `{}`", file.display()), why))?;
-    Ok(path)
+    let name: String = format!("{FOLDER}/{}-{:03}", now.strftime("%Y-%m-%d-%H%M%S"), now.millisecond());
+    let failed = |file: &Path, why: std::io::Error| cannot(format!("save picture `{}`", file.display()), why);
+    let folder: PathBuf = session_folder.join(FOLDER);
+    std::fs::create_dir_all(&folder).map_err(|why| failed(&folder, why))?;
+    // Pictures dropped together are kept in one moment, by a thread each: a
+    // name another one took would show that picture twice, and lose this one.
+    for nth in 1_u32.. {
+        let path: String = if nth == 1 { format!("{name}.png") } else { format!("{name}-{nth}.png") };
+        let file: PathBuf = session_folder.join(&path);
+        match File::create_new(&file) {
+            Ok(mut new) => return new.write_all(&png).map(|()| path).map_err(|why| failed(&file, why)),
+            Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
+            Err(why) => return Err(failed(&file, why)),
+        }
+    }
+    unreachable!("a number is free")
 }
 
 /// The pictures of the message a person writes. Those that were not sent are
@@ -219,6 +233,33 @@ mod tests {
         pasted.add(write("c"));
         drop(pasted);
         assert_eq!(there(), ["b.png"]);
+        std::fs::remove_dir_all(&folder).expect("deleted");
+    }
+
+    /// Several pictures dropped at once are kept by a thread each, in one
+    /// moment: each has a file of its own.
+    ///
+    /// Red when a message shows one of two pictures twice, and Claude never
+    /// gets the other.
+    #[test]
+    fn pictures_kept_in_one_moment_are_all_there() {
+        let folder: PathBuf = folder("at_once");
+        let start = std::sync::Barrier::new(16);
+        let kept: Vec<(u8, String)> = std::thread::scope(|threads| {
+            let of = |color: u8| {
+                let (start, folder) = (&start, &folder);
+                threads.spawn(move || {
+                    let picture: Picture = picture(1, 1, |at| if at == 0 { color } else { 255 });
+                    start.wait();
+                    (color, keep(picture, folder).expect("written"))
+                })
+            };
+            let started: Vec<_> = (0..16).map(of).collect();
+            started.into_iter().map(|thread| thread.join().expect("it ends")).collect()
+        });
+        for (color, path) in kept {
+            assert_eq!(read(&folder.join(&path)).expect("a picture").pixels.Bytes[0], color, "`{path}`");
+        }
         std::fs::remove_dir_all(&folder).expect("deleted");
     }
 }

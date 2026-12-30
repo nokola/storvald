@@ -104,13 +104,15 @@ fn tasks_shown(program: &Program<AppState>, session: &str) -> Vec<(String, Strin
     rows_shown(program, session, CHAT.tasks)
 }
 
+/// The rows of the messages that are queued.
+fn queued_rows(program: &Program<AppState>, session: &str) -> Vec<chat_page::QueuedSlot> {
+    chat_ui(program, session).rows(CHAT.queued).into_iter().map(|row| CHAT.queued.at(row)).collect()
+}
+
 /// The messages that are queued, each with its "Remove".
 fn queued(program: &Program<AppState>, session: &str) -> Vec<(String, NodeId)> {
-    let row = |(says, words, remove): (String, String, Option<NodeId>)| {
-        assert_eq!(says, "Queued");
-        (words, remove.expect("it shows"))
-    };
-    rows_shown(program, session, CHAT.queued).into_iter().map(row).collect()
+    let words = |row: &chat_page::QueuedSlot| chat_ui(program, session).text_of(row.queued_words).unwrap_or_default().to_string();
+    queued_rows(program, session).iter().map(|row| (words(row), row.remove_queued)).collect()
 }
 
 fn queued_words(program: &Program<AppState>, session: &str) -> Vec<String> {
@@ -1790,6 +1792,60 @@ fn a_pasted_picture_goes_with_the_message() {
     assert_eq!(talk(&again, &session), said);
 }
 
+/// A queued message shows its pictures small beside its words, in a row as
+/// high as one without. A press on one shows it large. "Edit" puts the message
+/// back into the box, words and pictures, before what was typed there, and
+/// Claude does not get it until it is sent again.
+///
+/// Red when a person cannot see which picture waits, or has to write a message
+/// again to change a word of it.
+#[test]
+fn a_queued_message_shows_its_pictures_and_can_be_edited() {
+    let place: Place = Place::new("chat_queued_picture", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let count = |program: &Program<AppState>, node: NodeId| chat_ui(program, &session).source_of(node).unwrap_or_default().matches("![picture](<").count();
+    say(&mut program, "Work");
+    say(&mut program, "Plain");
+    program.paste_picture(picture(300, 200, [200, 20, 20]));
+    until(&mut program, |program| count(program, CHAT.pasted.node()) == 1);
+    say(&mut program, "Like this");
+    frame(&mut program);
+    assert_eq!(queued_words(&program, &session), ["Plain", "Like this"], "no words for its picture");
+    let [plain, with_picture]: [chat_page::QueuedSlot; 2] = queued_rows(&program, &session).try_into().expect("two rows");
+    let height = |program: &Program<AppState>, row: &chat_page::QueuedSlot| place_of(program, &session, row.root).h;
+    // Read on a thread: the row is as high before and after.
+    let settle = |program: &mut Program<AppState>| for _ in 0..20 { std::thread::sleep(Duration::from_millis(5)); frame(program); };
+    settle(&mut program);
+    assert_eq!(height(&program, &with_picture), height(&program, &plain));
+    let small: RectEpx = place_of(&program, &session, with_picture.queued_pictures);
+    assert!(small.w > Epx(20.0) && small.w < Epx(60.0) && !is_there(&program, &session, plain.queued_pictures), "{small:?}");
+
+    tap_at(&mut program, small.center());
+    frame(&mut program);
+    assert!(is_there(&program, &session, CHAT.large), "a press shows it large");
+    assert!(program.back());
+    frame(&mut program);
+
+    for letter in "and more".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    press(&mut program, &session, with_picture.edit_queued);
+    frame(&mut program);
+    assert_eq!((queued_words(&program, &session), typed(&program, &session).as_str(), count(&program, CHAT.pasted.node())), (vec!["Plain".to_string()], "Like this\n\nand more", 1));
+    assert_eq!((kept_pictures(&place, &session).len(), chat_ui(&program, &session).input.focused()), (1, Some(CHAT.prompt)));
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut program, |_| claude.messages() == ["Work", "Plain"]);
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+    program.key(Key::Enter, Mods::NONE);
+    until(&mut program, |_| pieces(&place, &session).iter().any(|piece| piece.text == "Like this\n\nand more" && piece.pictures.len() == 1));
+}
+
 /// Picture files dropped on the chat, or copied and pasted into its box, go
 /// with the message; a file that is no picture says so. A press on one shows it
 /// large, and Esc closes that before it stops Claude.
@@ -1915,6 +1971,25 @@ fn a_chat_is_drawn() {
         pick(&mut program, &session, key);
     }
     draw(&mut program, "chat_choices.png");
+    drop(program);
+
+    // Two messages queued, one with pictures.
+    let place: Place = Place::new("chat_drawn_queued", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    say(&mut program, "Make the sky darker");
+    let two: [PathBuf; 2] = [("red.png", picture(300, 200, [200, 60, 60])), ("green.png", picture(200, 300, [60, 160, 90]))].map(|(name, picture)| {
+        picture.save_png(&place.folder.join(name)).expect("written");
+        place.folder.join(name)
+    });
+    assert!(program.give_files(&two, None));
+    say(&mut program, "And the ground like these two, with a crater where the ship lands");
+    until(&mut program, |program| queued_words(program, &session).len() == 1);
+    say(&mut program, "Then the boss");
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        frame(&mut program);
+    }
+    draw(&mut program, "chat_queued_pictures.png");
     drop(program);
 
     // Pictures: one in the talk, two in the message that is written.

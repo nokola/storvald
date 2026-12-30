@@ -13,6 +13,11 @@ What changed in Storvald for the people who use it, newest first.
   your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
   one animation plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
+- **A queued message shows its pictures small**, beside its words, where it said "(1 picture)":
+  press one to see it large. **Edit** beside "Remove" puts the message back into the box, words
+  and pictures; Claude gets it when you send it again.
+- **Fixed: of two pictures dropped on a chat at once, one could show twice** and the other was
+  lost.
 - **Fixed: a message Claude did not have yet was lost when Storvald closed**: one you sent
   while Claude Code was still starting, or one that said "Queued". The next start has it in
   the chat's box, for you to send.

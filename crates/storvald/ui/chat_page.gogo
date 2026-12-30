@@ -19,6 +19,12 @@ text_theme PastedText {
     picture max_width=160, max_height=72, corner_radius=4
 }
 
+// The pictures of a message that is queued: small, so its row stays as high as
+// one without.
+text_theme QueuedPictures {
+    picture max_width=40, max_height=18, corner_radius=2
+}
+
 // A button of the line under the message: a plate, as every button has, no
 // louder than the words beside it.
 style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, padding=0, padding_left=8, padding_right=8, corner_radius=4 {
@@ -141,7 +147,12 @@ View chatPage background=$back {
                         repeat queued by $item.id {
                             Row width=fill, spacing=8 {
                                 Label text="Queued", valign=center, font_size=12, font_color=$dim
-                                Label text=$item.words, width=fill, clip_text=end, valign=center, font_size=13, font_color=$ink
+                                // A press on one shows it large.
+                                Label queuedPictures text="", valign=center, font_size=12, text_theme=QueuedPictures,
+                                    visibility=$item.pictures_show, on:run_activate=QueuedPicturePressed
+                                Label queuedWords text=$item.words, width=fill, clip_text=end, valign=center, font_size=13, font_color=$ink
+                                // Puts it back into the box.
+                                Button editQueued .ChatTool, text="Edit", accessibility_name=$item.edit_name, on:activate=EditQueued
                                 Button removeQueued .ChatTool, text="Remove", accessibility_name=$item.remove_name, on:activate=RemoveQueued
                             }
                         }
