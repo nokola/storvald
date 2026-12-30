@@ -1583,10 +1583,10 @@ pub enum PropKey {
     /// macOS and Linux do, as a row under that bar. Every TitleBar writes
     /// it, on its own line.
     ShowUnderSystemTitleBarMacosLinux,
-    /// `can_drag_panes_out=true` on a Dock: a tab or a group that the pointer
+    /// `can_drag_pane_to_new_window=true` on a Dock: a tab or a group that the pointer
     /// drags out of the Dock gets a pane window, which a host shows in a
     /// window of its own (`crate::dock`).
-    CanDragPanesOut,
+    CanDragPaneToNewWindow,
     Other(StrId),
 }
 
@@ -1748,7 +1748,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("zoom", PropKey::Zoom),
     ("action", PropKey::Action),
     ("show_under_system_title_bar_macos_linux", PropKey::ShowUnderSystemTitleBarMacosLinux),
-    ("can_drag_panes_out", PropKey::CanDragPanesOut),
+    ("can_drag_pane_to_new_window", PropKey::CanDragPaneToNewWindow),
 ];
 
 impl PropKey {
@@ -1782,7 +1782,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::CanDragPanesOut | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::CanDragPaneToNewWindow | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -2065,7 +2065,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
     match kind {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
         Kind::Panel | Kind::Layers | Kind::Custom | Kind::Pane => SHARED,
-        Kind::Dock => &[BOX, PLATE, PADDING, &[PropKey::CanDragPanesOut]],
+        Kind::Dock => &[BOX, PLATE, PADDING, &[PropKey::CanDragPaneToNewWindow]],
         Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
         Kind::TitleBar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::ShowUnderSystemTitleBarMacosLinux]],
         Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Overflow]],

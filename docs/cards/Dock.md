@@ -41,7 +41,7 @@ View page {
 - A pane dropped on a strip goes between two tabs, in the middle of a
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
-- `can_drag_panes_out=true` on the Dock's line lets a pane leave the window:
+- `can_drag_pane_to_new_window=true` on the Dock's line lets a pane leave the window:
   drag its tab 24 epx out of the Dock, and the pane opens in a window of
   its own that you can move to another monitor. The window's close button
   puts its panes back.

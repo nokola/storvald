@@ -2,7 +2,7 @@ When the person lets go of a pane of another page over this `Dock`: a pane that 
 
 ```gogo
 View page {
-    Dock work can_drag_panes_out=true, width=fill, height=fill, on:pane_from_outside=PanesArrived {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill, on:pane_from_outside=PanesArrived {
         template Tab $title="" { Label title text=$title, padding=8 }
         layout Row {
             Tabs editors {

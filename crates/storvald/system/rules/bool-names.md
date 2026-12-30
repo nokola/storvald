@@ -9,7 +9,7 @@ The name then says what `true` means, at each place it is read.
 
 - `is_in_gesture`, not `in_gesture`
 - `has_title_bar`, not `title_bar`
-- `can_drag_panes_out`, not `pane_windows`
+- `can_drag_pane_to_new_window`, not `pane_windows`
 
 `is_`, `was_`, `has_`, `can_`, `must_`, `did_`, `do_` and `are_` all work.
 Neighbours without a verb are no reason to leave it out.

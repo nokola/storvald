@@ -7,8 +7,13 @@ for bools to start with verb?" Asked whether it holds for gogo's words too:
 e.g. editable". The word became `can_drag_panes_out=true` ("Use can drag
 panes out").
 
+The user, 2026-12-29, once a Dock and its windows read as one thing: "Maybe
+we rename `can_drag_pane_to_new_window`". The word is
+`can_drag_pane_to_new_window=true` since then: it also says where the pane
+goes.
+
 - A new property word whose value is `true` or `false` leads with a verb:
-  `can_drag_panes_out=`, `show_under_system_title_bar_macos_linux=`.
+  `can_drag_pane_to_new_window=`, `show_under_system_title_bar_macos_linux=`.
 - One common word that already reads as yes or no may stand alone:
   `editable=`, `disabled=`, `multiline=`.
 - The words gogo has stay as they are: a rename breaks every `.gogo` file,

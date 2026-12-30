@@ -4794,11 +4794,11 @@ impl Input {
                 self.push_event(page, rt, &mut events, tab, EventKind::DragOut(t.at), Some(action));
                 return events;
             }
-            // Far enough out of a Dock that says `can_drag_panes_out=true`: the
+            // Far enough out of a Dock that says `can_drag_pane_to_new_window=true`: the
             // pane has a pane window, and the drag is over. The host moves
             // that window with the pointer.
             if page.nodes[drag.holder].kind == Kind::Dock
-                && f.look().bool(page, drag.holder, PropKey::CanDragPanesOut).unwrap_or(false)
+                && f.look().bool(page, drag.holder, PropKey::CanDragPaneToNewWindow).unwrap_or(false)
                 && rt.pane_window_of_dragged_out(page, f.rects(), &drag, at).is_some()
             {
                 self.let_go_of_tab(rt);

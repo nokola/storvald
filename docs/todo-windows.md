@@ -591,6 +591,12 @@ sub-line.
           can drag panes out"): the word is `can_drag_panes_out=true`,
           `PropKey::CanDragPanesOut`. A new gogo word that is true or
           false starts with a verb (`.claude/rules/ai/gogo-bool-words.md`).
+        - RENAMED 2026-12-29, later that day (the user: "Maybe we rename
+          `can_drag_pane_to_new_window`"): the word is
+          `can_drag_pane_to_new_window=true`,
+          `PropKey::CanDragPaneToNewWindow`. Every page that wrote the
+          older word is changed; a page of another project that writes it
+          gets the compiler's "unknown word" error.
         - TRIED (2026-12-29, the user, with a real mouse in Storvald): "tried it,
           looks good". Which of the gestures the try held is not said: a
           tab dragged out, the window let go over the Dock or over another
@@ -1041,6 +1047,8 @@ sub-line.
   SILENT-DROP, confidence high.
   - The word is `can_drag_panes_out=` since 2026-12-29 (WN19.6.4): a
     longer word, the same one row.
+  - The word is `can_drag_pane_to_new_window=` since later that day: longer
+    again, the same one row.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN13: A frame of a program with one window costs 16 instructions more.**
   GitHub's perf job at `47b59bf` (2026-12-29), against the run before:

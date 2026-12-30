@@ -306,7 +306,7 @@ impl Runtime {
     /// Anything else leaves once `at` is farther than a hand shakes from
     /// the Dock and from each of its pane windows.
     ///
-    /// WARNING: call only for a Dock whose line says `can_drag_panes_out=true`.
+    /// WARNING: call only for a Dock whose line says `can_drag_pane_to_new_window=true`.
     ///
     /// Returns the pane window; `None` when the drag goes on.
     #[cold]

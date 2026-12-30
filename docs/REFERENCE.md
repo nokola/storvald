@@ -4042,7 +4042,7 @@ View page {
   The empty room of a strip drags all its tabs at once. Where there is no
   mark a drop does nothing, and Escape puts everything back. The dropped
   pane is picked; `on:change=` comes when it did not show before.
-- **`can_drag_panes_out=true` lets a pane leave the window.** Written on the
+- **`can_drag_pane_to_new_window=true` lets a pane leave the window.** Written on the
   Dock's line. A tab dragged 24 epx out of the Dock, or the empty room of
   a strip with all its tabs, opens in a window of its own: a pane window.
   It opens under the pointer and follows it until the button lifts

@@ -90,7 +90,7 @@ pub struct SavedBox {
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub column: Vec<SavedBox>,
     /// The box is no part of the Dock's own layout: it is a pane window's,
-    /// in this window (`can_drag_panes_out=`). Such boxes come last in the
+    /// in this window (`can_drag_pane_to_new_window=`). Such boxes come last in the
     /// Dock's list.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub window: Option<SavedWindow>,

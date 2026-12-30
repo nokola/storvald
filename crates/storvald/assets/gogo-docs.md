@@ -205,7 +205,7 @@ View page {
 - A pane dropped on a strip goes between two tabs, in the middle of a
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
-- `can_drag_panes_out=true` on the Dock's line lets a pane leave the window:
+- `can_drag_pane_to_new_window=true` on the Dock's line lets a pane leave the window:
   drag its tab 24 epx out of the Dock, and the pane opens in a window of
   its own that you can move to another monitor. The window's close button
   puts its panes back.
@@ -1489,7 +1489,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
-- **Panes in windows of their own**: `can_drag_panes_out=`
+- **Panes in windows of their own**: `can_drag_pane_to_new_window=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -1703,7 +1703,7 @@ When the person lets go of a pane of another page over this `Dock`: a pane that 
 
 ```gogo
 View page {
-    Dock work can_drag_panes_out=true, width=fill, height=fill, on:pane_from_outside=PanesArrived {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill, on:pane_from_outside=PanesArrived {
         template Tab $title="" { Label title text=$title, padding=8 }
         layout Row {
             Tabs editors {
@@ -3608,12 +3608,12 @@ View page {
 }
 ```
 
-<!-- property can_drag_panes_out, step can_drag_panes_out -->
-With `can_drag_panes_out=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
+<!-- property can_drag_pane_to_new_window, step can_drag_pane_to_new_window -->
+With `can_drag_pane_to_new_window=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab 24 epx out of the Dock, or the empty room of a strip of tabs to take the whole strip.
 
 ```gogo
 View page {
-    Dock work can_drag_panes_out=true, width=fill, height=fill {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
         template Tab $title="" { Label title text=$title, padding=8 }
         layout Row {
             Pane files title="Files", width=260 { Label one text="The files" }
