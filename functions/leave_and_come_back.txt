@@ -1,6 +1,6 @@
-# `leave_and_come_back` at commit 84d7b868b56db40bce963887aabaae0fe47c1b45: instructions by function, 113736 in all.
+# `leave_and_come_back` at commit e209dd4215a54c29b3b732958869bdd5f6c4bf4a: instructions by function, 113711 in all.
 # A function's own code only: what it calls is counted at the called function.
-10444 _int_free_merge_chunk
+10505 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
 7820 free
 5087 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
@@ -10,12 +10,12 @@
 3192 _int_free_maybe_trim
 3104 __memcpy_avx_unaligned_erms
 3069 <gogo_ui::input::Input>::tell_kept
-2884 <gogo_ui::input::Input>::tick
+2856 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
 2261 _int_free_chunk
 2149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-2011 unlink_chunk.isra.0
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+1962 unlink_chunk.isra.0
 1894 <gogo_ui::runtime::Runtime>::is_page_slot_playing
 1883 <gogo_ui::runtime::Runtime>::root_pose
 1695 <gogo_ui::page::Page>::prop_by_id
@@ -32,7 +32,7 @@
 952 <turbodot::pages::PageStack>::next_autorepeats
 941 gogo_ui::anim::add_motion_tracks
 940 __rustc::__rust_dealloc
-861 core::ptr::drop_glue::<gogo_ui::page::Page>
+864 core::ptr::drop_glue::<gogo_ui::page::Page>
 860 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
 858 gogo_ui::anim::ease_in
 857 <turbodot::pages::PageStack>::next_settled_arrangements
@@ -93,10 +93,10 @@
 107 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 102 gogo_ui::zoom::settle
 98 <turbodot::program::Program<storvald_perf::AppState>>::page_covers_screen
-87 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 86 <gogo_ui::runtime::Resolved>::override_of_by_id
 76 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
+75 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 75 core::ptr::drop_glue::<turbodot::pages::PageUi>
 72 <turbodot::program::Program<storvald_perf::AppState>>::back_body
 72 gogo_ui::layout::sym_diff_nodes
