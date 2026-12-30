@@ -18,7 +18,7 @@ use crate::AppState;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TabsWindowId};
 use crate::project_page::ProjectPage;
-use crate::shell_page::{ShellPage, close_project_tab, place_of_drop};
+use crate::shell_page::{ShellPage, place_of_drop};
 use crate::ui::tabs_window_page::{Handler, NAMES, PAGE, Tab};
 use crate::zoom_parts;
 
@@ -196,18 +196,21 @@ impl Page<AppState> for TabsWindowPage {
             Handler::TabsZoomed => host.app.take_zoom(zoom_parts::TABS, event.kind),
             Handler::TabPicked(_) => self.show_picked_tabs_page(host),
             Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content),
-            // As in Storvald's first window: a project with a file that
-            // cannot be saved stays, and shows it.
-            Handler::TabClosed(Tab::Project(ItemKey::Str(path))) => {
-                let is_picked: bool = host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone())));
-                if close_project_tab(host, NAMES.content, &path, is_picked) {
+            // A tab's own button, Ctrl+W, the mouse's middle button, and
+            // "Move back to main window" in its menu: the tab goes to
+            // Storvald's first window, after the tabs there, with its page as
+            // it is. The last tab out closes this window. A project closes
+            // by its tab in the first window alone, as this window's own
+            // close button closes none.
+            Handler::TabClosed(Tab::Project(ItemKey::Str(path))) | Handler::TabMovedBack(Tab::Project(ItemKey::Str(path))) => {
+                let folder: PathBuf = PathBuf::from(path);
+                if host.app.give_project_back(&folder) {
+                    let from: ChildPageBoxId = host.child_page_box_id(NAMES.content);
+                    host.with_every_page(|shell: &mut ShellPage, host| shell.take_back(host, from, std::slice::from_ref(&folder)));
                     self.show_tabs(host);
-                } else {
-                    self.show_project(host, Path::new(&path));
-                    host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
                 }
             }
-            Handler::TabClosed(_) => {}
+            Handler::TabClosed(_) | Handler::TabMovedBack(_) => {}
             Handler::ProjectMoved(Tab::Project(ItemKey::Str(path)), place) => {
                 host.app.move_project(Path::new(&path), place);
                 self.show_tabs(host);
@@ -221,18 +224,6 @@ impl Page<AppState> for TabsWindowPage {
             // "Move into new window" in a tab's menu.
             Handler::TabMovedOut(Tab::Project(ItemKey::Str(path))) => self.move_tab_into_new_window(host, Path::new(&path), None),
             Handler::TabMovedOut(_) => {}
-            // "Move back to main window": the tab goes to Storvald's first
-            // window, after the tabs there, with its page as it is. The last
-            // tab out closes this window.
-            Handler::TabMovedBack(Tab::Project(ItemKey::Str(path))) => {
-                let folder: PathBuf = PathBuf::from(path);
-                if host.app.give_project_back(&folder) {
-                    let from: ChildPageBoxId = host.child_page_box_id(NAMES.content);
-                    host.with_every_page(|shell: &mut ShellPage, host| shell.take_back(host, from, std::slice::from_ref(&folder)));
-                    self.show_tabs(host);
-                }
-            }
-            Handler::TabMovedBack(_) => {}
         }
     }
 }

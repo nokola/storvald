@@ -17,6 +17,10 @@ use crate::settings::read_kept;
 /// The file's name in Storvald's folder for app data.
 pub(crate) const FILE_NAME: &str = "tabs.json";
 
+/// How many projects with no tab are kept as their pages were left
+/// (`OpenTabs::closed`): as many as Home lists as recent.
+pub const CLOSED_PROJECT_LIMIT: usize = crate::settings::RECENT_PROJECT_LIMIT;
+
 /// The folder the tab of the file at `path` says beside its name: the last
 /// one it lies in, or as many of them as tell it from the other files of one
 /// name in `open`. "": it says none, as a file at the project's top.
@@ -73,6 +77,14 @@ pub struct OpenTabs {
     /// first: one a window.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub picked_elsewhere: Vec<PathBuf>,
+    /// The projects whose tabs were closed, each as its page was left, the
+    /// one closed last at the end. No more than `CLOSED_PROJECT_LIMIT`.
+    ///
+    /// Needed so a project opened again shows as it did when its tab was
+    /// closed (`OpenTabs::open`): its files, its tree, its panes and their
+    /// windows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<OpenProject>,
 }
 
 /// A project that has a tab, as its page was left.
@@ -188,6 +200,35 @@ impl OpenTabs {
     /// The project in `folder`, if it has a tab.
     pub fn project(&self, folder: &Path) -> Option<&OpenProject> {
         self.projects.iter().find(|project| project.folder == folder)
+    }
+
+    /// Gives the project in `folder` a tab in the first window, after the
+    /// tabs there. One whose tab was closed is as its page was left then
+    /// (`OpenTabs::close`); any other is new.
+    ///
+    /// Returns false when `folder` has a tab already: nothing changes.
+    pub fn open(&mut self, folder: &Path) -> bool {
+        if self.project(folder).is_some() {
+            return false;
+        }
+        let left: Option<OpenProject> = self.closed.iter().position(|closed| closed.folder == folder).map(|at| self.closed.remove(at));
+        self.projects.push(left.unwrap_or_else(|| OpenProject::new(folder.to_path_buf())));
+        true
+    }
+
+    /// Takes the tab of the project in `folder` away, and keeps how its page
+    /// was left for the next `OpenTabs::open` of it.
+    ///
+    /// Gotcha: its terminals are not kept. Those at rest end with the tab,
+    /// and one at work is found again by the program, not by this file.
+    pub fn close(&mut self, folder: &Path) {
+        let Some(at) = self.projects.iter().position(|project| project.folder == folder) else { return };
+        let left: OpenProject = self.projects.remove(at);
+        self.picked_elsewhere.retain(|picked| picked != folder);
+        self.closed.retain(|closed| closed.folder != folder);
+        self.closed.push(OpenProject { window: TabsWindowId::FIRST, terminals: Vec::new(), ..left });
+        let over: usize = self.closed.len().saturating_sub(CLOSED_PROJECT_LIMIT);
+        self.closed.drain(..over);
     }
 
     /// The projects whose tabs are in `window`, in its strip's order.
@@ -335,6 +376,37 @@ mod tests {
         let json: String = serde_json::to_string(&project).expect("a project is written");
         assert!(json.ends_with(r#""layout":{"panes":{"row":[{"width":312.0,"tabs":["sidePane"]},{"fill":1.0,"name":"editors","tabs":["file:a.md","file:src/b.rs"],"picked":1}]}}}"#), "{json}");
         assert_eq!(serde_json::from_str::<OpenProject>(&json).expect("and read"), project);
+    }
+
+    /// A project whose tab was closed opens as its page was left, in the
+    /// first window, and only so many closed projects are kept.
+    ///
+    /// Red when a project opened again has lost its open files and its
+    /// panes, or when `tabs.json` grows with every project ever opened.
+    #[test]
+    fn a_closed_project_opens_as_it_was_left() {
+        let mut tabs: OpenTabs = OpenTabs::default();
+        let (lander, rover): (PathBuf, PathBuf) = ("lander".into(), "rover".into());
+        assert!(tabs.open(&lander) && tabs.open(&rover) && !tabs.open(&rover));
+        let window: TabsWindowId = tabs.move_into_new_window(&rover).expect("Rover has a tab");
+        tabs.projects[1].open_files = vec!["src/main.rs".to_string()];
+        tabs.close(&rover);
+        assert_eq!((tabs.projects.len(), tabs.picked_in(window)), (1, None));
+        // Closed a second time, as after another open: kept once.
+        assert!(tabs.open(&rover));
+        tabs.close(&rover);
+        assert_eq!(tabs.closed.len(), 1);
+        assert!(tabs.open(&rover));
+        assert_eq!(tabs.projects[1], OpenProject { open_files: vec!["src/main.rs".to_string()], ..OpenProject::new(rover) });
+        assert!(tabs.closed.is_empty());
+
+        for at in 0..CLOSED_PROJECT_LIMIT + 3 {
+            let folder: PathBuf = format!("project {at}").into();
+            assert!(tabs.open(&folder));
+            tabs.close(&folder);
+        }
+        assert_eq!(tabs.closed.len(), CLOSED_PROJECT_LIMIT);
+        assert_eq!((tabs.closed[0].folder.clone(), tabs.closed.last().map(|last| last.folder.clone())), (PathBuf::from("project 3"), Some(PathBuf::from(format!("project {}", CLOSED_PROJECT_LIMIT + 2)))), "the ones closed first are forgotten");
     }
 
     /// A broken file and a missing one read as Home alone, an older one

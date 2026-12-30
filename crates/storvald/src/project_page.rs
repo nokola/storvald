@@ -2134,8 +2134,9 @@ impl ProjectPage {
     }
 
     /// Writes how the page is now into the program's state, for the next
-    /// start.
-    fn keep(&self, host: &mut Host<AppState>) {
+    /// start, and for the next time the project is opened after its tab was
+    /// closed.
+    pub(crate) fn keep(&self, host: &mut Host<AppState>) {
         // Its first rows never came: it is still as it was left.
         if self.left.is_some() {
             return;

@@ -516,7 +516,7 @@ fn the_window_asks_before_it_closes_over_claude() {
 }
 
 /// A closed project takes its terminals at rest with it. One at work has its
-/// row again when the project is opened.
+/// row again when the project is opened, in the side pane as it was left.
 #[test]
 fn a_closed_project_ends_its_terminals_at_rest() {
     let place: Place = Place::new("terminal_project", &["main.rs"]);
@@ -544,7 +544,7 @@ fn a_closed_project_ends_its_terminals_at_rest() {
         window.show_project(host, &place.folder);
     });
     until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| !page.is_reading()) && of_terminals(program).len() == 1);
-    tap(&mut program, &RowKey::List(List::Terminals));
+    // "Terminals" is open, as the project was left.
     tap(&mut program, &RowKey::Terminal(1));
     assert_eq!(shown_terminal(&program), Some(1));
 }

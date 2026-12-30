@@ -20,7 +20,7 @@ View tabsWindowPage background=$space {
                 template Tab $title="" {
                     Row spacing=8, padding=10, padding_left=14 {
                         Label title text=$title, font_size=13, font_color=$ink, valign=center
-                        Button close .TabClose visibility=space_only, valign=center, accessibility_name="Close", on:activate=TabClosed {
+                        Button close .TabClose visibility=space_only, valign=center, accessibility_name="Move back to main window", on:activate=TabClosed {
                             Image cross source="res://assets/icons/close.svg", width=16, height=16
                         }
                     }

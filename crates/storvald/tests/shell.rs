@@ -913,6 +913,84 @@ fn a_projects_pane_window_opens_again_at_the_next_start() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A project whose tab was closed opens as its page was left: here, with its
+/// pane in a window of its own where the person left that window. Also when
+/// Storvald started again between the close and the open.
+///
+/// Red when a project's tree that a person put on a second monitor is back
+/// in the first window after the project's tab was closed and the project
+/// opened again.
+#[test]
+fn a_project_closed_and_opened_again_is_as_it_was_left() {
+    use turbodot::gogo::dock::{DesktopPoint, PANE_WINDOWS_APART_EPX};
+    const LEFT_AT: DesktopPoint = DesktopPoint { x: 2100, y: -40 };
+    let folder: PathBuf = test_folder("closed_project_kept");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        for _ in 0..60 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        program
+    };
+    let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
+    // The pane window the program asks for in the next frames.
+    let asked = |program: &mut Program<AppState>| -> Option<(WindowId, Option<DesktopPoint>, (Epx, Epx))> {
+        let mut found = None;
+        for _ in 0..4 {
+            frame(program, 1.0 / 60.0);
+            while let Some(ask) = program.take_windows_ask() {
+                if let WindowsAsk::OpenPaneWindow { id, options, at_desktop, .. } = ask {
+                    found = Some((id, at_desktop, (options.size.w, options.size.h)));
+                }
+            }
+        }
+        found
+    };
+    // Closes Rover's tab, the second, by its button.
+    let close_rover = |program: &mut Program<AppState>, t: f64| {
+        let rovers_tab: NodeId = project_tab(program, 1);
+        let close: NodeId = program.ui().page.descendants(rovers_tab).find(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).expect("a project's tab has a close button");
+        program.tap(close, t);
+        frame(program, 1.0 / 60.0);
+        assert_eq!(tab_folders(program), vec![lander.clone()]);
+    };
+    let mut program: Program<AppState> = start();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &rover, 4.0);
+    while program.take_windows_ask().is_some() {}
+    let size: (Epx, Epx) = (Epx(320.0), Epx(480.0));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: size.0, h: size.1 }).is_some())));
+    let Some((window, None, _)) = asked(&mut program) else { panic!("the program asks for a window, at no place yet") };
+    // The person moves the window, as the loop tells it.
+    program.set_pane_window_desktop_place(window, Some(LEFT_AT));
+
+    close_rover(&mut program, 6.0);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }), "the pane's window closes with its project");
+    tap_tab(&mut program, SHELL.home, 7.0);
+    open(&mut program, &rover, 8.0);
+    let Some((again, at, kept_size)) = asked(&mut program) else { panic!("Rover's pane has its window again") };
+    assert_eq!((at, kept_size), (Some(LEFT_AT), size), "where it was, as large as it was");
+    assert!(side(&program).x >= Epx(PANE_WINDOWS_APART_EPX), "the pane lies in its window: {:?}", side(&program));
+    assert!(program.is_pane_window_shown(again));
+
+    // Closed again, and Storvald starts again before Rover is opened.
+    close_rover(&mut program, 10.0);
+    assert!(program.may_close());
+    program.quitting();
+    drop(program);
+    let mut program: Program<AppState> = start();
+    assert_eq!(tab_folders(&program), vec![lander.clone()]);
+    tap_tab(&mut program, SHELL.home, 2.0);
+    open(&mut program, &rover, 3.0);
+    let Some((_, at, kept_size)) = asked(&mut program) else { panic!("Rover's pane has its window after a restart too") };
+    assert_eq!((at, kept_size), (Some(LEFT_AT), size));
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A window of tabs let go over another window's strip joins it: its tab
 /// goes into the strip where the pointer is, shows there with its page as it
 /// is, and the window closes. Let go anywhere else, it stays a window.
@@ -982,10 +1060,13 @@ fn a_window_of_tabs_dropped_on_a_strip_joins_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// The last tab of a window that tabs were moved out into closes: its
-/// project is no open one any more, and the window closes.
+/// The last tab of a window that tabs were moved out into closes: the tab
+/// is back in Storvald's first window, after the tabs there, with its
+/// project open, and the window closes.
 ///
-/// Red when the window stays open with no tab.
+/// Red when the window stays open with no tab, or when a tab closed in such
+/// a window closes its project, which the window's own close button does
+/// not.
 #[test]
 fn a_window_of_tabs_closes_with_its_last_tab() {
     let folder: PathBuf = test_folder("tab_window_last");
@@ -1004,7 +1085,8 @@ fn a_window_of_tabs_closes_with_its_last_tab() {
         program.key(Key::Char('w'), Mods::CTRL);
         program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0);
     });
-    assert!(program.app().tabs.projects.is_empty(), "the project is closed");
+    assert_eq!(program.app().tabs.projects.iter().map(|project| (project.folder.clone(), project.window)).collect::<Vec<_>>(), vec![(rover.clone(), storvald::open_tabs::TabsWindowId::FIRST)], "the project is open, with its tab in the first window");
+    assert_eq!(tab_folders(&program), vec![rover]);
     assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, window)), "the page asks the loop to close its window");
     let _ = std::fs::remove_dir_all(&folder);
 }

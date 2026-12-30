@@ -256,12 +256,13 @@ pub(crate) fn place_of_drop(ui: &PageUi, bar: NodeId, tabs: &[NodeId], at: Point
 
 /// Closes the tab of the project in `path`, whose page box `content` of the
 /// page that calls keeps: the project leaves the open ones, and its page goes
-/// with its tab. `is_picked`: its tab shows, so what was typed in it is saved
+/// with its tab. How its page is now is kept: opened again, the project shows
+/// as it did. `is_picked`: its tab shows, so what was typed in it is saved
 /// first.
 ///
 /// Returns false, with nothing closed, for a project with a file that cannot
 /// be saved.
-pub(crate) fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path: &str, is_picked: bool) -> bool {
+fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path: &str, is_picked: bool) -> bool {
     if is_picked {
         host.with_child_page(content, |project: &mut ProjectPage, host| {
             project.save_files(host);
@@ -269,6 +270,10 @@ pub(crate) fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path
     }
     if host.app.unsaved_in(Path::new(path)).next().is_some() {
         return false;
+    }
+    if is_picked {
+        // A project behind another tab kept its page when that tab covered it.
+        host.with_child_page(content, |project: &mut ProjectPage, host| project.keep(host));
     }
     host.app.close_project(Path::new(path));
     // Storvald's own sources; nothing for any other project.

@@ -49,8 +49,9 @@ sub-line.
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, the user tried it | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
 | WN17: A window's title bar is written in each page it shows | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | DESIGN | with About open, the Settings window's bar is another one: it says "About" |
 | WN18: Storvald closes when a page of a window is saved with no title bar | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | Storvald ends at a save of `settings_page.gogo` while its window is open, with "a live page" in `crash.txt` |
-| WN21: A project whose tab was closed opens as new | P2 | <span style='color:red'>TODO</span> asked 2026-12-29, the user's call | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
-| WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> proposed 2026-12-29, the user's call | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
+| WN21: A project whose tab was closed opens as new | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user: "go with: Recommended") | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
+| WN23: A tab closed in a window of tabs closes its project | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user) | DESIGN | the cross on a project's tab in a second window closes the project, while that window's own cross puts its tabs back |
+| WN22: Panes of two projects in one place | P2 | <span style='color:red'>TODO</span> the user 2026-12-29: by a drag between windows, no menu; the engine's part to agree | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -652,6 +653,13 @@ sub-line.
             window moved by the system's title bar lands nowhere; no mark
             shows where a held window will land; a pane window with panes
             in several groups does not land.
+          - DECIDED 2026-12-29 (the user): on the title bar: "Use custom
+            title bar and have it drag back"; on the mark: "show the mark,
+            like VS code. If design needed lmk"; on the window with several
+            groups: "explain". Proposed to the user the same day: where the
+            page writes that title bar, and a held window that is seen
+            through while it is over a Dock (it covers the mark
+            otherwise).
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
         - a pane window on a monitor of another scale draws the page's
@@ -771,7 +779,7 @@ sub-line.
     its window, its own or by the window's name, is a step back from it;
     its `TitleBar` is no window's title bar. The check was seen red.
 
-- P2 · <span style='color:red'>TODO</span> · **WN21: A project whose tab was closed opens as new.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN21: A project whose tab was closed opens as new.**
   The user, 2026-12-29: "Let's keep pane window between runs and between
   open/close as well."
   Today `AppState::close_project` (`crates/storvald/src/lib.rs`) takes the
@@ -789,6 +797,41 @@ sub-line.
   Check: `shell::` test that closes a project's tab, opens the project,
   and finds its pane window asked for again.
   DESIGN, confidence medium: "open/close" may also mean Storvald's own.
+  - DECIDED 2026-12-29 (the user): "go with: Recommended: a closed project
+    comes back as you left it, the same way a restart brings it back."
+  - SHIPPED (2026-12-29): `tabs.json` keeps the projects whose tabs were
+    closed, each as its page was left (`OpenTabs::closed`, the last
+    `CLOSED_PROJECT_LIMIT` = 20, as many as Home lists as recent).
+    `OpenTabs::close` puts a project there, `OpenTabs::open` takes it
+    back; the picked tab's page says how it is before its tab closes
+    (`close_project_tab`). A closed project's terminals are not kept:
+    those at rest end with the tab. Checks:
+    `shell::a_project_closed_and_opened_again_is_as_it_was_left` (with a
+    restart between the close and the open),
+    `open_tabs::tests::a_closed_project_opens_as_it_was_left` (both seen
+    red).
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN23: A tab closed in a window of tabs closes its project.**
+  The user, 2026-12-29: "when closing Project tabs in separate window or
+  in same window but not on top (once built later), return them to main
+  window at the end of the top project tab".
+  Before, `TabsWindowPage`'s `Handler::TabClosed` closed the project
+  (`close_project_tab`), while the window's own close button gave its
+  tabs back to the first window (`window_closing`).
+  USER SEES: the cross on a project's tab in a second window closes the
+  project.
+  Check: `shell::a_window_of_tabs_closes_with_its_last_tab`.
+  DESIGN, confidence medium: Claude read "Project tabs" as the tabs of
+  projects, not as the pane named "Project", which has no close button.
+  - SHIPPED (2026-12-29): a tab's cross, Ctrl+W and the middle button in
+    a window of tabs do what "Move back to main window" in the tab's menu
+    does: the tab goes to the first window, after the tabs there, with
+    its page as it is, and the first window's picked tab stays picked. A
+    project closes by its tab in the first window. The button's
+    accessibility name says "Move back to main window". The check failed
+    with the old words ("the project is closed") against the new code.
+    "In same window but not on top": nothing puts a project's tab there
+    yet.
 
 - P2 · <span style='color:red'>TODO</span> · **WN22: Panes of two projects in one place.**
   The user, 2026-12-29: "I would like to also have storvald project open
@@ -807,6 +850,13 @@ sub-line.
   to another.
   Check: none yet.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-29 (the user): on the tab's menu: "tab menu - no need
+    to update, right-click there is not discoverable imo"; on the drag
+    from one window to another: "sounsd good"; on the panes of a project
+    whose tab closes: "hmm, maybe keep them, let's test it out".
+  - Remaining: all of it. The engine's part (what a Dock is told when a
+    pane of another page is let go over it) was proposed to the user
+    2026-12-29, with the title bar and the mark of WN19.6.7.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN20: A page's compile costs 0.2 % more since the word `pane_windows=`.**
   GitHub's perf job at `a66c7c1` (2026-12-29), against the run before

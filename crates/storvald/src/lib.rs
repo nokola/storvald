@@ -404,8 +404,7 @@ impl AppState {
     /// Returns why the settings could not be written. The lists in
     /// memory are changed either way.
     pub fn open_project(&mut self, folder: PathBuf) -> Result<(), String> {
-        if self.tabs.project(&folder).is_none() {
-            self.tabs.projects.push(OpenProject::new(folder.clone()));
+        if self.tabs.open(&folder) {
             self.look_for_remote_chats(vec![folder.clone()]);
         }
         self.write_tabs();
@@ -415,7 +414,8 @@ impl AppState {
     }
 
     /// Takes `folder` out of the open projects: its tab closes. It
-    /// stays among the recent ones. Its chats go on until Claude's turn in
+    /// stays among the recent ones, and how its page was left is kept for
+    /// the next time it is opened (`OpenTabs::close`). Its chats go on until Claude's turn in
     /// them is over, and those with Remote Control on after that too.
     pub fn close_project(&mut self, folder: &Path) {
         for chat in self.chats_of(folder) {
@@ -423,7 +423,7 @@ impl AppState {
         }
         self.end_live_run(folder);
         self.forget_quiet_build(folder);
-        self.tabs.projects.retain(|open| open.folder != folder);
+        self.tabs.close(folder);
         self.write_tabs();
         if self.own_sources.as_deref() == Some(folder) {
             self.own_sources = None;
