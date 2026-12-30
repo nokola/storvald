@@ -33,9 +33,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Storvald starts with every pane where you left it**, whichever tab is picked: a file of
   one project among another's, and each pane in its own window. Before, a pane's window came
   back once you picked its project's tab.
-- **A press in the pane "Project" opens the file in the same window**, among the files you
-  used last there, or beside the tree when that window has none. Before, the file opened in
-  another window.
+- **A file opens in one place, whichever project's tree you press it in**: in the same window,
+  among the tabs you used last there. The trees stay in view, also one that shares its tabs
+  with files. Before, the file could open in another window.
 - **A press on the row of a file, a chat or a terminal whose pane is in a window of its own
   brings that window to the front.** Before, the press showed nothing while the window lay
   behind others.

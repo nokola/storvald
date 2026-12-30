@@ -59,7 +59,7 @@ use crate::live_program::{LiveProgram, LivePrograms};
 use crate::needed::{self, Needed};
 use crate::go_to_page::{Found, GO_TO_KEY, GO_TO_ROWS, GoToPage, Letters, Rank, is_go_to_key};
 use crate::open_tabs::{OpenProject, OpenTabs, TopRow, folder_beside};
-use crate::pane_kind::{LIVE_PATH, PaneKind, TREE_PATH, guest_path, project_and_path};
+use crate::pane_kind::{LIVE_PATH, PaneKind, TREE_PATH, guest_path, is_tree, project_and_path};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
@@ -2423,21 +2423,36 @@ impl ProjectPage {
         if let Some(shown_in) = self.shown_in(&path) {
             return self.show_guest(host, &path, &shown_in);
         }
-        // In the window the tree is in, which stays in view.
-        if self.is_opening_from_tree {
-            return self.open_near_tree(host, NAMES.side_pane, path, None);
-        }
         // Another project's: that one says what its tab does, and its pane
         // may be open there.
         if !self.open_files.contains(&path)
             && let PaneKind::Guest { .. } = PaneKind::of(&path)
         {
             if let Some(given) = self.ask_for_pane(host, &path) {
-                self.open_here(host, path, Some(&given));
+                self.open_where_person_is(host, path, Some(&given));
             }
             return;
         }
-        self.open_here(host, path, None);
+        self.open_where_person_is(host, path, None);
+    }
+
+    /// `open_here`: from a tree, among the files in its window
+    /// (`open_from_tree`); from any other pane, in that one's group of tabs.
+    fn open_where_person_is(&mut self, host: &mut Host<AppState>, path: String, given: Option<&GivenPane>) {
+        match self.tree_in_use(host) {
+            Some(tree) => self.open_from_tree(host, tree, path, given),
+            None => self.open_here(host, path, given),
+        }
+    }
+
+    /// The pane of the tree the person is in: this project's own, or that of
+    /// another project, a guest here. `None`: they are in another pane.
+    fn tree_in_use(&self, host: &Host<AppState>) -> Option<NodeId> {
+        match ProjectPage::pane_in_use(host).filter(|_| !self.is_opening_from_tree) {
+            None => Some(NAMES.side_pane),
+            Some(path) if is_tree(&path) => ProjectPage::box_of(host, &path).map(|(pane, _)| pane),
+            Some(_) => None,
+        }
     }
 
     /// `open_file` for a pane that is to be in this page. `given`: another
@@ -2470,13 +2485,18 @@ impl ProjectPage {
         ProjectPage::bring_window_to_front(host, &path);
     }
 
-    /// `open_here` for what a press in a tree opens, the tree in the pane
-    /// `tree` here: in the window that pane is in, among the files used last
-    /// there, or in a new group of tabs beside the tree when there are none.
-    /// So the tree stays in view. One that shares its group with other panes
-    /// has the file open there.
-    fn open_near_tree(&mut self, host: &mut Host<AppState>, tree: NodeId, path: String, given: Option<&GivenPane>) {
-        if self.open_files.contains(&path) || host.ui.open_new_panes_near(tree) {
+    /// `open_here` for what the person opens from a tree, the one in the pane
+    /// `tree` here: in the window that pane is in, in the group of tabs used
+    /// last that shows no tree, or in a new group beside the tree when that
+    /// window has no files.
+    ///
+    /// Needed so a file opens in one place whichever tree it is pressed in,
+    /// this project's own or a guest, and the tree stays in view.
+    ///
+    /// Gotcha: a tree is covered when the only files there are tabs behind it.
+    fn open_from_tree(&mut self, host: &mut Host<AppState>, tree: NodeId, path: String, given: Option<&GivenPane>) {
+        let is_beside = |key: &ItemKey| matches!(key, ItemKey::Str(path) if !is_tree(path));
+        if self.open_files.contains(&path) || host.ui.open_new_panes_in_window_of(tree, is_beside) {
             return self.open_here(host, path, given);
         }
         // In a group of its own: it takes no other one's place.
@@ -2488,7 +2508,7 @@ impl ProjectPage {
     }
 
     /// Opens `path` in the page of the project in `to`, where this project's
-    /// tree is a guest, near the tree (`open_near_tree`), as a guest there.
+    /// tree is a guest, as a guest there (`open_from_tree`).
     ///
     /// Needed because the person who presses a row there looks at that
     /// page: a pane opened here would show behind another project's tab.
@@ -2497,7 +2517,7 @@ impl ProjectPage {
         let Some(given) = self.hand_out(host, &path, to) else { return };
         ProjectPage::with_project_page(host, to, |page, host| {
             let Some((tree, _)) = ProjectPage::box_of(host, &tree) else { return };
-            page.open_near_tree(host, tree, given.path.clone(), Some(&given));
+            page.open_from_tree(host, tree, given.path.clone(), Some(&given));
             // A file takes no keyboard: the tree keeps it, for its arrow keys.
             if PaneKind::of(&path) != PaneKind::File {
                 page.give_keyboard(host, &given.path);

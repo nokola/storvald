@@ -43,6 +43,12 @@ pub fn project_and_path<'a>(path: &'a str, own: &'a Path) -> (&'a Path, &'a str)
     }
 }
 
+/// Whether the pane at `path` shows a tree: the project's own, or that of
+/// another project, a guest.
+pub fn is_tree(path: &str) -> bool {
+    project_and_path(path, Path::new("")).1 == TREE_PATH
+}
+
 /// What a pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaneKind<'a> {

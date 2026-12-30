@@ -38,6 +38,15 @@ pub fn tap_in_guest_tree(program: &mut Program<AppState>, guest: &str, key: &Row
 /// its own. The tab of the project in `to` is picked, and the window is let
 /// go over that project's panes.
 pub fn let_go_pane_over(program: &mut Program<AppState>, pane: impl Fn(&PageUi) -> NodeId, to: &std::path::Path) -> WindowId {
+    let_go_pane_at(program, pane, to, |program| {
+        let panes: RectEpx = rect(program, PROJECT.panes);
+        PointEpx { x: panes.right() - Epx(30.0), y: panes.center().y }
+    })
+}
+
+/// As `let_go_pane_over`, at the place `at` gives of the page of the project in
+/// `to`.
+fn let_go_pane_at(program: &mut Program<AppState>, pane: impl Fn(&PageUi) -> NodeId, to: &std::path::Path, at: impl Fn(&Program<AppState>) -> PointEpx) -> WindowId {
     while program.take_windows_ask().is_some() {}
     assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
         let pane: NodeId = pane(host.ui);
@@ -47,8 +56,8 @@ pub fn let_go_pane_over(program: &mut Program<AppState>, pane: impl Fn(&PageUi) 
     let Some(WindowsAsk::OpenPaneWindow { id: held, .. }) = program.take_windows_ask() else { panic!("the program asks for the pane's window") };
     show_project(program, to);
     frames(program);
-    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), rect(program, PROJECT.panes));
-    let over: PointEpx = PointEpx { x: page_box.x + panes.right() - Epx(30.0), y: page_box.y + panes.center().y };
+    let (page_box, at): (RectEpx, PointEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), at(program));
+    let over: PointEpx = PointEpx { x: page_box.x + at.x, y: page_box.y + at.y };
     assert!(program.show_outside_pane_landing(held, Some(over)), "the panes of the project that shows take it");
     assert!(program.drop_pane_window_outside(held, over));
     frames(program);
@@ -323,6 +332,57 @@ fn a_press_in_a_tree_in_its_own_window_opens_in_that_window() {
     frames(&mut program);
     assert_eq!(page(&program).open_files(), ["a.txt".to_string(), "c.txt".to_string()], "in the place of the one looked at there");
     assert_eq!(window_of(&program, pane_of(&program, "c.txt")), trees);
+}
+
+/// A press on a file opens it in one place whichever tree it is pressed in,
+/// the project's own or another project's that is a guest: in the group of
+/// tabs the person used last, but for those that show a tree. A tree that
+/// shares its group with a file stays in view.
+///
+/// Red when a file pressed in a guest tree opens over that tree, and one
+/// pressed in the project's own tree opens elsewhere.
+#[test]
+fn a_file_opens_in_one_place_from_any_tree() {
+    let (place, rover, mut program) = two_projects("tree_any", &[("main.rs", "moon\n"), ("b.txt", "b\n")]);
+    for name in ["plan.txt", "todo.txt"] {
+        std::fs::write(rover.join(name), "rover\n").expect("the file can be written");
+        program.files_changed(&[rover.join(name)]);
+    }
+    // In Rover: `notes.txt` at the left, `plan.txt` beside it.
+    show_project(&mut program, &rover);
+    open_and_keep(&mut program, "notes.txt");
+    open_and_keep(&mut program, "plan.txt");
+    let (notes, plan): (NodeId, NodeId) = (pane_of(&program, "notes.txt"), pane_of(&program, "plan.txt"));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_beside(plan, notes, turbodot::gogo::Side::Right))));
+    frames(&mut program);
+    // Moon Lander's tree, a tab over `notes.txt`.
+    show_project(&mut program, &place.folder);
+    let_go_pane_at(&mut program, |_| PROJECT.side_pane, &rover, |program| rect(program, pane_of(program, "notes.txt")).center());
+    let tree: String = guest_path(&place.folder, TREE_PATH);
+    let is_shown = |program: &Program<AppState>, path: &str| content(program).is_pane_shown(pane_of(program, path));
+    assert!(is_shown(&program, &tree) && !is_shown(&program, "notes.txt") && is_shown(&program, "plan.txt"), "the tree is a tab beside `notes.txt`");
+    let place_of_files: RectEpx = rect(&program, pane_of(&program, "plan.txt"));
+    let shows_there = |program: &Program<AppState>, path: &str| is_shown(program, path) && rect(program, pane_of(program, path)) == place_of_files;
+
+    let text: RectEpx = in_file(&mut program, "plan.txt", |_, host| host.ui.layout().expect("laid out").rect(FILE.code));
+    tap_at(&mut program, text.center());
+    tap_in_guest_tree(&mut program, &tree, &RowKey::File("main.rs".to_string()));
+    frames(&mut program);
+    assert!(shows_there(&program, &guest_path(&place.folder, "main.rs")) && is_shown(&program, &tree), "from Moon Lander's tree");
+    tap(&mut program, &RowKey::File("todo.txt".to_string()));
+    frames(&mut program);
+    assert!(shows_there(&program, "todo.txt") && is_shown(&program, &tree), "from Rover's tree");
+    assert_eq!(page(&program).open_files(), ["notes.txt".to_string(), "plan.txt".to_string(), tree.clone(), "todo.txt".to_string()], "in the place of the one looked at");
+
+    // Ctrl+P while the person is in a tree: there too.
+    for (is_in_guest, name) in [(true, "main.rs"), (false, "b.txt")] {
+        if is_in_guest { tap_in_guest_tree(&mut program, &tree, &RowKey::List(List::Todos)) } else { tap(&mut program, &RowKey::List(List::Todos)) }
+        crate::go_to::ask_for(&mut program, name);
+        until(&mut program, |program| files_to_go_to(program) == [(place.folder.clone(), name.to_string())]);
+        program.key(Key::Enter, Mods::NONE);
+        frames(&mut program);
+        assert!(shows_there(&program, &guest_path(&place.folder, name)) && is_shown(&program, &tree), "`{name}` by Ctrl+P");
+    }
 }
 
 /// A link in a file that is a guest opens its own project's file in the same

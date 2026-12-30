@@ -26,7 +26,7 @@ use turbodot::{Program, WindowId, WindowsAsk};
 /// Presses Ctrl+P, types `letters`, and lets the box find every project's
 /// files.
 #[track_caller]
-fn ask_for(program: &mut Program<AppState>, letters: &str) {
+pub fn ask_for(program: &mut Program<AppState>, letters: &str) {
     program.key(Key::Char('p'), Mods::CTRL);
     frame(program);
     frame(program);

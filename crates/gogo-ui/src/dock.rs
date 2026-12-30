@@ -453,7 +453,8 @@ pub(crate) struct Dock {
     /// was used in last. A new item opens there.
     pub(crate) used: Vec<(u16, u32)>,
     /// Every group a pane of a `repeat` was used in, the one used last
-    /// first, whichever window it is in (`Runtime::open_new_panes_near`).
+    /// first, whichever window it is in
+    /// (`Runtime::open_new_panes_in_window_of`).
     recent: Vec<u32>,
     /// A pane code picked before its item came.
     wanted: Option<(u16, ItemKey)>,
@@ -858,21 +859,18 @@ impl Dock {
         }
     }
 
-    /// The group near `pane` that a new pane of the line `place` opens in
-    /// (`Runtime::open_new_panes_near`): one in the window `pane` is in.
-    fn group_near(&self, page: &Page, pane: NodeId, place: u16) -> Option<u32> {
-        let holds = |part: &Part, is: &dyn Fn(&DockTab) -> bool| part.group().is_some_and(|group| group.tabs.iter().any(is));
-        let is_pane = |tab: &DockTab| tab.pane == pane;
-        // A row of the `repeat` that shows a tab there, `pane` itself apart.
-        let is_row = |tab: &DockTab| tab.place == place && tab.key.is_some() && tab.pane != pane && tab.is_here();
-        let root: &Part = self.roots().find(|root| root.find(&|part| holds(part, &is_pane)).is_some())?;
-        if let Some(own) = root.find(&|part| holds(part, &is_pane) && holds(part, &is_row)) {
-            return Some(own.id);
-        }
-        let used = self.recent.iter().find_map(|id| root.find(&|part| part.id == *id && holds(part, &is_row)));
+    /// The group a new pane of the line `place` opens in, of those in the
+    /// window `pane` is in (`Runtime::open_new_panes_in_window_of`, which says
+    /// the order).
+    fn group_in_window_of(&self, page: &Page, pane: NodeId, place: u16, is_beside: &dyn Fn(&ItemKey) -> bool) -> Option<u32> {
+        let is_match = |tab: &DockTab| tab.place == place && tab.is_here() && tab.key.as_ref().is_some_and(is_beside);
+        let shows = |part: &Part| part.group().is_some_and(|group| group.shown().is_some_and(|at| is_match(&group.tabs[at])));
+        let holds = |part: &Part| part.group().is_some_and(|group| group.tabs.iter().any(is_match));
+        let root: &Part = self.roots().find(|root| root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane))).is_some())?;
+        let used_last = |is: &dyn Fn(&Part) -> bool| self.recent.iter().find_map(|id| root.find(&|part| part.id == *id && is(part))).or_else(|| root.find(&is));
         let home: u32 = home_of(page, &page.docks[self.plan], place).unwrap_or(NO_PART);
-        let near = used.or_else(|| root.find(&|part| holds(part, &is_row))).or_else(|| root.find(&|part| part.group().is_some_and(|group| group.home == home) && !holds(part, &is_pane)));
-        near.map(|part| part.id)
+        let is_empty_home = |part: &Part| part.group().is_some_and(|group| group.home == home && group.shown().is_none());
+        used_last(&shows).or_else(|| used_last(&holds)).or_else(|| root.find(&is_empty_home)).map(|part| part.id)
     }
 
     /// The group a new pane of the line `place` opens in: the one a pane of
@@ -1847,24 +1845,26 @@ impl Runtime {
         })
     }
 
-    /// Has the next new pane of a `repeat` open near `pane`, in the window
-    /// `pane` is in: in the group of `pane` when another row has its tab
-    /// there, else in the group of that window a row was used in last, else
-    /// where the file writes the row.
+    /// Has the next new pane of a `repeat` open in the window `pane` is in,
+    /// beside a pane of that `repeat` whose key `is_beside` says yes to: in
+    /// the group used last of those that show one, else of those that have
+    /// one behind another tab, else in the empty group where the file writes
+    /// the `repeat`.
     ///
-    /// Needed by a program with a list of files in a pane of its own: a
-    /// press there opens the file beside the list, which stays in view, and
-    /// not in another window, where a file was used last.
+    /// Needed by a program with lists of files in panes: a file pressed in
+    /// one opens among the files there, not over a list, and not in another
+    /// window, where a file was used last. A list that is a pane of the
+    /// `repeat` too is one `is_beside` says no to.
     ///
     /// Returns false, with nothing changed, when that window has no such
     /// group: the program gives the new pane one (`move_pane_beside`).
-    pub fn open_new_panes_near(&mut self, page: &Page, pane: impl NodeName) -> bool {
+    pub fn open_new_panes_in_window_of(&mut self, page: &Page, pane: impl NodeName, is_beside: impl Fn(&ItemKey) -> bool) -> bool {
         let pane: NodeId = pane.node();
         let mut has_group: bool = false;
         for dock in &mut self.docks {
             let places: Vec<u16> = panes_of(page, &page.docks[dock.plan]).filter(|line| line.is_repeat).map(|line| line.place).collect();
             for place in places {
-                let Some(id) = dock.group_near(page, pane, place) else { continue };
+                let Some(id) = dock.group_in_window_of(page, pane, place, &is_beside) else { continue };
                 has_group = true;
                 match dock.used.iter_mut().find(|(of, _)| *of == place) {
                     Some(entry) => entry.1 = id,

@@ -1550,6 +1550,23 @@ sub-line.
           - Not as asked, the user may change it: a link in Run live (a
             mistake, Pick) opens the file BESIDE the app and not over it,
             so the app stays in view.
+          - DECIDED 2026-12-30 (the user, with a picture: opencode's tree
+            as a tab beside a chat, `flake.nix` in use in another group,
+            Storvald's own tree at the right): "I want clicking on
+            opencode project file to be no different than opening any
+            other file - no special casing", "I expect it to open in the
+            same place as if I open a fil from Storvald". This replaces
+            "a tree that shares a group with files opens there": the file
+            had opened over opencode's tree.
+          - Landed 2026-12-30. One rule for each tree, and for Ctrl+P
+            while the person is in a tree: in the tree's window, the group
+            used last that shows no tree; with none, a group with files
+            behind a tree; with none, a group of its own beside the tree
+            (`ProjectPage::open_from_tree`, gogo
+            `Runtime::open_new_panes_in_window_of`, which takes the place
+            of `open_new_panes_near`). Checks, each seen red:
+            `guests::a_file_opens_in_one_place_from_any_tree`, gogo
+            `dock::a_new_pane_opens_in_the_window_it_was_asked_for`.
         - WN22.16 <span style='color:red'>TODO</span>: the tab of the pane "Project"
           in its own project's page says no project while the other tabs
           there do. Found 2026-12-30: a page's code cannot write into the

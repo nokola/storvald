@@ -1980,16 +1980,18 @@ fn a_pane_window_says_its_panes_as_their_page_knows_them() {
     assert_eq!(fx.rt.pane_window_panes(of_written), [OutsidePane::Written(files)]);
 }
 
-/// A new pane opens in the window of the pane it was asked for near: beside
-/// the rows there, in that pane's own group when a row has its tab in it,
-/// and in the Dock itself though a row was used last in a pane window.
+/// A new pane opens in the window of the pane it was asked for, though a row
+/// was used last in another: in the group used last that shows a row the
+/// program says yes to. One that shows another row, such as a list of files,
+/// is passed over while there is any other.
 ///
-/// Red when a file pressed in the list of files opens in another window,
-/// where a file was used last, or over the list, which then is out of view.
+/// Red when a file pressed in a list of files opens in another window, where a
+/// file was used last, or over a list, which then is out of view.
 #[test]
-fn a_new_pane_opens_near_the_pane_it_was_asked_for() {
+fn a_new_pane_opens_in_the_window_it_was_asked_for() {
     let size = gogo_ui::SizeEpx::new(600.0, 300.0);
     let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
+    let is_file = |key: &ItemKey| *key != ItemKey::from("list");
     let (a, b, files): (NodeId, NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"), fx.id("files"));
     let window = fx.rt.move_pane_to_window(&fx.page, b, size).expect("b.rs has a tab in the Dock");
     fx.frame();
@@ -1998,8 +2000,8 @@ fn a_new_pane_opens_near_the_pane_it_was_asked_for() {
     let in_window = |fx: &Fx, name: &str| fx.rt.pane_window_of(&fx.page, fx.pane_of(name));
     assert_eq!(in_window(&fx, "c.rs"), Some(window), "where a row was used last");
 
-    // Asked for near the pane "Files", which is in the Dock.
-    assert!(fx.rt.open_new_panes_near(&fx.page, files));
+    // Asked for in the window of the pane "Files", which is the Dock's.
+    assert!(fx.rt.open_new_panes_in_window_of(&fx.page, files, is_file));
     fx.open(&["a.rs", "b.rs", "c.rs", "d.rs"]);
     fx.frame();
     let d: NodeId = fx.pane_of("d.rs");
@@ -2010,15 +2012,35 @@ fn a_new_pane_opens_near_the_pane_it_was_asked_for() {
     let alone = fx.rt.move_pane_to_window(&fx.page, files, size).expect("it has a tab in the Dock");
     fx.frame();
     assert_eq!(fx.rt.pane_window_of(&fx.page, files), Some(alone));
-    assert!(!fx.rt.open_new_panes_near(&fx.page, files));
+    assert!(!fx.rt.open_new_panes_in_window_of(&fx.page, files, is_file));
     assert!(fx.rt.is_new_pane_beside(&fx.page, d), "nothing changed");
 
     // A row beside it in that window: the next one opens there.
     assert!(fx.rt.move_pane_beside(&fx.page, d, files, Side::Right));
     fx.frame();
-    assert!(fx.rt.open_new_panes_near(&fx.page, files));
+    assert!(fx.rt.open_new_panes_in_window_of(&fx.page, files, is_file));
     fx.open(&["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"]);
     fx.frame();
     assert_eq!(in_window(&fx, "e.rs"), Some(alone));
     assert!(fx.rt.is_new_pane_beside(&fx.page, d));
+
+    // A second list, a row, shows over `d.rs` and `e.rs` and was used last:
+    // with no other group there it is covered, and with one it is not.
+    fx.open(&["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "list"]);
+    fx.frame();
+    let list: NodeId = fx.pane_of("list");
+    fx.rt.pick_tab(&fx.page, fx.dock(), &file("list"));
+    fx.frame();
+    assert!(fx.rt.is_pane_shown(list) && in_window(&fx, "list") == Some(alone));
+    assert!(fx.rt.open_new_panes_in_window_of(&fx.page, list, is_file));
+    assert!(fx.rt.is_new_pane_beside(&fx.page, d), "behind the list there are files");
+    let e: NodeId = fx.pane_of("e.rs");
+    assert!(fx.rt.move_pane_beside(&fx.page, e, list, Side::Right));
+    fx.frame();
+    assert!(fx.rt.pick_tab(&fx.page, fx.dock(), &file("list")));
+    fx.frame();
+    for from in [list, files] {
+        assert!(fx.rt.open_new_panes_in_window_of(&fx.page, from, is_file));
+        assert!(fx.rt.is_new_pane_beside(&fx.page, e) && !fx.rt.is_new_pane_beside(&fx.page, list), "the list stays in view");
+    }
 }

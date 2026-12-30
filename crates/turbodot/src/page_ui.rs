@@ -780,15 +780,16 @@ impl PageUi {
     }
 
     /// Has the next new pane of a `repeat` open in the window `pane` is in,
-    /// among the panes used last there.
+    /// in the group of tabs used last that shows a pane whose key
+    /// `is_beside` says yes to.
     ///
-    /// Needed by a page with a list in a pane of its own: a press there
-    /// opens the file beside the list, which stays in view.
+    /// Needed by a page with lists of files in panes: a file pressed in one
+    /// opens among the files there, and the lists stay in view.
     ///
     /// Returns false when that window has no place for such a pane: give
     /// the new pane one with `move_pane_beside`.
-    pub fn open_new_panes_near(&mut self, pane: impl NodeName) -> bool {
-        self.runtime.open_new_panes_near(&self.page, pane)
+    pub fn open_new_panes_in_window_of(&mut self, pane: impl NodeName, is_beside: impl Fn(&ItemKey) -> bool) -> bool {
+        self.runtime.open_new_panes_in_window_of(&self.page, pane, is_beside)
     }
 
     /// Moves `pane`, a pane of a Dock, into a new group of tabs at the side
