@@ -1,4 +1,4 @@
-# `letter_typed` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 653102 in all.
+# `letter_typed` at commit bfc80272d575d02c40ae7a01b1435bebb201b7db: instructions by function, 653102 in all.
 # A function's own code only: what it calls is counted at the called function.
 59720 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text

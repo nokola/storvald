@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 562609 in all.
+# `dock_drag_step` at commit bfc80272d575d02c40ae7a01b1435bebb201b7db: instructions by function, 562611 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -30,7 +30,7 @@
 405 <gogo_ui::dock::Dock>::landing_of
 366 <gogo_ui::runtime::Runtime>::tick
 336 <gogo_ui::input::Input>::tell_kept
-301 <gogo_ui::input::Input>::drag_tab
+303 <gogo_ui::input::Input>::drag_tab
 288 gogo_ui::input::is_out_of_sight
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 268 <gogo_ui::runtime::Runtime>::frame_retained
