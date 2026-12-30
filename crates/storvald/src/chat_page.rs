@@ -189,6 +189,9 @@ pub struct ChatPage {
     keep_draft_in_secs: Option<f32>,
     /// The animation beside what Claude does.
     anim: ShownAnim,
+    /// The most room the Document `talk` takes, as written on it last
+    /// (`after_layout`).
+    talk_room: Epx,
 }
 
 impl ChatPage {
@@ -196,7 +199,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os() }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), talk_room: Epx::ZERO }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -756,9 +759,24 @@ impl Page<AppState> for ChatPage {
         }
     }
 
-    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+    /// Gives what was said the room of the chat's text area, less the line
+    /// under it that says what Claude does.
+    ///
+    /// Needed because that line is right under the last words: the Document
+    /// is as tall as its words (`height=hug`), and such a Document takes its
+    /// most height as a number. With a number too large, a long chat pushes
+    /// the line out of the pane.
+    fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
         if std::mem::take(&mut self.is_keyboard_due) {
             host.focus(NAMES.prompt);
+        }
+        // `layout.rect` is in sizes on screen, a size written on a box in
+        // sizes as the file writes them: the chat's zoom is between them.
+        let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.talk);
+        let room: Epx = Epx((layout.rect(NAMES.talk_area).h.0 - layout.rect(NAMES.doing_line).h.0) / zoom);
+        if room != self.talk_room {
+            self.talk_room = room;
+            host.ui.runtime.set_prop(NAMES.talk, prop::MAX_HEIGHT, room);
         }
     }
 

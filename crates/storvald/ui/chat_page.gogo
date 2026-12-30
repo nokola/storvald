@@ -38,10 +38,24 @@ anim playNeedsYou for=needsYou, repeat=forever
 View chatPage background=$back {
     Layers width=fill, height=fill {
         Column chat width=fill, height=fill, on:zoom=ChatZoomed {
-            Layers width=fill, height=fill {
-                Document talk width=fill, height=fill, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
-                    accessibility_name="Chat",
-                    on:run_activate=LinkPressed
+            Layers talkArea width=fill, height=fill {
+                // `overlay=true`: what was said asks for no room, so a question or
+                // a longer message under it takes of its room.
+                Column width=fill, height=fill, overlay=true {
+                    // As tall as its words, so that what Claude does is right under
+                    // the last of them, and no taller than the room over that line:
+                    // code writes that room (`ChatPage::after_layout`).
+                    Document talk width=fill, height=hug, max_height=1, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
+                        accessibility_name="Chat",
+                        on:run_activate=LinkPressed
+                    // What Claude does now: words, and beside them an animation
+                    // while it works. Code picks the picture (`src/claude_anims.rs`).
+                    Row doingLine width=fill, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {
+                        Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$ink, valign=center, visibility=gone,
+                            on:show=play(playClaudeAnim)
+                        Label doing text="", width=fill, clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
+                    }
+                }
                 Label nothingSaid text="What do you want to make or change?",
                     halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone
             }
@@ -108,13 +122,6 @@ View chatPage background=$back {
                 }
             }
             Column width=fill, padding=10, padding_left=16, padding_right=16, spacing=6, background=$side {
-                // What Claude does now: words, and beside them an animation while
-                // it works. Code picks the picture (`src/claude_anims.rs`).
-                Row doingLine width=fill, spacing=8, visibility=gone {
-                    Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$ink, valign=center, visibility=gone,
-                        on:show=play(playClaudeAnim)
-                    Label doing text="", width=fill, clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
-                }
                 // Why a message could not go.
                 Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                 // What was said while Claude is at work: it goes once that is over.

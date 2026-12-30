@@ -1026,7 +1026,7 @@ fn the_end_of_the_talk_stays_in_view() {
     frame(&mut program);
     frame(&mut program);
     let (asked, lower) = (scroll(&program), place_of(&program, &session, CHAT.talk).h);
-    assert!(lower < height - Epx(60.0) && (asked.0 - at_60.0 - (height.0 - lower.0)).abs() < 2.0, "a question takes room at its top: {at_60:?} {asked:?}");
+    assert!(lower < height - Epx(60.0) && (asked.0 - at_60.0 - (height.0 - lower.0)).abs() < 2.0, "a question takes room at its top: {at_60:?} {asked:?}, {height:?} {lower:?}");
     assert_eq!(chat_ui(&program, &session).source_of(CHAT.question_detail), Some("```\ncargo run\n```"));
     // While the next words arrive: they do not hold the wheel back.
     lines(&mut program, 60, 70);
@@ -1921,11 +1921,13 @@ fn every_control_has_a_name() {
 /// While Claude works, an animation plays beside what it does: one of those
 /// for work, with its words while Claude thinks. Another takes its place once
 /// it was shown for its time. While Claude compacts, one of those for
-/// compacting plays until that is over. The line goes with the turn.
+/// compacting plays until that is over. The line goes with the turn. It is
+/// right under the last words of the chat, in a chat longer than its pane too.
 ///
 /// Red when no picture shows or plays while Claude works, when the words
-/// beside a picture are another one's, when a picture stays for ever, or when
-/// the picture changes while Claude compacts.
+/// beside a picture are another one's, when a picture stays for ever, when
+/// the picture changes while Claude compacts, when the line of a short chat is
+/// at the pane's bottom, or when a long chat pushes the line out of the pane.
 #[test]
 fn an_animation_plays_beside_what_claude_does() {
     let place: Place = Place::new("chat_anim", &["main.rs"]);
@@ -1935,6 +1937,11 @@ fn an_animation_plays_beside_what_claude_does() {
     say(&mut program, "Work");
     until(&mut program, |program| says_claude_thinks(program, &session));
     assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "the picture moves");
+    // Top and bottom of the chat's text, of the line under it, and of the room
+    // the two have.
+    let ends = |program: &Program<AppState>| [CHAT.talk.node(), CHAT.doing_line.node(), CHAT.talk_area.node()].map(|node| place_of(program, &session, node)).map(|rect| (rect.y.0, rect.y.0 + rect.h.0));
+    let [talk, line, area] = ends(&program);
+    assert!((line.0 - talk.1).abs() < 0.5 && line.1 < area.1 - 100.0, "right under the last words, not at the pane's bottom: {talk:?} {line:?} {area:?}");
 
     // A tool's line has its own words, beside a picture for work.
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Edit", "input": { "file_path": place.folder.join("main.rs").display().to_string() } }] } }));
@@ -1968,6 +1975,40 @@ fn an_animation_plays_beside_what_claude_does() {
     claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
     until(&mut program, |program| !is_there(program, &session, CHAT.stop));
     assert!(shown_anim(&program, &session).is_none() && !is_there(&program, &session, CHAT.doing_line), "Claude waits again");
+
+    // A chat longer than its pane: its text scrolls over the line.
+    say(&mut program, "More");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    let long: String = (0..200).map(|line| format!("Line {line}\n\n")).collect();
+    reply(&long).into_iter().for_each(|line| claude.say(line));
+    until(&mut program, |program| !is_there(program, &session, CHAT.stop));
+    let [talk, _, area] = ends(&program);
+    assert!((talk.1 - area.1).abs() < 0.5, "with no line the text has all the room: {talk:?} {area:?}");
+    say(&mut program, "Again");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    let [talk, line, area] = ends(&program);
+    assert!((line.0 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "the line is in the pane, under the text: {talk:?} {line:?} {area:?}");
+
+    // A second line in the box takes of the text's room: the frame that shows
+    // it shows the chat's end too.
+    let scrolled = |program: &Program<AppState>| chat_ui(program, &session).scroll_of(CHAT.talk).y.0;
+    let before: f32 = scrolled(&program);
+    program.key(Key::Enter, SHIFT);
+    frame(&mut program);
+    let [shorter, line, area] = ends(&program);
+    let lost: f32 = (talk.1 - talk.0) - (shorter.1 - shorter.0);
+    assert!(lost > 10.0 && (line.1 - area.1).abs() < 0.5, "the box grew by a line: {talk:?} {shorter:?} {line:?} {area:?}");
+    assert!((scrolled(&program) - before - lost).abs() < 2.0, "the end stays in view in that frame: {before} {} {lost}", scrolled(&program));
+
+    // Zoomed, the text and its line still fill their room, and no more.
+    assert!(program.wheel(place_of(&program, &session, CHAT.talk).center(), 30.0, Mods::CTRL), "Ctrl and the wheel zoom the chat");
+    for _ in 0..30 {
+        frame(&mut program);
+    }
+    let [talk, line, area] = ends(&program);
+    let zoom: f32 = chat_ui(&program, &session).runtime.resolved().zoom_of(CHAT.talk);
+    assert!(zoom > 1.1, "the chat is zoomed: {zoom}");
+    assert!((line.0 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "zoomed: {talk:?} {line:?} {area:?}");
 }
 
 /// While Claude asks something, an animation knocks beside its title, again
