@@ -816,13 +816,13 @@ fn a_tabs_menu_moves_it_into_a_window_and_back() {
 }
 
 /// A pane of a project that goes into a pane window gets a window of the
-/// program. That window is on the screen while its project's tab is the
-/// picked one, and closing it puts the pane back.
+/// program. That window stays on the screen when another project's tab is
+/// picked, and closing it puts the pane back.
 ///
-/// Red when a project's pane on another monitor stays there over another
-/// project, or when the pane is gone with its window.
+/// Red when a file a person put on a second monitor leaves it as they pick
+/// another project, or when the pane is gone with its window.
 #[test]
-fn a_projects_pane_gets_a_window_that_sleeps_with_its_project() {
+fn a_projects_pane_gets_a_window_that_stays_when_another_tab_is_picked() {
     let folder: PathBuf = test_folder("pane_window");
     let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
     let mut program: Program<AppState> = shown();
@@ -843,15 +843,22 @@ fn a_projects_pane_gets_a_window_that_sleeps_with_its_project() {
     assert!(program.is_pane_window_shown(window));
     assert!(side(&program).x >= Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX), "the pane lies in its pane window: {:?}", side(&program));
 
-    // Another project's tab: Rover sleeps, and its pane's window with it.
+    // Another project's tab: Rover's page is behind it, and the window of
+    // its pane stays on the screen.
     let landers_tab: NodeId = project_tab(&program, 0);
     tap_tab(&mut program, landers_tab, 6.0);
-    frame(&mut program, 1.0 / 60.0);
-    assert!(!program.is_pane_window_shown(window) && program.pane_window_view(window).is_some(), "off the screen, and not closed");
+    for _ in 0..4 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == lander), "the other project's tab shows");
+    assert!(program.is_pane_window_shown(window) && program.pane_window_view(window).is_some(), "Rover's pane keeps its window");
     let rovers_tab: NodeId = project_tab(&program, 1);
     tap_tab(&mut program, rovers_tab, 7.0);
-    frame(&mut program, 1.0 / 60.0);
-    assert!(program.is_pane_window_shown(window));
+    for _ in 0..4 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover), "Rover's tab shows again");
+    assert!(program.is_pane_window_shown(window) && side(&program).x >= Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX), "its pane still in its window: {:?}", side(&program));
 
     // The person closes the window.
     program.close_pane_window(window);

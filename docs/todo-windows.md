@@ -1115,6 +1115,65 @@ sub-line.
         project; "Run" and the build's marks are the host project's; a
         chat, a terminal, what runs live and a file Storvald carries stay
         in their window; the project's tree does not move.
+    - TRIED (2026-12-29, the user, with files of two projects in windows
+      of their own): "I can put oc1 file from opencode project into make1
+      makepad project, but I cannot put oc1 and make1 in the same tab
+      window. also, when switching project tabs I don't want tabs outside
+      of project to disappear. every tab moved anywhere sounds good".
+      Found: a pane's window is a part of its project's page. The loop
+      offers a held one to the windows of other pages, and to no pane
+      window of another page (`window_under_held(at, false)`); and it hides
+      a pane's window while its page's box is hidden, as behind another
+      tab (`Program::is_pane_window_shown`), which Claude built on purpose.
+      Asked of the user the same day: whether a pane's window stays a part
+      of its project, and what "every tab" covers.
+    - DECIDED 2026-12-29 (the user, in a dialog): a pane's window "Stays
+      with its project (Recommended)": it belongs to the project its first
+      tab came from, stays open whatever project tab shows, and takes tabs
+      of other projects; closing that project's tab closes the window, and
+      tabs of other projects in it go back to their own project. Not
+      taken: a window that belongs to no project. And which tabs move
+      between projects and such windows: "Chats, Terminals, Live app and
+      tree, Project tabs at 4 px" (the last: the strip of project tabs lets
+      a tab go 4 epx out of it, as a file's tab).
+    - The steps of that, each with what the person sees:
+      - WN22.6 <span style='color:lightgreen'>DONE</span>: TurboDot: the windows
+        of a page's panes stay open and run while the page's own box is
+        hidden. USER SEES: a file in a window of its own stays on screen,
+        and takes typing, when another project's tab is picked.
+        - DONE 2026-12-29, for both ways a page leaves its box. A box that
+          is not drawn (`visibility=gone`): a child page whose box lies in
+          a pane window of such a page counts as seen
+          (`Program::is_in_hidden_box`, `gogo_ui::Runtime::pane_window_of`),
+          and hears neither `covered` nor `show` with the page
+          (`tell_box_shown`, `follow_page_in_pane_window`). A box that
+          shows another page (`Nav::show_child_page` with another key, as
+          Storvald's project tabs): a page with pane windows is kept
+          behind in place of put asleep (`put_behind`): laid out, with no
+          `frame` call and no key, neither drawn nor pressed in its box;
+          it falls asleep when its last pane window closes
+          (`put_asleep_behind`). `Program::is_pane_window_shown` asks only
+          whether the page is among its window's pages. Checks:
+          `a_pane_window_stays_while_the_box_of_its_page_is_not_drawn`,
+          `a_pane_window_stays_while_the_box_of_its_page_shows_another_page`,
+          `shell::a_projects_pane_gets_a_window_that_stays_when_another_tab_is_picked`
+          (each seen red). Limits: the project's own page gets no `frame`
+          call behind another tab, only the pages in its floating panes;
+          a project whose tab was never picked in this run has no page
+          yet, so its floating panes open when its tab is picked first;
+          typing in a floating pane behind another tab ran in no test.
+      - WN22.7 <span style='color:red'>TODO</span>: the loop offers a held
+        pane's window to the pane windows of other pages. USER SEES: a
+        file of one project let go over the window of another project's
+        file is a tab there.
+      - WN22.8 <span style='color:red'>TODO</span>: the strip of project
+        tabs lets a tab go 4 epx out of it where windows follow the
+        pointer.
+        - DECIDED 2026-12-29 (the user), on which tabs move: "Except
+          Storvald Home tab". Home's tab stays in its strip.
+      - WN22.9 <span style='color:red'>TODO</span>: a project's tab closed:
+        the tabs of other projects in its pane windows go back to their
+        own project.
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the

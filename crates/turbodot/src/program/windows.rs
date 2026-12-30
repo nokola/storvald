@@ -46,6 +46,14 @@ pub(crate) struct Windows {
     /// Each window that shows a pane window of a page
     /// (`program::pane_windows`).
     pub(super) pane_views: Vec<super::pane_windows::PaneView>,
+    /// Each child page whose box lies in a pane window while the box of its
+    /// own parent page is not drawn: a window shows it, so it never heard
+    /// that it is covered (`Program::follow_page_in_pane_window`).
+    pub(super) shown_by_pane_window: Vec<PageId>,
+    /// Each child page that its box keeps behind the page it shows now,
+    /// and not asleep, because windows show pane windows of it
+    /// (`Program::put_behind`).
+    pub(super) pages_behind: Vec<PageId>,
 }
 
 /// What the program keeps of a window while another has the turn.

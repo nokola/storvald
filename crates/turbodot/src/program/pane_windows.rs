@@ -107,6 +107,123 @@ impl<A: App> Program<A> {
         !self.windows.pane_views.is_empty()
     }
 
+    /// Whether the box `node` of page `parent` lies in a pane window of
+    /// that page which a window shows.
+    ///
+    /// Needed for a page in such a box while the box of `parent` itself is
+    /// not drawn, as a project's behind another tab: the window still shows
+    /// the page, so it goes on getting frames and keys.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn is_box_in_pane_window(&self, parent: PageId, node: gogo_ui::NodeId) -> bool {
+        if node == gogo_ui::NO_NODE || !self.has_pane_views() {
+            return false;
+        }
+        let page: &PageUi = self.stack.get(parent);
+        let Some(window) = page.runtime.pane_window_of(&page.page, node) else { return false };
+        self.windows.pane_views.iter().any(|view| view.page == parent && view.pane_window == window)
+    }
+
+    /// The child page `id`, in the box `node` of `parent` whose own box is
+    /// not drawn, came into a pane window of `parent` or left one: it
+    /// hears `show`, or lets go of the keyboard and hears `covered`, each
+    /// with its child pages. Called in each frame for such a page.
+    ///
+    /// Needed because the window of a pane closes, or a pane is moved into
+    /// one by code, while the rest of the page shows nowhere: the page in
+    /// the pane is seen from then on, or no more.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn follow_page_in_pane_window(&mut self, id: PageId, parent: PageId, node: gogo_ui::NodeId) {
+        let is_in_window: bool = self.is_box_in_pane_window(parent, node);
+        let was_in_window: bool = self.windows.shown_by_pane_window.contains(&id);
+        if is_in_window == was_in_window {
+            return;
+        }
+        if is_in_window {
+            self.windows.shown_by_pane_window.push(id);
+            self.call_with_children(id, |page, host| page.show(host));
+        } else {
+            self.windows.shown_by_pane_window.retain(|other| *other != id);
+            self.drop_focus_with_children(id, super::FocusToDrop::Any);
+            self.call_with_children(id, |page, host| page.covered(host));
+        }
+    }
+
+    /// Whether windows show pane windows of page `id`.
+    pub(super) fn has_pane_views_of(&self, id: PageId) -> bool {
+        self.windows.pane_views.iter().any(|view| view.page == id)
+    }
+
+    /// Whether the box of child page `id` keeps it behind the page it shows
+    /// now (`put_behind`).
+    #[inline]
+    pub(super) fn is_behind(&self, id: PageId) -> bool {
+        !self.windows.pages_behind.is_empty() && self.windows.pages_behind.contains(&id)
+    }
+
+    /// Keeps child page `id` behind the page its box shows from now on, in
+    /// place of putting it asleep: windows show pane windows of it.
+    ///
+    /// Needed so a file in a window of its own stays on the screen when the
+    /// tab of another project is picked: a page asleep is not laid out, and
+    /// its panes' windows had nothing to show.
+    ///
+    /// The page counts as one whose box is not drawn: it is laid out, gets
+    /// no `frame` call and no key, and is neither drawn nor pressed in its
+    /// box. It hears `covered` with its child pages, but for those in its
+    /// pane windows, which go on (`follow_page_in_pane_window`). It falls
+    /// asleep when its last pane window closes (`put_asleep_behind`).
+    #[cold]
+    #[inline(never)]
+    pub(super) fn put_behind(&mut self, id: PageId) {
+        if !super::is_set(&self.is_box_hidden, id) {
+            self.tell_box_shown(id, false);
+        }
+        self.windows.pages_behind.push(id);
+    }
+
+    /// The box of child page `id`, which it kept behind, shows it again: it
+    /// hears `show` with its child pages, but for those its pane windows
+    /// showed all the while.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn come_from_behind(&mut self, id: PageId) {
+        self.windows.pages_behind.retain(|other| *other != id);
+        if super::is_set(&self.is_box_hidden, id) {
+            self.tell_box_shown(id, true);
+        }
+    }
+
+    /// Puts asleep each page kept behind whose last pane window closed: no
+    /// window shows anything of it. Called after the frame of the child
+    /// pages, which told the pages in those panes that they are covered.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn put_asleep_behind(&mut self) {
+        while let Some(id) = self.windows.pages_behind.iter().copied().find(|id| !self.has_pane_views_of(*id)) {
+            self.windows.pages_behind.retain(|other| *other != id);
+            self.fall_asleep(id);
+        }
+    }
+
+    /// Notes the child pages of `parent` that a pane window shows, as the
+    /// box of `parent` stops being drawn: they stay seen.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn note_pages_in_pane_windows(&mut self, parent: PageId) {
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if let Some((of, node)) = self.parent_of[child.index()]
+                && of == parent
+                && self.is_box_in_pane_window(parent, node)
+                && !self.windows.shown_by_pane_window.contains(&child)
+            {
+                self.windows.shown_by_pane_window.push(child);
+            }
+        }
+    }
+
     fn pane_view(&self, id: WindowId) -> Option<PaneView> {
         self.windows.pane_views.iter().copied().find(|view| view.id == id)
     }
@@ -371,11 +488,14 @@ impl<A: App> Program<A> {
         false
     }
 
-    /// Whether the page whose pane window the window `id` shows is drawn
-    /// in its own window this frame: the loop hides the window while it is
-    /// not, as behind another tab.
+    /// Whether the page whose pane window the window `id` shows is among
+    /// the pages of its own window this frame: the loop hides the window
+    /// while it is not, as under a page that covers the whole window.
+    ///
+    /// A page in a box that is not drawn, as a project's behind another
+    /// tab, is among them: its panes' windows stay on the screen.
     pub fn is_pane_window_shown(&self, id: WindowId) -> bool {
-        self.pane_view(id).is_some_and(|view| self.is_drawn_in(self.facts.window_id_of(view.page), view.page) && !self.is_in_hidden_box(view.page))
+        self.pane_view(id).is_some_and(|view| self.is_drawn_in(self.facts.window_id_of(view.page), view.page))
     }
 
     /// The draw commands of the window `id`, which shows a pane window: its

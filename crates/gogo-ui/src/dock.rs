@@ -2045,6 +2045,28 @@ impl Runtime {
         (bar != NO_NODE).then(|| PaneWindowBar { bar, maximize: window.button(page, crate::prop::WindowAction::Maximize), tabs })
     }
 
+    /// The pane window that `node` lies in, at the last frame: a pane of
+    /// it, something in one, or a part of its title bar.
+    ///
+    /// Needed by a host whose window shows the pane window while the rest
+    /// of the page shows nowhere: what lies in that window is still seen,
+    /// and goes on.
+    ///
+    /// Returns `None` for a node that lies in the page itself.
+    pub fn pane_window_of(&self, page: &Page, node: NodeId) -> Option<PaneWindowId> {
+        if self.docks.iter().all(|dock| dock.windows.is_empty()) {
+            return None;
+        }
+        let mut at: NodeId = node;
+        while at != NO_NODE {
+            if let Some(window) = self.docks.iter().flat_map(|dock| &dock.windows).find(|window| window.frame == at) {
+                return Some(window.id);
+            }
+            at = self.placed_parent(page, at);
+        }
+        None
+    }
+
     /// The name of the pane window `id`: the words on the tab of the pane
     /// that its first group shows, as the file or code wrote them last.
     ///

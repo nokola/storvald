@@ -2464,13 +2464,28 @@ impl<A: App> Program<A> {
             // (`list_page_with_children`). Known only for a box of a page
             // that is drawn itself; else it is as it was.
             let was_box_hidden: bool = is_set(&self.is_box_hidden, id);
-            let is_box_hidden: bool = if node != NO_NODE && is_parent_laid_out && self.stack.is_ordered(parent) { parent_ui.runtime.draw_run(&parent_ui.page, node).is_none() } else { was_box_hidden };
+            // One kept behind the page its box shows is not drawn there.
+            let is_box_hidden: bool = if self.is_behind(id) {
+                true
+            } else if node != NO_NODE && is_parent_laid_out && self.stack.is_ordered(parent) {
+                parent_ui.runtime.draw_run(&parent_ui.page, node).is_none()
+            } else {
+                was_box_hidden
+            };
             if is_box_hidden != was_box_hidden {
                 self.tell_box_shown(id, !is_box_hidden);
+            }
+            // A page of a parent nobody sees, which a pane's window may
+            // show, or showed until that window closed.
+            if (self.has_pane_views() || !self.windows.shown_by_pane_window.is_empty()) && is_set(&self.is_box_hidden, parent) {
+                self.follow_page_in_pane_window(id, parent, node);
             }
             let moves: bool = self.frame_child_page(id, parent, node, rect, window, dt, size_px);
             // What moves where nobody sees it asks for no frame.
             is_moving |= moves && !is_box_hidden;
+        }
+        if !self.windows.pages_behind.is_empty() {
+            self.put_asleep_behind();
         }
         is_moving
     }
@@ -2552,14 +2567,20 @@ impl<A: App> Program<A> {
 
     /// True for a child page whose box is not drawn, and for a child
     /// page of one, however deep: nobody sees it.
+    ///
+    /// A page in a pane window is seen in that window, also while the box
+    /// of the page with the Dock is not drawn: a file in a window of its
+    /// own, whose project is behind another tab.
     pub(crate) fn is_in_hidden_box(&self, id: PageId) -> bool {
         let mut page: PageId = id;
+        // The box in `page` of the page below it on the way up.
+        let mut below: Option<NodeId> = None;
         loop {
-            if is_set(&self.is_box_hidden, page) {
+            if is_set(&self.is_box_hidden, page) && !below.is_some_and(|node| self.is_box_in_pane_window(page, node)) {
                 return true;
             }
             match self.parent_of[page.index()] {
-                Some((parent, _)) => page = parent,
+                Some((parent, node)) => (page, below) = (parent, Some(node)),
                 None => return false,
             }
         }
@@ -2578,6 +2599,9 @@ impl<A: App> Program<A> {
     /// caret: no key may reach a page nobody sees. A hidden tab's page
     /// that kept a button's focus took Ctrl+F from the tab picked after
     /// it.
+    ///
+    /// A child page that a pane window shows stays seen, and hears nothing
+    /// (`follow_page_in_pane_window`).
     fn tell_box_shown(&mut self, id: PageId, is_shown: bool) {
         *slot_of(&mut self.is_box_hidden, id) = !is_shown;
         // One another page was opened over is told by that page's leaving.
@@ -2585,13 +2609,50 @@ impl<A: App> Program<A> {
         if is_shown {
             self.sleeper_count -= 1;
             if hears {
-                self.call_with_children(id, |page, host| page.show(host));
+                self.call_with_children_in_box(id, |page, host| page.show(host));
+            }
+            // All of the page is seen again.
+            if self.has_pane_views() {
+                let Program { windows, parent_of, .. } = self;
+                windows.shown_by_pane_window.retain(|child| parent_of[child.index()].is_none_or(|(parent, _)| parent != id));
             }
         } else {
             self.sleeper_count += 1;
-            self.drop_focus_with_children(id, FocusToDrop::Any);
+            if self.has_pane_views() {
+                self.note_pages_in_pane_windows(id);
+            }
+            self.drop_focus_in_box(id);
             if hears {
-                self.call_with_children(id, |page, host| page.covered(host));
+                self.call_with_children_in_box(id, |page, host| page.covered(host));
+            }
+        }
+    }
+
+    /// Calls `f` with page `id`, then with each child page of it and theirs
+    /// (`call_with_children`), but for a child page that a pane window
+    /// shows while the box of `id` is not drawn.
+    fn call_with_children_in_box(&mut self, id: PageId, f: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
+        self.call(id, f);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) && !is_set(&self.is_asleep, child) && !self.windows.shown_by_pane_window.contains(&child) {
+                self.call_with_children(child, f);
+            }
+        }
+    }
+
+    /// Takes every focus from page `id` and from its child pages
+    /// (`drop_focus_with_children`), but for a child page that a pane
+    /// window shows while the box of `id` is not drawn.
+    fn drop_focus_in_box(&mut self, id: PageId) {
+        if self.windows.shown_by_pane_window.is_empty() {
+            return self.drop_focus_with_children(id, FocusToDrop::Any);
+        }
+        self.drop_focus_of(id, FocusToDrop::Any);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) && !self.windows.shown_by_pane_window.contains(&child) {
+                self.drop_focus_with_children(child, FocusToDrop::Any);
             }
         }
     }
@@ -2791,6 +2852,14 @@ impl<A: App> Program<A> {
             }
         }
         if let Some(kept) = self.kept_child(parent, node, &key) {
+            // Kept behind for its pane windows: it never slept.
+            if self.is_behind(kept) {
+                self.come_from_behind(kept);
+                if self.stack.is_ordered(parent) {
+                    self.order_drawn_pages();
+                }
+                return;
+            }
             // With pages opened over it, as it was left: the last of them.
             let kept: PageId = self.last_page_over(kept);
             self.wake_from(kept);
@@ -2825,6 +2894,10 @@ impl<A: App> Program<A> {
     /// Needed in that order, a covered page's: the page's last calls
     /// come while it is still a drawn page.
     fn put_asleep(&mut self, id: PageId) {
+        // Windows show pane windows of it: it stays laid out for them.
+        if self.has_pane_views() && self.has_pane_views_of(id) {
+            return self.put_behind(id);
+        }
         // Its box was not drawn: it heard `covered` then, and hears one
         // `show` when it wakes.
         if !is_set(&self.is_box_hidden, id) {
@@ -2913,6 +2986,11 @@ impl<A: App> Program<A> {
     /// `hit`: what takes a press there (`PageUi::hit`), or a turn of the wheel
     /// (`PageUi::hit_by_wheel`).
     fn is_child_covered_at(&self, id: PageId, at: PointEpx, hit: fn(&PageUi, PointEpx) -> Option<NodeId>) -> bool {
+        // Kept behind the page its box shows, or in such a page and in no
+        // pane window of it: nobody sees it there.
+        if !self.windows.pages_behind.is_empty() && self.is_in_hidden_box(id) {
+            return true;
+        }
         let mut page: PageId = id;
         while let Some((parent, node)) = self.parent_of[page.index()] {
             if node == NO_NODE {
@@ -2942,9 +3020,10 @@ impl<A: App> Program<A> {
     }
 
     /// Child page shown in box `node` of page `parent`: not one the box
-    /// keeps asleep, nor one another page was opened over.
+    /// keeps asleep or behind (`put_behind`), nor one another page was
+    /// opened over.
     pub(crate) fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
-        self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)) && !is_set(&self.is_asleep, *id) && !is_set(&self.is_passed, *id))
+        self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)) && !is_set(&self.is_asleep, *id) && !is_set(&self.is_passed, *id) && !self.is_behind(*id))
     }
 
     /// Puts `id` on top of draw order, then its child pages, in the
@@ -5279,6 +5358,8 @@ impl<A: App> Program<A> {
                 *is_set = false;
             }
         }
+        self.windows.shown_by_pane_window.retain(|other| *other != id);
+        self.windows.pages_behind.retain(|other| *other != id);
         self.forget_box_of(id);
         // What was saved of the pages its boxes kept goes with it.
         self.saved_asleep.retain(|saved| saved.parent != id);
@@ -5618,6 +5699,18 @@ impl<A: App> Program<A> {
     /// goes into field under it. Page hears an edit it never committed
     /// with Enter, before its `left` or `covered`.
     fn drop_focus_with_children(&mut self, id: PageId, which: FocusToDrop) {
+        self.drop_focus_of(id, which);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.drop_focus_with_children(child, which);
+            }
+        }
+    }
+
+    /// Takes keyboard focus from page `id` alone
+    /// (`drop_focus_with_children`).
+    fn drop_focus_of(&mut self, id: PageId, which: FocusToDrop) {
         let page_ui: &mut PageUi = self.stack.get_mut(id);
         let is_dropped: bool = match which {
             FocusToDrop::Any => page_ui.input.focused().is_some(),
@@ -5630,12 +5723,6 @@ impl<A: App> Program<A> {
             // page asks now is carried out after them.
             for event in events.iter() {
                 self.call(id, |page, host| page.handle(host, event));
-            }
-        }
-        for i in 0..self.child_order.len() {
-            let child: PageId = self.child_order[i];
-            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
-                self.drop_focus_with_children(child, which);
             }
         }
     }
@@ -6258,7 +6345,7 @@ impl<A> Program<A> {
                     // A page that waits for the exit of the one it opens
                     // over shows once it starts: drawn before, it stood
                     // in place over the page that turns away.
-                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) || self.window.waiting_to_enter.iter().any(|waiting| waiting.page == *child) {
+                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) || (!self.windows.pages_behind.is_empty() && self.windows.pages_behind.contains(child)) || self.window.waiting_to_enter.iter().any(|waiting| waiting.page == *child) {
                         return None;
                     }
                     let box_end: usize = page.runtime.draw_run(&page.page, node)?.end.min(page.draws.len());

@@ -56,7 +56,8 @@ pub(super) struct MoreWindow {
     /// pages.
     is_pane_window: bool,
     /// True while the loop keeps a pane window's window off the screen: its
-    /// page is not drawn (`Program::is_pane_window_shown`).
+    /// page is not among its window's pages, as under a page that covers
+    /// the whole window (`Program::is_pane_window_shown`).
     is_hidden: bool,
     /// True while the window is see-through: the pointer holds it over a
     /// place its pane window can land in (`held_pane_window_moved`).
@@ -488,8 +489,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.tell_pane_window_size(at);
             self.tell_pane_window_desktop_place(at);
         }
-        // A pane window whose page is not drawn, as one of a project behind
-        // another tab at the program's start, stays off the screen
+        // A pane window whose page is not among its window's pages, as
+        // under a page that covers the whole window, stays off the screen
         // (`redraw_pane_window` shows it with its page).
         let is_shown: bool = !is_pane_window || self.ui.program.is_pane_window_shown(id);
         self.more_windows[at].is_hidden = !is_shown;

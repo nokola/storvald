@@ -17,15 +17,181 @@ const BAR: f32 = 36.0;
 const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
 
 /// The page in the pane's box, and the page that takes the place of the one
-/// with the Dock: words and a field.
+/// with the Dock: words and a field. It counts what it hears.
 #[derive(Default)]
-pub(crate) struct InsidePage;
+pub(crate) struct InsidePage {
+    frames: u32,
+    shows: u32,
+    covers: u32,
+}
 
 impl Page<()> for InsidePage {
     const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
     type Handler = ui::loop_test_page::Handler;
 
     fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+
+    fn frame(&mut self, _host: &mut Host<'_, ()>, _dt_sec: f32) {
+        self.frames += 1;
+        INSIDE_FRAMES.with(|frames| frames.set(frames.get() + 1));
+    }
+
+    fn show(&mut self, _host: &mut Host<'_, ()>) {
+        self.shows += 1;
+    }
+
+    fn covered(&mut self, _host: &mut Host<'_, ()>) {
+        self.covers += 1;
+    }
+}
+
+thread_local! {
+    /// How many frames the pages in panes got in this test: read where the
+    /// page itself is not reached, behind the page its box shows.
+    static INSIDE_FRAMES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// A page with nothing to count, for a box to show in place of another.
+#[derive(Default)]
+struct OtherPage;
+
+impl Page<()> for OtherPage {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+}
+
+/// A page with a box that shows the page with the Dock, as a tab's page is
+/// shown in a box of the page with the tabs.
+#[derive(Default)]
+struct HolderPage;
+
+impl Page<()> for HolderPage {
+    const PAGE: &'static crate::BuiltPage = &ui::box_test_page::PAGE;
+    type Handler = ui::box_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        host.nav.show_child_page(ui::box_test_page::NAMES.content, "dock", DockPage::default);
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// The window of a pane stays on the screen while the box of the page with
+/// the Dock shows another page, as a project's behind another tab's: the
+/// page with the Dock is kept behind, laid out and not asleep, and the page
+/// in the pane goes on getting frames. Shown again, the page with the Dock
+/// is as it was. Its last pane window closed while it is behind, it falls
+/// asleep.
+///
+/// Red when a file in a window of its own leaves the screen as another
+/// project's tab is picked.
+#[test]
+fn a_pane_window_stays_while_the_box_of_its_page_shows_another_page() {
+    const BOX: ui::box_test_page::Names = ui::box_test_page::NAMES;
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HolderPage).expect("the test page can be shown");
+    let frames = |program: &mut Program<()>, count: u32| {
+        for _ in 0..count {
+            program.frame(VIEW, DT);
+        }
+    };
+    frames(&mut program, 3);
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| host.ui.set_visible(DOCK.notes, false)));
+    frames(&mut program, 2);
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| assert!(host.ui.move_pane_to_window(DOCK.shown, PANE_VIEW).is_some())));
+    frames(&mut program, 1);
+    let Some(WindowsAsk::OpenPaneWindow { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    frames(&mut program, 2);
+    // The frames the page in the pane got, whatever the box shows.
+    let frames_inside = |_: &mut Program<()>| -> u32 { INSIDE_FRAMES.with(std::cell::Cell::get) };
+    let before: u32 = frames_inside(&mut program);
+
+    // The box shows another page: the one with the Dock is behind it.
+    assert!(program.with_page::<HolderPage>(|_, host| host.nav.show_child_page(BOX.content, "other", OtherPage::default)));
+    frames(&mut program, 3);
+    assert!(program.child_page::<OtherPage>(BOX.content).is_some(), "the box shows the other page");
+    assert!(program.is_pane_window_shown(window), "the pane's window stays on the screen");
+    let behind: u32 = frames_inside(&mut program);
+    assert!(behind >= before + 2, "the page in the pane gets its frames: {before} then {behind}");
+    assert_eq!(program.pane_window_view(window).expect("a pane window").place.size(), PANE_VIEW);
+
+    // Back: the page with the Dock shows in the box, its pane in its window.
+    assert!(program.with_page::<HolderPage>(|_, host| host.nav.show_child_page(BOX.content, "dock", DockPage::default)));
+    frames(&mut program, 3);
+    assert!(program.child_page::<DockPage>(BOX.content).is_some() && program.is_pane_window_shown(window));
+    assert!(frames_inside(&mut program) > behind);
+
+    // Behind again, and its pane's window closes: it sleeps as any page
+    // its box does not show.
+    assert!(program.with_page::<HolderPage>(|_, host| host.nav.show_child_page(BOX.content, "other", OtherPage::default)));
+    frames(&mut program, 2);
+    program.close_pane_window(window);
+    frames(&mut program, 3);
+    let asleep: u32 = frames_inside(&mut program);
+    frames(&mut program, 3);
+    assert_eq!(frames_inside(&mut program), asleep, "no frame for a page nobody sees");
+    assert!(program.pane_window_views().is_empty());
+}
+
+/// The window of a pane stays on the screen while the box of the page with
+/// the Dock is not drawn, as a project's behind another tab: the page in
+/// the pane goes on getting frames and hears nothing, while the page with
+/// the Dock hears that it is covered. The window closed, the page in the
+/// pane is covered too; the box drawn again, it shows.
+///
+/// Red when a file in a window of its own leaves the screen as another
+/// project's tab is picked.
+#[test]
+fn a_pane_window_stays_while_the_box_of_its_page_is_not_drawn() {
+    const BOX: ui::box_test_page::Names = ui::box_test_page::NAMES;
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HolderPage).expect("the test page can be shown");
+    let frames = |program: &mut Program<()>, count: u32| {
+        for _ in 0..count {
+            program.frame(VIEW, DT);
+        }
+    };
+    frames(&mut program, 3);
+    // "Shown" is the one tab of its group: back in the Dock, it shows.
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| host.ui.set_visible(DOCK.notes, false)));
+    frames(&mut program, 2);
+    assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| assert!(host.ui.move_pane_to_window(DOCK.shown, PANE_VIEW).is_some())));
+    frames(&mut program, 1);
+    let Some(WindowsAsk::OpenPaneWindow { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    frames(&mut program, 2);
+    // What the page in the pane heard: its frames, its shows, its covers.
+    let heard = |program: &mut Program<()>| -> (u32, u32, u32) {
+        let mut heard: (u32, u32, u32) = (0, 0, 0);
+        assert!(program.with_child_page(BOX.content, |_: &mut DockPage, host| assert!(host.with_child_page(DOCK.content, |page: &mut InsidePage, _| heard = (page.frames, page.shows, page.covers)))));
+        heard
+    };
+    let before: (u32, u32, u32) = heard(&mut program);
+    assert!(program.is_pane_window_shown(window) && before.0 > 0, "{before:?}");
+
+    // The box of the page with the Dock is gone, as behind another tab.
+    assert!(program.with_page::<HolderPage>(|_, host| host.ui.set_visible(BOX.content, false)));
+    frames(&mut program, 3);
+    let hidden: (u32, u32, u32) = heard(&mut program);
+    assert!(program.is_pane_window_shown(window), "the pane's window stays on the screen");
+    assert_eq!((hidden.0 - before.0, hidden.1, hidden.2), (3, before.1, before.2), "it gets its frames, and hears neither `covered` nor `show`");
+    let view: PaneWindowView = program.pane_window_view(window).expect("the window shows a pane window");
+    assert_eq!(view.place.size(), PANE_VIEW);
+
+    // Its window closed: the pane is back in the Dock nobody sees.
+    program.close_pane_window(window);
+    frames(&mut program, 3);
+    let closed: (u32, u32, u32) = heard(&mut program);
+    assert_eq!((closed.1, closed.2), (before.1, before.2 + 1), "covered once");
+    assert!(closed.0 - hidden.0 <= 1, "and no frame after that: {closed:?} {hidden:?}");
+
+    // The box is drawn again.
+    assert!(program.with_page::<HolderPage>(|_, host| host.ui.set_visible(BOX.content, true)));
+    frames(&mut program, 3);
+    let shown: (u32, u32, u32) = heard(&mut program);
+    assert_eq!((shown.1, shown.2), (before.1 + 1, before.2 + 1), "it shows");
+    assert!(shown.0 > closed.0);
 }
 
 /// A page with a Dock, whose pane "Shown" holds a page of its own.
@@ -446,7 +612,7 @@ fn a_pane_windows_draw_commands_start_at_its_corner() {
 fn a_freed_page_closes_its_pane_windows() {
     let mut program: Program<()> = with_dock();
     let window: WindowId = moved_out(&mut program);
-    assert!(program.with_page::<DockPage>(|_, host| host.nav.replace(InsidePage)));
+    assert!(program.with_page::<DockPage>(|_, host| host.nav.replace(InsidePage::default())));
     program.frame(VIEW, DT);
     for _ in 0..120 {
         program.frame(VIEW, DT);

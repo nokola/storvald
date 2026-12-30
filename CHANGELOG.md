@@ -4,6 +4,8 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **A file in a window of its own stays on the screen when you pick another project's tab.**
+  Before, the windows of a project's panes left the screen with its tab.
 - **A tab dragged out of its strip is a window at once** (Windows): it follows the pointer and
   lands where you let go, also between the tabs in another window's title bar. Along its
   strip the tab changes its place. Before, the tab had to leave the whole window.
