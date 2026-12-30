@@ -1,0 +1,31 @@
+// The program's own tests (`src/program/pane_windows_test.rs`) show this
+// page: a Dock whose panes are pages with a Dock of their own, as projects
+// side by side, and a title bar that lies over its strips of tabs.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View hallTestPage {
+    Layers width=fill, height=fill {
+        Dock hall can_drag_pane_to_new_window=true, width=fill, height=fill {
+            template Tab $title="" {
+                Label title text=$title, padding=6
+            }
+            template Tabs height=30
+            layout Row {
+                Tabs rooms {
+                    repeat desks by $item.name {
+                        Pane room title=$item.name {
+                            ChildPage content width=fill, height=fill
+                        }
+                    }
+                }
+            }
+        }
+        TitleBar titleBar width=fill, height=30, valign=top, show_under_system_title_bar_macos_linux=false {
+            gap fill
+            WindowButton closeWindow width=46, height=fill, action=close
+        }
+    }
+}

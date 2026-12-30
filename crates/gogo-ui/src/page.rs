@@ -1587,6 +1587,9 @@ pub enum PropKey {
     /// drags out of the Dock gets a pane window, which a host shows in a
     /// window of its own (`crate::dock`).
     CanDragPaneToNewWindow,
+    /// `can_drag=false` on a Pane of a Dock: the pointer drags its tab
+    /// nowhere, and no other tab lands before it (`crate::tab_drag`).
+    CanDrag,
     Other(StrId),
 }
 
@@ -1749,6 +1752,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("action", PropKey::Action),
     ("show_under_system_title_bar_macos_linux", PropKey::ShowUnderSystemTitleBarMacosLinux),
     ("can_drag_pane_to_new_window", PropKey::CanDragPaneToNewWindow),
+    ("can_drag", PropKey::CanDrag),
 ];
 
 impl PropKey {
@@ -1782,7 +1786,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::CanDragPaneToNewWindow | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::CanDragPaneToNewWindow | PropKey::CanDrag | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -2064,7 +2068,8 @@ pub const TILES_CELL: &[PropKey] = &[PropKey::Span, PropKey::FullRow];
 fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
     match kind {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
-        Kind::Panel | Kind::Layers | Kind::Custom | Kind::Pane => SHARED,
+        Kind::Panel | Kind::Layers | Kind::Custom => SHARED,
+        Kind::Pane => &[BOX, PLATE, PADDING, &[PropKey::CanDrag]],
         Kind::Dock => &[BOX, PLATE, PADDING, &[PropKey::CanDragPaneToNewWindow]],
         Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
         Kind::TitleBar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::ShowUnderSystemTitleBarMacosLinux]],

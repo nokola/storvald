@@ -66,7 +66,7 @@ fn write(program: &mut Program<AppState>, shell: &ConsoleProgram, words: &str, s
 fn terminal_ui(program: &Program<AppState>, id: u32) -> &PageUi {
     let ui: &PageUi = content(program);
     let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(terminal_path(id).as_str())).expect("it has a pane");
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("its page")
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content]).expect("its page")
 }
 
 /// The place in the window of the letter in `column` and `line` of the first
@@ -373,7 +373,7 @@ fn a_closed_tab_leaves_a_session_at_work() {
     place.programs.set_live(&[(100, &id, Some("Boss fight"), "busy", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
     let close = |program: &mut Program<AppState>| {
-        program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(0)));
+        program.with_child_page(shown_box(program), |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(0)));
         frame(program);
         assert_eq!(shown_terminal(program), None);
     };
@@ -392,7 +392,7 @@ fn a_closed_tab_leaves_a_session_at_work() {
     // Opened and closed, before Claude Code lists it.
     start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
-    program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(1)));
+    program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(1)));
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
     assert!(!place.programs.console(1).is_running() && place.sessions().len() == 1, "{:?}", place.sessions());
 }
@@ -455,7 +455,8 @@ fn the_window_asks_before_it_closes_over_a_command() {
     assert!(!close_window(&mut program));
     press_button(&mut program, SHELL.window_buttons.close_window.node());
     assert_eq!(asks(&mut program), [PlatformAsk::AskToCloseWindow]);
-    press_button(&mut program, SHELL.home.node());
+    let home: NodeId = home_tab(&program);
+    press_button(&mut program, home);
     assert_eq!(question(&program), None);
 
     assert!(!close_window(&mut program));
@@ -474,9 +475,9 @@ fn esc_answers_the_question_before_it_leaves_settings() {
     let (mut program, shell) = with_terminal(&place);
     write(&mut program, &shell, "ready> ", "ready>");
     place.programs.at_work.lock().unwrap().push(100);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
-    let shows_settings = |program: &Program<AppState>| program.child_page::<SettingsPage>(SHELL.content).is_some();
+    let shows_settings = |program: &Program<AppState>| program.child_page::<SettingsPage>(shown_box(program)).is_some();
     assert!(shows_settings(&program) && !close_window(&mut program) && question(&program).is_some());
     for (is_settings, _press) in [(true, "first"), (false, "second")] {
         assert!(program.back());
@@ -550,7 +551,7 @@ fn a_closed_project_ends_its_terminals_at_rest() {
         host.app.open_project(place.folder.clone()).expect("the settings can be written");
         window.show_project(host, &place.folder);
     });
-    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| !page.is_reading()) && of_terminals(program).len() == 1);
+    until(&mut program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| !page.is_reading()) && of_terminals(program).len() == 1);
     // "Terminals" is open, as the project was left.
     tap(&mut program, &RowKey::Terminal(1));
     assert_eq!(shown_terminal(&program), Some(1));
@@ -1028,7 +1029,7 @@ fn a_terminal_zooms_and_its_program_hears_it_once() {
 fn terminal_page_at(program: &mut Program<AppState>, path: &str) -> Option<*const TerminalPage> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
     let mut at: Option<*const TerminalPage> = None;
-    program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
         host.with_child_page(PROJECT.open_files.at(pane).content, |page: &mut TerminalPage, _| at = Some(std::ptr::from_ref(page)));
     });
     at
@@ -1068,7 +1069,7 @@ fn a_terminal_let_go_over_another_projects_panes_is_a_guest_there() {
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of it in Moon Lander");
     assert_eq!(of_terminals(&program).len(), 1, "its row stays");
     tap(&mut program, &RowKey::Terminal(0));
-    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    until(&mut program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.folder() == rover));
     assert_eq!(content(&program).picked_tab(PROJECT.panes), Some(Pane::File(ItemKey::Str(guest.clone()))));
     shell.take_heard();
     program.key(Key::Char('x'), Mods::NONE);
@@ -1135,7 +1136,7 @@ fn a_press_on_a_row_brings_the_window_of_its_pane_to_the_front() {
     // into a window of its own.
     let into_window = |program: &mut Program<AppState>, path: &str| -> WindowId {
         while program.take_windows_ask().is_some() {}
-        assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        assert!(program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
             let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the pane");
             assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
         }));
@@ -1184,7 +1185,7 @@ fn the_project_pane_in_its_own_window_follows_its_project_behind_another_tab() {
     show_project(&mut program, &rover);
     show_project(&mut program, &place.folder);
     while program.take_windows_ask().is_some() {}
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(320.0, 480.0)).is_some())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(320.0, 480.0)).is_some())));
     frames(&mut program);
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::OpenPaneWindow { .. })), "the pane has its window");
     show_project(&mut program, &rover);

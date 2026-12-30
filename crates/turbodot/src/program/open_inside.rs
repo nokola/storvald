@@ -310,21 +310,29 @@ impl<A: App> Program<A> {
     /// answers a back request: the last one opened that a press could reach.
     ///
     /// Not one under a part of its parent page that lies over the box and
-    /// takes the presses: a question over the page is answered first.
+    /// takes the presses: a question over the page is answered first. Nor one
+    /// in a pane of a `Dock` that is not in use: Esc in one pane leaves no
+    /// page in the pane beside it.
+    ///
+    /// `asker`: the page whose code asked for back. Opened in a box itself, or
+    /// in such a page, it is that one that answers, wherever it is.
     ///
     /// A page that still waits for the exit of the page it opened over
     /// answers too, though it is not drawn yet: the person asked for it
     /// a moment ago, and back takes that open back. Left out, back went
     /// to the page the box is on, and the whole page left.
-    pub(super) fn opened_page_for_back(&self, top: PageId) -> Option<PageId> {
+    pub(super) fn opened_page_for_back(&self, top: PageId, asker: Option<PageId>) -> Option<PageId> {
         if self.opened_over.is_empty() {
             return None;
         }
-        self.child_order.iter().rev().copied().find(|id| {
-            let is_waiting: bool = self.is_waiting_to_enter(*id, None);
-            let is_shown: bool = self.page_under(*id).is_some() && !is_set(&self.is_passed, *id) && (is_waiting || self.stack.is_ordered(*id)) && self.is_page_around(top, *id);
-            is_shown && (is_waiting || self.stack.get(*id).viewport.is_some_and(|viewport| !self.is_child_covered_at(*id, viewport.center(), PageUi::hit)))
-        })
+        let answers = |id: PageId| {
+            let is_waiting: bool = self.is_waiting_to_enter(id, None);
+            let is_shown: bool = self.page_under(id).is_some() && !is_set(&self.is_passed, id) && (is_waiting || self.stack.is_ordered(id)) && self.is_page_around(top, id);
+            is_shown && (is_waiting || self.stack.get(id).viewport.is_some_and(|viewport| !self.is_child_covered_at(id, viewport.center(), PageUi::hit)))
+        };
+        let last_opened = |is_meant: &dyn Fn(PageId) -> bool| self.child_order.iter().rev().copied().find(|id| is_meant(*id) && answers(*id));
+        let of_asker: Option<PageId> = asker.and_then(|asker| last_opened(&|id| id == asker || self.is_page_around(id, asker)));
+        of_asker.or_else(|| last_opened(&|id| !self.is_beside_pane_in_use(id)))
     }
 
     /// The next page in a box that is in place and has not heard `arrived`.

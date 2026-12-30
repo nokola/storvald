@@ -32,7 +32,7 @@ fn live_pane(program: &Program<AppState>) -> Option<NodeId> {
 
 fn list_ui(program: &Program<AppState>) -> Option<&PageUi> {
     let pane: NodeId = live_pane(program)?;
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content, LIVE.tests_page.node()])
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content, LIVE.tests_page.node()])
 }
 
 /// As `super::wait`, with more time: this Rinko runs below the PC's usual

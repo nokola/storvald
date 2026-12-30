@@ -12,4 +12,4 @@ Tabs tabs width=fill, height=hug, on:reselect=TabPressedAgain {
 }
 ```
 
-A press on another tab raises `change`.
+A press on another tab raises `change`. On a `Dock` it is the tab of the pane in use: a press on the picked tab of another group puts that group in use, and raises `change`.

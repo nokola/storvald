@@ -55,7 +55,7 @@ sub-line.
 | WN21: A project whose tab was closed opens as new | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user: "go with: Recommended") | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
 | WN23: A tab closed in a window of tabs closes its project | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user) | DESIGN | the cross on a project's tab in a second window closes the project, while that window's own cross puts its tabs back |
 | WN22: Panes of two projects in one place | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-30: every pane moves between projects, each tab says its project, Ctrl+P finds files of all; whole projects side by side: WN27 | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
-| WN27: Projects side by side in one window | P2 | <span style='color:red'>TODO</span> decided 2026-12-30 ("go with your idea and design you recommend"); in work | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
+| WN27: Projects side by side in one window | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-30 | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
 | WN28: Tabs as slanted sheets | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | tabs were flat plates; the picked one differed by a shade |
 | WN29: What gogo lacks for shapes and themes | P3 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | a tab's shape takes two pictures and six boxes, and a theme cannot change it |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
@@ -1637,7 +1637,7 @@ sub-line.
         (Recommended)": a project that closes takes its panes along
         (WN22.14).
 
-- P2 · <span style='color:red'>TODO</span> · **WN27: Projects side by side in one window.**
+- P2 · <span style='color:orange'>PENDING</span> · **WN27: Projects side by side in one window.**
   The user, 2026-12-30: "I want to be able to put any project pane in any
   other pane. e.g. put Makepad on the right inside Scribefu or even
   side-by-side with scribe fu (more important) so that my top line in
@@ -1694,6 +1694,43 @@ sub-line.
     3. Width: "yes add something to hide tree. I'd like it visible, not sure
        where best to show it".
     4. Speed: "yes" (measured before and after).
+  - BUILT (2026-12-30):
+    1. The window's page is a `Dock` over the whole window (`Dock top` in
+       `ui/shell_page.gogo`): Home and each project are its panes, and each
+       project's page still holds a Dock of its own. The title bar lies over
+       the strips: its free room moves the window, a press on a tab goes
+       through it to the tab. No new syntax for that. `TabsWindowPage` is
+       gone: a project's own window is a pane window as a file's is.
+    2. The project in use is the one pressed last: Ctrl+P, Ctrl+W, Ctrl+Tab
+       and Esc are its. Two projects that show with neither pressed yet: Ctrl+P
+       sorts the files of both alike.
+    3. A button in the upper left corner of each project's page hides its
+       tree and shows it again (`src/project_page/tree_button.rs`), in the
+       same place with the tree and without; lit while the tree shows. A
+       start has the tree as it was left.
+    4. Words for a page file: `can_drag=false` on a `Pane` (Home stays the
+       first tab), `on:reselect=` on a `Dock` (a press on the picked tab).
+       Calls: `move_pane_to_tabs_of`, `open_new_panes_beside`,
+       `strip_of_pane`, `Host::has_keyboard`.
+    5. Differs from what was proposed: a project can lie under another too,
+       where the mark shows that place. Its tabs are then in no title bar,
+       and the X of such a tab puts the project back behind Home's tabs.
+    A project that had a window of its own in an older Storvald is in the
+    first window after the update, once.
+  - SPEED (2026-12-30, one Windows PC, a release build, a window of 1900 x
+    1000, two projects of 1,600 files each with a file of 3,000 lines open;
+    median of 400 frames, three rounds, both versions in turn). Without the
+    GPU's part, which was not measured.
+
+    | One frame | Before, one project shows | Now, one shows | Now, two show |
+    |---|---|---|---|
+    | nothing changes | 3.6 µs | 5.5 µs | 4.9 µs |
+    | the wheel scrolls a file | 21 µs | 23 µs | 23 µs |
+    | the list for the renderer | 2.6 µs, 445 commands | 3.0 µs, 450 | 5.2 µs, 855 |
+
+    At 144 frames a second a frame has 6,900 µs.
+  - Not run: a real mouse, a real keyboard and real windows; Linux and macOS
+    but for GitHub's tests.
 
 - P2 · <span style='color:orange'>PENDING</span> · **WN28: Tabs as slanted sheets.**
   The user, 2026-12-30, with a mockup of theirs: "What if we use the mockup

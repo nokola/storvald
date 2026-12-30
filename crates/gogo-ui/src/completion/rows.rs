@@ -150,7 +150,7 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
         (is_pressed || kind == Kind::Slider, &["press", "release"]),
         (kind == Kind::Button, &["autorepeat"]),
         (matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock), &["close"]),
-        (matches!(kind, Kind::Tabs | Kind::Tab), &["reselect"]),
+        (matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock), &["reselect"]),
         (kind == Kind::Tabs, &["reorder", "drag_out"]),
         (kind == Kind::Dock, &["pane_from_outside"]),
         (matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu), &["open"]),

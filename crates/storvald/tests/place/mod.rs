@@ -41,10 +41,41 @@ pub const TREE: project_tree_page::Names = project_tree_page::NAMES;
 
 pub const GO_TO: go_to_page::Names = go_to_page::NAMES;
 
+/// The box that shows the page of the tab in use: Home's, or a project's.
+pub fn shown_box(program: &Program<AppState>) -> NodeId {
+    let shell: &PageUi = program.ui();
+    match shell.picked_tab(SHELL.top) {
+        Some(shell_page::TopPane::Project(key)) => SHELL.projects.at(shell.row_for_key(SHELL.top, &key).expect("its pane")).content,
+        _ => SHELL.home_content,
+    }
+}
+
+/// The tab of Home.
+pub fn home_tab(program: &Program<AppState>) -> NodeId {
+    tab_of_pane(program, SHELL.home)
+}
+
+/// The tab of the open project at `at`, in the order they were opened.
+pub fn project_tab(program: &Program<AppState>, at: usize) -> NodeId {
+    tab_of_pane(program, program.ui().rows(SHELL.projects)[at])
+}
+
+/// The tab of `pane`, Home's or a project's: the one with its name.
+fn tab_of_pane(program: &Program<AppState>, pane: NodeId) -> NodeId {
+    let shell: &PageUi = program.ui();
+    let name: String = match shell.row_key(pane) {
+        Some(ItemKey::Str(path)) => Path::new(path).file_name().expect("a project has a folder").to_string_lossy().into_owned(),
+        _ => "Home".to_string(),
+    };
+    let strip: NodeId = shell.strip_of_pane(pane).expect("its strip");
+    let is_its = |tab: &NodeId| shell.page.descendants(*tab).any(|node| shell.text_of(node) == Some(&name));
+    shell.runtime.tab_rows(&shell.page, strip).into_iter().find(is_its).expect("a tab with its name")
+}
+
 /// The page of the Ctrl+P box over the project's page under the tabs, or over
 /// Home. `None`: the box does not show.
 pub fn go_to_ui(program: &Program<AppState>) -> Option<&PageUi> {
-    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.go_to.node()]).filter(|_| page_of_project(program).is_some()).or_else(|| program.child_page_ui(SHELL.go_to))
+    program.child_page_ui_in(&[shown_box(program), PROJECT.go_to.node()]).filter(|_| page_of_project(program).is_some()).or_else(|| program.child_page_ui(SHELL.go_to))
 }
 
 /// The files the Ctrl+P box lists, each with its project's folder; the box
@@ -581,11 +612,11 @@ pub fn page(program: &Program<AppState>) -> &ProjectPage {
 
 /// The page of the project whose tab shows. `None`: Home does.
 pub fn page_of_project(program: &Program<AppState>) -> Option<&ProjectPage> {
-    program.child_page::<ProjectPage>(SHELL.content)
+    program.child_page::<ProjectPage>(shown_box(program))
 }
 
 pub fn content(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui(SHELL.content).expect("a page under the tabs")
+    program.child_page_ui(shown_box(program)).expect("a page under the tabs")
 }
 
 /// The number of the terminal whose tab is picked. `None`: another file's is,
@@ -608,7 +639,7 @@ pub fn is_shown(program: &Program<AppState>, node: impl NodeName) -> bool {
 /// The tree's page, in the pane "Project" of the project's page under the
 /// tabs: its rows, its words, what is open and picked in it.
 pub fn tree_ui(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.tree.node()]).expect("the tree's page in the pane \"Project\"")
+    program.child_page_ui_in(&[shown_box(program), PROJECT.tree.node()]).expect("the tree's page in the pane \"Project\"")
 }
 
 /// Where `node` of the tree's page is in the window.
@@ -710,7 +741,7 @@ pub fn show_project(program: &mut Program<AppState>, folder: &Path) {
         host.app.open_project(to.clone()).expect("the settings can be written");
         window.show_project(host, &to);
     }));
-    until(program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == folder && !page.is_reading()));
+    until(program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.folder() == folder && !page.is_reading()));
 }
 
 /// Half a second of frames.
@@ -725,7 +756,7 @@ pub fn frames(program: &mut Program<AppState>) {
 /// window is let go over that project's panes.
 pub fn let_go_over(program: &mut Program<AppState>, path: &str, to: &Path) {
     while program.take_windows_ask().is_some() {}
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    assert!(program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
         let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the pane");
         assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
     }));
@@ -734,7 +765,7 @@ pub fn let_go_over(program: &mut Program<AppState>, path: &str, to: &Path) {
     let held: WindowId = held;
     show_project(program, to);
     frames(program);
-    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), rect(program, PROJECT.panes));
+    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(shown_box(program)), rect(program, PROJECT.panes));
     let over: PointEpx = PointEpx { x: page_box.x + panes.right() - Epx(30.0), y: page_box.y + panes.center().y };
     assert!(program.show_outside_pane_landing(held, Some(over)), "the panes of the project that shows take it");
     assert!(program.drop_pane_window_outside(held, over));

@@ -2985,7 +2985,14 @@ impl<A: App> Program<A> {
     ///
     /// `hit`: what takes a press there (`PageUi::hit`), or a turn of the wheel
     /// (`PageUi::hit_by_wheel`).
+    ///
+    /// Nothing of the pages around a page lies in the windows its panes have:
+    /// a point there reaches the page also while its own box is not drawn, as a
+    /// project's behind another tab.
     fn is_child_covered_at(&self, id: PageId, at: PointEpx, hit: fn(&PageUi, PointEpx) -> Option<NodeId>) -> bool {
+        if self.is_in_pane_window_of(id, at) {
+            return false;
+        }
         // Kept behind the page its box shows, or in such a page and in no
         // pane window of it: nobody sees it there.
         if !self.windows.pages_behind.is_empty() && self.is_in_hidden_box(id) {
@@ -3013,6 +3020,9 @@ impl<A: App> Program<A> {
                 if hit_run.is_some_and(|hit_run| hit_run.start >= box_run.end) {
                     return true;
                 }
+            }
+            if self.is_in_pane_window_of(parent, at) {
+                return false;
             }
             page = parent;
         }
@@ -3118,6 +3128,23 @@ impl<A: App> Program<A> {
         for (id, events) in told {
             self.hand_events(id, &events);
         }
+    }
+
+    /// Whether page `id` shows in a pane of a `Dock` that is not the pane in
+    /// use, however deep (`gogo_ui::Runtime::is_in_pane_not_in_use`).
+    ///
+    /// Needed for what no page with the keyboard takes: of two pages side by
+    /// side, the person means the one they pressed in last.
+    pub(crate) fn is_beside_pane_in_use(&self, id: PageId) -> bool {
+        let mut at: PageId = id;
+        while let Some((parent, node)) = self.parent_of[at.index()] {
+            let page: &PageUi = self.stack.get(parent);
+            if node != NO_NODE && page.runtime.is_in_pane_not_in_use(&page.page, node) {
+                return true;
+            }
+            at = parent;
+        }
+        false
     }
 
     /// Whether `id` holds the child page `child`, however deep.
@@ -3355,8 +3382,9 @@ impl<A: App> Program<A> {
     /// Offers a key held with Ctrl or Alt, or a function key (F12), to the
     /// pages as a shortcut (`Page::shortcut`): the page that has the keyboard
     /// first, then each page that holds it, out to the first one. With the
-    /// keyboard on no page, the topmost page drawn starts; when that is a
-    /// layer (a toast), the next one under it, down to the page on screen.
+    /// keyboard on no page, the topmost page drawn starts, of those in a
+    /// `Dock` the one in its pane in use; when that is a layer (a toast), the
+    /// next one under it, down to the page on screen.
     ///
     /// Needed before the control that has the keyboard hears the key: a
     /// press in a text gives the text the keyboard, and Ctrl+F there is
@@ -3384,7 +3412,7 @@ impl<A: App> Program<A> {
         }
         for place in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[place];
-            if is_set(&self.is_asleep, id) || !self.stack.get(id).kept.is_laid_out() {
+            if is_set(&self.is_asleep, id) || !self.stack.get(id).kept.is_laid_out() || self.is_beside_pane_in_use(id) {
                 continue;
             }
             match self.shortcut_from(id, key, mods) {
@@ -3439,7 +3467,9 @@ impl<A: App> Program<A> {
     /// A child page is drawn over the page that holds it, so an inner
     /// `Tabs` is asked before an outer one. Pages under a page of the
     /// back stack that takes every touch (a dialog, a fullscreen page)
-    /// are not asked.
+    /// are not asked. Nor is a page in a pane of a `Dock` that is not in use
+    /// (`is_beside_pane_in_use`): Ctrl+W closes a file of the project the
+    /// person is in, not one of the project beside it.
     ///
     /// Returns the page that took the key and its events, or `None`
     /// when no page asked has a `Tabs`.
@@ -3447,6 +3477,9 @@ impl<A: App> Program<A> {
         for place in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[place];
             let is_on_back_stack: bool = self.parent_of[id.index()].is_none() && !self.window.layers.contains(&id);
+            if self.is_beside_pane_in_use(id) {
+                continue;
+            }
             let page: &mut PageUi = self.stack.get_mut(id);
             if page.kept.is_laid_out() && let Some(events) = page.input.tabs_key(&page.page, &mut page.runtime, key, mods) {
                 return Some((id, events));
@@ -4899,7 +4932,7 @@ impl<A: App> Program<A> {
         if self.stack.drop_selection() {
             return true;
         }
-        let was_used: bool = self.back_once();
+        let was_used: bool = self.back_once(None);
         self.carry_out_requests();
         was_used
     }
@@ -5162,8 +5195,8 @@ impl<A: App> Program<A> {
             Request::OpenInside { parent, node, page } => self.open_inside(parent, node, page),
             Request::BackToFirst { parent, node } => self.back_to_first(parent, node),
             Request::ReplayPageTransition { asker, node, direction } => self.replay_page_transition(asker, node, direction),
-            Request::Back { .. } => {
-                self.back_once();
+            Request::Back { asker } => {
+                self.back_once(asker);
             }
             Request::Preload(page) => self.preload(page),
             Request::Layer { page, .. } => self.add_layer_object(page),
@@ -5867,13 +5900,15 @@ impl<A: App> Program<A> {
     /// takes the request first: the topmost one is hidden
     /// (`Input::hide_top_popup`), and page on screen is told in place of
     /// asked (`Page::back_closed_popup`).
-    fn back_once(&mut self) -> bool {
+    ///
+    /// `asker`: the page whose code asked, `None` for the back key.
+    fn back_once(&mut self, asker: Option<PageId>) -> bool {
         let top: PageId = self.top();
         if self.hide_top_popup(top) {
             self.call(top, |page, host| page.back_closed_popup(host));
             return true;
         }
-        if let Some(opened) = self.opened_page_for_back(top) {
+        if let Some(opened) = self.opened_page_for_back(top, asker) {
             if self.call(opened, |page, host| page.back(host)) == Back::Leave {
                 self.leave_inside(opened);
             }
@@ -5895,7 +5930,7 @@ impl<A: App> Program<A> {
     /// Returns true when one said `Back::Stay`.
     fn back_to_focused(&mut self, top: PageId) -> bool {
         let mut at: Option<PageId> = self.stack.focused().filter(|id| *id != top && self.parent_of[id.index()].is_some());
-        let opened: Option<PageId> = self.opened_page_for_back(top);
+        let opened: Option<PageId> = self.opened_page_for_back(top, None);
         while let Some(id) = at.filter(|id| *id != top && Some(*id) != opened) {
             if self.call(id, |page, host| page.back(host)) == Back::Stay {
                 return true;

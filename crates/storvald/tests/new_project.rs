@@ -32,7 +32,7 @@ fn at_home(place: &Place) -> Program<AppState> {
     let settings: Settings = Settings { recent_projects: vec![place.folder.clone()], ..Settings::default() };
     settings.write(&place.data.join("settings.json")).expect("the file can be written");
     let program: Program<AppState> = place.window();
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     program
 }
 
@@ -71,7 +71,7 @@ fn type_in(program: &mut Program<AppState>, text: &str) {
 /// Needed because Home does not offer games yet (`visibility=gone` in
 /// `home_page.gogo`), and their page has to work on the day it does.
 fn press_new_game(program: &mut Program<AppState>) {
-    assert!(program.with_child_page(SHELL.content, |_: &mut HomePage, host| host.ui.show(HOME.new_game, true)));
+    assert!(program.with_child_page(shown_box(program), |_: &mut HomePage, host| host.ui.show(HOME.new_game, true)));
     frame(program);
     press(program, HOME.new_game);
 }
@@ -111,7 +111,7 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     let games: PathBuf = place.folder.parent().expect("a place").to_path_buf();
     let mut program: Program<AppState> = at_home(&place);
     press_new_game(&mut program);
-    assert!(program.child_page::<NewProjectPage>(SHELL.content).is_some());
+    assert!(program.child_page::<NewProjectPage>(shown_box(&program)).is_some());
     assert_eq!((words(&program, NEW.new_title), words(&program, NEW.folder)), ("New Game".to_string(), games.display().to_string()), "beside the last project");
     assert!(is_shown(&program, NEW.unreal) && !can_create(&program), "it has no name yet");
     assert_eq!(hints(&program), [ProjectKind::Game.description_hint(), ProjectKind::Game.goals_hint()]);
@@ -141,10 +141,10 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     let ignored: String = std::fs::read_to_string(folder.join(".gitignore")).expect("the file is there");
     assert!(ignored.contains("/target/") && ignored.contains("settings.local.json"), "{ignored}");
 
-    let home = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    let home = program.ui().layout().expect("laid out").rect(home_tab(&program)).center();
     tap_at(&mut program, home);
     settle(&mut program);
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "the page of the new project is gone");
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some(), "the page of the new project is gone");
     let recent = content(&program).rows(HOME.projects).len();
     assert_eq!(recent, 2, "Home lists it");
     press(&mut program, HOME.new_app);

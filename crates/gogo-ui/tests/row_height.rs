@@ -574,6 +574,24 @@ fn code_scrolls_to_a_key() {
     assert_eq!(fx.offset(), 240.0);
 }
 
+/// A List with no room, as in a pane behind another tab, scrolls to the row
+/// code asked for once it has some.
+///
+/// Red when a file opened from elsewhere puts its row over the top of a tree
+/// that did not show then.
+#[test]
+fn a_list_with_no_room_scrolls_to_a_key_once_it_shows() {
+    let mut fx = Fx::with(PLAIN, &plain(1000));
+    fx.rt.set_prop_instant(fx.list, gogo_ui::prop::HEIGHT, Epx::ZERO);
+    fx.frame();
+    assert!(fx.rt.scroll_to_key(&fx.page, fx.list, &ItemKey::Int(400)));
+    fx.frame();
+    assert_eq!(fx.offset(), 0.0);
+    fx.rt.set_prop_instant(fx.list, gogo_ui::prop::HEIGHT, Epx(600.0));
+    fx.frame();
+    assert_eq!(fx.offset(), 24.0 * 401.0 - 600.0, "just enough: the row is the last one in view");
+}
+
 /// An item's type picks its body: the fields of the other bodies are not
 /// asked of it, and a type no template is for refuses the items.
 #[test]

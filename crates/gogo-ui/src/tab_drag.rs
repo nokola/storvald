@@ -165,18 +165,21 @@ impl Runtime {
     /// of its strip.
     ///
     /// Returns it with its `Tabs` or its `Dock`, or `None` when nothing there
-    /// drags: a tab the file writes into a `Tabs` keeps its place, and the
-    /// one group of a Dock has nowhere to go.
+    /// drags: a tab the file writes into a `Tabs` keeps its place, so does a
+    /// pane that says `can_drag=false` and the group it is in, and the one
+    /// group of a Dock has nowhere to go.
     pub(crate) fn dragged_at(&self, page: &Page, node: NodeId) -> Option<(NodeId, Dragged)> {
         if page.nodes[node].kind == Kind::Tabs {
-            let (dock, _) = self.docks.iter().find_map(|dock| dock.group_of_strip(page, node).map(|group| (dock, group)))?;
-            return (dock.group_count(page) > 1).then_some((page.docks[dock.plan].dock, Dragged::Group(node)));
+            let (dock, group) = self.docks.iter().find_map(|dock| dock.group_of_strip(page, node).map(|group| (dock, group)))?;
+            let has_fixed: bool = dock.group(group).is_some_and(|group| group.tabs.iter().any(|tab| is_fixed(page, &self.resolved, tab)));
+            return (dock.group_count(page) > 1 && !has_fixed).then_some((page.docks[dock.plan].dock, Dragged::Group(node)));
         }
         if page.nodes[node].kind != Kind::Tab {
             return None;
         }
-        if let Some(dock) = self.docks.iter().find(|dock| dock.place_of(node).is_some()) {
-            return Some((page.docks[dock.plan].dock, Dragged::Tab(node)));
+        if let Some((dock, group, at)) = self.docks.iter().find_map(|dock| dock.place_of(node).map(|(group, at)| (dock, group, at))) {
+            let has_place: bool = dock.group(group).is_some_and(|group| is_fixed(page, &self.resolved, &group.tabs[at]));
+            return (!has_place).then_some((page.docks[dock.plan].dock, Dragged::Tab(node)));
         }
         let (tabs, rows) = self.movable_tabs(page, node)?;
         // One tab alone has no other place in its strip, but can leave it.
@@ -638,6 +641,9 @@ impl Dock {
             // to show a line at.
             let tabs: Vec<usize> = (0..group.tabs.len()).filter(|at| group.tabs[*at].is_here()).collect();
             let nodes: Vec<NodeId> = tabs.iter().map(|at| group.tabs[*at].tab).collect();
+            // Not before a pane that keeps its place: after the last such one.
+            let fixed: usize = tabs.iter().take_while(|at| is_fixed(page, res, &group.tabs[**at])).count();
+            let at: PointEpx = if fixed == 0 { at } else { PointEpx { x: at.x.max(rects[nodes[fixed - 1]].right()), y: at.y } };
             let (place, mark, side) = place_between(rects, rects[strip], &nodes, lies_down(page, res, strip), at)?;
             let is_same: bool = part.id == source && tabs.iter().position(|at| *at == from).is_some_and(|from| place == from || place == from + 1);
             let place: usize = tabs.get(place).copied().unwrap_or(group.tabs.len());
@@ -882,6 +888,12 @@ impl Dock {
         made.size = Len::Exact(size);
         parts.insert(if side.is_before() { 0 } else { parts.len() }, made);
     }
+}
+
+/// Whether the pane of `tab` keeps the place the file gives it: its line says
+/// `can_drag=false`.
+fn is_fixed(page: &Page, res: &Resolved, tab: &DockTab) -> bool {
+    tab.pane != NO_NODE && res.bool(page, tab.pane, PropKey::CanDrag) == Some(false)
 }
 
 /// How many groups of `root` have room on screen.

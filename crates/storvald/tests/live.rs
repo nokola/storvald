@@ -114,7 +114,7 @@ fn make_rust_program(folder: &Path) {
 /// does not show.
 fn live_ui(program: &Program<AppState>) -> Option<&PageUi> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(LIVE_PATH))?;
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content])
 }
 
 fn live(program: &Program<AppState>) -> &PageUi {
@@ -754,7 +754,7 @@ fn a_mistake_leads_to_its_line() {
     wait(&mut program, |program| page(program).open_files().len() == 2);
     let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from("src/main.rs")).expect("the file has a pane");
     let file = PROJECT.open_files.at(pane).content;
-    wait(&mut program, |program| program.child_page_ui_in(&[SHELL.content, file]).is_some_and(|ui| ui.runtime.selection_start(file_page::NAMES.code) == Some(SourceByte("fn main() {\n    ".len()))));
+    wait(&mut program, |program| program.child_page_ui_in(&[shown_box(program), file]).is_some_and(|ui| ui.runtime.selection_start(file_page::NAMES.code) == Some(SourceByte("fn main() {\n    ".len()))));
     // Beside the program, which is seen on while the mistake is fixed.
     let live_pane = |program: &Program<AppState>| content(program).row_for_key(PROJECT.panes, &ItemKey::from(LIVE_PATH)).expect("it is open");
     assert!([pane, live_pane(&program)].iter().all(|pane| content(&program).is_pane_shown(*pane)));
@@ -806,7 +806,7 @@ fn a_program_that_runs_live_is_a_guest_in_another_projects_panes() {
     // The page of the guest's pane, in Rover.
     fn guest_ui<'a>(program: &'a Program<AppState>, guest: &str) -> Option<&'a PageUi> {
         let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(guest))?;
-        program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])
+        program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content])
     }
     let shows_mistakes = |program: &Program<AppState>| guest_ui(program, &guest).is_some_and(|ui| ui.layout().is_some_and(|layout| layout.rect(LIVE.mistakes).h > Epx::ZERO));
     let main: PathBuf = as_rinko_names(&place, "src/main.rs");
@@ -827,10 +827,10 @@ fn a_program_that_runs_live_is_a_guest_in_another_projects_panes() {
     show_project(&mut program, &place.folder);
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of it in Moon Lander");
     open_live(&mut program);
-    wait(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    wait(&mut program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.folder() == rover));
     assert_eq!(content(&program).picked_tab(PROJECT.panes), Some(Pane::File(ItemKey::Str(guest.clone()))));
 
-    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
+    assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
     frame(&mut program);
     assert!(program.app().live_run(&place.folder).is_none(), "its tab closed ends the run");
     wait(&mut program, |_| run.borrow().said().stage == Stage::Over);
@@ -908,10 +908,10 @@ fn a_gogo_file_that_pick_opens_shows_its_text_alone() {
         let ui: &PageUi = content(program);
         let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(path))?;
         let button: NodeId = PROJECT.open_files.at(pane).preview_toggle.node();
-        let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
+        let file: &PageUi = program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content])?;
         (!ui.runtime.resolved().gone(&ui.page, button)).then(|| (ui.is_checked(button), !file.runtime.resolved().gone(&file.page, file_page::NAMES.page_side)))
     };
-    let project = |program: &mut Program<AppState>, call: &dyn Fn(&mut storvald::project_page::ProjectPage, &mut turbodot::prelude::Host<'_, AppState>)| _ = program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| call(project, host));
+    let project = |program: &mut Program<AppState>, call: &dyn Fn(&mut storvald::project_page::ProjectPage, &mut turbodot::prelude::Host<'_, AppState>)| _ = program.with_child_page(shown_box(program), |project: &mut storvald::project_page::ProjectPage, host| call(project, host));
 
     project(&mut program, &|project, host| {
         let of: PathBuf = project.folder().to_path_buf();
@@ -1168,11 +1168,11 @@ fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "App is running");
     let run = program.app().live_run(&place.folder).expect("it runs");
-    program.tap(SHELL.home, 40.0);
+    program.tap(home_tab(&program), 40.0);
     frame(&mut program);
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
     wait(&mut program, |_| run.borrow().said().change_ms.is_some());
-    let tab: NodeId = program.ui().rows(SHELL.projects)[0];
+    let tab: NodeId = project_tab(&program, 0);
     program.tap(tab, 50.0);
     frame(&mut program);
     wait_for_now(&mut program, "App updated in 7 ms");
@@ -1506,7 +1506,7 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
 /// Where the caret is in the open file `path`. `None`: the file does not show.
 fn caret_in(program: &Program<AppState>, path: &str) -> Option<SourceByte> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?.runtime.selection_start(file_page::NAMES.code)
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content])?.runtime.selection_start(file_page::NAMES.code)
 }
 
 /// The number of the newest question about a place or a line, and what it is.

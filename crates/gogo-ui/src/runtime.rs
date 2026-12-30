@@ -5168,6 +5168,9 @@ impl Runtime {
     /// Scrolls to the rows code asked for (`scroll_to_key`,
     /// `set_row_at_top`), by this frame's `rects`. Returns whether anything
     /// scrolled.
+    ///
+    /// A list with no room, as in a pane behind another tab, scrolls once it has
+    /// some: how far depends on how much of it shows.
     fn reveal_rows(&mut self, page: &Page, rects: &[RectEpx]) -> bool {
         let mut is_panned: bool = false;
         for (list, key, hidden) in std::mem::take(&mut self.row_reveals) {
@@ -5179,6 +5182,10 @@ impl Runtime {
             let (start, end): (Epx, Epx) = self.span_at(page, row, rects, is_sideways);
             let view: RectEpx = rects[list];
             let (view_start, view_end): (Epx, Epx) = if is_sideways { (view.x, view.right()) } else { (view.y, view.bottom()) };
+            if view_end <= view_start {
+                self.row_reveals.push((list, key, hidden));
+                continue;
+            }
             let by: Epx = if let Some(hidden) = hidden {
                 self.note_rows_changed(list);
                 start + hidden - view_start

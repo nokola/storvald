@@ -10,17 +10,17 @@ use storvald::pane_kind::guest_path;
 use storvald::project_page::ProjectPage;
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::settings_window_page::SettingsWindowPage;
-use storvald::tabs_window_page::TabsWindowPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
-use storvald::ui::shell_page::Tab;
-use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page, tabs_window_page};
+use storvald::ui::shell_page::TopPane;
+use storvald::ui::{about_page, crash_page, home_page, project_page, settings_page, settings_window_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, Key, Kind, Mods, NO_NODE, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart, WindowId, WindowsAsk};
 
 use crate::place::own_folder::own_folder;
+use crate::place::{home_tab, project_tab, shown_box};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
@@ -71,13 +71,13 @@ fn project_in(parent: &Path, name: &str) -> PathBuf {
 
 /// The page under the strip of tabs.
 fn content(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui(SHELL.content).expect("a page under the tabs")
+    program.child_page_ui(shown_box(program)).expect("a page under the tabs")
 }
 
 /// The tree's page, in the pane "Project" of the project's page under the
 /// tabs: its rows, its words, what is open and picked in it.
 fn tree_ui(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui_in(&[SHELL.content, turbodot::gogo::NodeName::node(PROJECT.tree)]).expect("the tree's page in the pane \"Project\"")
+    program.child_page_ui_in(&[shown_box(program), turbodot::gogo::NodeName::node(PROJECT.tree)]).expect("the tree's page in the pane \"Project\"")
 }
 
 /// Press and lift at `at`, then a frame.
@@ -103,7 +103,7 @@ fn open(program: &mut Program<AppState>, folder: &Path, t: f64) {
 /// runs on a thread.
 fn read_to_the_end(program: &mut Program<AppState>) {
     let started: std::time::Instant = std::time::Instant::now();
-    while program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.is_reading()) {
+    while program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.is_reading()) {
         assert!(started.elapsed() < std::time::Duration::from_secs(120), "the read ends");
         std::thread::sleep(std::time::Duration::from_millis(1));
         frame(program, 1.0 / 60.0);
@@ -111,26 +111,32 @@ fn read_to_the_end(program: &mut Program<AppState>) {
 }
 
 /// The picked tab.
-fn picked(program: &Program<AppState>) -> Option<Tab> {
-    program.ui().picked_tab(SHELL.tabs)
+fn picked(program: &Program<AppState>) -> Option<TopPane> {
+    program.ui().picked_tab(SHELL.top)
 }
 
 /// The tab of the project in `folder`, as the handlers get it.
-fn tab_of(folder: &Path) -> Tab {
-    Tab::Project(ItemKey::Str(folder.display().to_string()))
+fn tab_of(folder: &Path) -> TopPane {
+    TopPane::Project(ItemKey::Str(folder.display().to_string()))
 }
 
-/// The folders of the projects' tabs, left to right.
+/// The folders of the projects whose tabs are behind Home's, left to right.
 fn tab_folders(program: &Program<AppState>) -> Vec<PathBuf> {
-    program
-        .ui()
-        .rows(SHELL.projects)
-        .into_iter()
-        .map(|row| match program.ui().row_key(row) {
-            Some(ItemKey::Str(path)) => PathBuf::from(path),
-            other => panic!("a project's tab has its path for a key: {other:?}"),
-        })
-        .collect()
+    let shell: &PageUi = program.ui();
+    let of_home: Option<NodeId> = shell.strip_of_pane(SHELL.home);
+    let mut tabs: Vec<(Epx, PathBuf)> = Vec::new();
+    for (at, pane) in shell.rows(SHELL.projects).into_iter().enumerate().filter(|(_, pane)| shell.strip_of_pane(*pane) == of_home) {
+        let Some(ItemKey::Str(path)) = shell.row_key(pane) else { panic!("a project's pane has its path for a key") };
+        tabs.push((shell.layout().expect("laid out").rect(project_tab(program, at)).x, PathBuf::from(path)));
+    }
+    tabs.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    tabs.into_iter().map(|(_, folder)| folder).collect()
+}
+
+/// Press and lift on Home's tab.
+fn tap_home(program: &mut Program<AppState>, t: f64) {
+    let home: NodeId = home_tab(program);
+    tap_tab(program, home, t);
 }
 
 /// The tab of a project dragged before another is there at the next start
@@ -149,7 +155,7 @@ fn a_projects_tab_is_dragged_to_another_place() {
         frame(&mut program, 1.0 / 60.0);
     }
     for (at, project) in projects.iter().enumerate() {
-        tap_tab(&mut program, SHELL.home, 2.0 + at as f64);
+        tap_home(&mut program, 2.0 + at as f64);
         open(&mut program, project, 2.5 + at as f64);
     }
     let rect = |program: &Program<AppState>, tab: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(tab) };
@@ -161,7 +167,7 @@ fn a_projects_tab_is_dragged_to_another_place() {
     let moved: Vec<PathBuf> = vec![projects[2].clone(), projects[0].clone(), projects[1].clone()];
     assert_eq!(tab_folders(&program), moved);
     assert_eq!(picked(&program), Some(tab_of(&projects[2])));
-    assert!(rect(&program, SHELL.home).x < rect(&program, project_tab(&program, 0)).x);
+    assert!(rect(&program, home_tab(&program)).x < rect(&program, project_tab(&program, 0)).x);
     program.quitting();
     assert_eq!(tab_folders(&start()), moved);
 }
@@ -169,7 +175,7 @@ fn a_projects_tab_is_dragged_to_another_place() {
 /// The folder of the project whose page shows under the tabs. `None`
 /// while Home shows there.
 fn shown_project(program: &Program<AppState>) -> Option<PathBuf> {
-    program.child_page::<ProjectPage>(SHELL.content).map(|page| page.folder().to_path_buf())
+    program.child_page::<ProjectPage>(shown_box(program)).map(|page| page.folder().to_path_buf())
 }
 
 /// Press and lift near the left end of the tab `tab`, clear of a close
@@ -177,11 +183,6 @@ fn shown_project(program: &Program<AppState>) -> Option<PathBuf> {
 fn tap_tab(program: &mut Program<AppState>, tab: NodeId, t: f64) {
     let rect: RectEpx = program.ui().layout().expect("laid out").rect(tab);
     tap_at(program, PointEpx { x: rect.x + Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
-}
-
-/// The tab of the project at `place` among the projects' tabs.
-fn project_tab(program: &Program<AppState>, place: usize) -> NodeId {
-    program.ui().rows(SHELL.projects)[place]
 }
 
 /// Where Home's stars are.
@@ -199,19 +200,22 @@ fn star_places(program: &mut Program<AppState>) -> Vec<(f32, f32, f32)> {
 #[test]
 fn the_window_opens_on_homes_tab_with_home_under_the_strip() {
     let program: Program<AppState> = shown();
-    assert_eq!(picked(&program), Some(Tab::Home));
+    assert_eq!(picked(&program), Some(TopPane::Home));
     assert!(tab_folders(&program).is_empty());
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     assert_eq!(content(&program).text_of(HOME.title), Some("Storvald"));
     let layout = program.ui().layout().expect("laid out");
-    let (strip, under): (RectEpx, RectEpx) = (layout.rect(SHELL.tabs), layout.rect(SHELL.content));
+    let strip: RectEpx = layout.rect(program.ui().strip_of_pane(SHELL.home).expect("Home's strip"));
+    let under: RectEpx = layout.rect(SHELL.home_content);
     let bar: RectEpx = layout.rect(SHELL.title_bar);
     assert_eq!((bar.x, bar.y, bar.w, bar.h), (Epx(0.0), Epx(0.0), WINDOW_SIZE_EPX.w, strip.h), "the title bar is the window's top");
     assert_eq!((strip.x, strip.y), (Epx(0.0), Epx(0.0)));
     assert!(strip.h > Epx(20.0), "as tall as a tab: {strip:?}");
     assert_eq!((under.y, under.h), (strip.h, WINDOW_SIZE_EPX.h - strip.h), "Home has the rest of the window");
     // Home's tab has no close button.
-    assert!(!program.ui().page.descendants(SHELL.home).any(|node| program.ui().page.nodes[node.index()].kind == Kind::Button));
+    let look = program.ui().runtime.resolved();
+    let is_gone = |node: NodeId| std::iter::successors(Some(node), |node| Some(program.ui().page.declared_parent(*node)).filter(|parent| *parent != NO_NODE)).any(|node| look.gone(&program.ui().page, node));
+    assert!(program.ui().page.descendants(home_tab(&program)).filter(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).all(is_gone));
 }
 
 /// A project opened from Home gets a tab after the others, picked, and
@@ -235,9 +239,9 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     assert_eq!(tree_ui(&program).text_of(TREE.project_path), Some(lander.display().to_string().as_str()));
 
     // A second project, from Home's tab.
-    tap_tab(&mut program, SHELL.home, 3.0);
-    assert_eq!(picked(&program), Some(Tab::Home));
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    tap_home(&mut program, 3.0);
+    assert_eq!(picked(&program), Some(TopPane::Home));
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     assert_eq!(content(&program).text_of(HOME.note), Some(""), "Home says nothing of a project that has its tab");
     open(&mut program, &notes, 4.0);
     assert_eq!(tab_folders(&program), [lander.clone(), notes.clone()], "in the order they were opened");
@@ -249,7 +253,7 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     assert_eq!((picked(&program), shown_project(&program)), (Some(tab_of(&lander)), Some(lander.clone())));
 
     // A project opened again has its one tab, picked.
-    tap_tab(&mut program, SHELL.home, 6.0);
+    tap_home(&mut program, 6.0);
     open(&mut program, &notes, 7.0);
     assert_eq!(tab_folders(&program), [lander.clone(), notes.clone()], "a project has one tab");
     assert_eq!(picked(&program), Some(tab_of(&notes)));
@@ -276,13 +280,13 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     program.key(Key::Char('w'), Mods::CTRL);
     frame(&mut program, 1.0 / 60.0);
     assert!(tab_folders(&program).is_empty());
-    assert_eq!(picked(&program), Some(Tab::Home));
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(picked(&program), Some(TopPane::Home));
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     // Home never closes.
     program.key(Key::Char('w'), Mods::CTRL);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(picked(&program), Some(Tab::Home));
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(picked(&program), Some(TopPane::Home));
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     // A closed project stays among the recent ones.
     assert_eq!(program.app().settings.recent_projects, [notes, lander]);
     assert!(program.app().tabs.projects.is_empty());
@@ -313,7 +317,7 @@ fn home_sleeps_under_a_projects_tab_and_is_as_it_was_when_picked_again() {
     // Ctrl+Shift+Tab: back to Home.
     program.key(Key::Tab, Mods { shift: true, ctrl: true, alt: false });
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(picked(&program), Some(Tab::Home));
+    assert_eq!(picked(&program), Some(TopPane::Home));
     assert!(frame(&mut program, 0.1), "the stars ask for frames again");
     let awake: Vec<(f32, f32, f32)> = star_places(&mut program);
     assert_ne!(awake, asleep, "and fly on");
@@ -339,17 +343,19 @@ fn the_title_bars_free_room_moves_the_window() {
     let rect = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
     let part = |program: &Program<AppState>, node: NodeId| program.title_bar_part_at(rect(program, node).center());
     let top_edge = |program: &Program<AppState>, x: Epx| program.title_bar_part_at(PointEpx { x, y: Epx(1.0) });
-    assert_eq!(part(&program, SHELL.home), None, "Home's tab");
+    assert_eq!(part(&program, home_tab(&program)), None, "Home's tab");
     // The strip spans the bar: where it has no tab it is free room too.
-    let right_of_homes_tab: Epx = rect(&program, SHELL.home).right() + Epx(20.0);
+    let right_of_homes_tab: Epx = rect(&program, home_tab(&program)).right() + Epx(20.0);
     assert_eq!(top_edge(&program, right_of_homes_tab), Some(TitleBarPart::MovesWindow));
     for tabs in 0..16 {
         assert_eq!([SHELL.window_buttons.minimize, SHELL.window_buttons.maximize, SHELL.window_buttons.close_window].map(|button| part(&program, button)), [None, Some(TitleBarPart::Maximize), None]);
         let beside_the_buttons: Epx = rect(&program, SHELL.window_buttons.root).x - Epx(4.0);
         assert_eq!(top_edge(&program, beside_the_buttons), Some(TitleBarPart::MovesWindow), "with {tabs} more tabs");
         assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: rect(&program, SHELL.title_bar).bottom() + Epx(1.0) }), None, "the page under it");
-        if let Some(last) = program.ui().rows(SHELL.projects).last().copied() {
+        if tabs > 0 {
+            let last: NodeId = project_tab(&program, tabs - 1);
             assert_eq!(part(&program, last), None, "the picked tab");
+            assert!(rect(&program, last).right() < rect(&program, SHELL.own_build).x, "clear of the title bar's own buttons");
         }
         // As Home opens it: Home's tab scrolls out of the strip with many.
         let project: PathBuf = project_in(&folder, &format!("project {tabs}"));
@@ -406,10 +412,10 @@ fn settings_opens_in_a_window_of_its_own() {
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     press_in_page(&mut program, HOME.settings, 4.0);
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { name, .. }) if name == SETTINGS_WINDOW));
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "Home stays in its tab");
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some(), "Home stays in its tab");
     assert!(in_settings(&mut program, |program| program.child_page::<SettingsPage>(WINDOW.content).is_some()));
 
     // The window stays while another tab shows, and that tab's Settings is
@@ -417,7 +423,7 @@ fn settings_opens_in_a_window_of_its_own() {
     let project: NodeId = project_tab(&program, 0);
     tap_tab(&mut program, project, 6.0);
     assert_eq!(shown_project(&program), Some(lander.clone()));
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| SettingsPage::show_in_window(host)));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| SettingsPage::show_in_window(host)));
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { .. })));
     assert_eq!(program.window_count(), 2);
     assert_eq!(shown_project(&program), Some(lander.clone()), "the project stays in its tab");
@@ -480,7 +486,7 @@ fn a_start_after_a_crash_says_so() {
     std::fs::write(folder.join("crash.txt"), note).expect("the note can be written");
     let mut program: Program<AppState> = start();
     let line: RectEpx = of_window(&program, SHELL.crashed);
-    assert_eq!(line.y, of_window(&program, SHELL.title_bar).bottom());
+    assert_eq!(line.bottom(), WINDOW_SIZE_EPX.h, "at the window's foot");
     assert!(line.h > Epx(20.0), "{line:?}");
     // A second press finds it open: one Back is enough.
     for t in [2.0, 4.0] {
@@ -490,12 +496,12 @@ fn a_start_after_a_crash_says_so() {
             frame(&mut program, 1.0 / 60.0);
         }
     }
-    assert!(program.child_page::<CrashPage>(SHELL.content).is_some());
+    assert!(program.child_page::<CrashPage>(shown_box(&program)).is_some());
     assert_eq!(content(&program).source_of(CRASH.note), Some(note), "as it is written, no Markdown");
     press_in_page(&mut program, CRASH.copy, 6.0);
     assert_eq!(program.take_platform_ask(), Some(PlatformAsk::CopyText { text: note.to_string() }));
     press_in_page(&mut program, CRASH.back_button, 8.0);
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     let cross: PointEpx = of_window(&program, SHELL.close_crashed).center();
     tap_at(&mut program, cross, 10.0);
     frame(&mut program, 1.0 / 60.0);
@@ -515,7 +521,7 @@ fn a_setting_changed_in_its_window_is_the_programs_at_once() {
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| SettingsPage::show_in_window(host)));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| SettingsPage::show_in_window(host)));
     frame(&mut program, 1.0 / 60.0);
     in_settings(&mut program, |program| {
         for _ in 0..60 {
@@ -540,10 +546,10 @@ fn a_project_opened_again_shows_the_project() {
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program, 1.0 / 60.0);
-    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
-    tap_tab(&mut program, SHELL.home, 3.0);
+    assert!(program.child_page::<SettingsPage>(shown_box(&program)).is_some());
+    tap_home(&mut program, 3.0);
     open(&mut program, &lander, 4.0);
     assert_eq!(shown_project(&program), Some(lander));
 }
@@ -569,153 +575,322 @@ fn a_page_over_the_title_bar_leaves_the_window_movable() {
     assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y: bar.bottom() + Epx(1.0) }), None);
 }
 
-/// A project's tab moves out into a window of its own with its page as it is:
-/// the same page, not one made again. The first window goes on with the tab
-/// before it. The new window, closed, gives the tab back, and the first
-/// window keeps the tab it had picked.
+/// Moves the project in `folder` into a window of its own, by its tab's menu.
 ///
-/// Needed for a tab torn out of its strip (docs/todo-windows.md/WN19): a
-/// project's terminals and chats must not start again as its tab moves.
+/// Returns that window.
+#[track_caller]
+fn move_out(program: &mut Program<AppState>, folder: &Path) -> WindowId {
+    while program.take_windows_ask().is_some() {}
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, folder)));
+    let window: WindowId = asked_window(program);
+    half_a_second(program);
+    window
+}
+
+/// Frames once, and returns the window that the program asks for: that of a
+/// pane.
+#[track_caller]
+fn asked_window(program: &mut Program<AppState>) -> WindowId {
+    frame(program, 1.0 / 60.0);
+    let Some(WindowsAsk::OpenPaneWindow { id, of, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!(of, WindowId::FIRST, "every page is of the first window");
+    id
+}
+
+fn half_a_second(program: &mut Program<AppState>) {
+    for _ in 0..30 {
+        frame(program, 1.0 / 60.0);
+    }
+}
+
+/// The pane of the project in `folder`.
+fn pane_of(program: &Program<AppState>, folder: &Path) -> NodeId {
+    program.ui().row_for_key(SHELL.top, &ItemKey::Str(folder.display().to_string())).expect("the project has a tab")
+}
+
+/// The box that the page of the project in `folder` shows in.
+fn box_of(program: &Program<AppState>, folder: &Path) -> NodeId {
+    SHELL.projects.at(pane_of(program, folder)).content
+}
+
+/// The address of the page of the project in `folder`: another one after the
+/// page was made again.
+fn page_at(program: &Program<AppState>, folder: &Path) -> *const ProjectPage {
+    program.child_page::<ProjectPage>(box_of(program, folder)).map(std::ptr::from_ref).expect("the project's page")
+}
+
+/// Whether the tab of the project in `folder` is in window `window`.
+fn is_in_window(program: &Program<AppState>, folder: &Path, window: WindowId) -> bool {
+    let tab: usize = program.app().tabs.projects.iter().position(|project| project.folder == folder).expect("an open project");
+    let tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(program, tab));
+    program.pane_window_view(window).is_some_and(|view| view.place.contains(tab.center()))
+}
+
+/// A project's tab moves into a window of its own with its page as it is, and
+/// the window closed, it is back behind Home's tabs, where the picked tab stays.
+///
+/// Needed because a project's terminals and chats must not start again as its
+/// tab moves (docs/todo-windows.md/WN27).
 ///
 /// Red when the project's page is made again, when its tab stays in the first
 /// strip or shows in both, or when the tab is gone after its window closed.
 #[test]
 fn a_projects_tab_moves_into_a_window_of_its_own_and_back() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
     let folder: PathBuf = test_folder("tab_window");
     let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
     assert_eq!(shown_project(&program), Some(rover.clone()));
-    let page_before: *const ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("Rover's page");
+    let page_before: *const ProjectPage = page_at(&program, &rover);
 
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
-    let Some(WindowsAsk::Open { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    let frames = |program: &mut Program<AppState>| {
-        for _ in 0..30 {
-            frame(program, 1.0 / 60.0);
-            if program.has_window(window) {
-                program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-            }
-        }
-    };
-    frames(&mut program);
-    assert_eq!((program.ui().rows(SHELL.projects).len(), shown_project(&program)), (1, Some(lander.clone())), "the first window has the tab before it, picked");
-    let in_window = program.in_window(window, |program| {
-        let page: Option<&ProjectPage> = program.child_page::<ProjectPage>(TABS.content);
-        (program.page::<TabsWindowPage>().is_some(), program.ui().rows(TABS.projects).len(), page.map(|page| page.folder().to_path_buf()), page.map(std::ptr::from_ref))
-    });
-    assert_eq!(in_window, Some((true, 1, Some(rover.clone()), Some(page_before))), "the new window has the tab, with the page that was in the first window");
+    let window: WindowId = move_out(&mut program, &rover);
+    assert_eq!((tab_folders(&program), is_in_window(&program, &rover, window)), (vec![lander.clone()], true));
+    assert_eq!(page_at(&program, &rover), page_before, "with the page that was in the first window");
+    let both: Vec<PathBuf> = vec![lander.clone(), rover.clone()];
+    assert_eq!(program.app().tabs.shown, both, "the first window shows the tab before it");
 
-    // The window closes, as the loop closes it: asked first, then closed.
-    assert!(program.may_close_window(window));
-    program.close_window(window);
-    frames(&mut program);
-    assert_eq!((program.window_count(), program.ui().rows(SHELL.projects).len(), shown_project(&program)), (1, 2, Some(lander)), "the tab is back, and the picked tab stays");
+    program.close_pane_window(window);
+    half_a_second(&mut program);
+    assert_eq!((program.pane_window_views().len(), tab_folders(&program), &program.app().tabs.shown), (0, both, &vec![lander]), "the tab is back, and the picked tab stays");
     let back: NodeId = project_tab(&program, 1);
     tap_tab(&mut program, back, 10.0);
-    frames(&mut program);
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page))), Some((rover, page_before)), "with its page as it was");
+    half_a_second(&mut program);
+    assert_eq!((shown_project(&program), page_at(&program, &rover)), (Some(rover), page_before), "with its page as it was");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A project's tab dragged out of the strip gets a window of its own, which
-/// opens under the pointer and follows it. From that window a tab leaves the
-/// same way, but for its last one: dragged out of the strip, that one moves
-/// the whole window with the pointer.
+/// opens under the pointer and follows it. Dragged out of that window's strip,
+/// its one tab moves the whole window with the pointer. Home's tab stays.
 ///
 /// Red when a drag out of the strip leaves the tab where it was, when the
 /// new window opens somewhere else than in the person's hand, or when the
 /// one tab of a window dragged by the mouse does nothing.
 #[test]
 fn a_projects_tab_dragged_out_of_the_strip_gets_a_window() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
     let folder: PathBuf = test_folder("tab_dragged_out");
     let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
     let mut program: Program<AppState> = shown();
+    program.set_can_windows_follow_pointer(true);
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
     // The mouse drags the tab at `tab` down, out of its strip.
-    let drag_out = |program: &mut Program<AppState>, tab: RectEpx, t: f64| {
-        let from: PointEpx = PointEpx { x: tab.x + Epx(12.0), y: tab.center().y };
-        for (phase, at) in [(Phase::Down, from), (Phase::Move, PointEpx { x: from.x, y: tab.bottom() + Epx(60.0) })] {
+    let drag_out = |program: &mut Program<AppState>, tab: NodeId, t: f64| -> PointEpx {
+        let tab: RectEpx = program.ui().layout().expect("laid out").rect(tab);
+        let from: PointEpx = PointEpx { x: tab.x + Epx(20.0), y: tab.center().y };
+        let to: PointEpx = PointEpx { x: from.x, y: tab.bottom() + Epx(60.0) };
+        for (phase, at) in [(Phase::Down, from), (Phase::Move, to)] {
             program.touch(phase, at, t);
         }
+        frame(program, 1.0 / 60.0);
+        to
     };
-    let rovers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
-    drag_out(&mut program, rovers_tab, 9.0);
-    frame(&mut program, 1.0 / 60.0);
-    let Some(WindowsAsk::Open { id: window, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    assert_eq!(options.held_at, Some(storvald::tabs_window_page::HELD_AT), "the window opens in the person's hand");
-    for _ in 0..30 {
-        frame(&mut program, 1.0 / 60.0);
-        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-    }
-    assert_eq!((tab_folders(&program), shown_project(&program)), (vec![lander.clone()], Some(lander)));
-    let in_window = |program: &mut Program<AppState>| program.in_window(window, |program| (program.ui().rows(TABS.projects).len(), program.child_page::<ProjectPage>(TABS.content).map(|page| page.folder().to_path_buf())));
-    assert_eq!(in_window(&mut program), Some((1, Some(rover.clone()))));
+    let home: NodeId = home_tab(&program);
+    let at: PointEpx = drag_out(&mut program, home, 7.0);
+    assert!(program.take_windows_ask().is_none(), "Home stays");
+    program.touch(Phase::Up, at, 7.1);
+    half_a_second(&mut program);
 
-    // The new window's one tab stays in it, and dragged out of the strip it
-    // takes the whole window along: the loop moves the window with the
-    // pointer, as when it opened. First the press that dragged the tab out
-    // of the first window ends, as the loop ends it when the window opens.
-    program.touch(Phase::Cancel, PointEpx { x: rovers_tab.x + Epx(12.0), y: rovers_tab.bottom() + Epx(60.0) }, 10.0);
-    program.in_window(window, |program| {
-        let tab: RectEpx = program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.projects)[0]);
-        drag_out(program, tab, 12.0);
-        program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0);
-    });
+    let rovers: NodeId = project_tab(&program, 1);
+    let at: PointEpx = drag_out(&mut program, rovers, 9.0);
+    let Some(WindowsAsk::OpenPaneWindow { id: window, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert!(options.held_at.is_some(), "the window opens in the person's hand");
+    // The loop ends the press as the window opens.
+    program.touch(Phase::Cancel, at, 10.0);
+    half_a_second(&mut program);
+    assert_eq!((tab_folders(&program), is_in_window(&program, &rover, window)), (vec![lander], true));
+
+    let rovers: NodeId = project_tab(&program, 1);
+    drag_out(&mut program, rovers, 12.0);
     assert_eq!(program.take_windows_ask(), Some(WindowsAsk::FollowPointer { id: window }));
-    assert!(program.take_windows_ask().is_none());
-    assert_eq!(in_window(&mut program), Some((1, Some(rover))));
+    assert!(program.take_windows_ask().is_none() && is_in_window(&program, &rover, window));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// A window that tabs were moved out into is open again at the next start,
-/// with its tab, when Storvald closed with it open.
+/// A project in a window of its own has it again at the next start, and
+/// projects side by side are side by side.
 ///
-/// Red when the tab is back in the first strip after a restart, or when
-/// closing Storvald's first window takes the tabs back as closing their own
-/// window does.
+/// Red when the tabs are back behind Home's after a restart.
 #[test]
-fn a_window_of_tabs_opens_again_at_the_next_start() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+fn the_tabs_are_where_they_were_at_the_next_start() {
     let folder: PathBuf = test_folder("tab_window_kept");
-    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let projects: [PathBuf; 3] = ["Moon Lander", "Rover", "Probe"].map(|name| project_in(&folder, name));
+    let [lander, rover, probe]: &[PathBuf; 3] = &projects;
     let start = || -> Program<AppState> {
         let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
         frame(&mut program, 0.0);
-        for _ in 0..60 {
-            frame(&mut program, 1.0 / 60.0);
-        }
+        half_a_second(&mut program);
         program
     };
     let mut program: Program<AppState> = start();
-    open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
-    open(&mut program, &rover, 4.0);
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
-    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::Open { .. })));
-    frame(&mut program, 1.0 / 60.0);
+    for (at, project) in projects.iter().enumerate() {
+        tap_home(&mut program, 2.0 + 2.0 * at as f64);
+        open(&mut program, project, 3.0 + 2.0 * at as f64);
+    }
+    move_out(&mut program, rover);
+    put_beside(&mut program, probe, lander);
     // Storvald closes, as its loop closes it: every live page is asked.
     assert!(program.may_close());
     program.quitting();
     drop(program);
 
     let mut program: Program<AppState> = start();
-    let Some(WindowsAsk::Open { id: window, options, .. }) = program.take_windows_ask() else { panic!("the window of the last run opens again") };
-    assert!(options.remembers_place && options.held_at.is_none(), "where it was");
-    for _ in 0..30 {
-        frame(&mut program, 1.0 / 60.0);
-        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    let mut asks: Vec<WindowsAsk> = Vec::new();
+    while let Some(ask) = program.take_windows_ask() {
+        asks.push(ask);
     }
-    assert_eq!(tab_folders(&program), vec![lander]);
-    let in_window = program.in_window(window, |program| (program.ui().rows(TABS.projects).len(), program.child_page::<ProjectPage>(TABS.content).map(|page| page.folder().to_path_buf())));
-    assert_eq!(in_window, Some((1, Some(rover))));
+    let [WindowsAsk::OpenPaneWindow { id: window, options, .. }] = &asks[..] else { panic!("the window of the last run opens again: {asks:?}") };
+    assert!(options.held_at.is_none());
+    assert!(is_in_window(&program, rover, *window));
+    assert_eq!(tab_folders(&program), std::slice::from_ref(lander));
+    let place = |program: &Program<AppState>, project: &Path| program.ui().layout().expect("laid out").rect(pane_of(program, project));
+    assert!(place(&program, probe).x > place(&program, lander).x && place(&program, probe).y == place(&program, lander).y, "Probe is beside Moon Lander's tabs");
+    assert_eq!((program.app().tabs.shown.len(), shown_project(&program)), (3, Some(probe.clone())), "the one the person was in is in use");
     program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Puts the project in `folder` at the right of the one in `beside`, as the
+/// person does who drags its tab there.
+#[track_caller]
+fn put_beside(program: &mut Program<AppState>, folder: &Path, beside: &Path) {
+    let (pane, beside): (NodeId, NodeId) = (pane_of(program, folder), pane_of(program, beside));
+    assert!(program.with_page(|_: &mut ShellPage, host| assert!(host.ui.move_pane_beside(pane, beside, turbodot::gogo::Side::Right))));
+    half_a_second(program);
+}
+
+/// Two projects side by side: both pages are at work, a press in one makes it
+/// the one in use, and the X of a tab in the title bar closes its project. Each
+/// strip is in the title bar; the right one ends before the title bar's own
+/// buttons.
+///
+/// Red when the project beside the one in use stands still, or when a key goes
+/// to the other one.
+#[test]
+fn two_projects_show_side_by_side() {
+    let folder: PathBuf = test_folder("side_by_side");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    for project in [&lander, &rover] {
+        std::fs::write(project.join("plan.txt"), "land softly\n").expect("the file is written");
+    }
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_home(&mut program, 3.0);
+    open(&mut program, &rover, 4.0);
+    put_beside(&mut program, &rover, &lander);
+    assert_eq!(program.app().tabs.shown, [lander.clone(), rover.clone()]);
+    for project in [&lander, &rover] {
+        let content: NodeId = box_of(&program, project);
+        assert!(program.with_child_page(content, |page: &mut ProjectPage, host| page.open_link(host, "plan.txt".to_string())));
+    }
+    half_a_second(&mut program);
+    for project in [&lander, &rover] {
+        let content: NodeId = box_of(&program, project);
+        assert!(file_page_at(&mut program, content, "plan.txt").is_some(), "the file of each shows");
+    }
+    let rect = |program: &Program<AppState>, node: NodeId| program.ui().layout().expect("laid out").rect(node);
+    let strips: [RectEpx; 2] = [&lander, &rover].map(|project| rect(&program, program.ui().strip_of_pane(pane_of(&program, project)).expect("a strip")));
+    assert!(strips.iter().all(|strip| strip.y == Epx(0.0)) && strips[1].x > strips[0].right(), "{strips:?}");
+    assert!(strips[1].right() < rect(&program, SHELL.own_build).x && strips[0].right() > rect(&program, pane_of(&program, &lander)).right() - Epx(1.0), "{strips:?}");
+
+    // A press in a page makes its project the one in use: Ctrl+W closes its file.
+    let open_files = |program: &Program<AppState>| [&lander, &rover].map(|project| program.child_page::<ProjectPage>(box_of(program, project)).map(|page| page.open_files().len()));
+    let landers: RectEpx = rect(&program, pane_of(&program, &lander));
+    let in_lander: PointEpx = PointEpx { x: landers.right() - Epx(60.0), y: landers.center().y };
+    tap_at(&mut program, in_lander, 8.0);
+    assert_eq!(shown_project(&program), Some(lander.clone()));
+    program.key(Key::Char('w'), Mods::CTRL);
+    half_a_second(&mut program);
+    assert_eq!(open_files(&program), [Some(0), Some(1)]);
+
+    // The X of Rover's tab, in the title bar: its project closes, and Moon
+    // Lander has the window again.
+    let rovers: NodeId = project_tab(&program, 1);
+    let close: NodeId = program.ui().page.descendants(rovers).find(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).expect("its X");
+    let at: PointEpx = rect(&program, close).center();
+    tap_at(&mut program, at, 9.0);
+    half_a_second(&mut program);
+    assert_eq!((program.app().tabs.projects.len(), &program.app().tabs.shown), (1, &vec![lander.clone()]));
+    assert_eq!(rect(&program, pane_of(&program, &lander)).w, WINDOW_SIZE_EPX.w);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The button in the corner of a project's page hides its tree and shows it
+/// again. It stays in its place over whichever tabs are there, which start at
+/// its right, and the next start has the tree as the person left it.
+///
+/// Red when the tree cannot be brought back, when a tab lies under the button,
+/// or when a hidden tree is there again after a restart.
+#[test]
+fn a_button_hides_the_tree_and_shows_it_again() {
+    let folder: PathBuf = test_folder("tree_button");
+    let lander: PathBuf = project_in(&folder, "Moon Lander");
+    std::fs::write(lander.join("plan.txt"), "land softly\n").expect("the file is written");
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        half_a_second(&mut program);
+        program
+    };
+    let mut program: Program<AppState> = start();
+    open(&mut program, &lander, 2.0);
+    let in_lander: NodeId = box_of(&program, &lander);
+    assert!(program.with_child_page(in_lander, |page: &mut ProjectPage, host| page.open_link(host, "plan.txt".to_string())));
+    half_a_second(&mut program);
+    let rect = |program: &Program<AppState>, node: NodeId| content(program).layout().expect("laid out").rect(node);
+    let strip_of = |program: &Program<AppState>, pane: NodeId| rect(program, content(program).strip_of_pane(pane).expect("a strip"));
+    let file = |program: &Program<AppState>| content(program).row_for_key(PROJECT.panes, &ItemKey::from("plan.txt")).expect("the file's pane");
+    let is_lit = |program: &Program<AppState>| content(program).is_checked(PROJECT.tree_button);
+    let press = |program: &mut Program<AppState>, t: f64| {
+        let at: PointEpx = rect(program, PROJECT.tree_button).center();
+        tap_at(program, at, t);
+        half_a_second(program);
+    };
+    let room: RectEpx = rect(&program, PROJECT.tree_button_room);
+    assert_eq!((strip_of(&program, PROJECT.side_pane).x, strip_of(&program, PROJECT.side_pane).h), (room.right(), room.h), "the tree's tab starts beside the button");
+    assert!(is_lit(&program) && strip_of(&program, file(&program)).x > room.right() + Epx(100.0));
+
+    press(&mut program, 6.0);
+    assert!(!is_lit(&program) && content(&program).is_pane_hidden(PROJECT.side_pane));
+    assert_eq!((rect(&program, file(&program)).w, strip_of(&program, file(&program)).x), (WINDOW_SIZE_EPX.w, room.right()), "the file has the width, and its tab starts beside the button");
+    assert_eq!(rect(&program, PROJECT.tree_button_room), room, "in the same place");
+    program.quitting();
+
+    let mut program: Program<AppState> = start();
+    assert!(!is_lit(&program) && content(&program).is_pane_hidden(PROJECT.side_pane), "as it was left");
+    press(&mut program, 3.0);
+    assert!(is_lit(&program) && rect(&program, PROJECT.side_pane).w > Epx(100.0));
+    assert_eq!(rect(&program, file(&program)).w.0, WINDOW_SIZE_EPX.w.0 - rect(&program, PROJECT.side_pane).w.0 - 1.0);
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The X of a project under another, whose tab is in no title bar, puts the tab
+/// back behind Home's: the project stays open.
+///
+/// Red when a project closes from a strip that is not the window's top one.
+#[test]
+fn the_x_of_a_project_under_another_puts_it_back_at_the_top() {
+    let folder: PathBuf = test_folder("under_another");
+    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_home(&mut program, 3.0);
+    open(&mut program, &rover, 4.0);
+    let (below, above): (NodeId, NodeId) = (pane_of(&program, &rover), pane_of(&program, &lander));
+    assert!(program.with_page(|_: &mut ShellPage, host| assert!(host.ui.move_pane_beside(below, above, turbodot::gogo::Side::Bottom))));
+    half_a_second(&mut program);
+    assert_eq!(tab_folders(&program), std::slice::from_ref(&lander));
+    let rovers: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
+    assert!(rovers.y > Epx(100.0), "{rovers:?}");
+    let t: f64 = 6.0;
+    program.mouse_button(Buttons::MIDDLE, true, rovers.center(), t, Mods::NONE);
+    program.mouse_button(Buttons::MIDDLE, false, rovers.center(), t + 0.04, Mods::NONE);
+    half_a_second(&mut program);
+    assert_eq!((tab_folders(&program), program.app().tabs.projects.len()), (vec![lander, rover], 2));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -730,9 +905,9 @@ fn where_one_window_shows_a_tab_stays_in_its_strip() {
     let mut program: Program<AppState> = shown();
     program.set_shows_one_window(true);
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
+    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover)));
     for _ in 0..10 {
         frame(&mut program, 1.0 / 60.0);
     }
@@ -771,56 +946,41 @@ fn pick_in_menu_at(program: &mut Program<AppState>, at: PointEpx, words: &str, t
     click(program, Buttons::PRIMARY, line.center(), t + 0.5);
 }
 
-/// A right click on a project's tab offers "Move into new window". In the
-/// window the tab moved into, the menu also offers "Move back to main
-/// window": the tab goes back with its page as it is, and the window it
-/// left with no tab closes.
+/// A right click on a project's tab offers "Move into new window". The X of the
+/// tab in that window puts it back behind Home's tabs with its page as it is,
+/// and the window it left with no tab closes.
 ///
 /// Needed because a drag out of the strip takes a mouse, and nothing but
 /// closing the whole window brought a tab back.
 ///
-/// Red when a line of the menu does nothing, when the window opens in the
-/// person's hand as after a drag, or when the project's page is made again.
+/// Red when the line of the menu does nothing, when the window opens in the
+/// person's hand as after a drag, when the X there closes the project, or when
+/// the project's page is made again.
 #[test]
-fn a_tabs_menu_moves_it_into_a_window_and_back() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+fn a_tabs_menu_moves_it_into_a_window_and_its_x_puts_it_back() {
     let folder: PathBuf = test_folder("tab_menu");
     let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
-    let page_before: *const ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("Rover's page");
-    let near_left_end = |tab: RectEpx| PointEpx { x: tab.x + Epx(12.0), y: tab.center().y };
+    let page_before: *const ProjectPage = page_at(&program, &rover);
 
     let rovers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
-    pick_in_menu_at(&mut program, near_left_end(rovers_tab), "Move into new window", 9.0);
-    let Some(WindowsAsk::Open { id: window, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    assert_eq!(options.held_at, None, "no hand holds the window: it opens where its kind was last");
-    let frames = |program: &mut Program<AppState>| {
-        for _ in 0..30 {
-            frame(program, 1.0 / 60.0);
-            if program.has_window(window) {
-                program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-            }
-        }
-    };
-    frames(&mut program);
-    assert_eq!(tab_folders(&program), vec![lander.clone()]);
-    let in_window = program.in_window(window, |program| (program.ui().rows(TABS.projects).len(), program.child_page::<ProjectPage>(TABS.content).map(std::ptr::from_ref)));
-    assert_eq!(in_window, Some((1, Some(page_before))), "the new window has the tab, with the page that was in the first window");
+    pick_in_menu_at(&mut program, PointEpx { x: rovers_tab.x + Epx(24.0), y: rovers_tab.center().y }, "Move into new window", 9.0);
+    let Some(WindowsAsk::OpenPaneWindow { id: window, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!((options.held_at, options.size), (None, WINDOW_SIZE_EPX), "no hand holds it");
+    half_a_second(&mut program);
+    assert_eq!((tab_folders(&program), is_in_window(&program, &rover, window), page_at(&program, &rover)), (vec![lander.clone()], true, page_before));
 
-    program.in_window(window, |program| {
-        let tab: RectEpx = program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.projects)[0]);
-        pick_in_menu_at(program, near_left_end(tab), "Move back to main window", 12.0);
-    });
-    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, window)), "the window with no tab left asks the loop to close it");
-    frames(&mut program);
-    assert_eq!((tab_folders(&program), shown_project(&program)), (vec![lander.clone(), rover.clone()], Some(lander)), "the tab is back after the first window's tabs, and the picked tab stays");
-    let back: NodeId = project_tab(&program, 1);
-    tap_tab(&mut program, back, 15.0);
-    frames(&mut program);
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page))), Some((rover, page_before)), "with its page as it was");
+    let tab: NodeId = project_tab(&program, 1);
+    let close: NodeId = program.ui().page.descendants(tab).find(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).expect("its X");
+    let at: PointEpx = program.ui().layout().expect("laid out").rect(close).center();
+    tap_at(&mut program, at, 12.0);
+    half_a_second(&mut program);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }), "the window with no tab left closes");
+    assert_eq!((tab_folders(&program), &program.app().tabs.shown), (vec![lander.clone(), rover.clone()], &vec![lander]), "behind the tabs there, and the picked one stays");
+    assert_eq!(page_at(&program, &rover), page_before, "with its page as it was");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -836,14 +996,14 @@ fn a_projects_pane_gets_a_window_that_stays_when_another_tab_is_picked() {
     let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
     while program.take_windows_ask().is_some() {}
     let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
     let in_dock: RectEpx = side(&program);
     // By code: a drag keeps the last pane a Dock shows, and a project with no
     // file open shows this one alone.
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, in_dock.size()).is_some())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, in_dock.size()).is_some())));
     frame(&mut program, 1.0 / 60.0);
     let Some(WindowsAsk::OpenPaneWindow { id: window, of, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
     assert_eq!(of, WindowId::FIRST, "of the first window's page");
@@ -859,14 +1019,14 @@ fn a_projects_pane_gets_a_window_that_stays_when_another_tab_is_picked() {
     for _ in 0..4 {
         frame(&mut program, 1.0 / 60.0);
     }
-    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == lander), "the other project's tab shows");
+    assert!(program.child_page::<ProjectPage>(shown_box(&program)).is_some_and(|page| page.folder() == lander), "the other project's tab shows");
     assert!(program.is_pane_window_shown(window) && program.pane_window_view(window).is_some(), "Rover's pane keeps its window");
     let rovers_tab: NodeId = project_tab(&program, 1);
     tap_tab(&mut program, rovers_tab, 7.0);
     for _ in 0..4 {
         frame(&mut program, 1.0 / 60.0);
     }
-    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover), "Rover's tab shows again");
+    assert!(program.child_page::<ProjectPage>(shown_box(&program)).is_some_and(|page| page.folder() == rover), "Rover's tab shows again");
     assert!(program.is_pane_window_shown(window) && side(&program).x >= Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX), "its pane still in its window: {:?}", side(&program));
 
     // The person closes the window.
@@ -913,11 +1073,11 @@ fn a_projects_pane_window_opens_again_at_the_next_start() {
     };
     let mut program: Program<AppState> = start();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
     while program.take_windows_ask().is_some() {}
     let size: (Epx, Epx) = (Epx(320.0), Epx(480.0));
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: size.0, h: size.1 }).is_some())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: size.0, h: size.1 }).is_some())));
     let Some((window, None, _)) = asked(&mut program) else { panic!("the program asks for a window, at no place yet") };
     // The person moves the window, as the loop tells it.
     program.set_pane_window_desktop_place(window, Some(LEFT_AT));
@@ -943,7 +1103,7 @@ fn with_side_pane_in_a_window(folder: &Path) -> (Program<AppState>, WindowId) {
     frame(&mut program, 0.0);
     open(&mut program, &lander, 2.0);
     while program.take_windows_ask().is_some() {}
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: Epx(320.0), h: Epx(480.0) }).is_some())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: Epx(320.0), h: Epx(480.0) }).is_some())));
     let mut window: Option<WindowId> = None;
     for _ in 0..4 {
         frame(&mut program, 1.0 / 60.0);
@@ -1071,18 +1231,18 @@ fn a_project_closed_and_opened_again_is_as_it_was_left() {
     };
     let mut program: Program<AppState> = start();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
     while program.take_windows_ask().is_some() {}
     let size: (Epx, Epx) = (Epx(320.0), Epx(480.0));
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: size.0, h: size.1 }).is_some())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, turbodot::gogo::SizeEpx { w: size.0, h: size.1 }).is_some())));
     let Some((window, None, _)) = asked(&mut program) else { panic!("the program asks for a window, at no place yet") };
     // The person moves the window, as the loop tells it.
     program.set_pane_window_desktop_place(window, Some(LEFT_AT));
 
     close_rover(&mut program, 6.0);
     assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }), "the pane's window closes with its project");
-    tap_tab(&mut program, SHELL.home, 7.0);
+    tap_home(&mut program, 7.0);
     open(&mut program, &rover, 8.0);
     let Some((again, at, kept_size)) = asked(&mut program) else { panic!("Rover's pane has its window again") };
     assert_eq!((at, kept_size), (Some(LEFT_AT), size), "where it was, as large as it was");
@@ -1096,7 +1256,7 @@ fn a_project_closed_and_opened_again_is_as_it_was_left() {
     drop(program);
     let mut program: Program<AppState> = start();
     assert_eq!(tab_folders(&program), vec![lander.clone()]);
-    tap_tab(&mut program, SHELL.home, 2.0);
+    tap_home(&mut program, 2.0);
     open(&mut program, &rover, 3.0);
     let Some((_, at, kept_size)) = asked(&mut program) else { panic!("Rover's pane has its window after a restart too") };
     assert_eq!((at, kept_size), (Some(LEFT_AT), size));
@@ -1104,72 +1264,54 @@ fn a_project_closed_and_opened_again_is_as_it_was_left() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// A window of tabs let go over another window's strip joins it: its tab
+/// A project's window let go over the strip of another window joins it: its tab
 /// goes into the strip where the pointer is, shows there with its page as it
-/// is, and the window closes. Let go anywhere else, it stays a window.
+/// is, and the window closes. While it is held there, a line shows where the
+/// tab goes.
 ///
 /// Red when a tab's window dropped on a strip stays a window, when its tab
 /// lands at the strip's end, or when its project's page is made again.
 #[test]
-fn a_window_of_tabs_dropped_on_a_strip_joins_it() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+fn a_projects_window_dropped_on_a_strip_joins_it() {
+    use turbodot::gogo::draw::Draw;
     let folder: PathBuf = test_folder("tab_window_dropped");
-    let (lander, rover, probe): (PathBuf, PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"), project_in(&folder, "Probe"));
+    let projects: [PathBuf; 3] = ["Moon Lander", "Rover", "Probe"].map(|name| project_in(&folder, name));
+    let [lander, rover, probe]: &[PathBuf; 3] = &projects;
     let mut program: Program<AppState> = shown();
-    let mut pages: Vec<*const ProjectPage> = Vec::new();
-    for (project, t) in [(&lander, 2.0), (&rover, 4.0), (&probe, 6.0)] {
-        tap_tab(&mut program, SHELL.home, t - 1.0);
-        open(&mut program, project, t);
-        pages.push(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page"));
+    for (at, project) in projects.iter().enumerate() {
+        tap_home(&mut program, 2.0 + 2.0 * at as f64);
+        open(&mut program, project, 3.0 + 2.0 * at as f64);
     }
-    // Rover's tab and Probe's tab each get a window.
-    let mut windows: Vec<WindowId> = Vec::new();
-    for project in [&rover, &probe] {
-        assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, project, None)));
-        let Some(WindowsAsk::Open { id, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-        windows.push(id);
-    }
-    let (rovers, probes): (WindowId, WindowId) = (windows[0], windows[1]);
-    let frames = |program: &mut Program<AppState>| {
-        for _ in 0..30 {
-            frame(program, 1.0 / 60.0);
-            for window in [rovers, probes] {
-                program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-            }
-        }
-    };
-    // What the loop does with a window the pages asked to close.
-    let close_asked = |program: &mut Program<AppState>| -> Option<WindowId> {
-        let Some(WindowsAsk::Close { id }) = program.take_windows_ask() else { return None };
-        program.close_window(id);
-        Some(id)
-    };
-    frames(&mut program);
-    let shown_in = |program: &mut Program<AppState>, window: WindowId| program.in_window(window, |program| program.child_page::<ProjectPage>(TABS.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page)))).flatten();
-    let tabs_in = |program: &mut Program<AppState>, window: WindowId| program.in_window(window, |program| program.ui().rows(TABS.projects).len());
+    let pages: [*const ProjectPage; 3] = projects.each_ref().map(|project| page_at(&program, project));
+    let (rovers, probes): (WindowId, WindowId) = (move_out(&mut program, rover), move_out(&mut program, probe));
+    while program.take_windows_ask().is_some() {}
 
-    // Probe's window, let go under the strip of Rover's window, stays.
-    program.in_window(rovers, |program| program.window_dropped_here(probes, PointEpx { x: Epx(200.0), y: Epx(300.0) }));
-    assert_eq!((close_asked(&mut program), tabs_in(&mut program, rovers), tabs_in(&mut program, probes)), (None, Some(1), Some(1)));
+    // Probe's window, held over the strip of Rover's, left of Rover's tab, and
+    // let go there.
+    let tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
+    let left_of_tab: PointEpx = PointEpx { x: tab.x + Epx(4.0), y: tab.center().y };
+    let line = |program: &Program<AppState>| if let Some(Draw::Line { rect, .. }) = program.ui().runtime.drop_mark(&program.ui().page) { Some(rect) } else { None };
+    assert!(program.show_pane_window_landing(probes, Some(left_of_tab)), "a drop there goes into the strip");
+    let at: RectEpx = line(&program).expect("a line where the tab goes");
+    assert!((at.center().x - tab.x).0.abs() <= 12.0, "at the left of Rover's tab: {at:?} {tab:?}");
+    assert!(!program.show_pane_window_landing(probes, None));
+    assert_eq!(line(&program), None, "moved off");
+    assert!(program.drop_pane_window(probes, left_of_tab));
+    half_a_second(&mut program);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: probes }), "the window whose tab left closes");
+    assert!([rover, probe].into_iter().all(|project| is_in_window(&program, project, rovers)));
+    let x_of = |program: &Program<AppState>, at: usize| program.ui().layout().expect("laid out").rect(project_tab(program, at)).x;
+    assert!(x_of(&program, 2) < x_of(&program, 1), "Probe's tab is the first there");
+    assert_eq!((tab_folders(&program), shown_project(&program)), (vec![lander.clone()], Some(probe.clone())));
 
-    // Let go on that strip, left of Rover's tab: Probe's tab is the first there, and shows.
-    program.in_window(rovers, |program| {
-        let tab: RectEpx = program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.projects)[0]);
-        program.window_dropped_here(probes, PointEpx { x: tab.x + Epx(4.0), y: tab.center().y });
-    });
-    assert_eq!(close_asked(&mut program), Some(probes), "the window whose tab left closes");
-    frames(&mut program);
-    let in_rovers: Vec<PathBuf> = program.app().tabs.projects.iter().filter(|project| project.folder != lander).map(|project| project.folder.clone()).collect();
-    assert_eq!((in_rovers, tabs_in(&mut program, rovers), shown_in(&mut program, rovers)), (vec![probe.clone(), rover.clone()], Some(2), Some((probe.clone(), pages[2]))));
-    assert_eq!(tab_folders(&program), vec![lander.clone()], "the first window's strip is as it was");
-
-    // That window, let go on the first window's strip right of its tab: both tabs follow Moon Lander's.
     let landers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
-    program.window_dropped_here(rovers, PointEpx { x: landers_tab.right() - Epx(4.0), y: landers_tab.center().y });
-    assert_eq!(close_asked(&mut program), Some(rovers));
-    frames(&mut program);
-    assert_eq!((program.window_count(), tab_folders(&program)), (1, vec![lander, probe.clone(), rover]));
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).map(|page| (page.folder().to_path_buf(), std::ptr::from_ref(page))), Some((probe, pages[2])), "the tab that showed in its window shows here, with its page as it was");
+    let right_of_tab: PointEpx = PointEpx { x: landers_tab.right() - Epx(14.0), y: landers_tab.center().y };
+    // Let go there: both tabs follow Moon Lander's.
+    assert!(program.drop_pane_window(rovers, right_of_tab));
+    half_a_second(&mut program);
+    assert_eq!((program.pane_window_views().len(), tab_folders(&program)), (0, vec![lander.clone(), probe.clone(), rover.clone()]));
+    assert_eq!(shown_project(&program), Some(probe.clone()), "the tab that showed in its window shows here");
+    assert_eq!(projects.each_ref().map(|project| page_at(&program, project)), pages, "with its page as it was");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -1187,71 +1329,53 @@ fn file_page_at(program: &mut Program<AppState>, content: impl turbodot::gogo::N
 
 /// A file of one project, let go in its pane's window over the panes of
 /// another project, is a guest there, where the mark showed, with the page
-/// that showed it before. Its own project has no pane of it, and its pane's
-/// window closes.
+/// that showed it before. Its own project, which has a window of its own, has no
+/// pane of it, and its pane's window closes. In that window the file goes back
+/// to its own project.
 ///
 /// Red when a file dragged from one project into another project's panes
 /// stays where it was, or opens there anew: without what was typed in it,
 /// its caret and its place.
 #[test]
 fn a_file_let_go_over_another_projects_panes_is_open_there() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
     let folder: PathBuf = test_folder("file_from_outside");
     let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
     std::fs::write(rover.join("notes.txt"), "to the crater\n").expect("the file is written");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
-    let Some(WindowsAsk::Open { id: rovers, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    let frames = |program: &mut Program<AppState>| {
-        for _ in 0..30 {
-            frame(program, 1.0 / 60.0);
-            program.in_window(rovers, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-        }
-    };
-    frames(&mut program);
+    let rovers: WindowId = move_out(&mut program, &rover);
 
     // Rover opens its file, and its pane goes into a window of its own.
-    program.in_window(rovers, |program| assert!(program.with_child_page(TABS.content, |page: &mut ProjectPage, host| page.open_link(host, "notes.txt".to_string()))));
-    frames(&mut program);
-    let before: *const storvald::file_page::FilePage = program.in_window(rovers, |program| file_page_at(program, TABS.content, "notes.txt")).flatten().expect("Rover's file has its page");
-    program.in_window(rovers, |program| {
-        assert!(program.with_child_page(TABS.content, |_: &mut ProjectPage, host| {
-            let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from("notes.txt")).expect("the file's pane");
-            assert!(host.ui.move_pane_to_window(pane, turbodot::gogo::SizeEpx { w: Epx(400.0), h: Epx(300.0) }).is_some());
-        }))
-    });
-    frames(&mut program);
-    let mut held: Option<WindowId> = None;
-    while let Some(ask) = program.take_windows_ask() {
-        if let WindowsAsk::OpenPaneWindow { id, of, .. } = ask {
-            assert_eq!(of, rovers, "of the window Rover's page is in");
-            held = Some(id);
-        }
-    }
-    let held: WindowId = held.expect("the program asks for the pane's window");
-    frames(&mut program);
+    let in_rover: NodeId = box_of(&program, &rover);
+    assert!(program.with_child_page(in_rover, |page: &mut ProjectPage, host| page.open_link(host, "notes.txt".to_string())));
+    half_a_second(&mut program);
+    let before: *const storvald::file_page::FilePage = file_page_at(&mut program, in_rover, "notes.txt").expect("Rover's file has its page");
+    assert!(program.with_child_page(in_rover, |_: &mut ProjectPage, host| {
+        let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from("notes.txt")).expect("the file's pane");
+        assert!(host.ui.move_pane_to_window(pane, turbodot::gogo::SizeEpx { w: Epx(400.0), h: Epx(300.0) }).is_some());
+    }));
+    let held: WindowId = asked_window(&mut program);
+    half_a_second(&mut program);
+    assert!(program.is_page_of_pane_window_seen_in(held, rovers) && !program.is_page_of_pane_window_seen_in(held, WindowId::FIRST), "Rover takes its file back in the window it is in");
 
     // Held over the right of Moon Lander's panes, in the first window.
-    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), content(&program).layout().expect("laid out").rect(PROJECT.panes));
-    let over: PointEpx = PointEpx { x: page_box.x + panes.right() - Epx(30.0), y: page_box.y + panes.center().y };
+    let in_lander: NodeId = box_of(&program, &lander);
+    let panes: RectEpx = program.child_page_ui(in_lander).expect("Moon Lander's page").layout().expect("laid out").rect(PROJECT.panes);
+    let over: PointEpx = PointEpx { x: panes.right() - Epx(30.0), y: panes.center().y };
+    let has_mark = |program: &Program<AppState>| program.child_page_ui(in_lander).is_some_and(|ui| ui.runtime.drop_mark(&ui.page).is_some());
     assert!(program.show_outside_pane_landing(held, Some(over)), "Moon Lander's panes take it");
-    assert!(content(&program).runtime.drop_mark(&content(&program).page).is_some(), "and show where");
+    assert!(has_mark(&program), "and show where");
     assert!(program.drop_pane_window_outside(held, over));
-    frames(&mut program);
+    half_a_second(&mut program);
 
     let guest: String = guest_path(&rover, "notes.txt");
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), std::slice::from_ref(&guest), "a guest in Moon Lander");
-    assert_eq!(program.in_window(rovers, |program| program.child_page::<ProjectPage>(TABS.content).expect("Rover's page").open_files().to_vec()), Some(Vec::new()), "and in Rover no more");
-    assert_eq!(file_page_at(&mut program, SHELL.content, &guest), Some(before), "the page that showed the file in Rover shows it here");
-    assert!(content(&program).runtime.drop_mark(&content(&program).page).is_none());
-    let mut asks: Vec<WindowsAsk> = Vec::new();
-    while let Some(ask) = program.take_windows_ask() {
-        asks.push(ask);
-    }
-    assert_eq!(asks, [WindowsAsk::Close { id: held }], "the pane's window has no pane left");
+    let open_files = |program: &Program<AppState>, content: NodeId| program.child_page::<ProjectPage>(content).expect("a project's page").open_files().to_vec();
+    assert_eq!((open_files(&program, in_lander), open_files(&program, in_rover)), (vec![guest.clone()], Vec::new()), "a guest in Moon Lander, and in Rover no more");
+    assert_eq!(file_page_at(&mut program, in_lander, &guest), Some(before), "the page that showed the file in Rover shows it here");
+    assert!(!has_mark(&program));
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: held }), "the pane's window has no pane left");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -1272,7 +1396,7 @@ fn a_file_let_go_over_another_projects_file_window_is_a_tab_there() {
     std::fs::write(rover.join("notes.txt"), "to the crater\n").expect("the file is written");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &rover, 4.0);
     let frames = |program: &mut Program<AppState>| {
         for _ in 0..30 {
@@ -1282,10 +1406,10 @@ fn a_file_let_go_over_another_projects_file_window_is_a_tab_there() {
     // The project whose tab shows opens `file`, and its pane goes into a
     // window of its own.
     let file_in_window = |program: &mut Program<AppState>, file: &str| -> WindowId {
-        assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.open_link(host, file.to_string())));
+        assert!(program.with_child_page(shown_box(program), |page: &mut ProjectPage, host| page.open_link(host, file.to_string())));
         frames(program);
         while program.take_windows_ask().is_some() {}
-        assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        assert!(program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
             let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from(file)).expect("the file's pane");
             assert!(host.ui.move_pane_to_window(pane, PANE_SIZE).is_some());
         }));
@@ -1294,7 +1418,8 @@ fn a_file_let_go_over_another_projects_file_window_is_a_tab_there() {
         id
     };
     let held: WindowId = file_in_window(&mut program, "notes.txt");
-    let before: *const storvald::file_page::FilePage = file_page_at(&mut program, SHELL.content, "notes.txt").expect("Rover's file has its page");
+    let in_rover: NodeId = box_of(&program, &rover);
+    let before: *const storvald::file_page::FilePage = file_page_at(&mut program, in_rover, "notes.txt").expect("Rover's file has its page");
     let landers_tab: NodeId = project_tab(&program, 0);
     tap_tab(&mut program, landers_tab, 6.0);
     frames(&mut program);
@@ -1302,7 +1427,7 @@ fn a_file_let_go_over_another_projects_file_window_is_a_tab_there() {
     let rovers_tab: NodeId = project_tab(&program, 1);
     tap_tab(&mut program, rovers_tab, 8.0);
     frames(&mut program);
-    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover), "Rover's tab shows, Moon Lander is behind it");
+    assert!(program.child_page::<ProjectPage>(shown_box(&program)).is_some_and(|page| page.folder() == rover), "Rover's tab shows, Moon Lander is behind it");
     assert!(program.is_pane_window_shown(held) && program.is_pane_window_shown(target), "each file keeps its window");
     assert!(program.is_page_of_pane_window_seen_in(held, WindowId::FIRST) && !program.is_page_of_pane_window_seen_in(target, WindowId::FIRST), "the first window shows Rover's page alone");
 
@@ -1318,124 +1443,88 @@ fn a_file_let_go_over_another_projects_file_window_is_a_tab_there() {
         asks.push(ask);
     }
     assert_eq!(asks, [WindowsAsk::Close { id: held }], "Rover's file has left its window; Moon Lander's keeps its own");
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Rover's page").open_files().to_vec(), Vec::<String>::new(), "open in Rover no more");
+    assert_eq!(program.child_page::<ProjectPage>(shown_box(&program)).expect("Rover's page").open_files().to_vec(), Vec::<String>::new(), "open in Rover no more");
 
     let landers_tab: NodeId = project_tab(&program, 0);
     tap_tab(&mut program, landers_tab, 10.0);
     frames(&mut program);
     let guest: String = guest_path(&rover, "notes.txt");
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), ["plan.txt".to_string(), guest.clone()], "a guest in Moon Lander");
-    assert_eq!(file_page_at(&mut program, SHELL.content, &guest), Some(before), "the page that showed the file in Rover shows it here");
+    assert_eq!(program.child_page::<ProjectPage>(shown_box(&program)).expect("Moon Lander's page").open_files(), ["plan.txt".to_string(), guest.clone()], "a guest in Moon Lander");
+    let in_lander: NodeId = box_of(&program, &lander);
+    assert_eq!(file_page_at(&mut program, in_lander, &guest), Some(before), "the page that showed the file in Rover shows it here");
     let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from(guest.as_str())).expect("the file's pane");
     let place: RectEpx = content(&program).layout().expect("laid out").rect(pane);
     assert!(place.x >= Epx(PANE_WINDOWS_APART_EPX) && place.w > Epx(0.0), "the pane shows in the window of Moon Lander's file: {place:?}");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// While a window of tabs is held over another window's strip, that strip
-/// shows a line where its tab goes, and says that a drop there lands. Under
-/// the strip, and once the window is let go or moved off, no line shows.
-///
-/// Red when a person who moves a project's window back over the strip sees
-/// nothing of where its tab lands, and the window stays solid over it.
-#[test]
-fn a_window_of_tabs_held_over_a_strip_shows_where_its_tab_goes() {
-    use turbodot::gogo::draw::Draw;
-    let folder: PathBuf = test_folder("tab_window_held");
-    let (lander, rover): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "Rover"));
-    let mut program: Program<AppState> = shown();
-    open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
-    open(&mut program, &rover, 4.0);
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
-    let Some(WindowsAsk::Open { id: rovers, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    for _ in 0..30 {
-        frame(&mut program, 1.0 / 60.0);
-        program.in_window(rovers, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-    }
-    let line = |program: &Program<AppState>| -> Option<RectEpx> {
-        match program.ui().runtime.drop_mark(&program.ui().page) {
-            Some(Draw::Line { rect, .. }) => Some(rect),
-            _ => None,
-        }
-    };
-    let landers_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
-    let right_of_tab: PointEpx = PointEpx { x: landers_tab.right() - Epx(4.0), y: landers_tab.center().y };
-    assert_eq!(line(&program), None);
-    assert!(program.window_held_here(rovers, Some(right_of_tab)), "a drop there goes into the strip");
-    let at: RectEpx = line(&program).expect("a line where the tab goes");
-    assert!((at.center().x - landers_tab.right()).0.abs() <= 2.0, "at the right of Moon Lander's tab: {at:?} {landers_tab:?}");
-    // Under the strip: the window would stay a window.
-    assert!(!program.window_held_here(rovers, Some(PointEpx { x: Epx(200.0), y: Epx(300.0) })));
-    assert_eq!(line(&program), None);
-    // Moved off, or let go.
-    assert!(program.window_held_here(rovers, Some(right_of_tab)));
-    assert!(!program.window_held_here(rovers, None));
-    assert_eq!(line(&program), None);
-    let _ = std::fs::remove_dir_all(&folder);
-}
-
-/// The last tab of a window that tabs were moved out into closes: the tab
-/// is back in Storvald's first window, after the tabs there, with its
-/// project open, and the window closes.
+/// Ctrl+W in a project's own window, with no file open there: the tab goes back
+/// behind Home's, with its project open, and the window closes.
 ///
 /// Red when the window stays open with no tab, or when a tab closed in such
 /// a window closes its project, which the window's own close button does
 /// not.
 #[test]
-fn a_window_of_tabs_closes_with_its_last_tab() {
+fn a_projects_window_closes_with_its_last_tab() {
     let folder: PathBuf = test_folder("tab_window_last");
     let rover: PathBuf = project_in(&folder, "Rover");
     let mut program: Program<AppState> = shown();
     open(&mut program, &rover, 2.0);
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
-    let Some(WindowsAsk::Open { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    for _ in 0..30 {
-        frame(&mut program, 1.0 / 60.0);
-        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
-    }
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "the first window is on Home");
-    // Ctrl+W in the new window closes its picked tab.
-    program.in_window(window, |program| {
-        program.key(Key::Char('w'), Mods::CTRL);
-        program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0);
-    });
-    assert_eq!(program.app().tabs.projects.iter().map(|project| (project.folder.clone(), project.window)).collect::<Vec<_>>(), vec![(rover.clone(), storvald::open_tabs::TabsWindowId::FIRST)], "the project is open, with its tab in the first window");
-    assert_eq!(tab_folders(&program), vec![rover]);
-    assert_eq!(program.take_platform_ask_of_window(), Some((PlatformAsk::CloseWindow, window)), "the page asks the loop to close its window");
+    let window: WindowId = move_out(&mut program, &rover);
+    let first_window_shows_home = |program: &Program<AppState>| program.ui().is_pane_shown(SHELL.home);
+    assert!(first_window_shows_home(&program) && shown_project(&program) == Some(rover.clone()), "the person is in Rover");
+    program.key(Key::Char('w'), Mods::CTRL);
+    half_a_second(&mut program);
+    assert_eq!((tab_folders(&program), program.app().tabs.projects.len()), (vec![rover], 1), "the project is open, with its tab in the first window");
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }));
+    assert!(first_window_shows_home(&program));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// The window a tab was moved out into is drawn: its tab in the title bar,
-/// the window's buttons, and the project under them.
+/// The window of a project is drawn: its tab in the title bar, the window's
+/// buttons, and the project under them. And two projects side by side.
 ///
-/// Needed because the test above reads structs and rows, and a page whose
+/// Needed because the tests above read structs and rows, and a page whose
 /// numbers are right can still draw nothing.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
-fn a_window_of_tabs_is_drawn() {
-    const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
+fn projects_in_a_window_and_side_by_side_are_drawn() {
+    // `$tabInkPicked`.
     const INK: [u8; 4] = [0xF4, 0xF6, 0xFA, 0xFF];
     let folder: PathBuf = test_folder("tab_window_drawn");
-    let rover: PathBuf = project_in(&folder, "Rover");
-    let mut program: Program<AppState> = shown();
-    open(&mut program, &rover, 2.0);
-    assert!(program.with_page(|shell: &mut ShellPage, host| shell.move_project_into_new_window(host, &rover, None)));
-    let Some(WindowsAsk::Open { id: window, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
-    for _ in 0..30 {
-        frame(&mut program, 1.0 / 60.0);
-        program.in_window(window, |program| program.frame_window_pages(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    let projects: [PathBuf; 3] = ["Moon Lander", "Rover", "Probe"].map(|name| project_in(&folder, name));
+    let [lander, rover, probe]: &[PathBuf; 3] = &projects;
+    for project in &projects {
+        std::fs::write(project.join("plan.txt"), "land softly\n").expect("the file is written");
     }
+    let mut program: Program<AppState> = shown();
+    for (at, project) in projects.iter().enumerate() {
+        tap_home(&mut program, 2.0 + 2.0 * at as f64);
+        open(&mut program, project, 3.0 + 2.0 * at as f64);
+        let content: NodeId = box_of(&program, project);
+        assert!(program.with_child_page(content, |page: &mut ProjectPage, host| page.open_link(host, "plan.txt".to_string())));
+    }
+    let window: WindowId = move_out(&mut program, rover);
+    put_beside(&mut program, probe, lander);
+    // One of the two side by side has its tree hidden.
+    let in_probe: NodeId = box_of(&program, probe);
+    let button: PointEpx = program.child_page_ui(in_probe).expect("Probe's page").layout().expect("laid out").rect(PROJECT.tree_button).center();
+    tap_at(&mut program, button, 20.0);
+    half_a_second(&mut program);
+    assert!(program.child_page_ui(in_probe).expect("Probe's page").is_pane_hidden(PROJECT.side_pane));
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-    let (picture, tab): (turbodot::Picture, RectEpx) = program
-        .in_window(window, |program| {
-            let tab: NodeId = program.ui().rows(TABS.projects)[0];
-            (gpu.draw_program(program).expect("the window's pages are drawn"), program.ui().layout().expect("laid out").rect(tab))
-        })
-        .expect("the window is open");
-    picture.save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join("tabs_window_page.png")).expect("the picture is saved");
-    let ink: usize = (tab.y.0 as u32..tab.bottom().0 as u32).flat_map(|y| (tab.x.0 as u32..tab.right().0 as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == INK).count();
-    assert!(ink > 5, "the tab draws its project's name: {ink} text-colored pixels in {tab:?}");
+    let corner: PointEpx = program.pane_window_view(window).expect("Rover has a window").place.origin();
+    let pictures: [(&str, Picture, usize, PointEpx); 3] = [
+        ("project_window.png", gpu.draw_pane_window(&mut program, window).expect("the window is drawn"), 1, corner),
+        ("projects_side_by_side.png", gpu.draw_program(&mut program).expect("the pages are drawn"), 0, PointEpx::ZERO),
+        ("projects_side_by_side.png", gpu.draw_program(&mut program).expect("the pages are drawn"), 2, PointEpx::ZERO),
+    ];
+    for (name, picture, project, corner) in &pictures {
+        picture.save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(name)).expect("the picture is saved");
+        let tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, *project)).moved(PointEpx { x: -corner.x, y: -corner.y });
+        let ink: usize = (tab.y.0 as u32..tab.bottom().0 as u32).flat_map(|y| (tab.x.0 as u32..tab.right().0 as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == INK).count();
+        assert!(ink > 5, "{name}: the tab draws its project's name: {ink} text-colored pixels in {tab:?}");
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -1449,12 +1538,12 @@ fn a_window_of_tabs_is_drawn() {
 fn where_one_window_shows_settings_closes_by_a_step_back() {
     let mut program: Program<AppState> = shown();
     program.set_shows_one_window(true);
-    assert!(program.with_child_page(SHELL.content, |_: &mut HomePage, host| SettingsPage::show_in_window(host)));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut HomePage, host| SettingsPage::show_in_window(host)));
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);
     }
     assert_eq!(program.window_count(), 1);
-    assert!(program.with_child_page(SHELL.content, |_: &mut SettingsWindowPage, _| ()), "the Settings window's page is the page under the tabs");
+    assert!(program.with_child_page(shown_box(&program), |_: &mut SettingsWindowPage, _| ()), "the Settings window's page is the page under the tabs");
     let shell_bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
     let beside_the_buttons: Epx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons.root).x - Epx(4.0);
     assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: shell_bar.center().y }), Some(TitleBarPart::MovesWindow), "the window's title bar is the shell's");
@@ -1467,7 +1556,7 @@ fn where_one_window_shows_settings_closes_by_a_step_back() {
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);
     }
-    assert!(program.with_child_page(SHELL.content, |_: &mut HomePage, _| ()), "back on Home");
+    assert!(program.with_child_page(shown_box(&program), |_: &mut HomePage, _| ()), "back on Home");
 }
 
 /// The window's own buttons ask for what they show, and the middle one shows
@@ -1513,7 +1602,7 @@ fn the_window_is_drawn_with_its_tabs() {
     let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &notes, 4.0);
     let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
     let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
@@ -1526,7 +1615,7 @@ fn the_window_is_drawn_with_its_tabs() {
     assert_eq!(picture.at(picked_tab.center().x.0 as u32 + 300, picked_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip's line beside it");
     let other_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
     assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the line goes on under a tab that is not picked");
-    tap_tab(&mut program, SHELL.home, 5.0);
+    tap_home(&mut program, 5.0);
     for _ in 0..90 {
         frame(&mut program, 1.0 / 60.0);
     }
@@ -1596,7 +1685,7 @@ fn the_window_opens_as_it_was_left() {
         frame(&mut program, 1.0 / 60.0);
     }
     open(&mut program, &notes, 2.0);
-    tap_tab(&mut program, SHELL.home, 3.0);
+    tap_home(&mut program, 3.0);
     open(&mut program, &lander, 4.0);
     let mut t: f64 = 5.0;
     let mut tap_row = |program: &mut Program<AppState>, key: &RowKey| {
@@ -1654,11 +1743,11 @@ fn the_window_opens_as_it_was_left() {
     // Home picked: the next start is on Home, and the project is as it
     // was when its tab is picked.
     read_to_the_end(&mut later);
-    tap_tab(&mut later, SHELL.home, 100.0);
+    tap_home(&mut later, 100.0);
     later.quitting();
     let mut home: Program<AppState> = start();
-    assert_eq!(picked(&home), Some(Tab::Home));
-    assert!(home.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(picked(&home), Some(TopPane::Home));
+    assert!(home.child_page::<HomePage>(shown_box(&home)).is_some());
     let tab: NodeId = project_tab(&home, 1);
     tap_tab(&mut home, tab, 101.0);
     assert_eq!(looks(&home), left);
@@ -1668,7 +1757,7 @@ fn the_window_opens_as_it_was_left() {
     home.quitting();
     let gone: Program<AppState> = start();
     assert_eq!(shown_project(&gone), Some(lander));
-    let says: Vec<&str> = gone.child_page::<ProjectPage>(SHELL.content).expect("the project's page").side_rows().iter().filter(|row| row.key == RowKey::Words(List::Files)).map(|row| row.title.as_str()).collect();
+    let says: Vec<&str> = gone.child_page::<ProjectPage>(shown_box(&gone)).expect("the project's page").side_rows().iter().filter(|row| row.key == RowKey::Words(List::Files)).map(|row| row.title.as_str()).collect();
     assert_eq!(says, ["Missing folder"]);
     let _ = std::fs::remove_dir_all(&folder);
 }

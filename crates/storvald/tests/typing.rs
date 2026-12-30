@@ -102,7 +102,7 @@ impl Open {
     fn in_file<R>(&mut self, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
         let pane: NodeId = self.pane(path).unwrap_or_else(|| panic!("no pane for `{path}`"));
         let mut answer: Option<R> = None;
-        self.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| {
+        self.program.with_child_page(shown_box(&self.program), |_: &mut storvald::project_page::ProjectPage, host| {
             host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| answer = Some(call(file, host)));
         });
         answer.unwrap_or_else(|| panic!("no page for `{path}`"))
@@ -295,7 +295,7 @@ impl Open {
     /// The open files, by the order of their panes.
     fn open_files(&mut self) -> Vec<String> {
         let mut files: Vec<String> = Vec::new();
-        self.program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, _| files = project.open_files().to_vec());
+        self.program.with_child_page(shown_box(&self.program), |project: &mut storvald::project_page::ProjectPage, _| files = project.open_files().to_vec());
         files
     }
 
@@ -441,11 +441,11 @@ fn what_is_typed_is_saved_when_the_person_leaves() {
     open.program.focus_lost();
     assert_eq!(open.on_disk("a.txt").len(), 8, "another program");
     open.type_words("3");
-    open.program.tap(SHELL.home, 1000.0);
+    open.program.tap(home_tab(&open.program), 1000.0);
     frame(&mut open.program);
     assert_eq!(open.on_disk("a.txt").len(), 9, "another page");
     assert!(open.unsaved().is_empty());
-    let tab: NodeId = open.program.ui().rows(SHELL.projects)[0];
+    let tab: NodeId = project_tab(&open.program, 0);
     let at: RectEpx = open.program.ui().layout().expect("laid out").rect(tab);
     tap_at(&mut open.program, PointEpx { x: at.x + Epx(12.0), y: at.center().y });
     open.type_at_start("a.txt", "4");
@@ -596,9 +596,8 @@ fn a_file_that_cannot_be_saved_says_why() {
     set_read_only(true);
     open.show("b.txt");
     assert_eq!((open.unsaved(), open.dots_and_crosses().0), (vec!["a.txt".to_string()], vec!["a.txt".to_string()]));
-    let tab: NodeId = open.program.ui().rows(SHELL.projects)[0];
-    let cross: NodeId = SHELL.projects.at(tab).root.node();
-    let close: NodeId = open.program.ui().page.descendants(cross).find(|node| open.program.ui().page.str(open.program.ui().page.nodes[node.index()].name).ends_with("close")).expect("its cross");
+    let tab: NodeId = project_tab(&open.program, 0);
+    let close: NodeId = open.program.ui().page.descendants(tab).find(|node| open.program.ui().page.str(open.program.ui().page.nodes[node.index()].name).ends_with("close")).expect("its cross");
     let at: PointEpx = open.program.ui().layout().expect("laid out").rect(close).center();
     tap_at(&mut open.program, at);
     assert_eq!(open.program.app().tabs.projects.len(), 1, "the project's tab stays");
@@ -2431,7 +2430,7 @@ fn preview_shows_or_hides_the_page_of_a_gogo_file() {
         let page: &PageUi = content(&open.program);
         (!page.runtime.resolved().gone(&page.page, button)).then(|| page.is_checked(button))
     };
-    let keep = |open: &mut Open, path: &str| _ = open.program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| project.keep_file(host, path));
+    let keep = |open: &mut Open, path: &str| _ = open.program.with_child_page(shown_box(&open.program), |project: &mut storvald::project_page::ProjectPage, host| project.keep_file(host, path));
     let press_preview = |open: &mut Open, path: &str| {
         let button: NodeId = PROJECT.open_files.at(open.pane(path).expect("open")).preview_toggle.node();
         let at: PointEpx = content(&open.program).layout().expect("laid out").rect(button).center();
@@ -2488,7 +2487,7 @@ fn preview_shows_or_hides_the_page_of_a_gogo_file() {
 
     // A file that opens while Settings say "Off" shows its text alone, and
     // "Preview" over it shows its page.
-    open.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.app.set_gogo_preview(storvald::settings::GogoPreview::Off).expect("the settings can be written"));
+    open.program.with_child_page(shown_box(&open.program), |_: &mut storvald::project_page::ProjectPage, host| host.app.set_gogo_preview(storvald::settings::GogoPreview::Off).expect("the settings can be written"));
     open.show("other.gogo");
     frames_asked_for(&mut open.program);
     keep(&mut open, "other.gogo");
@@ -2497,7 +2496,7 @@ fn preview_shows_or_hides_the_page_of_a_gogo_file() {
     press_preview(&mut open, "other.gogo");
     assert!(preview(&open, "other.gogo") == Some(true) && open.rect("other.gogo", FILE.page_side).w > Epx(100.0));
     assert_eq!(storvald::settings::Settings::read(&open.place.data.join("settings.json")).gogo_preview, storvald::settings::GogoPreview::Off, "kept");
-    open.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.app.set_gogo_preview(storvald::settings::GogoPreview::On).expect("the settings can be written"));
+    open.program.with_child_page(shown_box(&open.program), |_: &mut storvald::project_page::ProjectPage, host| host.app.set_gogo_preview(storvald::settings::GogoPreview::On).expect("the settings can be written"));
     open.show("third.gogo");
     frames_asked_for(&mut open.program);
     assert_eq!(preview(&open, "third.gogo"), Some(true));
@@ -2525,7 +2524,7 @@ fn wrap_folds_the_lines_of_every_file() {
     frames_asked_for(&mut open.program);
     let before: (Epx, Epx) = range(&mut open, "a.txt");
     // Its tab stays as the next file opens.
-    open.program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| project.keep_file(host, "a.txt"));
+    open.program.with_child_page(shown_box(&open.program), |project: &mut storvald::project_page::ProjectPage, host| project.keep_file(host, "a.txt"));
     assert_eq!(wrap(&open, "a.txt"), Some(false));
     assert!(before.0 > Epx(1000.0), "{before:?}");
     // The caret brings the end of a long line into view.

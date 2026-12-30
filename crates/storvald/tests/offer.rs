@@ -30,7 +30,7 @@ fn own(place: &Place, key: &str) -> String {
 /// The page of the open file at `path`.
 fn file_ui<'a>(program: &'a Program<AppState>, path: &str) -> &'a PageUi {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the file has a pane");
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("its page")
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content]).expect("its page")
 }
 
 fn place_of(program: &Program<AppState>, path: &str, node: impl NodeName) -> RectEpx {

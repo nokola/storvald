@@ -186,7 +186,7 @@ impl Open {
     fn in_file(&mut self, path: &str, call: impl FnOnce(&mut FilePage, &mut turbodot::prelude::Host<'_, AppState>)) {
         let pane: NodeId = content(&self.program).row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
         let mut is_called: bool = false;
-        self.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| {
+        self.program.with_child_page(shown_box(&self.program), |_: &mut storvald::project_page::ProjectPage, host| {
             host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| {
                 call(file, host);
                 is_called = true;
@@ -346,7 +346,7 @@ fn a_name_that_cannot_be_says_why() {
     let mut made: Vec<String> = std::fs::read_dir(&open.place.folder).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".md") || name.contains('x')).collect();
     made.sort();
     assert_eq!(made, ["0.md", "a.md"], "nothing was made");
-    assert!(open.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, _| ()), "Esc closed the field, not the page");
+    assert!(open.program.with_child_page(shown_box(&open.program), |_: &mut storvald::project_page::ProjectPage, _| ()), "Esc closed the field, not the page");
 }
 
 /// A press beside the field takes the name, as VS Code does; one that cannot

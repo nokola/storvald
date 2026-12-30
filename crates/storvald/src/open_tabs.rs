@@ -41,43 +41,25 @@ pub fn folder_beside<'a>(path: &'a str, open: &[&str], always: bool) -> &'a str 
     starts.map(|at| &folder[at..]).find(|last| !is_anothers(last)).unwrap_or(folder)
 }
 
-/// One of Storvald's windows with tabs: its first window, or one a tab was
-/// moved out into (`tabs_window_page`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct TabsWindowId(u32);
-
-impl TabsWindowId {
-    /// Storvald's first window, which has Home.
-    pub const FIRST: TabsWindowId = TabsWindowId(0);
-
-    /// Whether this is the first window: a tab there is written with no
-    /// window.
-    fn is_first(&self) -> bool {
-        *self == TabsWindowId::FIRST
-    }
-
-    /// The name TurboDot knows the window by (`Nav::show_window`). The first
-    /// window has none: it is the program's.
-    pub fn name(self) -> turbodot::WindowName {
-        turbodot::WindowName::from(format!("tabs-{}", self.0))
-    }
-}
-
-/// The tabs beside Home, of all of Storvald's windows.
+/// The tabs beside Home, in every window of Storvald's.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OpenTabs {
-    /// Folder of the project whose tab is picked in the first window.
-    /// `None`: Home is.
+    /// Folder of the project the person is in: the one pressed in or picked
+    /// last. `None`: that is Home.
     pub picked: Option<PathBuf>,
+    /// The projects that show now: one a group of tabs, in the window and in
+    /// those that tabs were dragged out into. The window's page writes them
+    /// (`shell_page`), and the next start finds them by `layout`.
+    #[serde(skip)]
+    pub shown: Vec<PathBuf>,
+    /// Where the person put the tabs: side by side, in windows of their own.
+    /// Empty: all beside Home, in the order of `projects`.
+    #[serde(skip_serializing_if = "SavedLayout::is_empty")]
+    pub layout: SavedLayout,
     /// The projects that have a tab, in the order they were opened, each
-    /// once. Those of one window are in the order of its strip.
+    /// once.
     pub projects: Vec<OpenProject>,
-    /// The folder of the project whose tab is picked in each window but the
-    /// first: one a window.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub picked_elsewhere: Vec<PathBuf>,
     /// The projects whose tabs were closed, each as its page was left, the
     /// one closed last at the end. No more than `CLOSED_PROJECT_LIMIT`.
     ///
@@ -93,9 +75,6 @@ pub struct OpenTabs {
 #[serde(default)]
 pub struct OpenProject {
     pub folder: PathBuf,
-    /// The window its tab is in.
-    #[serde(skip_serializing_if = "TabsWindowId::is_first")]
-    pub window: TabsWindowId,
     /// The folders that are open among its files, from the project's
     /// folder (`docs/cards`).
     pub open_folders: Vec<String>,
@@ -108,6 +87,9 @@ pub struct OpenProject {
     ///
     /// Gotcha: a text that is no key is the path of a file.
     pub selected: Option<String>,
+    /// The person hid its tree.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_tree_hidden: bool,
     /// The todo files it had.
     ///
     /// Needed so Todos, left open, has its rows in the first frame: they
@@ -206,9 +188,8 @@ impl OpenTabs {
         self.projects.iter().find(|project| project.folder == folder)
     }
 
-    /// Gives the project in `folder` a tab in the first window, after the
-    /// tabs there. One whose tab was closed is as its page was left then
-    /// (`OpenTabs::close`); any other is new.
+    /// Gives the project in `folder` a tab. One whose tab was closed is as its
+    /// page was left then (`OpenTabs::close`); any other is new.
     ///
     /// Returns false when `folder` has a tab already: nothing changes.
     pub fn open(&mut self, folder: &Path) -> bool {
@@ -234,9 +215,9 @@ impl OpenTabs {
         for other in &mut self.projects {
             other.open_files.retain(|path| !matches!(PaneKind::of(path), PaneKind::Guest { project, .. } if Path::new(project) == folder));
         }
-        self.picked_elsewhere.retain(|picked| picked != folder);
+        self.shown.retain(|shown| shown != folder);
         self.closed.retain(|closed| closed.folder != folder);
-        self.closed.push(OpenProject { window: TabsWindowId::FIRST, terminals: Vec::new(), ..left });
+        self.closed.push(OpenProject { terminals: Vec::new(), ..left });
         let over: usize = self.closed.len().saturating_sub(CLOSED_PROJECT_LIMIT);
         self.closed.drain(..over);
     }
@@ -261,111 +242,10 @@ impl OpenTabs {
         shown
     }
 
-    /// Whether the tab of the project in `folder` is picked in its window: the
-    /// window shows its page.
-    pub fn is_picked(&self, folder: &Path) -> bool {
-        self.project(folder).is_some_and(|project| if project.window == TabsWindowId::FIRST { self.picked.as_deref() == Some(folder) } else { self.picked_in(project.window) == Some(folder) })
-    }
-
-    /// The projects whose tabs are in `window`, in its strip's order.
-    pub fn in_window(&self, window: TabsWindowId) -> impl Iterator<Item = &OpenProject> {
-        self.projects.iter().filter(move |project| project.window == window)
-    }
-
-    /// The windows but the first that have a tab, each once, in the order
-    /// of their first tabs.
-    pub fn windows(&self) -> Vec<TabsWindowId> {
-        let mut windows: Vec<TabsWindowId> = Vec::new();
-        for project in &self.projects {
-            if project.window != TabsWindowId::FIRST && !windows.contains(&project.window) {
-                windows.push(project.window);
-            }
-        }
-        windows
-    }
-
-    /// Puts the tab of `folder` into a window of its own: the one with the
-    /// lowest number that no tab is in. A number is used again, so the
-    /// places TurboDot keeps under the windows' names stay few.
-    ///
-    /// Returns that window; `None` when `folder` has no tab.
-    pub fn move_into_new_window(&mut self, folder: &Path) -> Option<TabsWindowId> {
-        let at: usize = self.projects.iter().position(|project| project.folder == folder)?;
-        let free: u32 = (1..).find(|number| !self.projects.iter().any(|project| project.window == TabsWindowId(*number))).expect("a number is free");
-        self.projects[at].window = TabsWindowId(free);
-        self.note_picked_in(TabsWindowId(free), folder);
-        Some(TabsWindowId(free))
-    }
-
-    /// The folder of the project whose tab is picked in `window`, which is
-    /// not the first.
-    pub fn picked_in(&self, window: TabsWindowId) -> Option<&Path> {
-        self.picked_elsewhere.iter().map(PathBuf::as_path).find(|folder| self.project(folder).is_some_and(|project| project.window == window))
-    }
-
-    /// Writes down that the tab of `folder` is the one picked in `window`,
-    /// which is not the first.
-    pub fn note_picked_in(&mut self, window: TabsWindowId, folder: &Path) {
-        let is_elsewhere = |tabs: &OpenTabs, picked: &Path| tabs.project(picked).is_some_and(|project| project.window != window && project.window != TabsWindowId::FIRST);
-        let mut picked: Vec<PathBuf> = std::mem::take(&mut self.picked_elsewhere);
-        picked.retain(|other| is_elsewhere(self, other));
-        if window != TabsWindowId::FIRST {
-            picked.push(folder.to_path_buf());
-        }
-        self.picked_elsewhere = picked;
-    }
-
-    /// Puts every tab of `window` into the first window, after the tabs
-    /// there.
-    ///
-    /// Returns the folders of those projects, in their strip's order.
-    pub fn give_back_to_first(&mut self, window: TabsWindowId) -> Vec<PathBuf> {
-        self.move_all_into(window, TabsWindowId::FIRST, usize::MAX)
-    }
-
-    /// Puts every tab of window `from` into window `to`, before the tab that
-    /// is at `place` in `to`'s strip, or after `to`'s tabs when it has none
-    /// there. None of them is written down as its window's picked tab after
-    /// it: the page that takes them says which one is.
-    ///
-    /// Returns the folders of those projects, in their strip's order: none
-    /// when `from` is `to`, or the first window, whose tabs stay.
-    pub fn move_all_into(&mut self, from: TabsWindowId, to: TabsWindowId, place: usize) -> Vec<PathBuf> {
-        if from == to || from == TabsWindowId::FIRST {
-            return Vec::new();
-        }
-        let (mut moved, mut stay): (Vec<OpenProject>, Vec<OpenProject>) = std::mem::take(&mut self.projects).into_iter().partition(|project| project.window == from);
-        let folders: Vec<PathBuf> = moved.iter().map(|project| project.folder.clone()).collect();
-        moved.iter_mut().for_each(|project| project.window = to);
-        let at: usize = stay.iter().enumerate().filter(|(_, open)| open.window == to).map(|(at, _)| at).nth(place).unwrap_or(stay.len());
-        stay.splice(at..at, moved);
-        self.projects = stay;
-        self.picked_elsewhere.retain(|picked| !folders.contains(picked));
-        folders
-    }
-
-    /// Puts the tab of `folder` into the first window, after the tabs there.
-    ///
-    /// Returns false when `folder` has no tab, or its tab is there already.
-    pub fn give_one_back_to_first(&mut self, folder: &Path) -> bool {
-        let Some(from) = self.projects.iter().position(|project| project.folder == folder && project.window != TabsWindowId::FIRST) else { return false };
-        let mut project: OpenProject = self.projects.remove(from);
-        project.window = TabsWindowId::FIRST;
-        self.projects.push(project);
-        true
-    }
-
-    /// Puts the tab of `folder` at `place` among the tabs of its window.
-    ///
-    /// Returns false when `folder` has no tab.
-    pub fn move_in_its_window(&mut self, folder: &Path, place: usize) -> bool {
-        let Some(from) = self.projects.iter().position(|open| open.folder == folder) else { return false };
-        let project: OpenProject = self.projects.remove(from);
-        // Before the tab that is at `place` in that window now; after all of
-        // them when there is none.
-        let at: usize = self.projects.iter().enumerate().filter(|(_, open)| open.window == project.window).map(|(at, _)| at).nth(place).unwrap_or(self.projects.len());
-        self.projects.insert(at, project);
-        true
+    /// Whether the page of the project in `folder` shows: its tab is the
+    /// picked one of its group.
+    pub fn is_shown(&self, folder: &Path) -> bool {
+        self.shown.iter().any(|shown| shown == folder)
     }
 }
 
@@ -438,8 +318,8 @@ mod tests {
         assert_eq!(tabs.closed.last().map(|project| project.open_files.clone()), Some(vec![own("notes.md")]));
     }
 
-    /// A project whose tab was closed opens as its page was left, in the
-    /// first window, and only so many closed projects are kept.
+    /// A project whose tab was closed opens as its page was left, and only so
+    /// many closed projects are kept.
     ///
     /// Red when a project opened again has lost its open files and its
     /// panes, or when `tabs.json` grows with every project ever opened.
@@ -448,10 +328,9 @@ mod tests {
         let mut tabs: OpenTabs = OpenTabs::default();
         let (lander, rover): (PathBuf, PathBuf) = ("lander".into(), "rover".into());
         assert!(tabs.open(&lander) && tabs.open(&rover) && !tabs.open(&rover));
-        let window: TabsWindowId = tabs.move_into_new_window(&rover).expect("Rover has a tab");
         tabs.projects[1].open_files = vec!["src/main.rs".to_string()];
         tabs.close(&rover);
-        assert_eq!((tabs.projects.len(), tabs.picked_in(window)), (1, None));
+        assert_eq!(tabs.projects.len(), 1);
         // Closed a second time, as after another open: kept once.
         assert!(tabs.open(&rover));
         tabs.close(&rover);

@@ -107,6 +107,13 @@ impl<A: App> Program<A> {
         !self.windows.pane_views.is_empty()
     }
 
+    /// Whether `at` is a point of a pane window of page `page` that a window
+    /// shows.
+    #[inline]
+    pub(super) fn is_in_pane_window_of(&self, page: PageId, at: PointEpx) -> bool {
+        self.windows.pane_views.iter().any(|view| view.page == page && view.place.contains(at))
+    }
+
     /// Whether the box `node` of page `parent` lies in a pane window of
     /// that page which a window shows: in a pane of it, or over it, where the
     /// page's code laid the box (a box that finds a file, at the top of the
@@ -453,15 +460,17 @@ impl<A: App> Program<A> {
     /// Needed because a page whose box is not drawn, as a project's behind
     /// another tab, still shows its pane windows: a file let go over one of
     /// them is that page's, while a point of the window itself is not.
+    ///
+    /// Not a page that `own` holds: a pane cannot go into what lies in it.
     fn pages_under_outside_pane(&self, own: PageId, at: Option<PointEpx>) -> Vec<PageId> {
-        let Some(at) = at else { return self.stack.order.iter().copied().filter(|page| *page != own).collect() };
+        let Some(at) = at else { return self.stack.order.iter().copied().filter(|page| *page != own && !self.is_page_around(own, *page)).collect() };
         let in_pane_window: Option<PageId> = self.windows.pane_views.iter().find(|view| view.place.contains(at)).map(|view| view.page);
-        self.stack.order.iter().copied().filter(|page| *page != own && (Some(*page) == in_pane_window || !(self.sleeper_count != 0 && self.is_in_hidden_box(*page)))).collect()
+        self.stack.order.iter().copied().filter(|page| *page != own && !self.is_page_around(own, *page) && (Some(*page) == in_pane_window || !(self.sleeper_count != 0 && self.is_in_hidden_box(*page)))).collect()
     }
 
     /// Whether window `over` shows the page whose pane window window `id`
-    /// shows: the page's own window while the page's box is drawn, or a
-    /// window with another pane window of that page.
+    /// shows: the window the page lies in while its box is drawn
+    /// (`window_with`), or a window with another pane window of that page.
     ///
     /// Needed by a loop that moves window `id` with the pointer: over such
     /// a window the pane goes back among its page's panes
@@ -470,10 +479,29 @@ impl<A: App> Program<A> {
     /// tab is in its window and shows nothing there.
     pub fn is_page_of_pane_window_seen_in(&self, id: WindowId, over: WindowId) -> bool {
         let Some(view) = self.pane_view(id) else { return false };
-        match self.pane_view(over) {
-            Some(other) => other.page == view.page,
-            None => over == self.facts.window_id_of(view.page) && !self.is_in_hidden_box(view.page),
+        self.pane_view(over).is_some_and(|other| other.page == view.page) || over == self.window_with(view.page) && !self.is_in_hidden_box(view.page)
+    }
+
+    /// The window that page `id` lies in: the one that shows the pane window
+    /// its box is in, or that of a page it is in, however deep, and else the
+    /// window whose pages it is among.
+    ///
+    /// Needed for a page with a `Dock` in a pane of another page's `Dock`,
+    /// as a project in a window of its own: its files go back to it there,
+    /// and not in the window the project left.
+    fn window_with(&self, id: PageId) -> WindowId {
+        let mut page: PageId = id;
+        while let Some((parent, node)) = self.parent_of[page.index()] {
+            let parent_ui: &PageUi = self.stack.get(parent);
+            if node != gogo_ui::NO_NODE
+                && let Some(pane_window) = parent_ui.runtime.pane_window_of(&parent_ui.page, node)
+                && let Some(view) = self.windows.pane_views.iter().find(|view| view.page == parent && view.pane_window == pane_window)
+            {
+                return view.id;
+            }
+            page = parent;
         }
+        self.facts.window_id_of(id)
     }
 
     /// Shows where the panes of the pane window that window `id` shows land

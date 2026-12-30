@@ -13,7 +13,7 @@ use storvald::project_page::ProjectPage;
 use storvald::settings::PreviewLook;
 use storvald::side_rows::{List, RowKey};
 use storvald::skills::Skill;
-use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
+use storvald::ui::{file_page, home_page, preview_page, project_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::page::ScreenClass;
 use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, Value};
@@ -21,9 +21,8 @@ use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, FixedDeviceFacts, Gpu, Picture, PlatformAsk, Program};
 
 use crate::place::own_folder::own_folder;
+use crate::place::{home_tab, project_tab, shown_box};
 
-/// Nodes of the window's page.
-const SHELL: shell_page::Names = shell_page::NAMES;
 /// Nodes of Home.
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of a project's page.
@@ -69,13 +68,13 @@ fn project(name: &str) -> PathBuf {
 
 /// The page under the strip of tabs.
 fn content(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui(SHELL.content).expect("a page under the tabs")
+    program.child_page_ui(shown_box(program)).expect("a page under the tabs")
 }
 
 /// The tree's page, in the pane "Project" of the project's page under the
 /// tabs: its rows, its words, what is open and picked in it.
 fn tree_ui(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.tree.node()]).expect("the tree's page in the pane \"Project\"")
+    program.child_page_ui_in(&[shown_box(program), PROJECT.tree.node()]).expect("the tree's page in the pane \"Project\"")
 }
 
 /// The open file that shows, by its path, with what its pane says of it.
@@ -119,7 +118,7 @@ fn opened_with(folder: &Path, start: Start) -> Program<AppState> {
     assert!(program.folder_picked(Some(folder.to_path_buf())), "Home waits for the folder");
     frame(&mut program, 1.0 / 60.0);
     frame(&mut program, 1.0 / 60.0);
-    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some(), "the project's page shows under the tabs");
+    assert!(program.child_page::<ProjectPage>(shown_box(&program)).is_some(), "the project's page shows under the tabs");
     read_to_the_end(&mut program);
     program
 }
@@ -128,7 +127,7 @@ fn opened_with(folder: &Path, start: Start) -> Program<AppState> {
 /// runs on a thread.
 fn read_to_the_end(program: &mut Program<AppState>) {
     let started: std::time::Instant = std::time::Instant::now();
-    while program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.is_reading()) {
+    while program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.is_reading()) {
         assert!(started.elapsed() < std::time::Duration::from_secs(120), "the read ends");
         std::thread::sleep(std::time::Duration::from_millis(1));
         frame(program, 1.0 / 60.0);
@@ -214,7 +213,7 @@ fn double_click_file(program: &mut Program<AppState>, path: &str, t: f64, apart:
 fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
     let mut answer: Option<R> = None;
-    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| {
+    program.with_child_page::<ProjectPage>(shown_box(program), |_, host| {
         host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| answer = Some(call(file, host)));
     });
     answer.unwrap_or_else(|| panic!("no page for `{path}`"))
@@ -224,7 +223,7 @@ fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mu
 fn has_page(program: &mut Program<AppState>, path: &str) -> bool {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("its pane");
     let mut has: bool = false;
-    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| has = host.with_child_page(PROJECT.open_files.at(pane).content, |_: &mut FilePage, _| {}));
+    program.with_child_page::<ProjectPage>(shown_box(program), |_, host| has = host.with_child_page(PROJECT.open_files.at(pane).content, |_: &mut FilePage, _| {}));
     has
 }
 
@@ -271,7 +270,7 @@ fn a_project_lists_its_folders_then_its_files() {
     let folder: PathBuf = project("lists");
     let program: Program<AppState> = opened(&folder);
     assert_eq!(shown_files(&program), ["docs", "src", "Cargo.toml", "readme.md"]);
-    let rows: Vec<FileRow> = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().to_vec();
+    let rows: Vec<FileRow> = program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page").rows().to_vec();
     assert_eq!(rows.len(), 4, "a closed folder's files are not read: {rows:?}");
     assert!(rows.iter().all(|row| row.level == 0));
     assert_eq!(rows.iter().filter(|row| row.is_file).count(), 2);
@@ -291,7 +290,7 @@ fn a_folder_is_read_from_the_disk_when_it_opens() {
     std::fs::write(folder.join("docs/later.md"), "# Later").expect("the file can be written");
     tap_file(&mut program, "docs", 2.0);
     assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/later.md", "docs/plan.md", "src", "Cargo.toml", "readme.md"]);
-    let rows: Vec<FileRow> = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().to_vec();
+    let rows: Vec<FileRow> = program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page").rows().to_vec();
     assert_eq!(rows.iter().find(|row| row.path == "docs/plan.md").map(|row| (row.level, row.is_file, row.name.as_str())), Some((1, true, "plan.md")), "a folder's file sits one level in");
     tap_file(&mut program, "docs", 3.0);
     assert_eq!(shown_files(&program), ["docs", "src", "Cargo.toml", "readme.md"]);
@@ -333,7 +332,7 @@ fn a_press_on_a_file_opens_it() {
     program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(shown_path(&program), None);
-    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some(), "the project stays open");
+    assert!(program.child_page::<ProjectPage>(shown_box(&program)).is_some(), "the project stays open");
 }
 
 /// The keyboard walks the tree: Right opens the folder under the
@@ -421,7 +420,7 @@ fn a_folder_of_many_files_makes_the_rows_in_view() {
     }
     tap_file(&mut program, "src", 2.0);
     tap_file(&mut program, "src/many", 3.0);
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().len(), 606, "every file is in the tree's items");
+    assert_eq!(program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page").rows().len(), 606, "every file is in the tree's items");
     assert!(tree_ui(&program).rows(TREE.rows).len() < 60, "{} rows", tree_ui(&program).rows(TREE.rows).len());
     let at_end: String = {
         program.key(Key::End, Mods::NONE);
@@ -565,7 +564,7 @@ fn write(folder: &Path, file: &str, text: &str) {
 /// What the side pane's rows that show say, top to bottom, two spaces a
 /// level, with what stands at their right.
 fn side_pane(program: &Program<AppState>) -> Vec<String> {
-    let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+    let page: &ProjectPage = program.child_page::<ProjectPage>(shown_box(program)).expect("the project's page");
     shown_rows(program)
         .into_iter()
         .map(|key| {
@@ -810,7 +809,7 @@ fn storvalds_own_rules_and_skills_can_be_read() {
     let mut program: Program<AppState> = storvald::program(start()).expect("the pages can be shown");
     frame(&mut program, 0.0);
     read_to_the_end(&mut program);
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").open_files(), [rule, skill, "readme.md"]);
+    assert_eq!(program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page").open_files(), [rule, skill, "readme.md"]);
     assert_eq!(file_shows(&mut program, rule).0, "markdown");
     assert_eq!(picked(&program), [ItemKey::from(&RowKey::AiFile(rule.to_string()))]);
 }
@@ -839,7 +838,7 @@ fn private_memory_and_rules_are_warned_of() {
     let mut program: Program<AppState> = opened(&folder);
     let list: RowKey = RowKey::List(List::SkillsAndRules);
     let says = |program: &Program<AppState>| side_row_says(program, &list).0;
-    let words = |program: &Program<AppState>| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").side_rows().iter().find(|row| row.key == RowKey::PrivateNote).map(|row| row.title.clone());
+    let words = |program: &Program<AppState>| program.child_page::<ProjectPage>(shown_box(program)).expect("the project's page").side_rows().iter().find(|row| row.key == RowKey::PrivateNote).map(|row| row.title.clone());
     let tell = |program: &mut Program<AppState>, files: &[&str]| {
         program.files_changed(&files.iter().map(|file| folder.join(file)).collect::<Vec<_>>());
         rest(program);
@@ -995,8 +994,8 @@ fn many_trackers_are_counted_over_frames() {
     }
     let mut program: Program<AppState> = opened(&folder);
     tap_file(&mut program, "docs", 2.0);
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().len(), 66);
-    let counted = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/todo-{number:02}.md")).is_some()).count();
+    assert_eq!(program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page").rows().len(), 66);
+    let counted = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(shown_box(program)).expect("the project's page").progress(&format!("docs/todo-{number:02}.md")).is_some()).count();
     assert_eq!(counted(&program), 60);
     assert_eq!(row_says(&program, "docs/todo-00.md").0[1], "50%");
 
@@ -1006,7 +1005,7 @@ fn many_trackers_are_counted_over_frames() {
         std::fs::write(&saved[number], "- DONE one\n- DONE two\n".repeat(20_000)).expect("the file can be written");
     }
     program.files_changed(&saved);
-    let done = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/todo-{number:02}.md")).is_some_and(|progress| progress.percent() == 100)).count();
+    let done = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(shown_box(program)).expect("the project's page").progress(&format!("docs/todo-{number:02}.md")).is_some_and(|progress| progress.percent() == 100)).count();
     assert!(done(&program) < 60, "not all in one frame");
     rest(&mut program);
     assert_eq!(done(&program), 60);
@@ -1091,7 +1090,7 @@ fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
     let folder: PathBuf = project("look");
     let mut program: Program<AppState> = opened(&folder);
     let open = |program: &Program<AppState>| -> (Vec<String>, Option<String>) {
-        let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+        let page: &ProjectPage = program.child_page::<ProjectPage>(shown_box(program)).expect("the project's page");
         (page.open_files().to_vec(), page.temporary_files().first().cloned())
     };
     let both = |files: &[&str], temporary: Option<&str>| (files.iter().map(|file| file.to_string()).collect::<Vec<String>>(), temporary.map(str::to_string));
@@ -1149,7 +1148,7 @@ fn each_group_of_tabs_has_a_file_that_is_looked_at() {
     frame(&mut program, 0.0);
     read_to_the_end(&mut program);
     let open = |program: &Program<AppState>| -> (Vec<String>, Vec<String>) {
-        let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+        let page: &ProjectPage = program.child_page::<ProjectPage>(shown_box(program)).expect("the project's page");
         (page.open_files().to_vec(), page.temporary_files().to_vec())
     };
     let both = |files: &[&str], temporary: &[&str]| (files.iter().map(|file| file.to_string()).collect::<Vec<String>>(), temporary.iter().map(|file| file.to_string()).collect::<Vec<String>>());
@@ -1297,7 +1296,7 @@ fn a_link_opens_the_file_it_names() {
     press(&mut program, 0);
     assert_eq!(shown_path(&program), Some("docs/Art.md".to_string()));
     assert_eq!(file_shows(&mut program, "docs/Art.md"), ("markdown", "# Art".to_string()));
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").temporary_files(), ["docs/Art.md"]);
+    assert_eq!(program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page").temporary_files(), ["docs/Art.md"]);
 }
 
 /// The open files come back at the next start, the temporary one as
@@ -1328,7 +1327,7 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
     program.quitting();
     let mut program: Program<AppState> = start();
-    let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+    let page: &ProjectPage = program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page");
     assert_eq!((page.open_files().len(), page.temporary_files()), (2, &["readme.md".to_string()][..]));
     assert_eq!(shown_path(&program), Some("readme.md".to_string()));
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
@@ -1450,7 +1449,7 @@ fn a_file_deleted_meanwhile_has_no_tab_at_the_next_start() {
     for picked in [0, 1, 3] {
         let mut program: Program<AppState> = started_with(&folder, open, &layout(picked));
         rest(&mut program);
-        let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+        let page: &ProjectPage = program.child_page::<ProjectPage>(shown_box(&program)).expect("the project's page");
         assert_eq!((page.open_files(), page.temporary_files()), (["Cargo.toml".to_string(), "readme.md".to_string()].as_slice(), &[][..]), "{picked}");
         assert_eq!(content(&program).rows(PROJECT.open_files).len(), 2);
         let shown: String = shown_path(&program).expect("a file shows");
@@ -1559,10 +1558,10 @@ fn a_files_tab_shows_its_cross_under_the_mouse_and_its_folder_when_asked() {
     assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, true), tab("main.rs", None, false), tab("readme.md", None, true)]);
     program.hover(PointEpx { x: at.x, y: at.y + Epx(300.0) });
     for (shows, folders) in [(true, [Some("docs"), Some("src")]), (false, [None, None])] {
-        program.tap(SHELL.home, 40.0);
+        program.tap(home_tab(&program), 40.0);
         frame(&mut program, 1.0 / 60.0);
         program.app_mut().set_folder_names_in_tabs(shows).expect("kept nowhere");
-        let project: NodeId = program.ui().rows(SHELL.projects)[0];
+        let project: NodeId = project_tab(&program, 0);
         let at: RectEpx = program.ui().layout().expect("laid out").rect(project);
         tap_at(&mut program, PointEpx { x: at.x + Epx(12.0), y: at.center().y }, 41.0);
         rest(&mut program);
@@ -1846,7 +1845,7 @@ fn is_preview_shown(program: &mut Program<AppState>, path: &str) -> bool {
 
 /// Opens the file at `path` in a pane of its own, as a link to it does.
 fn open(program: &mut Program<AppState>, path: &str) {
-    program.with_child_page::<ProjectPage>(SHELL.content, |project, host| project.open_link(host, path.to_string()));
+    program.with_child_page::<ProjectPage>(shown_box(program), |project, host| project.open_link(host, path.to_string()));
     frame(program, 1.0 / 60.0);
     frame(program, 1.0 / 60.0);
 }
@@ -2519,7 +2518,7 @@ const GO_TO: storvald::ui::go_to_page::Names = storvald::ui::go_to_page::NAMES;
 /// The page of the Ctrl+P box over the project's page. `None`: the box does not
 /// show.
 fn go_to_box(program: &Program<AppState>) -> Option<&PageUi> {
-    program.child_page_ui_in(&[SHELL.content.node(), PROJECT.go_to.node()])
+    program.child_page_ui_in(&[shown_box(program), PROJECT.go_to.node()])
 }
 
 /// Ctrl+P with the keyboard in a file's text shows a box over the project
@@ -3347,7 +3346,7 @@ fn marks_are_drawn() {
     tap_at(&mut program, input, 4.0);
     save(&mut program, "input");
     let mut folder: PathBuf = PathBuf::new();
-    program.with_child_page::<ProjectPage>(SHELL.content, |project, _| folder = project.folder().to_path_buf());
+    program.with_child_page::<ProjectPage>(shown_box(&program), |project, _| folder = project.folder().to_path_buf());
     std::fs::write(folder.join(FILE_AT), "View menu background=#2A2A30 {\n    Label word text=\"Plain\", font_color=white\n}\n").expect("written");
     assert!(program.files_changed(&[folder.join(FILE_AT)]));
     assert_eq!(previewed(&mut program, FILE_AT, "word"), (None, Some("Plain".to_string())));

@@ -41,7 +41,7 @@ fn pane_of(program: &Program<AppState>, session: &str) -> Option<NodeId> {
 
 /// The chat's page of the session in the folder `session`.
 fn chat_ui<'a>(program: &'a Program<AppState>, session: &str) -> &'a PageUi {
-    program.child_page_ui_in(&[SHELL.content, pane_of(program, session).expect("the chat has a pane")]).expect("its page")
+    program.child_page_ui_in(&[shown_box(program), pane_of(program, session).expect("the chat has a pane")]).expect("its page")
 }
 
 /// All that a chat's page shows of what was said, as Markdown.
@@ -2199,7 +2199,7 @@ fn every_control_has_a_name() {
         until(&mut program, |program| program.access_outline().contains(&format!("Pane \"{file}\"")));
         named(&program, file);
     }
-    let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    let home: PointEpx = program.ui().layout().expect("laid out").rect(home_tab(&program)).center();
     tap_at(&mut program, home);
     named(&program, "Home");
     let settings: NodeId = storvald::ui::home_page::NAMES.settings;
@@ -2377,7 +2377,7 @@ fn an_animation_knocks_beside_what_claude_asks() {
 fn chat_page_at(program: &mut Program<AppState>, path: &str) -> Option<*const ChatPage> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
     let mut at: Option<*const ChatPage> = None;
-    program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
         host.with_child_page(PROJECT.open_files.at(pane).content, |page: &mut ChatPage, _| at = Some(std::ptr::from_ref(page)));
     });
     at
@@ -2425,7 +2425,7 @@ fn a_chat_let_go_over_another_projects_panes_is_a_guest_there() {
     // The page of the guest's pane, in Rover.
     fn guest_ui<'a>(program: &'a Program<AppState>, guest: &str) -> &'a PageUi {
         let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(guest)).expect("the guest has a pane");
-        program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("its page")
+        program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content]).expect("its page")
     }
 
     // "Edit main.rs:3", a line of a list: somewhere down the talk's left.
@@ -2444,7 +2444,7 @@ fn a_chat_let_go_over_another_projects_panes_is_a_guest_there() {
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of it in Moon Lander");
     let row: RowKey = session_key(&program, 0);
     tap(&mut program, &row);
-    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    until(&mut program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.folder() == rover));
     frames(&mut program);
     say(&mut program, "More");
     for line in reply("Yes.") {
@@ -2484,7 +2484,7 @@ fn a_new_session_shows_the_unused_chat_that_is_a_guest() {
 
     show_project(&mut program, &place.folder);
     start_session_by(&mut program, &RowKey::NewSession);
-    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    until(&mut program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| page.folder() == rover));
     assert_eq!(place.sessions(), [session], "no second session");
     assert_eq!(content(&program).picked_tab(PROJECT.panes), Some(storvald::ui::project_page::Pane::File(ItemKey::Str(guest))));
 }

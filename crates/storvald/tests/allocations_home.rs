@@ -40,7 +40,7 @@ fn a_frame_of_home_with_its_stars_allocates_nothing() {
     for _ in 0..600 {
         frame(&mut program);
     }
-    assert!(program.child_page::<storvald::home_page::HomePage>(storvald::ui::shell_page::NAMES.content).is_some(), "Home shows under the tabs");
+    assert!(program.child_page::<storvald::home_page::HomePage>(storvald::ui::shell_page::NAMES.home_content).is_some(), "Home shows under the tabs");
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame of Home");
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "and the next");
 }

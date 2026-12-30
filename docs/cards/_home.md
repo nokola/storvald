@@ -139,7 +139,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
-- **Panes in windows of their own**: `can_drag_pane_to_new_window=`
+- **Which panes a person drags**: `can_drag=`, `can_drag_pane_to_new_window=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events

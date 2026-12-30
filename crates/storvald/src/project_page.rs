@@ -30,6 +30,7 @@
 
 mod file_menu;
 pub mod jumps;
+mod tree_button;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -83,6 +84,7 @@ use crate::zoom_parts;
 use crate::{AppState, ShownIn, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming};
 use jumps::Jumps;
+use tree_button::TreeButton;
 
 /// How long one frame may count todo files that were saved: the rest
 /// waits for the next frame, so a checkout that writes hundreds of them
@@ -303,6 +305,7 @@ pub struct ProjectPage {
     chats: Vec<(String, &'static str)>,
     /// The page shows: no other tab is picked.
     is_in_view: bool,
+    tree_button: TreeButton,
     /// The rows that were open in the tree when the page was left.
     ///
     /// Needed until the tree's page is made, which may be in another
@@ -454,6 +457,7 @@ impl ProjectPage {
             done_todos: left.done_todo_files.iter().cloned().collect(),
             are_todo_rows_stale: false,
             is_earlier_empty: false,
+            tree_button: TreeButton::new(left.is_tree_hidden),
             left: Some(left),
             rows: Vec::new(),
             files_note: READING_NOTE,
@@ -533,7 +537,7 @@ impl ProjectPage {
         let of: PathBuf = in_use.as_deref().map_or(self.folder.as_path(), |path| project_and_path(path, &self.folder).0).to_path_buf();
         let pane: NodeId = in_use.and_then(|path| ProjectPage::box_of(host, &path)).map_or(NAMES.side_pane, |(pane, _)| pane);
         ProjectPage::lay_go_to_over(host, pane);
-        host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, move || GoToPage::new(Some(of)));
+        host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, move || GoToPage::new(vec![of]));
         host.ui.set_visible(NAMES.go_to, true);
         self.shows_go_to = true;
     }
@@ -1621,6 +1625,7 @@ impl ProjectPage {
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
+        self.tree_button.panes = std::iter::once(NAMES.side_pane).chain(host.ui.rows(NAMES.open_files)).collect();
         // The tab of the pane "Project" is no row of them.
         let name_on_tab: String = if is_mixed { project_name(&self.folder) } else { String::new() };
         host.ui.set_theme_text(Theme::ProjectName, &name_on_tab);
@@ -1806,7 +1811,7 @@ impl ProjectPage {
     fn take_tree_home(&mut self, host: &mut Host<AppState>) {
         let (home, start): (ChildPageBoxId, TreeStart) = self.tree_start(host);
         host.nav.show_child_page(NAMES.tree, TREE_KEY, move || ProjectTreePage::new(home, start));
-        host.ui.set_visible(NAMES.side_pane, true);
+        ProjectPage::set_tree_shown(host, true);
     }
 
     /// What a page of this project's tree is made with: the box here it is
@@ -2207,7 +2212,7 @@ impl ProjectPage {
         if let Some(window) = host.ui.runtime.pane_window_of(&host.ui.page, NAMES.side_pane) {
             host.ui.runtime.close_pane_window(&host.ui.page, window);
         }
-        host.ui.set_visible(NAMES.side_pane, false);
+        ProjectPage::set_tree_shown(host, false);
         GivenPane { path: guest_path(&self.folder, TREE_PATH), page, look: Some(self.look_of(host, TREE_PATH)), shows_preview: None, shows_lines: false, is_temporary: false }
     }
 
@@ -2339,7 +2344,7 @@ impl ProjectPage {
         for pane in given {
             let (node, content): (NodeId, NodeId) = if pane.path == TREE_PATH {
                 // The tree is back in its own pane, which shows again.
-                host.ui.set_visible(NAMES.side_pane, true);
+                ProjectPage::set_tree_shown(host, true);
                 (NAMES.side_pane, turbodot::gogo::NodeName::node(NAMES.tree))
             } else {
                 let Some(found) = ProjectPage::box_of(host, &pane.path) else { continue };
@@ -3035,9 +3040,13 @@ impl ProjectPage {
             let selected: Option<String> = host.ui.selected_keys(TREE.lists).into_iter().find_map(|key| if let ItemKey::Str(key) = key { Some(key) } else { None });
             let is_scrolled: bool = host.ui.scroll_of(TREE.lists).y > Epx::ZERO;
             let top_row: Option<TopRow> = host.ui.row_at_top(TREE.lists).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(key) = at.key { Some(TopRow { key, hidden_epx: at.hidden.0 }) } else { None });
-            (open, selected, top_row)
+            // Behind another tab the tree has no height, and no row at its top:
+            // where it was scrolled to is what was kept as the tab was left.
+            let is_seen: bool = host.ui.layout().is_some_and(|layout| layout.rect(TREE.lists).h > Epx::ZERO);
+            ((open, selected), (is_seen, top_row))
         });
-        let Some((open, selected, top_row)): Option<(Vec<RowKey>, Option<String>, Option<TopRow>)> = tree else { return };
+        let Some(((open, selected), (is_seen, top_row))) = tree else { return };
+        let top_row: Option<TopRow> = if is_seen { top_row } else { host.app.tabs.project(&self.folder).and_then(|kept| kept.top_row.clone()) };
         let mut open_folders: Vec<String> = open.iter().filter_map(|key| if let RowKey::File(path) = key { Some(path.clone()) } else { None }).filter(|path| self.is_open_folder_there(path)).collect();
         open_folders.sort();
         let mut open_lists: Vec<String> = open.iter().filter(|key| !matches!(key, RowKey::File(_))).map(|key| key.text()).collect();
@@ -3046,7 +3055,7 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files_to_keep(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), ..OpenProject::new(self.folder.clone()) });
+        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files_to_keep(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), is_tree_hidden: self.tree_button.is_tree_hidden, ..OpenProject::new(self.folder.clone()) });
     }
 
     /// The open files as the next start opens them: the panes here, guests
@@ -3118,6 +3127,17 @@ impl ProjectPage {
         for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
             host.files.watch(folder);
         }
+    }
+
+    /// The project comes into view: its page works on now, before the frame that
+    /// draws it.
+    ///
+    /// Needed because a page whose box is not drawn gets no `frame`, and hears
+    /// `show` after its own layout was due: a project opened on Home showed an
+    /// empty tree for a frame, and then its rows from the top.
+    pub(crate) fn come_into_view(&mut self, host: &mut Host<AppState>) {
+        self.is_in_view = true;
+        self.work_on(host);
     }
 
     /// Whether a pane of this page shows though its tab may not be picked:
@@ -3221,9 +3241,9 @@ pub(crate) fn hand_on_closed_guests(host: &mut turbodot::AppHost<'_, AppState>) 
 /// window of its own kept the row of a terminal that had ended, and its
 /// sessions said what they did when the tab was left.
 pub(crate) fn work_on_unseen(host: &mut turbodot::AppHost<'_, AppState>) {
-    // One project open and picked: its page is the one that shows.
+    // Every open project shows: each page has its own `frame`.
     let tabs: &OpenTabs = &host.app.tabs;
-    if tabs.projects.iter().all(|project| tabs.is_picked(&project.folder)) {
+    if tabs.projects.iter().all(|project| tabs.is_shown(&project.folder)) {
         return;
     }
     host.with_every_page(|page: &mut ProjectPage, host| {
@@ -3242,7 +3262,7 @@ impl Page<AppState> for ProjectPage {
     /// starts to read what the folders hold, when its tab is picked. An open
     /// file that is gone is left out, unless typing in it was kept.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        self.is_in_view = host.app.tabs.is_picked(&self.folder);
+        self.is_in_view = host.app.tabs.is_shown(&self.folder);
         self.shows_folder_names = host.app.settings.shows_folder_names_in_tabs;
         self.is_wrap_lit = host.app.settings.wraps_lines;
         self.ai_folders.system = host.app.claude_folder.clone();
@@ -3299,7 +3319,7 @@ impl Page<AppState> for ProjectPage {
         // is made once this function has returned, so it starts with what
         // is known now. A tree in another project's page is made there.
         let is_tree_here: bool = self.shown_in(TREE_PATH).is_none();
-        host.ui.set_visible(NAMES.side_pane, is_tree_here);
+        ProjectPage::set_tree_shown(host, is_tree_here && !self.tree_button.is_tree_hidden);
         if is_tree_here {
             let (home, start): (ChildPageBoxId, TreeStart) = self.tree_start(host);
             host.nav.show_child_page(NAMES.tree, TREE_KEY, move || ProjectTreePage::new(home, start));
@@ -3309,10 +3329,10 @@ impl Page<AppState> for ProjectPage {
     /// The tab is picked, or Settings closed: the sessions are followed again,
     /// and the page says what the settings now ask for.
     ///
-    /// Gotcha: a start shows each page for a moment, before any frame, to have
-    /// it made (`make_pages_behind`): its tab is not picked then.
+    /// Gotcha: a page hears this as it is made too, also behind another tab
+    /// (`ShellPage::show_projects`): its project does not show then.
     fn show(&mut self, host: &mut Host<AppState>) {
-        self.is_in_view = host.app.tabs.is_picked(&self.folder);
+        self.is_in_view = host.app.tabs.is_shown(&self.folder);
         // Its panes' pages, in the first frame: a start made none.
         self.show_file_pages(host, false);
         if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
@@ -3327,9 +3347,15 @@ impl Page<AppState> for ProjectPage {
 
     /// The page works on (`work_on`). The first frame waits for the first
     /// rows, so the page opens with its tree in it (`WAIT_FOR_ROWS`).
+    ///
+    /// Gotcha: called at a start for a project behind another tab too, until the
+    /// first layout says that its box is not drawn. Such a project reads
+    /// nothing yet.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        self.had_frame = true;
-        self.work_on(host);
+        if self.is_in_view {
+            self.had_frame = true;
+            self.work_on(host);
+        }
     }
 
     fn needs_frames(&self, app: &AppState) -> bool {
@@ -3343,11 +3369,17 @@ impl Page<AppState> for ProjectPage {
             self.walk_jumps(host, key == Key::Left);
             return true;
         }
-        let is_go_to: bool = is_go_to_key(key, mods);
+        // Two projects show and the person is in none of them yet: the window's
+        // own page lists the files of both alike.
+        let is_go_to: bool = is_go_to_key(key, mods) && (host.has_keyboard() || host.app.tabs.shown.len() < 2);
         if is_go_to {
             self.open_go_to(host);
         }
         is_go_to
+    }
+
+    fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+        self.fit_tree_button(host, layout);
     }
 
     /// Back (Esc) closes the Ctrl+P box, the question before a delete, or the
@@ -3564,6 +3596,7 @@ impl Page<AppState> for ProjectPage {
             Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::PaneKept(_) => {}
             Handler::TabsZoomed(_) => host.app.take_zoom(zoom_parts::TABS, event.kind),
+            Handler::TreeButtonPressed(shows) => self.press_tree_button(host, shows),
             // Another pane put in use: a tab picked by a click or a key, a
             // press in the pane or on its picked tab in another group. The
             // tree shows its file when that is another file.

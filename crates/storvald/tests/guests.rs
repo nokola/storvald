@@ -22,7 +22,7 @@ use turbodot::{Program, WindowId, WindowsAsk};
 /// whose tab shows.
 fn guest_tree<'a>(program: &'a Program<AppState>, guest: &str) -> &'a PageUi {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(guest)).expect("the tree has a pane there");
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("the tree's page")
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content]).expect("the tree's page")
 }
 
 /// Presses the row `key` of the tree in the pane with the path `guest`.
@@ -48,7 +48,7 @@ pub fn let_go_pane_over(program: &mut Program<AppState>, pane: impl Fn(&PageUi) 
 /// `to`.
 fn let_go_pane_at(program: &mut Program<AppState>, pane: impl Fn(&PageUi) -> NodeId, to: &std::path::Path, at: impl Fn(&Program<AppState>) -> PointEpx) -> WindowId {
     while program.take_windows_ask().is_some() {}
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    assert!(program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
         let pane: NodeId = pane(host.ui);
         assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(320.0, 480.0)).is_some());
     }));
@@ -56,7 +56,7 @@ fn let_go_pane_at(program: &mut Program<AppState>, pane: impl Fn(&PageUi) -> Nod
     let Some(WindowsAsk::OpenPaneWindow { id: held, .. }) = program.take_windows_ask() else { panic!("the program asks for the pane's window") };
     show_project(program, to);
     frames(program);
-    let (page_box, at): (RectEpx, PointEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), at(program));
+    let (page_box, at): (RectEpx, PointEpx) = (program.ui().layout().expect("laid out").rect(shown_box(program)), at(program));
     let over: PointEpx = PointEpx { x: page_box.x + at.x, y: page_box.y + at.y };
     assert!(program.show_outside_pane_landing(held, Some(over)), "the panes of the project that shows take it");
     assert!(program.drop_pane_window_outside(held, over));
@@ -137,7 +137,7 @@ fn a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there() {
 
     // Its tab closed in Rover: the tree is at home again.
     show_project(&mut program, &rover);
-    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
+    assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
     frames(&mut program);
     assert_eq!(page(&program).open_files(), [terminal]);
     show_project(&mut program, &place.folder);
@@ -199,7 +199,7 @@ pub fn two_projects(name: &str, files: &[(&str, &str)]) -> (Place, PathBuf, Prog
 
 /// Opens the file at `path` of the project whose tab shows, and keeps it.
 pub fn open_and_keep(program: &mut Program<AppState>, path: &str) {
-    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| {
+    assert!(program.with_child_page(shown_box(program), |page: &mut ProjectPage, host| {
         page.open_link(host, path.to_string());
         page.keep_file(host, path);
     }));
@@ -215,7 +215,7 @@ pub fn pane_of(program: &Program<AppState>, path: &str) -> NodeId {
 pub fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
     let pane: NodeId = pane_of(program, path);
     let mut answer: Option<R> = None;
-    program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
         host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| answer = Some(call(file, host)));
     });
     answer.unwrap_or_else(|| panic!("no page for `{path}`"))
@@ -275,7 +275,7 @@ fn tabs_say_their_projects_while_panes_of_two_lie_together() {
     assert!(is_shown(&program, over.wrap_lines), "\"Wrap\" is over it");
     assert_eq!(content(&program).text_of(over.file_path), Some("main.rs"), "its path in its own project");
 
-    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
+    assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
     frames(&mut program);
     assert_eq!(count_of(&program, "Rover"), 0, "one project's panes again");
 }
@@ -316,7 +316,7 @@ fn a_project_that_closes_saves_and_closes_its_file_in_another_project() {
 fn a_press_in_a_tree_in_its_own_window_opens_in_that_window() {
     let (_place, _rover, mut program) = two_projects("tree_window", &[("a.txt", "a"), ("b.txt", "b"), ("c.txt", "c")]);
     tap(&mut program, &RowKey::File("a.txt".to_string()));
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(1000.0, 800.0)).is_some())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(1000.0, 800.0)).is_some())));
     frames(&mut program);
     let window_of = |program: &Program<AppState>, pane: NodeId| content(program).runtime.pane_window_of(&content(program).page, pane);
     let trees = window_of(&program, PROJECT.side_pane);
@@ -332,6 +332,48 @@ fn a_press_in_a_tree_in_its_own_window_opens_in_that_window() {
     frames(&mut program);
     assert_eq!(page(&program).open_files(), ["a.txt".to_string(), "c.txt".to_string()], "in the place of the one looked at there");
     assert_eq!(window_of(&program, pane_of(&program, "c.txt")), trees);
+}
+
+/// The button that hides the project's tree, for a tree that is elsewhere: in a
+/// window of its own that window goes too, and comes back with the tree. For a
+/// tree that is a guest in another project the button is not lit, and shows it
+/// there.
+///
+/// Red when an empty window stays after the press, or when a press on the
+/// button shows the pane "Project" with no tree in it.
+#[test]
+fn the_trees_button_works_for_a_tree_that_is_elsewhere() {
+    let (place, rover, mut program) = two_projects("tree_button_elsewhere", &[("a.txt", "a")]);
+    let is_lit = |program: &Program<AppState>| content(program).is_checked(PROJECT.tree_button);
+    let press = |program: &mut Program<AppState>| {
+        let at: PointEpx = rect(program, PROJECT.tree_button).center();
+        tap_at(program, at);
+        frames(program);
+    };
+    let window_of_tree = |program: &Program<AppState>| content(program).runtime.pane_window_of(&content(program).page, PROJECT.side_pane);
+    let windows_shown = |program: &Program<AppState>| content(program).runtime.pane_windows(&content(program).page).len();
+    tap(&mut program, &RowKey::File("a.txt".to_string()));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(1000.0, 800.0)).is_some())));
+    frames(&mut program);
+    assert!(is_lit(&program) && window_of_tree(&program).is_some());
+    press(&mut program);
+    assert!(!is_lit(&program));
+    assert_eq!(windows_shown(&program), 0, "no empty window stays");
+    press(&mut program);
+    assert!(is_lit(&program) && window_of_tree(&program).is_some() && tree_rect(&program, TREE.rows).h > Epx::ZERO, "in a window as before");
+
+    let window = window_of_tree(&program).expect("its window");
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.runtime.close_pane_window(&host.ui.page, window))));
+    frames(&mut program);
+    let_go_pane_over(&mut program, |_| PROJECT.side_pane, &rover);
+    show_project(&mut program, &place.folder);
+    frames(&mut program);
+    assert!(!is_lit(&program), "its tree is not here");
+    press(&mut program);
+    assert!(program.app().tabs.picked.as_ref() == Some(&rover), "the tree shows where it is");
+    show_project(&mut program, &place.folder);
+    frames(&mut program);
+    assert!(!is_lit(&program) && rect(&program, PROJECT.side_pane).w == Epx::ZERO, "no pane with nothing in it");
 }
 
 /// A press on a file opens it in one place whichever tree it is pressed in,
@@ -353,7 +395,7 @@ fn a_file_opens_in_one_place_from_any_tree() {
     open_and_keep(&mut program, "notes.txt");
     open_and_keep(&mut program, "plan.txt");
     let (notes, plan): (NodeId, NodeId) = (pane_of(&program, "notes.txt"), pane_of(&program, "plan.txt"));
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_beside(plan, notes, turbodot::gogo::Side::Right))));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_beside(plan, notes, turbodot::gogo::Side::Right))));
     frames(&mut program);
     // Moon Lander's tree, a tab over `notes.txt`.
     show_project(&mut program, &place.folder);
@@ -413,7 +455,7 @@ fn a_link_in_a_guest_file_opens_in_its_group_of_tabs() {
     assert_eq!(in_file(&mut program, &main, |file, _| std::ptr::from_ref(file)), before, "with the page that showed it in Moon Lander");
 
     // As a chat's link to a line does.
-    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.open_at_of(host, &place.folder, "main.rs", 3)));
+    assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.open_at_of(host, &place.folder, "main.rs", 3)));
     frames(&mut program);
     assert_eq!(in_file(&mut program, &main, |file, host| file.caret(host)).map(|at| at.0), Some("one\ntwo\n".len()));
 }
@@ -441,7 +483,7 @@ fn a_file_renamed_or_deleted_at_home_is_so_in_another_project() {
     };
     let pick = |program: &mut Program<AppState>, path: &str| {
         let key: ItemKey = ItemKey::from(&RowKey::File(path.to_string()));
-        assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        assert!(program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| {
             host.with_child_page(PROJECT.tree, |_: &mut storvald::project_tree_page::ProjectTreePage, host| {
                 host.ui.set_selected(TREE.lists, std::slice::from_ref(&key)).expect("one row");
                 let row: NodeId = host.ui.row_for_key(TREE.lists, &key).expect("its row");
@@ -533,7 +575,7 @@ fn panes_lie_among_another_projects_after_a_start() {
     assert_eq!((count_of(&program, "main.rs") > 0, count_of(&program, "Moon Lander")), (true, 3), "the tabs name them and their project");
     until(&mut program, |program| guest_tree(program, &tree).rows(TREE.rows).len() > 3);
     let key: ItemKey = ItemKey::from(terminal.as_str());
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| _ = host.ui.pick_tab(PROJECT.panes, &project_page::Pane::File(key))));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| _ = host.ui.pick_tab(PROJECT.panes, &project_page::Pane::File(key))));
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
     show_project(&mut program, &place.folder);
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of them at home");
@@ -562,7 +604,7 @@ fn a_files_window_is_there_after_a_start_on_another_tab() {
     tap(&mut program, &RowKey::NewTerminal);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     open_and_keep(&mut program, "main.rs");
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| {
         let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from("main.rs")).expect("the pane");
         assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
     }));

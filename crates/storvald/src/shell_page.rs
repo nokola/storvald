@@ -1,14 +1,17 @@
-//! Storvald's window: its title bar, with the tabs and the window's own
-//! buttons, and the picked tab's page under it. Home is the first tab and
-//! never closes; each open project has a tab after it. Picture:
-//! `ui/shell_page.gogo`.
+//! Storvald's window: Home and each open project, a pane each of one Dock whose
+//! tabs lie in the window's title bar. Home is the first tab and never closes.
+//! Picture: `ui/shell_page.gogo`.
 //!
-//! The box under the strip keeps a page a tab (`Nav::show_child_page`):
-//! a tab picked again is as it was left, and the page of a tab that
-//! does not show costs no frame. Home's stars stand still while a
-//! project's tab shows. A page that a tab's page opens, Settings from Home,
-//! opens in the box too and belongs to that tab: a press on the picked tab
-//! goes back from it, as its Back button does.
+//! Projects show side by side where the person drags one beside another, and in
+//! a window of its own where it is dragged out. The tab's X closes a project
+//! whose tab is in the title bar; any other goes back behind Home's tabs
+//! (`ShellPage::close_tab`).
+//!
+//! Each pane has a box that keeps its page: a tab picked again is as it was
+//! left, and a page that does not show costs no frame. Home's stars stand still
+//! while Home does not show. A page that a tab's page opens, About from Home,
+//! opens in the box too and belongs to that tab: a press on the picked tab goes
+//! back from it, as its Back button does.
 //!
 //! The window's X asks first while Claude or a command is at work, or what was
 //! typed in a file cannot be saved (`at_work`): a question over the page,
@@ -22,14 +25,13 @@
 //! the X does, asking the same question; the new program then opens it again
 //! as it was left.
 //!
-//! At the first start after a crash a line under the title bar says so, and
+//! At the first start after a crash a line at the window's foot says so, and
 //! opens the note the crash left (`crash_page`).
 
 use std::path::{Path, PathBuf};
 
 use turbodot::gogo::{Diagnostic, Key, Mods};
 use turbodot::gogo::reload::{Refused, Why};
-use turbodot::ChildPageBoxId;
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -38,23 +40,38 @@ use crate::crash_page::CrashPage;
 use crate::go_to_page::{GO_TO_KEY, GoToPage, is_go_to_key};
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::new_project_page::NewProjectPage;
-use crate::open_tabs::{OpenProject, OpenTabs, TabsWindowId};
+use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
+use crate::strip_widths::StripWidths;
 use crate::system_set::{SETS, write_rules_again};
-use crate::tabs_window_page::{HELD_AT, TabsWindowPage};
-use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
+use crate::ui::shell_page::{Handler, NAMES, PAGE, TopPane};
 use crate::what_changed_page::WhatChangedPage;
 use crate::zoom_parts;
 
-/// Key the box under the strip keeps Home's page under. A project's
-/// page is kept under its folder's path, which is text: no path is this
-/// number.
+/// The key Home's box keeps its page under. A project's box keeps its page under
+/// its folder's path.
 const HOME_KEY: i64 = 0;
 
+/// The room between the tabs that fill a strip and the title bar's own buttons:
+/// the window is taken by it.
+const ROOM_TO_TAKE_WINDOW_EPX: Epx = Epx(48.0);
+
+/// How far under the title bar the Ctrl+P box shows.
+const GO_TO_TOP_EPX: Epx = Epx(48.0);
+
+/// The pane of an open project.
+struct ProjectPane {
+    folder: PathBuf,
+    pane: NodeId,
+    /// Its tab was the picked one of its group at the last look
+    /// (`ShellPage::note_shown`).
+    is_shown: bool,
+}
+
 /// The window's page. What it shows is all in the program's state (the
-/// open projects) and in its strip (the picked tab), but for its question.
+/// open projects) and in its Dock (where each tab is), but for its question.
 pub struct ShellPage {
     /// The question before the window closes, while it shows.
     question: Option<Question>,
@@ -70,14 +87,24 @@ pub struct ShellPage {
     /// last said (`BuildLook::is_gogo_changed`): what this program calls a
     /// mistake in a page file may be a word the new gogo knows.
     is_gogo_changed: bool,
-    /// The Ctrl+P box shows over Home, or over what was opened from there.
+    /// The Ctrl+P box of this page shows.
     shows_go_to: bool,
     tabs_zoom: PageZoom,
+    /// The panes of the open projects, each with a page in its box.
+    panes: Vec<ProjectPane>,
+    /// Home's page is made as Home first shows: a start on a project draws no
+    /// stars.
+    is_home_made: bool,
+    /// How high the title bar is: as its strips of tabs are, which Ctrl and the
+    /// wheel zoom.
+    title_bar_height: Epx,
+    /// A strip of tabs in the title bar ends before the bar's own buttons.
+    strip_widths: StripWidths,
 }
 
 impl Default for ShellPage {
     fn default() -> ShellPage {
-        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, is_gogo_changed: false, shows_go_to: false, tabs_zoom: PageZoom::new(zoom_parts::TABS) }
+        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, is_gogo_changed: false, shows_go_to: false, tabs_zoom: PageZoom::new(zoom_parts::TABS), panes: Vec::new(), is_home_made: false, title_bar_height: Epx::ZERO, strip_widths: StripWidths::new(prop::Halign::Left) }
     }
 }
 
@@ -137,37 +164,75 @@ struct Question {
     is_focus_due: bool,
 }
 
-impl ShellPage {
-    /// Hands the strip a tab for each open project of this window, in the
-    /// order they were opened, then shows the picked tab's page.
-    fn show_tabs(&self, host: &mut Host<AppState>) {
-        let rows: Vec<Item> = host.app.tabs.in_window(TabsWindowId::FIRST).map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
-        host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
-        self.show_picked_tabs_page(host);
-    }
+/// The path of the project in `folder`, as its pane's key and its page's.
+fn key_of(folder: &Path) -> ItemKey {
+    ItemKey::Str(folder.display().to_string())
+}
 
-    /// Shows the picked tab's page in the box under the strip: Home's
-    /// page, or the page of the picked project. The box keeps a page a
-    /// tab, those of the other tabs too (`make_pages_behind`).
-    fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
-        match host.ui.picked_tab(NAMES.tabs) {
-            Some(Tab::Project(ItemKey::Str(path))) => {
-                let folder: PathBuf = PathBuf::from(&path);
-                let left: OpenProject = host.app.tabs.project(&folder).cloned().unwrap_or_else(|| OpenProject::new(folder.clone()));
-                host.app.tabs.picked = Some(folder);
-                host.nav.show_child_page(NAMES.content, path, move || ProjectPage::new(left));
-            }
-            _ => {
-                host.app.tabs.picked = None;
-                host.nav.show_child_page(NAMES.content, HOME_KEY, HomePage::default);
-            }
+/// The pane of the project in `folder`, and the box in it that its page shows
+/// in. `None`: the project has no tab.
+fn box_of(host: &Host<AppState>, folder: &Path) -> Option<(NodeId, NodeId)> {
+    host.ui.row_for_key(NAMES.top, &key_of(folder)).map(|pane| (pane, NAMES.projects.at(pane).content))
+}
+
+impl ShellPage {
+    /// Hands the Dock a pane for each open project, shows `picked` of them in its
+    /// group of tabs, and makes the page of each new one in its pane's box. With
+    /// no `picked`, the Dock shows what it did, or a new project.
+    ///
+    /// Needed for those behind another tab too: a pane of a project lies
+    /// wherever the person put it, in a window of its own or among another
+    /// project's panes, and shows whichever tab is picked. The page of such a
+    /// project is asleep but for those panes.
+    fn show_projects(&mut self, host: &mut Host<AppState>, picked: Option<&TopPane>) {
+        let rows: Vec<Item> = host.app.tabs.projects.iter().map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
+        host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
+        if let Some(picked) = picked {
+            host.ui.pick_tab(NAMES.top, picked);
+        }
+        let before: Vec<ProjectPane> = std::mem::take(&mut self.panes);
+        self.panes = host.app.tabs.projects.iter().filter_map(|project| box_of(host, &project.folder).map(|(pane, _)| ProjectPane { folder: project.folder.clone(), pane, is_shown: false })).collect();
+        // First: a page reads whether it shows as it is made.
+        self.note_shown(host);
+        for new in self.panes.iter().filter(|pane| !before.iter().any(|before| before.folder == pane.folder)) {
+            let left: OpenProject = host.app.tabs.project(&new.folder).cloned().unwrap_or_else(|| OpenProject::new(new.folder.clone()));
+            host.nav.show_child_page(NAMES.projects.at(new.pane).content, key_of(&new.folder), move || ProjectPage::new(left));
         }
     }
 
-    /// Shows the Ctrl+P box, over Home or what was opened from there.
+    /// Writes down which projects show, and which one the person is in
+    /// (`OpenTabs::shown`, `OpenTabs::picked`), and makes Home's page as Home
+    /// first shows.
+    ///
+    /// WARNING: call after each change of the Dock by code, before the function
+    /// returns: a project's page that comes into view reads it.
+    fn note_shown(&mut self, host: &mut Host<AppState>) {
+        let mut came: Vec<PathBuf> = Vec::new();
+        for pane in &mut self.panes {
+            let is_shown: bool = host.ui.is_pane_shown(pane.pane);
+            if is_shown && !pane.is_shown {
+                came.push(pane.folder.clone());
+            }
+            pane.is_shown = is_shown;
+        }
+        host.app.tabs.shown = self.panes.iter().filter(|pane| pane.is_shown).map(|pane| pane.folder.clone()).collect();
+        host.app.tabs.picked = if let Some(TopPane::Project(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.top) { Some(PathBuf::from(path)) } else { None };
+        if !self.is_home_made && host.ui.is_pane_shown(NAMES.home) {
+            self.is_home_made = true;
+            host.nav.show_child_page(NAMES.home_content, HOME_KEY, HomePage::default);
+        }
+        // One that is made later in this frame does so as it is made.
+        for folder in &came {
+            ProjectPage::with_project_page(host, folder, |project, host| project.come_into_view(host));
+        }
+    }
+
+    /// Shows the Ctrl+P box over the window. The files of each project that
+    /// shows come first: no one of them has the keyboard, so all count alike.
     pub(crate) fn open_go_to(&mut self, host: &mut Host<AppState>) {
         self.shows_go_to = true;
-        host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, || GoToPage::new(None));
+        let shown: Vec<PathBuf> = host.app.tabs.shown.clone();
+        host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, move || GoToPage::new(shown));
         host.ui.set_visible(NAMES.go_to, true);
     }
 
@@ -192,132 +257,112 @@ impl ShellPage {
     }
 
     /// Shows the project in `folder` in its tab, picked, with nothing opened
-    /// over it: a new tab after the others, or the tab the project has
-    /// already. Home calls it
-    /// when a project is opened, after the program's state has listed
-    /// it (`AppState::open_project`).
-    ///
-    /// A project whose tab is in another window shows there, and that window
-    /// comes to the front.
+    /// over it: a new tab behind Home's, or the tab the project has already,
+    /// whose window comes to the front. Home calls it when a project is opened,
+    /// after the program's state has listed it (`AppState::open_project`).
     pub fn show_project(&mut self, host: &mut Host<AppState>, folder: &Path) {
-        let window: TabsWindowId = host.app.tabs.project(folder).map(|project| project.window).unwrap_or_default();
-        if window != TabsWindowId::FIRST {
-            host.with_every_page(|tabs: &mut TabsWindowPage, host| {
-                if tabs.window() == window {
-                    tabs.show_project(host, folder);
-                }
-            });
-            // The window is open: it comes to the front, and nothing is made.
-            let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
-            TabsWindowPage::open(host, window, own_box, folder, None);
-            return;
-        }
         self.close_go_to(host);
-        // Picked before its tab is there: the strip picks it when the
-        // tab comes with the list.
-        host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(folder.display().to_string())));
-        self.show_tabs(host);
-        host.nav.back_to_first(NAMES.content);
+        if box_of(host, folder).is_none() {
+            // Not beside the project used last, which may have a window of its
+            // own.
+            host.ui.open_new_panes_beside(NAMES.home);
+        }
+        self.show_projects(host, Some(&TopPane::Project(key_of(folder))));
+        if let Some((pane, content)) = box_of(host, folder) {
+            host.nav.bring_pane_window_to_front(pane);
+            host.nav.back_to_first(content);
+        }
     }
-}
 
-impl ShellPage {
-    /// Moves the tab of the project in `folder` out into a window of its own,
-    /// with its page as it is: its files, its terminals, its chats.
-    /// `held_at`: as `TabsWindowPage::open` takes it.
+    /// Moves the project in `folder` out into a window of its own, as large as
+    /// this one, with its page as it is: its files, its terminals, its chats.
     ///
-    /// Does nothing for a project that has no tab in this window.
-    pub fn move_project_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path, held_at: Option<PointEpx>) {
-        // Where one window alone shows, the tab stays: its window would open
-        // as a page over this one.
-        if host.device.shows_one_window() || host.app.tabs.project(folder).is_none_or(|project| project.window != TabsWindowId::FIRST) {
-            return;
+    /// Does nothing for a project that has no tab, or has such a window, and
+    /// where one window alone shows.
+    pub fn move_project_into_new_window(&mut self, host: &mut Host<AppState>, folder: &Path) {
+        // Where one window alone shows, the pane would come back at once, behind
+        // the tabs there.
+        if let Some((pane, _)) = box_of(host, folder).filter(|_| !host.device.shows_one_window()) {
+            let size: SizeEpx = host.device.screen().view_epx;
+            host.ui.move_pane_to_window(pane, size);
+            self.note_shown(host);
         }
-        let Some(window) = host.app.move_project_into_new_window(folder) else { return };
-        let own_box: ChildPageBoxId = host.child_page_box_id(NAMES.content);
-        TabsWindowPage::open(host, window, own_box, folder, held_at);
-        // The strip loses the tab and picks the one before it.
-        self.show_tabs(host);
     }
 
-    /// Takes the tabs of window `from`, which the person let go at `at` of
-    /// this window: over the strip, the tabs go into it where the pointer
-    /// is, with their pages, the tab that showed there shows here, and
-    /// window `from` closes. Anywhere else, nothing happens.
-    fn take_dropped_window(&mut self, host: &mut Host<AppState>, from: TabsWindowId, at: PointEpx) {
-        let Some(place) = place_of_drop(host.ui, NAMES.title_bar, &host.ui.rows(NAMES.projects), at) else { return };
-        let Some(from_box) = TabsWindowPage::page_box_of(host, from) else { return };
-        let picked: Option<PathBuf> = host.app.tabs.picked_in(from).map(Path::to_path_buf);
-        let folders: Vec<PathBuf> = host.app.move_projects_into(from, TabsWindowId::FIRST, place);
-        for folder in &folders {
-            host.nav.move_child_page_here(NAMES.content, from_box, folder.display().to_string());
-        }
-        if let Some(shown) = picked.as_ref().or(folders.first()) {
-            host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(shown.display().to_string())));
-        }
-        self.show_tabs(host);
-        host.nav.close_window(&from.name());
-    }
-
-    /// Takes the tabs of the projects in `folders` back from a window that
-    /// closes, with their pages, which box `from` keeps. The tab picked here
-    /// stays picked.
+    /// The person asked to close the tab of the project in `folder`: its X,
+    /// Ctrl+W, the mouse's middle button. In the title bar, the project leaves
+    /// the open ones. Anywhere else, in a window of its own or in a strip under
+    /// other projects, its tab goes back behind Home's: a project closes from
+    /// the top alone (docs/todo-windows.md/WN27).
     ///
-    /// The program's state must say already that the tabs are in this window
-    /// (`OpenTabs::give_back_to_first`).
-    pub fn take_back(&mut self, host: &mut Host<AppState>, from: ChildPageBoxId, folders: &[PathBuf]) {
-        for folder in folders {
-            host.nav.move_child_page_here(NAMES.content, from, folder.display().to_string());
+    /// One with a file that cannot be saved stays, and shows it.
+    fn close_tab(&mut self, host: &mut Host<AppState>, folder: &Path) {
+        let Some((pane, content)) = box_of(host, folder) else { return };
+        if !ShellPage::is_in_title_bar(host, pane) && host.ui.move_pane_to_tabs_of(pane, NAMES.home) {
+            self.note_shown(host);
+        } else if close_project_tab(host, content, folder) {
+            self.show_projects(host, None);
+        } else {
+            let shown_in: PathBuf = ProjectPage::project_with_unsaved(host, folder);
+            self.show_project(host, &shown_in);
+            ProjectPage::with_project_page(host, &shown_in, |project, host| project.show_unsaved(host));
         }
-        self.show_tabs(host);
+    }
+
+    /// Whether the tab of `pane` is in this window's title bar, as last laid
+    /// out.
+    fn is_in_title_bar(host: &Host<AppState>, pane: NodeId) -> bool {
+        let is_in_own_window: bool = host.ui.runtime.pane_window_of(&host.ui.page, pane).is_some();
+        let strip: Option<RectEpx> = host.ui.strip_of_pane(pane).zip(host.ui.layout()).map(|(strip, layout)| layout.rect(strip));
+        !is_in_own_window && strip.is_some_and(|strip| strip.y == Epx::ZERO)
+    }
+
+    /// The box that a page of Storvald's own opens in: that of the tab in use
+    /// when this window shows it, else Home's, picked for it.
+    fn box_to_open_in(&mut self, host: &mut Host<AppState>) -> NodeId {
+        let in_use: Option<(NodeId, NodeId)> = host.app.tabs.picked.as_deref().and_then(|folder| box_of(host, folder));
+        match in_use.filter(|(pane, _)| host.ui.runtime.pane_window_of(&host.ui.page, *pane).is_none()) {
+            Some((_, content)) => content,
+            None => {
+                host.ui.pick_tab(NAMES.top, &TopPane::Home);
+                self.note_shown(host);
+                NAMES.home_content
+            }
+        }
+    }
+
+    /// Makes the title bar as high as the strips of tabs in it, and shortens the
+    /// strip that would run under the title bar's own buttons.
+    ///
+    /// Needed because those strips are the Dock's, and only a layout says where
+    /// they are: the person zooms them, and puts projects side by side.
+    fn fit_title_bar(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+        let (right, buttons_left): (Epx, Epx) = (layout.rect(NAMES.title_bar).right(), layout.rect(NAMES.own_build).x);
+        let mut height: Epx = self.title_bar_height;
+        for pane in std::iter::once(NAMES.home).chain(self.panes.iter().map(|pane| pane.pane)) {
+            let Some(strip) = host.ui.strip_of_pane(pane) else { continue };
+            let place: RectEpx = layout.rect(strip);
+            // The strips of windows of their own lie beside this window.
+            let is_in_title_bar: bool = place.y == Epx::ZERO && place.x < right;
+            if is_in_title_bar {
+                height = place.h;
+            }
+            self.strip_widths.set(host.ui, strip, is_in_title_bar.then_some(buttons_left - ROOM_TO_TAKE_WINDOW_EPX - place.x));
+        }
+        if height != self.title_bar_height {
+            self.title_bar_height = height;
+            for node in [NAMES.title_back, NAMES.title_bar] {
+                host.ui.runtime.set_prop_instant(node, prop::HEIGHT, height);
+            }
+            host.ui.runtime.set_prop_instant(NAMES.closing, prop::MARGIN_TOP, height);
+            host.ui.runtime.set_prop_instant(NAMES.go_to, prop::MARGIN_TOP, height + GO_TO_TOP_EPX);
+        }
     }
 }
 
-/// Where in a strip the tabs of a window dropped at `at` go: before the
-/// first of `tabs`, the strip's tabs of projects, whose middle is right of
-/// `at`. `bar`: the title bar the strip is in.
-///
-/// Returns `None` when `at` is not over `bar`: a window let go anywhere else
-/// stays a window.
-pub(crate) fn place_of_drop(ui: &PageUi, bar: NodeId, tabs: &[NodeId], at: PointEpx) -> Option<usize> {
-    let layout = ui.layout()?;
-    layout.rect(bar).contains(at).then(|| tabs.iter().filter(|tab| layout.rect(**tab).center().x < at.x).count())
-}
-
-/// Shows where in a strip the tabs of a window go while the pointer holds
-/// that window at `at`: a line between two of `tabs`, the tabs of projects
-/// in `strip` (`place_of_drop` says which place a drop takes). `None`, or a
-/// point off `bar`, the title bar the strip is in: no line.
-///
-/// Needed because the held window covers the strip: the person sees where
-/// its tab lands before letting go.
-///
-/// Returns whether a drop at `at` goes into the strip.
-pub(crate) fn show_place_of_drop(ui: &mut PageUi, bar: NodeId, strip: NodeId, tabs: &[NodeId], at: Option<PointEpx>) -> bool {
-    let over: Option<PointEpx> = at.filter(|at| place_of_drop(ui, bar, tabs, *at).is_some());
-    ui.show_drop_line(strip, tabs, over);
-    over.is_some()
-}
-
-/// Makes the page of each project of `window` whose tab is not picked, in the
-/// box `content` of the page that calls. Each is asleep until its tab is
-/// picked, but for the panes of it that lie in windows of their own.
-///
-/// Needed at a start, before the picked tab's page shows in that box: a pane
-/// lies wherever the person put it, in a window of its own or among another
-/// project's panes, and shows whichever tab is picked.
-pub(crate) fn make_pages_behind(host: &mut Host<AppState>, content: NodeId, window: TabsWindowId) {
-    let tabs: &OpenTabs = &host.app.tabs;
-    let behind: Vec<OpenProject> = tabs.in_window(window).filter(|project| !tabs.is_picked(&project.folder)).cloned().collect();
-    for left in behind {
-        host.nav.show_child_page(content, left.folder.display().to_string(), move || ProjectPage::new(left));
-    }
-}
-
-/// Closes the tab of the project in `path`, whose page box `content` of the
-/// page that calls keeps: the project leaves the open ones, and its page goes
-/// with its tab. How its page is now is kept: opened again, the project shows
-/// as it did.
+/// Closes the project in `folder`, whose page is in the box `content`: it leaves
+/// the open ones, and its page goes. How its page is now is kept: opened again,
+/// the project shows as it did.
 ///
 /// What was typed in it is saved first, also while another tab is picked: a
 /// file of it may lie in that one's page, and one of another project in its
@@ -325,28 +370,37 @@ pub(crate) fn make_pages_behind(host: &mut Host<AppState>, content: NodeId, wind
 ///
 /// Returns false, with nothing closed, for a project with a file that cannot
 /// be saved.
-fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path: &str) -> bool {
+fn close_project_tab(host: &mut Host<AppState>, content: NodeId, folder: &Path) -> bool {
     let mut is_all_saved: bool = true;
-    ProjectPage::with_project_page(host, Path::new(path), |project, host| is_all_saved = project.save_files(host));
-    if !is_all_saved || host.app.unsaved_in(Path::new(path)).next().is_some() {
+    ProjectPage::with_project_page(host, folder, |project, host| is_all_saved = project.save_files(host));
+    if !is_all_saved || host.app.unsaved_in(folder).next().is_some() {
         return false;
     }
-    ProjectPage::with_project_page(host, Path::new(path), |project, host| project.keep(host));
-    host.app.close_project(Path::new(path));
+    ProjectPage::with_project_page(host, folder, |project, host| project.keep(host));
+    host.app.close_project(folder);
     // Storvald's own sources; nothing for any other project.
-    host.files.stop_watching(path);
-    host.nav.close_child_page(content, path.to_string());
+    host.files.stop_watching(folder);
+    host.nav.close_child_page(content, key_of(folder));
     true
 }
 
 impl ShellPage {
-    /// Saves what was typed in the project whose tab shows. The others' files
-    /// were saved when their tabs were left; one that could not be is among
+    /// Saves what was typed in the projects that show. The others' files were
+    /// saved when their tabs were left; one that could not be is among
     /// `AppState::unsaved_files` still.
-    fn save_shown_project(host: &mut Host<AppState>) {
-        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| {
-            project.save_files(host);
+    fn save_shown_projects(host: &mut Host<AppState>) {
+        host.with_every_page(|project: &mut ProjectPage, host| {
+            if host.app.tabs.is_shown(project.folder()) {
+                project.save_files(host);
+            }
         });
+    }
+
+    /// Gives the keyboard to the project the person is in; Home takes none.
+    fn give_keyboard(host: &mut Host<AppState>) {
+        if let Some(folder) = host.app.tabs.picked.clone() {
+            ProjectPage::with_project_page(host, &folder, |project, host| project.take_keyboard(host));
+        }
     }
 
     /// Hides the question, and the window stays as it was.
@@ -354,7 +408,7 @@ impl ShellPage {
         self.question = None;
         self.is_update_asked = false;
         host.ui.set_visible(NAMES.closing, false);
-        host.with_child_page(NAMES.content, |page: &mut ProjectPage, host| page.take_keyboard(host));
+        ShellPage::give_keyboard(host);
     }
 }
 
@@ -428,7 +482,7 @@ impl ShellPage {
         let Some((file, line)) = self.page_with_error().map(|(file, line)| (file.to_string(), line)) else { return self.open_own_build(host) };
         let Some(folder) = host.app.own_build.as_ref().map(|build| build.folder.clone()) else { return };
         self.show_project(host, &folder);
-        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_at(host, format!("{PAGE_FILES}/{file}"), line));
+        ProjectPage::with_project_page(host, &folder, |project, host| project.open_at(host, format!("{PAGE_FILES}/{file}"), line));
     }
 
     /// Puts the new program in this one's place, and has it start once the
@@ -459,7 +513,7 @@ impl ShellPage {
     fn open_own_build(&mut self, host: &mut Host<AppState>) {
         let Some(folder) = host.app.own_build.as_ref().map(|build| build.folder.clone()) else { return };
         self.show_project(host, &folder);
-        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_own_build(host));
+        ProjectPage::with_project_page(host, &folder, |project, host| project.open_own_build(host));
     }
 }
 
@@ -467,32 +521,23 @@ impl Page<AppState> for ShellPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Shows the tabs of the last run, the same one picked, starts the music
-    /// when its switch was left on, and says so when Storvald crashed.
+    /// Shows the tabs of the last run where they were, the same one picked, starts
+    /// the music when its switch was left on, and says so when Storvald crashed.
     ///
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        self.tabs_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
+        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
+            host.ui.set_dock_strips_instant(NAMES.top, prop::ZOOM, level);
+        }
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
         host.ui.set_visible(NAMES.crashed, host.app.crash_note.is_some());
-        // Where one window alone shows, every tab is in it.
-        if host.device.shows_one_window() {
-            for window in host.app.tabs.windows() {
-                host.app.give_projects_back(window);
-            }
-        }
-        make_pages_behind(host, NAMES.content, TabsWindowId::FIRST);
-        match host.app.tabs.picked.clone() {
-            Some(folder) if host.app.tabs.project(&folder).is_some_and(|project| project.window == TabsWindowId::FIRST) => self.show_project(host, &folder),
-            _ => self.show_tabs(host),
-        }
-        // The windows that tabs were moved out into, as the last run left them.
-        for window in host.app.tabs.windows() {
-            TabsWindowPage::open_kept(host, window);
-        }
+        host.ui.restore_layout(&host.app.tabs.layout);
+        let picked: Option<&PathBuf> = host.app.tabs.picked.as_ref().filter(|folder| host.app.tabs.project(folder).is_some());
+        let picked: TopPane = picked.map_or(TopPane::Home, |folder| TopPane::Project(key_of(folder)));
+        self.show_projects(host, Some(&picked));
     }
 
     /// Asks before the window closes over Claude or a command at work. Changes
@@ -500,13 +545,7 @@ impl Page<AppState> for ShellPage {
     /// over them where they cannot be kept either. A second close, with the
     /// question in view, is a yes.
     fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
-        ShellPage::save_shown_project(host);
-        // Those in view in the other windows too: they close with this one.
-        host.with_every_page(|tabs: &mut TabsWindowPage, host| {
-            tabs.with_shown_project(host, |project, host| {
-                project.save_files(host);
-            });
-        });
+        ShellPage::save_shown_projects(host);
         // An update stops no program that outlives the restart.
         let at_work: AtWork = if self.is_update_asked && host.app.programs.as_ref().is_some_and(|programs| programs.outlive_a_restart()) { AtWork::default() } else { AtWork::of(host.app) };
         let is_kept: bool = host.app.unsaved_files.is_empty() || host.app.kept_typing.settle();
@@ -529,19 +568,14 @@ impl Page<AppState> for ShellPage {
         false
     }
 
-    /// A window of tabs let go over this window (`take_dropped_window`).
-    fn window_dropped_here(&mut self, host: &mut Host<AppState>, window: &turbodot::WindowName, at: PointEpx) {
-        if let Some(from) = host.app.tabs.windows().into_iter().find(|of| of.name() == *window) {
-            self.take_dropped_window(host, from, at);
-        }
+    /// Keeps where the tabs are, for the next start. The program's state writes
+    /// it after this (`AppState::write_tabs`).
+    fn focus_lost(&mut self, host: &mut Host<AppState>) {
+        host.app.tabs.layout = host.ui.save_layout();
     }
 
-    /// A window of tabs held over this window: the strip shows where its
-    /// tabs go when the person lets go.
-    fn window_held_here(&mut self, host: &mut Host<AppState>, window: &turbodot::WindowName, at: Option<PointEpx>) -> bool {
-        let is_of_tabs: bool = host.app.tabs.windows().into_iter().any(|of| of.name() == *window);
-        let tabs: Vec<NodeId> = host.ui.rows(NAMES.projects);
-        show_place_of_drop(host.ui, NAMES.title_bar, NAMES.tabs.node(), &tabs, at.filter(|_| is_of_tabs))
+    fn quitting(&mut self, host: &mut Host<AppState>) {
+        host.app.tabs.layout = host.ui.save_layout();
     }
 
     /// Follows Storvald's own sources once they are found among the open
@@ -551,7 +585,13 @@ impl Page<AppState> for ShellPage {
     /// Control on again where the person left it on, writes the rules again when
     /// another set is in use, and the zoom levels once the wheel rests.
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        self.tabs_zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
+        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
+            host.ui.set_dock_strips(NAMES.top, prop::ZOOM, level);
+        }
+        // A tab dragged away uncovers the one beside it, and says nothing of it.
+        if self.panes.iter().any(|pane| host.ui.is_pane_shown(pane.pane) != pane.is_shown) || !self.is_home_made && host.ui.is_pane_shown(NAMES.home) {
+            self.note_shown(host);
+        }
         host.app.write_zoom_in_time(dt_sec);
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);
@@ -559,17 +599,14 @@ impl Page<AppState> for ShellPage {
         let is_stale: bool = std::mem::take(&mut host.app.is_update_look_stale);
         if is_stale {
             self.have_page_built(host);
-            host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
-            host.with_every_page(|tabs: &mut TabsWindowPage, host| tabs.with_shown_project(host, |project, host| project.show_own_sources(host)));
+            host.with_every_page(|project: &mut ProjectPage, host| project.show_own_sources(host));
         }
         self.follow_page_file_not_shown(host);
-        // The page in view says what is missing now, the others when they show.
         if host.app.follow_needed() {
-            host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
-            host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_needed(host));
-            host.with_every_page(|tabs: &mut TabsWindowPage, host| tabs.with_shown_project(host, |project, host| project.show_needed(host)));
+            host.with_child_page(NAMES.home_content, |_: &mut HomePage, host| HomePage::show_needed(host));
+            host.with_every_page(|project: &mut ProjectPage, host| project.show_needed(host));
             host.with_page(|_: &mut SettingsPage, host| SettingsPage::show_needed(host));
-            host.with_child_page(NAMES.content, |new: &mut NewProjectPage, host| new.show_needed(host));
+            host.with_child_page(NAMES.home_content, |new: &mut NewProjectPage, host| new.show_needed(host));
         }
         host.app.follow_live_runs();
         let has_news = |news: Option<bool>| news.unwrap_or(false);
@@ -625,7 +662,8 @@ impl Page<AppState> for ShellPage {
     }
 
     /// Ctrl+P: a file of any open project by letters of its name. Asked while
-    /// no project shows: the page of one takes the key first.
+    /// Home is in use, or two projects show and none has the keyboard: else the
+    /// page of the project takes the key first (`ProjectPage::shortcut`).
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         let is_go_to: bool = is_go_to_key(key, mods) && self.question.is_none();
         if is_go_to {
@@ -634,7 +672,8 @@ impl Page<AppState> for ShellPage {
         is_go_to
     }
 
-    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+    fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+        self.fit_title_bar(host, layout);
         if let Some(question) = self.question.as_mut().filter(|question| question.is_focus_due) {
             question.is_focus_due = false;
             host.focus(NAMES.keep_open);
@@ -657,7 +696,7 @@ impl Page<AppState> for ShellPage {
                 self.is_update_asked = true;
                 host.platform.ask_to_close_window();
             }
-            Handler::TabsZoomed => host.app.take_zoom(zoom_parts::TABS, event.kind),
+            Handler::TabsZoomed(_) => host.app.take_zoom(zoom_parts::TABS, event.kind),
             Handler::BuildErrorOpened => self.open_build_error(host),
             Handler::BuildPressed => {
                 if let Some(build) = &host.app.own_build {
@@ -670,56 +709,48 @@ impl Page<AppState> for ShellPage {
                 }
                 self.show_updates(host);
             }
-            // A second press finds it open.
-            Handler::WhatChangedOpened if host.with_child_page(NAMES.content, |_: &mut WhatChangedPage, _| {}) => {}
             Handler::WhatChangedOpened => {
-                if let Some(changes) = host.app.update_check.as_ref().and_then(|check| check.ready()).and_then(|ready| ready.changes) {
-                    host.nav.open_inside(NAMES.content, WhatChangedPage::new(changes));
+                let content: NodeId = self.box_to_open_in(host);
+                let changes: Option<String> = host.app.update_check.as_ref().and_then(|check| check.ready()).and_then(|ready| ready.changes);
+                // A second press finds it open.
+                if let Some(changes) = changes.filter(|_| !host.with_child_page(content, |_: &mut WhatChangedPage, _| {})) {
+                    host.nav.open_inside(content, WhatChangedPage::new(changes));
                 }
             }
-            // A second press finds it open.
-            Handler::CrashShown if host.with_child_page(NAMES.content, |_: &mut CrashPage, _| {}) => {}
-            Handler::CrashShown => host.nav.open_inside(NAMES.content, CrashPage),
+            Handler::CrashShown => {
+                let content: NodeId = self.box_to_open_in(host);
+                // A second press finds it open.
+                if !host.with_child_page(content, |_: &mut CrashPage, _| {}) {
+                    host.nav.open_inside(content, CrashPage);
+                }
+            }
             Handler::CrashLineClosed => host.ui.set_visible(NAMES.crashed, false),
             Handler::KeptOpen => self.keep_open(host),
-            // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
-            // another project goes on working.
+            // Another tab is in use: a tap on it, Ctrl+Tab, a press in its page.
+            // Who goes to another project goes on working.
             Handler::TabPicked(_) => {
                 self.close_go_to(host);
-                self.show_picked_tabs_page(host);
+                self.note_shown(host);
                 if self.question.is_some() {
                     self.keep_open(host);
                 }
             }
-            Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content),
-            // A tab's own button, Ctrl+W, the mouse's middle button: the
-            // project leaves the open ones, and its page goes with its
-            // tab. The strip picks the tab before it.
-            //
-            // One with a file that cannot be saved stays, and shows it.
-            Handler::TabClosed(Tab::Project(ItemKey::Str(path))) => {
-                if close_project_tab(host, NAMES.content, &path) {
-                    self.show_tabs(host);
-                } else {
-                    let shown_in: PathBuf = ProjectPage::project_with_unsaved(host, Path::new(&path));
-                    self.show_project(host, &shown_in);
-                    host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
+            // A tap on a tab, after its `TabPicked`: the next key goes to its
+            // file, chat or terminal.
+            Handler::TabPressed(TopPane::Project(_)) => ShellPage::give_keyboard(host),
+            Handler::TabPressed(TopPane::Home) => {}
+            Handler::TabReselected(TopPane::Home) => host.nav.back_to_first(NAMES.home_content),
+            Handler::TabReselected(TopPane::Project(ItemKey::Str(path))) => {
+                if let Some((_, content)) = box_of(host, Path::new(&path)) {
+                    host.nav.back_to_first(content);
                 }
             }
+            Handler::TabReselected(_) => {}
+            Handler::TabClosed(TopPane::Project(ItemKey::Str(path))) => self.close_tab(host, Path::new(&path)),
             // Home never closes.
             Handler::TabClosed(_) => {}
-            Handler::ProjectMoved(Tab::Project(ItemKey::Str(path)), place) => {
-                host.app.move_project(Path::new(&path), place);
-                self.show_tabs(host);
-            }
-            // Home's tab stays the first.
-            Handler::ProjectMoved(..) => {}
-            // A tab dragged out of the strip gets a window of its own, in the
-            // person's hand.
-            Handler::TabDraggedOut(Tab::Project(ItemKey::Str(path)), _) => self.move_project_into_new_window(host, Path::new(&path), Some(HELD_AT)),
-            Handler::TabDraggedOut(..) => {}
             // "Move into new window" in a tab's menu.
-            Handler::TabMovedOut(Tab::Project(ItemKey::Str(path))) => self.move_project_into_new_window(host, Path::new(&path), None),
+            Handler::TabMovedOut(TopPane::Project(ItemKey::Str(path))) => self.move_project_into_new_window(host, Path::new(&path)),
             Handler::TabMovedOut(_) => {}
         }
     }

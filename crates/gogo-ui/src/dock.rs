@@ -747,8 +747,9 @@ pub(crate) fn strip_in(page: &Page, group: NodeId) -> NodeId {
 /// wrote.
 ///
 /// Needed where the page's own `Tabs` are looked for: a group's tabs are
-/// asked of its Dock.
-pub(crate) fn is_strip(page: &Page, node: NodeId) -> bool {
+/// asked of its Dock. And by a host: a strip under a page's `TitleBar` moves
+/// the window by its free room, as the bar does.
+pub fn is_strip(page: &Page, node: NodeId) -> bool {
     page.nodes[node].kind == Kind::Tabs && !page.docks.is_empty() && {
         let group: NodeId = page.nodes[node].parent;
         let pool: NodeId = if group == NO_NODE { NO_NODE } else { page.nodes[group].parent };
@@ -1875,6 +1876,32 @@ impl Runtime {
         has_group
     }
 
+    /// Has the next new pane of each `repeat` of its Dock open in the group
+    /// `pane` is in, after the tabs there.
+    ///
+    /// Needed where what a pane shows opens others: a press in a start page
+    /// opens a project beside it, not in the group where a project was used
+    /// last. Unlike `open_new_panes_in_window_of`, `pane` itself says the
+    /// group, whether or not a pane of the `repeat` is there.
+    ///
+    /// Returns false, with nothing changed, for a node that is no pane of a
+    /// Dock.
+    pub fn open_new_panes_beside(&mut self, page: &Page, pane: impl NodeName) -> bool {
+        let pane: NodeId = pane.node();
+        for dock in &mut self.docks {
+            let Some(id) = dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane))).map(|part| part.id) else { continue };
+            let places: Vec<u16> = panes_of(page, &page.docks[dock.plan]).filter(|line| line.is_repeat).map(|line| line.place).collect();
+            for place in places {
+                match dock.used.iter_mut().find(|(of, _)| *of == place) {
+                    Some(entry) => entry.1 = id,
+                    None => dock.used.push((place, id)),
+                }
+            }
+            return true;
+        }
+        false
+    }
+
     /// The tab of the pane at `place` with `key`, wherever it sits in the
     /// Dock `dock`.
     pub(crate) fn dock_tab(&self, page: &Page, dock: NodeId, place: u16, key: Option<&ItemKey>) -> Option<NodeId> {
@@ -1960,6 +1987,42 @@ impl Runtime {
             Some((page.docks[dock.plan].dock, part.group()?.tabs.iter().find(|tab| tab.pane == pane)?.tab))
         })?;
         self.move_to_pane_window(page, dock, crate::tab_drag::Dragged::Tab(tab), size, None)
+    }
+
+    /// Moves `pane`, a pane of a Dock, to the group of tabs `beside` is in, as
+    /// its last tab, from wherever it is: another group, or a pane window. The
+    /// pane that shows there goes on showing. A pane window whose last pane
+    /// leaves closes.
+    ///
+    /// Needed for a program whose pane has a button that puts it back among
+    /// others, while the panes it was with stay where they are:
+    /// `close_pane_window` puts back all of them.
+    ///
+    /// Returns false, with nothing moved, for a node that is no pane of that
+    /// Dock, and for a pane that is in that group already.
+    pub fn move_pane_to_tabs_of(&mut self, page: &Page, pane: impl NodeName, beside: impl NodeName) -> bool {
+        let (pane, beside): (NodeId, NodeId) = (pane.node(), beside.node());
+        let is_moved: bool = self.docks.iter_mut().any(|dock| dock.move_to_tabs_of(page, pane, beside));
+        self.dirty |= is_moved;
+        is_moved
+    }
+
+    /// The strip that shows the tab of `pane`, a pane of a Dock.
+    ///
+    /// Needed by a page with boxes of its own over the end of a strip, as the
+    /// buttons of a window over the tabs in its title bar: with `halign=left`
+    /// and a `max_width`, the strip under them ends before they start.
+    ///
+    /// Gotcha: a strip is another group's once panes move
+    /// (`Dock::give_nodes`), and keeps what code wrote on it. Write it anew for
+    /// each strip that shows, in `after_layout`.
+    ///
+    /// Returns `None` for a node that is no pane, and before the frame that
+    /// first shows it.
+    pub fn strip_of_pane(&self, page: &Page, pane: impl NodeName) -> Option<NodeId> {
+        let pane: NodeId = pane.node();
+        let part: &Part = self.docks.iter().find_map(|dock| dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.is_here()))))?;
+        Some(part.node).filter(|node| *node != NO_NODE).map(|node| strip_in(page, node)).filter(|strip| *strip != NO_NODE)
     }
 
     /// Moves `what`, a tab or a group of the Dock `dock`, into a pane window
@@ -2138,6 +2201,26 @@ impl Runtime {
             at = self.placed_parent(page, at);
         }
         None
+    }
+
+    /// Whether `node` lies in a pane of a Dock that is not the one in use:
+    /// the person pressed in another pane last, or picked its tab. False for
+    /// a node that is in no pane.
+    ///
+    /// Needed by a host that shows other pages in panes: a key no control has
+    /// goes to the page the person is in, not to the one beside it.
+    pub fn is_in_pane_not_in_use(&self, page: &Page, node: NodeId) -> bool {
+        let mut at: NodeId = node;
+        while at != NO_NODE && !self.docks.is_empty() {
+            for dock in &self.docks {
+                let tab: Option<NodeId> = dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == at))).and_then(|part| part.group()).and_then(|group| group.tabs.iter().find(|tab| tab.pane == at)).map(|tab| tab.tab);
+                if let Some(tab) = tab {
+                    return dock.tab_in_use() != Some(tab);
+                }
+            }
+            at = self.placed_parent(page, at);
+        }
+        false
     }
 
     /// The name of the pane window `id`: the words on the tab of the pane
@@ -2374,6 +2457,28 @@ impl Dock {
         }
         self.prune(page);
         (self.has_window_news, self.is_changed, self.is_stale) = (true, true, true);
+        true
+    }
+
+    /// `Runtime::move_pane_to_tabs_of`, of this Dock.
+    fn move_to_tabs_of(&mut self, page: &Page, pane: NodeId, beside: NodeId) -> bool {
+        let group_of = |dock: &Dock, pane: NodeId| dock.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane))).map(|part| part.id);
+        let (Some(from), Some(to)) = (group_of(self, pane), group_of(self, beside)) else { return false };
+        if from == to {
+            return false;
+        }
+        let Some((_, group)) = self.group_mut(|part, _| part.id == from) else { return false };
+        let Some(at) = group.tabs.iter().position(|tab| tab.pane == pane) else { return false };
+        let tab: DockTab = group.take(at);
+        if let Some((_, group)) = self.group_mut(|part, _| part.id == to) {
+            group.tabs.push(tab);
+        }
+        self.prune(page);
+        self.used.retain(|(_, id)| *id != from);
+        if self.group(self.active).is_none_or(|group| group.tabs.is_empty()) {
+            self.active = to;
+        }
+        (self.is_changed, self.is_stale) = (true, true);
         true
     }
 

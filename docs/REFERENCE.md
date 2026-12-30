@@ -4051,6 +4051,13 @@ View page {
   The empty room of a strip drags all its tabs at once. Where there is no
   mark a drop does nothing, and Escape puts everything back. The dropped
   pane is picked; `on:change=` comes when it did not show before.
+- **`can_drag=false` on a `Pane` keeps it in its place**, as a start page
+  that is always the first tab. Its tab drags nowhere, nor does its group
+  by the empty room of the strip, and a tab let go before it lands after
+  it.
+- **`on:reselect=` on the `Dock`** hears a press on the tab of the pane in
+  use, as on a `Tabs`. A press on the picked tab of another group puts that
+  group in use: that is a `change`.
 - **`can_drag_pane_to_new_window=true` lets a pane leave the window.** Written on the
   Dock's line. A tab dragged out of its strip, or the empty room of a
   strip with all its tabs, opens in a window of its own: a pane window.

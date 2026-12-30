@@ -117,6 +117,14 @@ View projectPage background=$back {
             }
         }
     }
+    // Hides the tree, and shows it again: lit while the tree shows. Always in
+    // this corner, over the left end of whichever strip is there; the page's
+    // code has that strip start beside it (`src/project_page/tree_button.rs`).
+    Layers treeButtonRoom width=40, height=36, halign=left, valign=top, background=$strip {
+        Button treeButton .ToolPick toggle=true, selected=true, padding=4, padding_left=6, padding_right=6, halign=center, valign=center, accessibility_name="Project tree", on:change=TreeButtonPressed {
+            Image source="res://assets/icons/tree-pane.svg", width=16, height=16
+        }
+    }
     // Ctrl+P: the box that goes to a file of any open project. The page's
     // code lays it over the window the person is in: this one, or that of a
     // pane.

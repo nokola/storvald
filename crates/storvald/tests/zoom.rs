@@ -27,7 +27,7 @@ fn rest(program: &mut Program<AppState>) {
 /// The page of the open file at `path`.
 fn file_ui<'a>(program: &'a Program<AppState>, path: &str) -> &'a PageUi {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("it is open");
-    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("its page")
+    program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content]).expect("its page")
 }
 
 /// The zoom `node` of the page `ui` shows at.
@@ -77,7 +77,7 @@ fn a_text_zooms_with_every_other_text() {
     tap(&mut program, &RowKey::File("one.rs".to_string()));
     until(&mut program, |program| file_ui(program, "one.rs").layout().is_some_and(|layout| layout.rect(FILE.code).h > Epx::ZERO));
     let row: f32 = shows_row(&program, "one.rs");
-    let pane: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.content);
+    let pane: RectEpx = program.ui().layout().expect("laid out").rect(shown_box(&program));
     let over_text: PointEpx = PointEpx { x: pane.right() - Epx(80.0), y: pane.bottom() - Epx(80.0) };
 
     zoom_at(&mut program, over_text, 2.0);
@@ -150,7 +150,7 @@ fn the_tabs_of_the_window_and_of_files_zoom_together() {
     rest(&mut program);
     let bar = |program: &Program<AppState>| program.ui().layout().expect("laid out").rect(SHELL.title_bar);
     let (title_bar, files): (f32, f32) = (bar(&program).h.0, strip(&program).h.0);
-    let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    let home: PointEpx = program.ui().layout().expect("laid out").rect(home_tab(&program)).center();
     zoom_at(&mut program, home, 3.0);
     let level: f32 = program.app().settings.zoom.of(zoom_parts::TABS);
     assert!(close(level, 1.331));

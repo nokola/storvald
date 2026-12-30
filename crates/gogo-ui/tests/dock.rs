@@ -7,7 +7,7 @@ use gogo_ui::input::{Buttons, EventKind, EventList, Input, Key, Mods, Phase, Too
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, NO_NODE, NodeId, Page, Value};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED};
-use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx, SavedBox, SavedLayout, SavedPart, Side, TabName, TabsName};
+use gogo_ui::{Epx, KeptFrame, MOUSE_ID, PointEpx, SavedBox, SavedLayout, SavedPart, Side, TabName, TabsName};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -2043,4 +2043,187 @@ fn a_new_pane_opens_in_the_window_it_was_asked_for() {
         assert!(fx.rt.open_new_panes_in_window_of(&fx.page, from, is_file));
         assert!(fx.rt.is_new_pane_beside(&fx.page, e) && !fx.rt.is_new_pane_beside(&fx.page, list), "the list stays in view");
     }
+}
+
+/// `can_drag=false` on a Pane: its tab goes nowhere, and neither does its
+/// group by the strip's empty room. A tab let go before it lands after it.
+///
+/// Red when a person drags the pane a program always has first, as a start
+/// page, to another place or out of the window.
+#[test]
+fn a_pane_that_cannot_be_dragged_keeps_its_place() {
+    const HOME: &str = "View v {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
+        template Tab $title=\"\" { Label title text=$title, width=60 }
+        template Tabs height=30
+        layout Row {
+            Tabs all {
+                Pane home title=\"Home\", can_drag=false { Label one text=\"home\" }
+                repeat open by $item.path { Pane file title=$item.name { Label body text=$item.name } }
+            }
+            Pane side title=\"Side\", width=300 { Label two text=\"side\" }
+        }
+    }
+}";
+    let mut fx = Fx::new(HOME);
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let (home, a, b, side): (NodeId, NodeId, NodeId, NodeId) = (fx.id("home"), fx.pane_of("a.rs"), fx.pane_of("b.rs"), fx.id("side"));
+    let order = |fx: &Fx| -> Vec<NodeId> {
+        let mut panes: Vec<(NodeId, f32)> = [home, a, b, side].map(|pane| (pane, fx.rect_of(fx.tab(pane)).x.0)).to_vec();
+        panes.sort_by(|a, b| a.1.total_cmp(&b.1));
+        panes.into_iter().map(|(pane, _)| pane).collect()
+    };
+    assert_eq!(order(&fx), [home, a, b, side]);
+
+    let (at_home, at_side): ((f32, f32), (f32, f32)) = (tab_center(&fx, home), tab_center(&fx, side));
+    assert_eq!(fx.drag(at_home, (at_side.0 + 100.0, at_side.1)).0, None, "no mark: it does not drag");
+    fx.drag(at_home, (at_home.0, -60.0));
+    fx.drag((400.0, 15.0), (at_side.0, 200.0));
+    fx.frame();
+    assert!(fx.rt.pane_windows(&fx.page).is_empty(), "and it has no window of its own");
+    assert_eq!(order(&fx), [home, a, b, side]);
+
+    // Another tab let go on its left half: right after it.
+    let at_b: (f32, f32) = tab_center(&fx, b);
+    let (mark, _) = fx.drag(at_b, (2.0, at_b.1));
+    assert_eq!(mark.expect("a line").center().x.0, fx.rect_of(fx.tab(home)).right().0);
+    fx.frame();
+    assert_eq!(order(&fx), [home, b, a, side]);
+
+    let said: String = messages(&HOME.replace("can_drag=false", "can_drag=maybe")).concat();
+    assert!(said.contains("G0078"), "{said}");
+}
+
+/// `on:reselect=` on a Dock: a press on the tab of the pane in use. A press on
+/// a picked tab of another group puts that pane in use, which is a `change`.
+///
+/// Red when a page with a Dock of pages cannot go back to the first page of
+/// the one whose tab is pressed again.
+#[test]
+fn a_dock_hears_a_press_on_the_tab_in_use() {
+    let mut fx = Fx::new(&WORK.replace("on:close=Closed {\n        template", "on:close=Closed, on:reselect=Again {\n        template"));
+    fx.open(&["a.rs"]);
+    fx.frame();
+    let (a, files): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.id("files"));
+    let kinds = |events: EventList| -> Vec<bool> { events.iter().filter_map(|event| match event.kind { EventKind::Reselect => Some(true), EventKind::Change(_) => Some(false), _ => None }).collect() };
+    let _ = fx.tap_tab(a);
+    let events: EventList = fx.tap_tab(files);
+    assert_eq!(kinds(events), [false], "another group's pane comes into use");
+    let events: EventList = fx.tap_tab(files);
+    assert_eq!(kinds(events), [false; 0], "the second click of a double click");
+    let events: EventList = fx.tap_tab(files);
+    assert_eq!(events.iter().find(|event| event.kind == EventKind::Reselect).map(|event| event.node), Some(fx.tab(files)));
+    assert_eq!(kinds(events), [true]);
+}
+
+/// `move_pane_to_tabs_of`: one pane of a pane window goes behind the tabs of
+/// the pane that is named, and the other one stays in the window. The last one
+/// closes it. From another group of the Dock it goes there as well.
+///
+/// Red when a tab's button that puts its pane back takes the others along, or
+/// takes the place of what the person looks at.
+#[test]
+fn one_pane_goes_to_the_tabs_of_another() {
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs", "c.rs"]);
+    let [a, b, c]: [NodeId; 3] = ["a.rs", "b.rs", "c.rs"].map(|path| fx.pane_of(path));
+    let files: NodeId = fx.id("files");
+    let window = fx.rt.move_pane_to_window(&fx.page, a, gogo_ui::SizeEpx { w: Epx(400.0), h: Epx(300.0) }).expect("a window");
+    fx.frame();
+    assert!(fx.rt.move_pane_beside(&fx.page, b, a, Side::Right));
+    fx.frame();
+    let place = |fx: &Fx, pane: NodeId| fx.rt.pane_window_of(&fx.page, pane);
+    assert_eq!([a, b, c].map(|pane| place(&fx, pane)), [Some(window), Some(window), None]);
+
+    assert!(fx.rt.move_pane_to_tabs_of(&fx.page, a, c));
+    fx.frame();
+    assert_eq!([a, b, c].map(|pane| place(&fx, pane)), [None, Some(window), None]);
+    assert!(fx.rect_of(fx.tab(a)).x > fx.rect_of(fx.tab(c)).x && fx.rt.is_pane_shown(c), "after the tab there, which stays picked");
+    assert_eq!(fx.rt.strip_of_pane(&fx.page, a), fx.rt.strip_of_pane(&fx.page, c));
+    assert_ne!(fx.rt.strip_of_pane(&fx.page, a), fx.rt.strip_of_pane(&fx.page, b));
+    assert_eq!(fx.rt.strip_of_pane(&fx.page, fx.tab(a)), None, "no pane");
+    assert!(!fx.rt.move_pane_to_tabs_of(&fx.page, a, c), "it is there");
+    assert!(!fx.rt.move_pane_to_tabs_of(&fx.page, a, fx.tab(b)), "a tab is no pane");
+
+    let _ = fx.rt.take_pane_windows_news();
+    assert!(fx.rt.move_pane_to_tabs_of(&fx.page, b, files));
+    fx.frame();
+    assert!(fx.rt.take_pane_windows_news() && fx.rt.pane_windows(&fx.page).is_empty(), "its host closes the empty window");
+    assert_eq!(fx.rt.strip_of_pane(&fx.page, b), fx.rt.strip_of_pane(&fx.page, files));
+    assert!(fx.rt.move_pane_to_tabs_of(&fx.page, b, c), "from a group of the Dock");
+    fx.frame();
+    assert_eq!(fx.rt.strip_of_pane(&fx.page, b), fx.rt.strip_of_pane(&fx.page, c));
+}
+
+/// `open_new_panes_beside`: a new pane of a `repeat` opens in the group of the
+/// pane that is named, though another group had such a pane used last, and
+/// though the named one is no pane of the `repeat`.
+///
+/// Red when what a press in a start page opens takes the place of what the
+/// person has beside it.
+#[test]
+fn a_new_pane_opens_beside_the_one_named() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let (a, files): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.id("files"));
+    let _ = fx.tap_tab(a);
+    assert!(fx.rt.open_new_panes_beside(&fx.page, files));
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let b: NodeId = fx.pane_of("b.rs");
+    assert_eq!(fx.rt.strip_of_pane(&fx.page, b), fx.rt.strip_of_pane(&fx.page, files));
+    assert_ne!(fx.rt.strip_of_pane(&fx.page, b), fx.rt.strip_of_pane(&fx.page, a));
+    assert!(!fx.rt.open_new_panes_beside(&fx.page, fx.tab(a)), "no pane");
+}
+
+/// Code gives one strip a `max_width` and `halign=left`: it ends before its
+/// group does, and its tabs stay clear of what a page lays over the group's
+/// corner.
+///
+/// Red when the tabs of a title bar run under the window's own buttons.
+#[test]
+fn a_strip_ends_before_what_lies_over_its_end() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let a: NodeId = fx.pane_of("a.rs");
+    let strip: NodeId = fx.rt.strip_of_pane(&fx.page, a).expect("a strip");
+    let before = fx.rect_of(strip);
+    fx.rt.set_prop_instant(strip, gogo_ui::prop::HALIGN, gogo_ui::prop::Halign::Left);
+    fx.rt.set_prop_instant(strip, gogo_ui::prop::MAX_WIDTH, before.w - Epx(120.0));
+    fx.frame();
+    let after = fx.rect_of(strip);
+    assert_eq!((after.x, after.w), (before.x, before.w - Epx(120.0)));
+}
+
+/// A `Menu` in a Dock's `template Tab`: a right click on a tab opens it, for
+/// that tab.
+///
+/// Red when a right click on a pane's tab does nothing.
+#[test]
+fn a_right_click_on_a_docks_tab_opens_its_menu() {
+    let mut fx = Fx::new(&WORK.replace("            when selected title.font_weight=bold\n", "            Menu { MenuItem text=\"Move out\", on:activate=Closed }\n            when selected title.font_weight=bold\n"));
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let at: (f32, f32) = tab_center(&fx, fx.pane_of("b.rs"));
+    for (phase, buttons) in [(Phase::Down, Buttons::SECONDARY), (Phase::Up, Buttons::NONE)] {
+        fx.t += 0.05;
+        let touch = Touch { phase, at: PointEpx::new(at.0, at.1), t: fx.t, id: MOUSE_ID, tool: Tool::Mouse, buttons, ..Touch::PLAIN };
+        let _ = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, touch);
+    }
+    assert!(fx.rt.is_menu_open());
+}
+
+/// A `TitleBar` laid over a strip of tabs: what is under its free room is what
+/// the person points at, a tab with its menu.
+///
+/// Red when a right click on a tab in a window's title bar opens no menu.
+#[test]
+fn the_free_room_of_a_title_bar_covers_nothing() {
+    let dock: &str = WORK.trim_start_matches("View v {\n").trim_end().trim_end_matches('}');
+    let bar: &str = "TitleBar bar width=fill, height=30, valign=top, show_under_system_title_bar_macos_linux=true {\n gap fill\n Label end text=\"end\"\n }\n";
+    let fx = Fx::new(&format!("View v {{\n Layers width=fill, height=fill {{\n{dock}{bar} }}\n}}\n"));
+    let at = |x: f32| gogo_ui::hit(&fx.page, fx.kept.frame(), PointEpx::new(x, 15.0), true).expect("a box");
+    let tab: NodeId = fx.tab(fx.id("files"));
+    let is_in = |node: NodeId, around: NodeId| std::iter::successors(Some(node), |node| Some(fx.page.declared_parent(*node)).filter(|parent| *parent != gogo_ui::NO_NODE)).any(|node| node == around);
+    let center: f32 = fx.rect_of(tab).center().x.0;
+    assert!(is_in(at(center), tab));
+    assert_eq!(at(fx.rect_of(fx.id("end")).center().x.0), fx.id("end"), "what the bar holds is over the tabs");
 }

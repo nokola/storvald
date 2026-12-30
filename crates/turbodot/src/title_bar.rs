@@ -230,7 +230,8 @@ impl<A: crate::App> Program<A> {
     /// one is, as the last frame laid it out.
     ///
     /// A strip of tabs, a list or a scroller in the bar counts as free where
-    /// it holds nothing: its tabs take their own presses.
+    /// it holds nothing: its tabs take their own presses. So does a strip of a
+    /// Dock that lies under the bar.
     ///
     /// While a page with no title bar covers the one that has it, the strip
     /// the bar was in still moves the window, all across it, but for what the
@@ -278,7 +279,7 @@ impl<A: crate::App> Program<A> {
         for &node in &place.boxes {
             let kind: gogo_ui::Kind = page.page.nodes[node].kind;
             let is_free_room: bool = match own_bar {
-                Some(own) => node == own || (kind.is_scroller() && is_in(page, node, own)),
+                Some(own) => node == own || (kind.is_scroller() && (is_in(page, node, own) || gogo_ui::dock::is_strip(&page.page, node))),
                 // What a `Scroll` holds takes its own presses. A list has its
                 // rows' too.
                 None => kind == gogo_ui::Kind::Scroll,

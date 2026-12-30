@@ -807,3 +807,257 @@ fn a_page_brings_the_window_of_its_pane_to_the_front() {
     frames(&mut program, 1);
     assert_eq!(program.take_windows_ask(), Some(WindowsAsk::BringToFront { id: window }));
 }
+
+const HALL: ui::hall_test_page::Names = ui::hall_test_page::NAMES;
+
+/// A page whose Dock shows a `DeskPage` in each of its panes, as Storvald
+/// shows its projects.
+struct HallPage;
+
+impl HallPage {
+    /// The box in the pane named `name`.
+    fn box_of(ui: &crate::prelude::PageUi, name: &str) -> gogo_ui::NodeId {
+        HALL.desks.at(HallPage::pane_of(ui, name)).content
+    }
+
+    fn pane_of(ui: &crate::prelude::PageUi, name: &str) -> gogo_ui::NodeId {
+        ui.row_for_key(HALL.hall, &ItemKey::from(name)).expect("the desk has a pane")
+    }
+
+    /// Where the tab of the pane named `name` is, the one tab of its strip.
+    fn tab_of(ui: &crate::prelude::PageUi, name: &str) -> RectEpx {
+        let strip: gogo_ui::NodeId = ui.strip_of_pane(HallPage::pane_of(ui, name)).expect("its strip");
+        ui.layout().expect("laid out").rect(ui.runtime.picked_tab_row(&ui.page, strip).expect("its tab"))
+    }
+}
+
+impl Page<()> for HallPage {
+    const PAGE: &'static crate::BuiltPage = &ui::hall_test_page::PAGE;
+    type Handler = ui::hall_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        let desks: [(&str, [&str; 2]); 2] = [("left", ["a", "b"]), ("right", ["x", "y"])];
+        host.ui.set_items(HALL.desks, &desks.map(|(name, _)| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string()))]))).expect("each desk has a name");
+        for (name, files) in desks {
+            let content: gogo_ui::NodeId = HallPage::box_of(host.ui, name);
+            host.nav.show_child_page(content, name, move || DeskPage::of(&files));
+        }
+        let (left, right): (gogo_ui::NodeId, gogo_ui::NodeId) = (HallPage::pane_of(host.ui, "left"), HallPage::pane_of(host.ui, "right"));
+        assert!(host.ui.move_pane_beside(right, left, gogo_ui::Side::Right));
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A program on `HallPage`: two pages side by side, each with a Dock of its
+/// own, laid out.
+fn with_hall() -> Program<()> {
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), HallPage).expect("the test page can be shown");
+    for _ in 0..3 {
+        program.frame(VIEW, DT);
+    }
+    program
+}
+
+/// The file that shows in the desk `name` of `HallPage`.
+fn shown_file(program: &Program<()>, name: &str) -> String {
+    let desk: &crate::prelude::PageUi = program.child_page_ui(HallPage::box_of(program.ui(), name)).expect("the desk's page");
+    let shown: gogo_ui::NodeId = desk.rows(DESK.open).into_iter().find(|row| desk.is_pane_shown(*row)).expect("a file shows");
+    let Some(ItemKey::Str(file)) = desk.row_key(shown) else { panic!("a file has a path") };
+    file.clone()
+}
+
+/// Two pages side by side in a Dock: a key that no control has goes to the
+/// page the person pressed in last.
+///
+/// Red when Ctrl+W in one project closes a file of the project beside it.
+#[test]
+fn a_tabs_key_goes_to_the_page_in_the_pane_in_use() {
+    let mut program: Program<()> = with_hall();
+    let press = |program: &mut Program<()>, x: f32| {
+        program.touch(Phase::Down, PointEpx::new(x, 400.0), 1.0);
+        program.touch(Phase::Up, PointEpx::new(x, 400.0), 1.1);
+        program.frame(VIEW, DT);
+    };
+    let shown = |program: &Program<()>| (shown_file(program, "left"), shown_file(program, "right"));
+    let before: (String, String) = shown(&program);
+    press(&mut program, 700.0);
+    program.key(gogo_ui::Key::Tab, gogo_ui::input::Mods::CTRL);
+    let after_right: (String, String) = shown(&program);
+    assert!(after_right.0 == before.0 && after_right.1 != before.1, "{before:?} {after_right:?}: a press in the right page");
+    press(&mut program, 300.0);
+    program.key(gogo_ui::Key::Tab, gogo_ui::input::Mods::CTRL);
+    let after_left: (String, String) = shown(&program);
+    assert!(after_left.0 != after_right.0 && after_left.1 == after_right.1, "{after_right:?} {after_left:?}: a press in the left page");
+}
+
+/// A page's `TitleBar` laid over the strips of its Dock: a tab under it takes
+/// its own press, and the free room of each strip moves the window.
+///
+/// Red when a window whose tabs are a Dock's cannot be taken by the room
+/// beside them.
+#[test]
+fn the_free_room_of_a_docks_strip_under_a_title_bar_moves_the_window() {
+    use crate::TitleBarPart;
+    let mut program: Program<()> = with_hall();
+    let (left, tab): (RectEpx, RectEpx) = (HallPage::tab_of(program.ui(), "left"), HallPage::tab_of(program.ui(), "right"));
+    assert_eq!(program.title_bar_part_at(tab.center()), None, "a tab");
+    assert_eq!(program.title_bar_part_at(PointEpx::new(tab.right().0 + 40.0, 15.0)), Some(TitleBarPart::MovesWindow), "beside the right tab");
+    assert_eq!(program.title_bar_part_at(PointEpx::new(tab.x.0 - 60.0, 15.0)), Some(TitleBarPart::MovesWindow), "beside the left tab");
+    assert_eq!(program.title_bar_part_at(PointEpx::new(VIEW.w.0 - 20.0, 15.0)), None, "the close button");
+    // The tab, under the bar, hears a press.
+    for at in [left.center(), tab.center()] {
+        program.touch(Phase::Down, at, 1.0);
+        program.touch(Phase::Up, at, 1.1);
+        program.frame(VIEW, DT);
+        assert_eq!(program.ui().runtime.is_in_pane_not_in_use(&program.ui().page, HallPage::pane_of(program.ui(), "right")), at == left.center());
+    }
+}
+
+/// A page with a Dock in a pane window of the page it is in: a pane of it in
+/// a window of its own goes back into it there, and is no pane of it in the
+/// window it left, where the page beside it takes the pane. A pane that holds
+/// such a page is not offered to that page.
+///
+/// Red when a file dragged out of a project that has its own window cannot be
+/// put back into that project.
+#[test]
+fn a_pane_goes_back_to_its_page_in_a_window_of_that_ones_own() {
+    let mut program: Program<()> = with_hall();
+    let asked = |program: &mut Program<()>| -> WindowId {
+        for _ in 0..2 {
+            program.frame(VIEW, DT);
+        }
+        let Some(WindowsAsk::OpenPaneWindow { id, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+        id
+    };
+    assert!(program.with_page::<HallPage>(|_, host| {
+        let right: gogo_ui::NodeId = HallPage::pane_of(host.ui, "right");
+        assert!(host.ui.move_pane_to_window(right, PANE_VIEW).is_some());
+    }));
+    let of_right: WindowId = asked(&mut program);
+    let content: gogo_ui::NodeId = HallPage::box_of(program.ui(), "right");
+    assert!(program.with_child_page(content, |_: &mut DeskPage, host| {
+        let y: gogo_ui::NodeId = DeskPage::pane_of(host.ui, "y").expect("y is open");
+        assert!(host.ui.move_pane_to_window(y, PANE_VIEW).is_some());
+    }));
+    let of_y: WindowId = asked(&mut program);
+    assert!(program.is_page_of_pane_window_seen_in(of_y, of_right), "the window its page is in");
+    assert!(!program.is_page_of_pane_window_seen_in(of_y, WindowId::FIRST), "the window its page left");
+    // In that window: over x, the file that is still in its page.
+    let corner: PointEpx = program.pane_window_view(of_right).expect("a window").place.origin();
+    let over_x: PointEpx = PointEpx::new(corner.x.0 + 300.0, corner.y.0 + 250.0);
+    assert!(!program.show_outside_pane_landing(of_right, Some(PointEpx::new(400.0, 300.0))), "the page a pane holds, and one beside it, are offered no such pane");
+    assert!(program.show_outside_pane_landing(of_y, Some(PointEpx::new(400.0, 300.0))), "the page in the window it left takes the file from outside");
+    assert!(program.drop_pane_window(of_y, over_x));
+    program.frame(VIEW, DT);
+    program.frame(VIEW, DT);
+    let desk: &crate::prelude::PageUi = program.child_page_ui(content).expect("the desk's page");
+    let y: RectEpx = desk.layout().expect("laid out").rect(DeskPage::pane_of(desk, "y").expect("y is open"));
+    assert!(y.x >= corner.x && y.w > Epx(0.0) && !desk.runtime.has_pane_windows(), "{y:?}");
+}
+
+/// `Host::has_keyboard`: a page has the keyboard while a field of a page it
+/// holds is typed in, and the page beside that one does not.
+///
+/// Red when a page cannot tell a key pressed in it from one that no page with
+/// the keyboard took.
+#[test]
+fn a_page_has_the_keyboard_that_a_page_it_holds_has() {
+    let mut program: Program<()> = with_dock();
+    let has = |program: &mut Program<()>| {
+        let (mut outer, mut inner): (bool, bool) = (false, false);
+        assert!(program.with_page::<DockPage>(|_, host| outer = host.has_keyboard()));
+        assert!(program.with_child_page(DOCK.content, |_: &mut InsidePage, host| inner = host.has_keyboard()));
+        (outer, inner)
+    };
+    assert_eq!(has(&mut program), (false, false));
+    let field: PointEpx = program.child_page_ui(DOCK.content).expect("the page in the pane").layout().expect("laid out").rect(ui::loop_test_page::NAMES.field).center();
+    program.touch(Phase::Down, field, 1.0);
+    program.touch(Phase::Up, field, 1.05);
+    program.frame(VIEW, DT);
+    assert_eq!(has(&mut program), (true, true));
+    // The keyboard goes to a tab of the outer page.
+    assert!(program.with_page::<DockPage>(|_, host| {
+        let strip: gogo_ui::NodeId = host.ui.strip_of_pane(DOCK.shown).expect("its strip");
+        let tab: gogo_ui::NodeId = host.ui.runtime.picked_tab_row(&host.ui.page, strip).expect("its tab");
+        host.focus(tab);
+    }));
+    program.frame(VIEW, DT);
+    assert_eq!(has(&mut program), (true, false));
+}
+
+/// A pane window of a page that is behind another tab: a press there reaches
+/// that page, its own tabs too.
+///
+/// Red when the tabs of a file's window do nothing while another project's tab
+/// is picked.
+#[test]
+fn a_press_in_a_pane_window_reaches_a_page_behind_another_tab() {
+    let mut program: Program<()> = with_hall();
+    let content: gogo_ui::NodeId = HallPage::box_of(program.ui(), "left");
+    assert!(program.with_child_page(content, |_: &mut DeskPage, host| {
+        let [a, b]: [gogo_ui::NodeId; 2] = ["a", "b"].map(|file| DeskPage::pane_of(host.ui, file).expect("it is open"));
+        assert!(host.ui.move_pane_to_window(a, PANE_VIEW).is_some());
+        assert!(host.ui.move_pane_to_tabs_of(b, a));
+    }));
+    assert!(program.with_page::<HallPage>(|_, host| {
+        let (left, right): (gogo_ui::NodeId, gogo_ui::NodeId) = (HallPage::pane_of(host.ui, "left"), HallPage::pane_of(host.ui, "right"));
+        assert!(host.ui.move_pane_to_tabs_of(left, right));
+    }));
+    for _ in 0..3 {
+        program.frame(VIEW, DT);
+    }
+    assert!(!program.ui().is_pane_shown(HallPage::pane_of(program.ui(), "left")), "the right desk's tab is picked");
+    let is_shown = |program: &Program<()>, file: &str| {
+        let desk: &crate::prelude::PageUi = program.child_page_ui(content).expect("the left desk's page");
+        desk.is_pane_shown(DeskPage::pane_of(desk, file).expect("it is open"))
+    };
+    assert!(is_shown(&program, "a") && !is_shown(&program, "b"));
+    let desk: &crate::prelude::PageUi = program.child_page_ui(content).expect("the left desk's page");
+    let strip: gogo_ui::NodeId = desk.strip_of_pane(DeskPage::pane_of(desk, "b").expect("it is open")).expect("its strip");
+    let tab: gogo_ui::NodeId = *desk.runtime.tab_rows(&desk.page, strip).last().expect("two tabs");
+    let at: PointEpx = desk.layout().expect("laid out").rect(tab).center();
+    assert!(at.x >= Epx(PANE_WINDOWS_APART_EPX), "{at:?}");
+    program.touch(Phase::Down, at, 1.0);
+    program.touch(Phase::Up, at, 1.1);
+    assert!(is_shown(&program, "b"));
+}
+
+/// A page opened over a desk, in its box.
+struct OpenedPage;
+
+impl Page<()> for OpenedPage {
+    const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+    const KIND: crate::PageKind = crate::PageKind::Overlay;
+    type Handler = ui::loop_test_page::Handler;
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, _event: PageEvent<Self::Handler>) {}
+}
+
+/// The back key leaves no page that was opened in a pane beside the one in use.
+/// Asked by that page's own code, back is its own.
+///
+/// Red when Esc in a project goes back from what is open in the pane beside it,
+/// or when a page that opens a project beside itself stays open.
+#[test]
+fn back_is_for_the_pane_in_use_or_for_the_page_that_asks() {
+    let mut program: Program<()> = with_hall();
+    let content: gogo_ui::NodeId = HallPage::box_of(program.ui(), "left");
+    assert!(program.with_page::<HallPage>(|_, host| {
+        host.nav.open_inside(content, OpenedPage);
+        host.ui.pick_tab(HALL.hall, &ui::hall_test_page::HallPane::Room(ItemKey::from("right")));
+    }));
+    for _ in 0..3 {
+        program.frame(VIEW, DT);
+    }
+    let is_open = |program: &Program<()>| program.child_page::<OpenedPage>(content).is_some();
+    program.back();
+    program.frame(VIEW, DT);
+    assert!(is_open(&program), "the right desk is in use");
+    assert!(program.with_child_page(content, |_: &mut OpenedPage, host| host.nav.back()));
+    program.frame(VIEW, DT);
+    assert!(!is_open(&program));
+}

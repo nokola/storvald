@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use place::releases::serve;
-use place::{PROJECT, Place, SHELL, TREE, content, frame, is_shown_in_tree, page, tap_at, tree_rect, tree_ui, until};
+use place::{PROJECT, Place, SHELL, TREE, content, frame, is_shown_in_tree, page, project_tab, shown_box, tap_at, tree_rect, tree_ui, until};
 use storvald::home_page::HomePage;
 use storvald::own_build::{BuildWaits, Built};
 use storvald::settings::UpdatesFrom;
@@ -154,7 +154,7 @@ fn text(program: &Program<AppState>, node: NodeId) -> String {
 /// caret.
 fn caret_line_in(program: &Program<AppState>, path: &str) -> Option<String> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
-    let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
+    let file: &PageUi = program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content])?;
     let (before, after): (&str, &str) = file.runtime.source_of(FILE.code)?.split_at(file.runtime.selection_start(FILE.code)?.0);
     Some(format!("{}{}", before.rsplit('\n').next()?, after.lines().next()?))
 }
@@ -162,7 +162,7 @@ fn caret_line_in(program: &Program<AppState>, path: &str) -> Option<String> {
 /// The text of the open file at `path`. `None`: it has no page yet.
 fn text_in(program: &Program<AppState>, path: &str) -> Option<String> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
-    let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
+    let file: &PageUi = program.child_page_ui_in(&[shown_box(program), PROJECT.open_files.at(pane).content])?;
     Some(file.source_of(FILE.code)?.to_string())
 }
 
@@ -519,7 +519,7 @@ fn open_files_keep_their_text_as_a_page_file_is_saved() {
     let mut program: Program<AppState> = place.start();
     find_sources(&mut program);
     for (file, line) in files {
-        assert!(program.with_child_page(SHELL.content, |page: &mut storvald::project_page::ProjectPage, host| page.go_to(host, file.to_string(), None)));
+        assert!(program.with_child_page(shown_box(&program), |page: &mut storvald::project_page::ProjectPage, host| page.go_to(host, file.to_string(), None)));
         until(&mut program, |program| text_in(program, file).is_some_and(|text| text.starts_with(line)));
     }
     let look: PathBuf = pages.join("look.gogo");
@@ -607,17 +607,17 @@ fn the_sources_are_followed_from_home() {
     let place: Place = sources("own_build_home", &build);
     std::fs::write(place.data.join("tabs.json"), format!(r#"{{"picked":null,"projects":[{{"folder":{:?}}}]}}"#, place.folder.display().to_string())).expect("the file can be written");
     let mut program: Program<AppState> = place.window();
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     assert_eq!(program.take_files_ask(), None, "a start reads and watches nothing");
     find_sources(&mut program);
     assert_eq!(program.take_files_ask(), Some(FilesAsk::Watch(place.folder.clone())));
     assert!(shows(&program, SHELL.auto_build_row));
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
     until(&mut program, |program| shows(program, SHELL.update));
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
 
     // Pressed to the front, then closed by its key: nothing follows them more.
-    let tab: NodeId = program.ui().rows(SHELL.projects)[0];
+    let tab: NodeId = project_tab(&program, 0);
     press(&mut program, tab);
     program.key(Key::Char('w'), Mods::CTRL);
     frame(&mut program);
@@ -667,7 +667,7 @@ fn a_new_version_says_what_changed() {
             press(&mut program, SHELL.what_changed);
             let_the_slides_end(&mut program);
         }
-        assert!(program.child_page::<WhatChangedPage>(SHELL.content).is_some());
+        assert!(program.child_page::<WhatChangedPage>(shown_box(&program)).is_some());
         let changes: &str = content(&program).source_of(CHANGED.changes).expect("the changes");
         assert!(changes.starts_with("## 0.6.0") && changes.contains("Updates in place") && changes.contains("0.5.0") && !changes.contains("0.7.0"), "{changes}");
         let maximize: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons.maximize).center();

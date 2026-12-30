@@ -64,7 +64,7 @@ fn home_says_that_git_is_missing() {
     std::fs::write(place.data.join("tabs.json"), r#"{"picked":null,"projects":[]}"#).expect("the file can be written");
     place.programs.missing.lock().unwrap().push(Needed::Git);
     let mut program: Program<AppState> = place.window();
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     assert_eq!(said(&program, HOME.needed), None, "before the first look");
     let settings_button = rect(&program, HOME.settings);
     program.app_mut().look_for_needed(false);
@@ -114,7 +114,7 @@ fn a_project_says_what_its_sessions_need() {
     assert_eq!(said_in_tree(&program), missing("Storvald needs Git.", "Get Git"));
     place.programs.missing.lock().unwrap().retain(|needed| *needed != Needed::Git);
     // The answer comes while Home shows.
-    let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    let home: PointEpx = program.ui().layout().expect("laid out").rect(home_tab(&program)).center();
     tap_at(&mut program, home);
     program.app_mut().look_for_needed(false);
     until(&mut program, |program| !program.app().missing.git);
@@ -133,7 +133,7 @@ fn settings_says_that_local_build_needs_rust() {
     place.programs.missing.lock().unwrap().push(Needed::Rust);
     let mut program: Program<AppState> = place.start();
     program.app_mut().set_updates_from(UpdatesFrom::LocalBuild).expect("the settings can be written");
-    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
     program.app_mut().look_for_needed(false);
     until(&mut program, |program| said(program, SETTINGS.needed).is_some());
@@ -145,7 +145,7 @@ fn settings_says_that_local_build_needs_rust() {
     program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
     // Settings opened again.
     assert!(program.back());
-    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
+    assert!(program.with_child_page(shown_box(&program), |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
     assert_eq!(said(&program, SETTINGS.needed), None);
 }

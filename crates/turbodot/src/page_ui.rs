@@ -792,6 +792,17 @@ impl PageUi {
         self.runtime.open_new_panes_in_window_of(&self.page, pane, is_beside)
     }
 
+    /// Has the next new pane of a `repeat` open in the group of tabs `pane` is
+    /// in, after those there.
+    ///
+    /// Needed where a press in `pane` opens others, as in a start page: they
+    /// open beside it, and not where one was used last.
+    ///
+    /// Returns false for a node that is no pane of a Dock.
+    pub fn open_new_panes_beside(&mut self, pane: impl NodeName) -> bool {
+        self.runtime.open_new_panes_beside(&self.page, pane)
+    }
+
     /// Moves `pane`, a pane of a Dock, into a new group of tabs at the side
     /// `side` of the group `beside` is in, as the person does who drags its tab
     /// there (`gogo_ui::Runtime::move_pane_beside`).
@@ -848,6 +859,30 @@ impl PageUi {
     /// of a Dock whose line does not say `can_drag_pane_to_new_window=true`.
     pub fn move_pane_to_window(&mut self, pane: impl NodeName, size: gogo_ui::SizeEpx) -> Option<gogo_ui::dock::PaneWindowId> {
         self.runtime.move_pane_to_window(&self.page, pane, size)
+    }
+
+    /// Moves `pane`, a `Pane` of a `Dock`, to the group of tabs `beside` is
+    /// in, as its last tab, from another group or from a window of its own.
+    /// The pane that shows there goes on showing.
+    ///
+    /// Needed for a button on a pane's tab that puts back that pane alone: the
+    /// close button of a pane's window puts back all it shows.
+    ///
+    /// Returns false, with nothing moved, for a pane that is in that group
+    /// already.
+    pub fn move_pane_to_tabs_of(&mut self, pane: impl NodeName, beside: impl NodeName) -> bool {
+        self.runtime.move_pane_to_tabs_of(&self.page, pane, beside)
+    }
+
+    /// The strip with the tab of `pane`, a pane of a Dock
+    /// (`gogo_ui::Runtime::strip_of_pane`, which says when to ask again).
+    ///
+    /// Needed by a page that lays a box of its own over the end of a strip.
+    ///
+    /// Returns `None` for a node that is no pane, and before the frame that
+    /// first shows it.
+    pub fn strip_of_pane(&self, pane: impl NodeName) -> Option<NodeId> {
+        self.runtime.strip_of_pane(&self.page, pane)
     }
 
     /// Keys of the rows of a Tree that are open, in the order they

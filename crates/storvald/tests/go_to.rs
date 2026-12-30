@@ -19,7 +19,7 @@ use storvald::side_rows::{List, RowKey};
 use storvald::ui::project_page::Pane;
 use storvald::ui::settings_page::NAMES as SETTINGS;
 use storvald::ui::settings_window_page::NAMES as SETTINGS_WINDOW_PAGE;
-use turbodot::gogo::{Key, Mods, NodeId, PointEpx, RectEpx, SizeEpx};
+use turbodot::gogo::{Key, Mods, NodeId, PointEpx, RectEpx, Side, SizeEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{Program, WindowId, WindowsAsk};
 
@@ -109,6 +109,37 @@ fn ctrl_p_finds_files_of_every_open_project() {
     assert_eq!(files_to_go_to(&program)[0], of_moon);
 }
 
+/// Two projects side by side, and neither pressed since the start: Ctrl+P
+/// lists the files of both alike, in the order of their tabs. Once the person
+/// presses in one, its files come first.
+///
+/// Red when the project used last before the restart leads, or when the one
+/// pressed does not.
+#[test]
+fn ctrl_p_lists_two_projects_alike_until_one_is_pressed() {
+    let (place, rover, mut program) = two_projects("go_to_both", &[("main.rs", "moon\n")]);
+    std::fs::write(rover.join("main.rs"), "rover\n").expect("the file can be written");
+    show_project(&mut program, &rover);
+    let [of_moon, of_rover]: [(PathBuf, String); 2] = [&place.folder, &rover].map(|folder| (folder.clone(), "main.rs".to_string()));
+    assert!(program.with_page(|_: &mut ShellPage, host| {
+        let [moon, rover]: [NodeId; 2] = [&place.folder, &rover].map(|folder| host.ui.row_for_key(SHELL.top, &ItemKey::Str(folder.display().to_string())).expect("its pane"));
+        assert!(host.ui.move_pane_beside(rover, moon, Side::Right));
+    }));
+    frames(&mut program);
+    let mut program: Program<AppState> = started_again(&place, program);
+    assert_eq!((program.app().tabs.shown.len(), program.app().tabs.picked.as_ref()), (2, Some(&rover)));
+
+    ask_for(&mut program, "main");
+    until(&mut program, |program| files_to_go_to(program).len() == 2);
+    assert_eq!(files_to_go_to(&program), [of_moon.clone(), of_rover.clone()], "both alike");
+    assert!(program.back());
+    frames(&mut program);
+
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    ask_for(&mut program, "main");
+    assert_eq!(files_to_go_to(&program), [of_rover, of_moon], "pressed in Rover");
+}
+
 /// A file that is open shows where it is: Ctrl+P goes to the other project's
 /// tab.
 ///
@@ -131,13 +162,13 @@ fn ctrl_p_shows_an_open_file_where_it_is() {
 #[test]
 fn ctrl_p_works_on_home() {
     let (place, rover, mut program) = two_projects("go_to_home", &[("main.rs", "moon\n")]);
-    program.tap(SHELL.home, program_clock());
+    program.tap(home_tab(&program), program_clock());
     frames(&mut program);
-    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(program.child_page::<HomePage>(shown_box(&program)).is_some());
     ask_for(&mut program, "notes");
     assert!(program.back());
     frames(&mut program);
-    assert!(go_to_ui(&program).is_none() && program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(go_to_ui(&program).is_none() && program.child_page::<HomePage>(shown_box(&program)).is_some());
 
     ask_for(&mut program, "notes");
     assert_eq!(files_to_go_to(&program), [(rover.clone(), "notes.txt".to_string())]);
@@ -145,7 +176,7 @@ fn ctrl_p_works_on_home() {
     assert!(go_to_ui(&program).is_none());
     assert_eq!((page(&program).folder(), picked(&program)), (rover.as_path(), file("notes.txt")));
 
-    program.tap(SHELL.home, program_clock());
+    program.tap(home_tab(&program), program_clock());
     frames(&mut program);
     ask_for(&mut program, "");
     show_project(&mut program, &place.folder);
@@ -161,7 +192,7 @@ fn ctrl_p_shows_in_the_window_it_is_pressed_in() {
     let (place, rover, mut program) = two_projects("go_to_window", &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")]);
     open_and_keep(&mut program, "a.txt");
     while program.take_windows_ask().is_some() {}
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| {
         let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from("a.txt")).expect("the pane");
         assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(420.0, 300.0)).is_some());
     }));

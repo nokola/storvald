@@ -1,18 +1,19 @@
-// Storvald's window: its title bar, and the picked tab's page under it. The
-// title bar holds the tabs, then the window's own buttons; the room between
-// them moves the window. Home is the first tab and never closes; each open
-// project has a tab after it, in the order the projects were opened, until the
-// person drags one to another place. A project's tab dragged out of the strip
-// gets a window of its own (`tabs_window_page.gogo`).
+// Storvald's window: a tab for Home and one for each open project, in a Dock,
+// with the picked tab's page under them. Two groups of tabs side by side show
+// two projects at once, and a tab dragged out has a window of its own.
+//
+// The Dock fills the window, so its upper strips of tabs lie in the title bar.
+// `titleBar` lies over them with the window's own buttons at its right end: a
+// press on a tab goes to the tab, and the free room beside and over the tabs
+// moves the window. The page's code (`src/shell_page.rs`) keeps the strips as
+// long as the title bar leaves them, and the title bar as high as they are.
 //
 // The window has no other title bar on Windows. Elsewhere the system draws its
 // own over this one, and `windowButtons` is gone.
 //
-// The page's code (`src/shell_page.rs`) hands the strip its project
-// tabs and shows the picked tab's page in the box under the strip. The
-// box keeps a page a tab: a tab picked again is as it was left. What a
-// tab's page opens (Settings, from Home) opens in the box too, so the
-// title bar stays in reach.
+// Home is the first tab, stays where it is and never closes. Each pane's box
+// keeps its page: a tab picked again is as it was left. What a tab's page opens
+// (About, from Home) opens in the box too, so the title bar stays in reach.
 //
 // Ctrl and the wheel over the tabs zooms these and those of every project's
 // panes (`src/zoom_parts.rs`).
@@ -22,64 +23,72 @@ uses "window_buttons.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
-        Layers width=fill, height=hug {
-            // The strip's line runs on beside the tabs; the picked one lies over it.
-            Gradient width=fill, height=fill, angle=180, stops=[$titleTop, $titleFoot]
-            Rectangle color=$stripLine, height=1, valign=bottom
-            TitleBar titleBar width=fill, height=hug, show_under_system_title_bar_macos_linux=true {
-                // The tabs stand on the bar's foot: the room over them moves the
-                // window, however many there are. Their scroll bar is at the
-                // bottom: at the top the window's own edge takes the mouse, to
-                // resize the window.
-                Tabs tabs width=fill, height=44, padding_top=12, padding_left=12, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
-                    on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
-                    // A project's tab: its folder's name, and a button that
-                    // closes it.
-                    template Tab $title="" {
-                        Layers height=fill {
-                            TabSheet
-                            Row spacing=7, height=fill, padding_left=22, padding_right=12 {
-                                Label title text=$title, font_size=13, font_color=$tabInk, valign=center
-                                Button close .TabClose visibility=space_only, valign=center, accessibility_name="Close", on:activate=TabClosed {
+        Layers width=fill, height=fill {
+            // Behind the tabs. The strip's line runs on beside them; the picked
+            // one lies over it.
+            Layers titleBack width=fill, height=44, valign=top {
+                Gradient width=fill, height=fill, angle=180, stops=[$titleTop, $titleFoot]
+                Rectangle color=$stripLine, height=1, valign=bottom
+            }
+            Dock top can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=TabPicked, on:reselect=TabReselected, on:activate=TabPressed, on:close=TabClosed {
+                // Home has Storvald's mark and no close button.
+                template Tab $title="", $mark=gone, $close_button=visible, $end_room=12, $is_home=false {
+                    Layers height=fill {
+                        TabSheet
+                        Row spacing=7, height=fill, padding_left=22, padding_right=$end_room {
+                            Image mark source="res://icon/storvald.svg", width=14, height=14, valign=center, opacity=0.6, visibility=$mark
+                            Label title text=$title, font_size=13, font_color=$tabInk, valign=center
+                            Layers closeRoom visibility=$close_button, valign=center {
+                                Button close .TabClose visibility=space_only, accessibility_name="Close", on:activate=TabClosed {
                                     Image cross source="res://assets/icons/close.svg", width=16, height=16
                                 }
                             }
                         }
-                        // A right click on the tab. The tab leaves the same way
-                        // when it is dragged out of the strip.
-                        Menu {
-                            MenuItem text="Move into new window", on:activate=TabMovedOut
-                        }
-                        when hovered {
-                            title.font_color = $tabInkHover
-                            close.visibility = visible
-                        }
-                        when selected {
-                            title.font_color = $tabInkPicked
-                            title.font_weight = semibold
-                            close.visibility = visible
-                        }
                     }
-                    layout Row spacing=-10, height=fill {
-                        // Home has Storvald's mark and no close button.
-                        Tab home {
-                            Layers height=fill {
-                                TabSheet
-                                Row spacing=7, height=fill, padding_left=22, padding_right=22 {
-                                    Image homeIcon source="res://icon/storvald.svg", width=14, height=14, valign=center, opacity=0.6
-                                    Label homeTitle text="Home", font_size=13, font_color=$tabInk, valign=center
-                                }
-                            }
-                            when hovered homeTitle.font_color=$tabInkHover, homeIcon.opacity=0.8
-                            when selected homeTitle.font_color=$tabInkPicked, homeTitle.font_weight=semibold, homeIcon.opacity=1
+                    // A right click on the tab. The tab leaves the same way
+                    // when it is dragged out of the strip.
+                    Menu {
+                        MenuItem text="Move into new window", disabled=$is_home, on:activate=TabMovedOut
+                    }
+                    when hovered {
+                        mark.opacity = 0.8
+                        title.font_color = $tabInkHover
+                        close.visibility = visible
+                    }
+                    when selected {
+                        mark.opacity = 1
+                        title.font_color = $tabInkPicked
+                        title.font_weight = semibold
+                        close.visibility = visible
+                    }
+                }
+                // The tabs stand on the title bar's foot: the room over them
+                // moves the window, however many there are. Their scroll bar is
+                // at the bottom: at the top the window's own edge takes the
+                // mouse, to resize the window.
+                template Tabs height=44, padding_top=12, padding_left=12, spacing=-10, scrollbar_side=bottom, on:zoom=TabsZoomed
+                template Splitter color=$stripLine
+                // The title bar of a project's own window. Its close button
+                // puts the project back.
+                template TitleBar height=44, background=$titleTop, show_under_system_title_bar_macos_linux=false {
+                    PaneTabs
+                    WindowButtons close_name="Move back to main window"
+                }
+                layout Row {
+                    Tabs main {
+                        Pane home title="Home", mark=visible, close_button=gone, end_room=22, is_home=true, can_drag=false, min_width=320 {
+                            ChildPage homeContent width=fill, height=fill, open_pages_inside=true
                         }
                         repeat projects by $item.path {
-                            Tab project title=$item.name
+                            Pane project title=$item.name, min_width=320 {
+                                ChildPage content width=fill, height=fill, open_pages_inside=true
+                            }
                         }
                     }
                 }
-                // Tabs that fill the strip leave this much to move the window by.
-                gap 48
+            }
+            TitleBar titleBar width=fill, height=44, valign=top, show_under_system_title_bar_macos_linux=true {
+                gap fill
                 // Storvald's own build, with its sources open as a project
                 // (`src/own_build.rs`), and a new version from GitHub. Each shows
                 // only while it has something to say.
@@ -107,26 +116,14 @@ View shellPage background=$space {
                 // close.
                 WindowButtons windowButtons on:close_pressed=WindowClosed
             }
-        }
-        // At the first start after a crash, until its cross is pressed.
-        Row crashed width=fill, spacing=12, padding=6, padding_left=14, padding_right=10, background=$side, visibility=gone {
-            Label text="Storvald crashed last time", font_size=13, font_color=$ink, valign=center
-            Button showWhy .TitleButton, text="Show why", valign=center, on:activate=CrashShown
-            gap fill
-            Button closeCrashed .TabClose, valign=center, accessibility_name="Close", on:activate=CrashLineClosed {
-                Image source="res://assets/icons/close.svg", width=16, height=16
-            }
-        }
-        Layers width=fill, height=fill {
-            ChildPage content width=fill, height=fill, open_pages_inside=true
-            // Ctrl+P while no project shows: the box that goes to a file of any
-            // open one. Over a project's page, that page has it.
-            ChildPage goTo page="go_to_page.gogo", width=560, height=392, halign=center, valign=top, margin_top=48, visibility=gone
-            // Over the page, when the person closes the window while Claude or
+            // Ctrl+P while no project has the keyboard: the box that goes to a
+            // file of any open one. Else the project's page has it.
+            ChildPage goTo page="go_to_page.gogo", width=560, height=392, halign=center, valign=top, margin_top=92, visibility=gone
+            // Over the pages, when the person closes the window while Claude or
             // a command in a terminal is at work. Enter and Esc keep it open,
             // and so does a pick of a tab; the window's X pressed again closes
             // it.
-            Layers closing width=fill, height=fill, background=#000000A0, interactive=true, visibility=gone {
+            Layers closing width=fill, height=fill, margin_top=44, background=#000000A0, interactive=true, visibility=gone {
                 Column closingBox width=440, halign=center, valign=center, padding=20, spacing=8, background=$side,
                     border_color=$rule, border_thickness=1, corner_radius=8 {
                     Label closingWork text="", width=fill, wrap=true, font_size=15, font_color=$ink
@@ -138,6 +135,15 @@ View shellPage background=$space {
                         Button keepOpen .QuietButton, text="Keep open", background=$accent, padding_left=16, padding_right=16, on:activate=KeptOpen
                     }
                 }
+            }
+        }
+        // At the first start after a crash, until its cross is pressed.
+        Row crashed width=fill, spacing=12, padding=6, padding_left=14, padding_right=10, background=$side, visibility=gone {
+            Label text="Storvald crashed last time", font_size=13, font_color=$ink, valign=center
+            Button showWhy .TitleButton, text="Show why", valign=center, on:activate=CrashShown
+            gap fill
+            Button closeCrashed .TabClose, valign=center, accessibility_name="Close", on:activate=CrashLineClosed {
+                Image source="res://assets/icons/close.svg", width=16, height=16
             }
         }
     }

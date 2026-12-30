@@ -47,6 +47,8 @@ View page {
   Dock, and the window opens where the system puts it). The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
+- `can_drag=false` on a Pane's line keeps that pane in its place, before the
+  tabs dropped beside it.
 - `template TitleBar height=34, show_under_system_title_bar_macos_linux=false { … }`
   writes the title bar of those windows: its block is what the bar holds.
   A `PaneTabs` line there is where the window's tabs sit, so the window

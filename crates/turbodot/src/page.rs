@@ -377,6 +377,29 @@ impl<'a, A: 'static> Host<'a, A> {
         self.nav.is_keyboard_taken = true;
     }
 
+    /// Whether the keyboard is in this page, or in a page it holds, however
+    /// deep: a control of one of them hears the next key.
+    ///
+    /// Needed by a page that shows beside others and hears a shortcut that no
+    /// page with the keyboard took (`Page::shortcut`): whether the person is in
+    /// this one, or in none of them yet.
+    ///
+    /// Gotcha: a page that called into this one is not asked.
+    pub fn has_keyboard(&self) -> bool {
+        let own: PageId = self.device.page;
+        let is_in_this_page = |index: usize| {
+            let mut at: Option<PageId> = Some(PageId::from_index(index));
+            while let Some(page) = at.filter(|page| *page != own) {
+                at = self.others.parent_of.get(page.index()).copied().flatten().map(|(parent, _)| parent);
+            }
+            at.is_some()
+        };
+        let first_after: usize = self.others.before.len() + 1;
+        let before = self.others.before.iter().enumerate();
+        let after = self.others.after.iter().enumerate().map(|(place, other)| (first_after + place, other));
+        self.ui.input.focused().is_some() || before.chain(after).any(|(index, other)| other.as_ref().is_some_and(|other| other.input.focused().is_some()) && is_in_this_page(index))
+    }
+
     /// The letter of the text code wrote on the Document `node` that shows at
     /// `at`, a point of the window, as last laid out: its place in that text.
     ///

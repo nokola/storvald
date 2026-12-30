@@ -2450,8 +2450,9 @@ pub(crate) fn wedge_contains(from_center: PointEpx, from_deg: f32, span_deg: f32
 pub const TAP_REACH_EPX: Epx = Epx(44.0);
 
 /// The node under `at` on the DRAWN frame `f`; `any` = count the
-/// boxes that take no input too. A `Run` counts where its letters are:
-/// a mouse's reach (`hit_reaching` with no reach).
+/// boxes that take no input too, but for a gap and a `TitleBar`'s own box. A
+/// `Run` counts where its letters are: a mouse's reach (`hit_reaching` with no
+/// reach).
 pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId> {
     hit_reaching(page, f, at, any, Epx::ZERO)
 }
@@ -2958,6 +2959,12 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
             }
             // Read past the rectangle: the walk passes most nodes by.
             if !any && !takes_input(page, res, id) {
+                continue;
+            }
+            // A gap is empty space, and the free room of a TitleBar is its
+            // window's: the person points at what lies under them, as a tab of
+            // a Dock whose strip is in the title bar.
+            if any && matches!(page.nodes[i].kind, Kind::Gap | Kind::TitleBar) {
                 continue;
             }
         }

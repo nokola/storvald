@@ -4,6 +4,14 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Projects lie side by side in one window**: drag a project's tab to a side of the window and
+  let go where the mark shows. Each project keeps its own tabs in the title bar, and both work
+  on: two chats, two running apps. Ctrl+P, Ctrl+W and Ctrl+Tab go to the project you pressed
+  last. Storvald starts with the projects as you left them.
+- **A button in a project's upper left corner hides its tree**, and shows it again: more room for
+  files when two projects share a window. It is lit while the tree shows.
+- **In a gogo page of your own, a pane can keep its place**: `can_drag=false` on a `Pane`. And
+  `on:reselect=` on a `Dock` hears a press on the tab that is picked already.
 - **Tabs have a new look**: sheets with slanted sides that overlap, the picked one on top and
   running into its page. Projects' tabs in the title bar are larger; a picked file's tab has a
   blue upper edge. Over the tabs there is always room to move the window by. Pages, strips and

@@ -114,9 +114,10 @@ pub(crate) struct Found {
 
 /// The page of the box.
 pub struct GoToPage {
-    /// The folder of the project the person is in: of the pane that had the
-    /// keyboard. `None` on Home.
-    of: Option<PathBuf>,
+    /// The folders of the projects whose files come first: the one the person is
+    /// in, of the pane that had the keyboard, or each that shows when none has
+    /// it.
+    first: Vec<PathBuf>,
     /// The box showed in this frame: its field takes the keyboard after the
     /// layout that shows it (`Host::focus`).
     is_focus_due: bool,
@@ -126,8 +127,8 @@ pub struct GoToPage {
 }
 
 impl GoToPage {
-    pub fn new(of: Option<PathBuf>) -> GoToPage {
-        GoToPage { of, is_focus_due: true, unknown_count: 0 }
+    pub fn new(first: Vec<PathBuf>) -> GoToPage {
+        GoToPage { first, is_focus_due: true, unknown_count: 0 }
     }
 
     /// Has every open project looked through. Returns how many are not yet.
@@ -144,15 +145,23 @@ impl GoToPage {
         let letters: Letters = Letters::of(host.ui.text_of(NAMES.letters).unwrap_or_default());
         let mut found: Vec<(Found, String, PathBuf)> = Vec::new();
         let mut project_count: usize = 0;
+        // How many of `found` are files of `first`.
+        let mut count_of_first: usize = 0;
         host.with_every_page(|project: &mut ProjectPage, _| {
             project_count += 1;
             let (folder, name): (PathBuf, String) = (project.folder().to_path_buf(), crate::home_page::project_name(project.folder()));
-            let is_other: bool = self.of.as_deref() != Some(&folder);
+            let is_other: bool = !self.first.contains(&folder);
             let files: Vec<Found> = project.files_to_go_to(&letters, is_other);
             let files = files.into_iter().map(|file| (file, name.clone(), folder.clone()));
-            // With no letters each project has its own order: the one the
-            // person is in comes first.
-            if is_other { found.extend(files) } else { found.splice(0..0, files).for_each(drop) }
+            // With no letters each project has its own order: those of `first`
+            // come first, one project after another as their tabs lie.
+            if is_other {
+                found.extend(files);
+            } else {
+                let count_before: usize = found.len();
+                found.splice(count_of_first..count_of_first, files).for_each(drop);
+                count_of_first += found.len() - count_before;
+            }
         });
         found.sort_by_key(|(file, _, _)| file.rank);
         found.truncate(GO_TO_ROWS);

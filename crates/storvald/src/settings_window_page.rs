@@ -1,7 +1,7 @@
 //! Page of the Settings window: the window's title bar, and Settings under
 //! it. Picture: `ui/settings_window_page.gogo`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use turbodot::gogo::{Key, Mods};
 use turbodot::prelude::*;
@@ -56,7 +56,8 @@ impl Page<AppState> for SettingsWindowPage {
         let is_go_to: bool = is_go_to_key(key, mods);
         if is_go_to {
             self.shows_go_to = true;
-            host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, || GoToPage::new(None));
+            let shown: Vec<PathBuf> = host.app.tabs.shown.clone();
+            host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, move || GoToPage::new(shown));
             host.ui.set_visible(NAMES.go_to, true);
         }
         is_go_to

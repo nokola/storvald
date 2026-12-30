@@ -211,6 +211,8 @@ View page {
   Dock, and the window opens where the system puts it). The window's close button
   puts its panes back, and its title bar dragged over the Dock lands them
   where the mark shows (Windows).
+- `can_drag=false` on a Pane's line keeps that pane in its place, before the
+  tabs dropped beside it.
 - `template TitleBar height=34, show_under_system_title_bar_macos_linux=false { … }`
   writes the title bar of those windows: its block is what the bar holds.
   A `PaneTabs` line there is where the window's tabs sit, so the window
@@ -1533,7 +1535,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
-- **Panes in windows of their own**: `can_drag_pane_to_new_window=`
+- **Which panes a person drags**: `can_drag=`, `can_drag_pane_to_new_window=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -1821,7 +1823,7 @@ Tabs tabs width=fill, height=hug, on:reselect=TabPressedAgain {
 }
 ```
 
-A press on another tab raises `change`.
+A press on another tab raises `change`. On a `Dock` it is the tab of the pane in use: a press on the picked tab of another group puts that group in use, and raises `change`.
 
 <!-- event run_activate -->
 When a link in a text is pressed that the code put there: a Markdown link, on a Label or a `Document`. The handler carries which link: `Handler::LinkPressed(link)`.
@@ -3651,6 +3653,28 @@ View page {
     Document notes width=fill, height=fill, text_theme=Reader
 }
 ```
+
+<!-- property can_drag, step can_drag -->
+With `can_drag=false` a pane of a `Dock` stays where the file has it: a person cannot drag its tab, and a tab let go before it lands after it. For a pane that is always there and always first, as a start page.
+
+```gogo
+View page {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
+        template Tab $title="" { Label title text=$title, padding=8 }
+        layout Row {
+            Tabs open {
+                Pane home title="Home", can_drag=false { Label one text="Welcome" }
+                Pane notes title="Notes" { Label two text="The notes" }
+            }
+        }
+    }
+}
+```
+
+- The empty room of its strip drags nothing either: the pane's whole group stays.
+- Other panes come and go beside it as in any Dock.
+
+Without the word, a pane goes wherever its tab is dragged.
 
 <!-- property can_drag_pane_to_new_window, step can_drag_pane_to_new_window -->
 With `can_drag_pane_to_new_window=true` a person drags a pane out of a `Dock` into a window of its own, to see it on another monitor. Drag a tab out of its strip, or the empty room of a strip of tabs to take the whole strip. The window follows the pointer and lands where you let go (Windows). On macOS and Linux a tab leaves 24 epx out of the Dock, and its window opens where the system puts it.
