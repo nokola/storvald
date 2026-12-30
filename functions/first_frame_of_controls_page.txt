@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 4175941 in all.
+# `first_frame_of_controls_page` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 4175916 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -276,8 +276,8 @@
 496 gogo_ui::layout::free_axis
 404 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
-372 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 372 harfrust::plan::features_equivalent
+345 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 341 <read_fonts::model::font::SharedFont>::kind
 338 <gogo_ui::draw::DrawCache>::patch
 322 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -317,7 +317,7 @@
 164 <core::option::Option<gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA>>::or_else::<gogo_ui::draw::walk::{closure#8}>
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
@@ -337,7 +337,7 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005280680
+74 0x0000000005281680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 73 <gogo_ui::runtime::Runtime>::is_page_slot_playing

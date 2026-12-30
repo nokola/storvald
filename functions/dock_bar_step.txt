@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 8757111 in all.
+# `dock_bar_step` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 8757073 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -106,9 +106,9 @@
 353 <gogo_ui::splitter::Panes>::read
 317 <gogo_ui::layout::Lay>::place_alone
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
-312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 298 <gogo_ui::input::Input>::drag_splitter
 280 parley::layout::alignment::align::<u16>
+279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 268 <gogo_ui::runtime::Runtime>::frame_retained
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
 237 <gogo_text::TextEngine>::take_long
@@ -124,7 +124,7 @@
 170 <turbodot::pages::PageUi>::frame
 163 <gogo_ui::draw::DrawCache>::remember
 153 <gogo_ui::layout::LayoutCache>::run
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 145 gogo_ui::layout::scroll_axes_of
 142 <gogo_text::parley_parts::KeptParley>::breaks
 136 <gogo_ui::layout::Lay>::place_children
@@ -137,11 +137,11 @@
 120 <parley::layout::line_break::BreakerState>::reset_to
 120 gogo_ui::splitter::limits_of
 111 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
-108 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 106 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::narrowest_wrap
 105 <gogo_ui::input::Input>::follow_runtime
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 103 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
+101 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>

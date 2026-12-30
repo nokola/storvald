@@ -1,10 +1,10 @@
-# `leave_and_come_back` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 113739 in all.
+# `leave_and_come_back` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 113405 in all.
 # A function's own code only: what it calls is counted at the called function.
 10505 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
 7820 free
-5087 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 4998 gogo_ui::runtime::resolve_into
+4703 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 3388 <gogo_ui::anim::Player>::apply_at
 3192 _int_free_maybe_trim
@@ -13,7 +13,7 @@
 2884 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
 2261 _int_free_chunk
-2149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+2179 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1962 unlink_chunk.isra.0
 1894 <gogo_ui::runtime::Runtime>::is_page_slot_playing
@@ -83,8 +83,8 @@
 165 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 154 <turbodot::program::Program<storvald_perf::AppState>>::start_way
 148 gogo_ui::runtime::compose_anim::{closure#0}
+143 <turbodot::program::Program<storvald_perf::AppState>>::free_body
 139 storvald_perf::counts::counted::<storvald_perf::scenarios::leave_and_come_back::{closure#0}>::{closure#0}
-137 <turbodot::program::Program<storvald_perf::AppState>>::free_body
 120 <gogo_ui::runtime::Resolved>::prop_as_written
 120 <turbodot::pages::PageStack>::order_top
 113 __memcmp_avx2_movbe
@@ -121,9 +121,9 @@
 40 <turbodot::program::Program<storvald_perf::AppState>>::opened_page_for_back
 38 <turbodot::program::Program<storvald_perf::AppState>>::pair_shared_items
 36 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
-30 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
 29 <turbodot::program::Program<storvald_perf::AppState>>::end_leave
 28 <turbodot::pages::PageStack>::cancel_drag
+26 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_of
 25 <turbodot::files::FilesAsks>::forget
 23 <turbodot::pages::PageStack>::drop_selection
 23 <turbodot::pages::PageStack>::focused
@@ -131,9 +131,10 @@
 19 core::ptr::drop_glue::<gogo_ui::runtime::ResolveChanges>
 18 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::drop_slow
 18 <alloc::vec::Vec<(turbodot::pages::PageId, gogo_ui::reload::Refused)>>::retain::<<turbodot::files::FilesAsks>::set_not_shown::{closure#0}>
-18 <alloc::vec::Vec<turbodot::program::SavedAsleep>>::retain::<<turbodot::program::Program<storvald_perf::AppState>>::free_body::{closure#2}>
+18 <alloc::vec::Vec<turbodot::program::SavedAsleep>>::retain::<<turbodot::program::Program<storvald_perf::AppState>>::free_body::{closure#4}>
 18 <gogo_ui::runtime::Runtime>::retire_stopped_players
 18 <turbodot::program::Program<storvald_perf::AppState>>::call_with_every_child
+18 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
 16 core::ptr::drop_glue::<gogo_ui::page::TaskTail>
 14 <alloc::vec::Vec<alloc::boxed::Box<dyn gogo_ui::input::Behavior>> as core::ops::drop::Drop>::drop
 14 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame

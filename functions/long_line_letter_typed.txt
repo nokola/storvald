@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 198105054 in all.
+# `long_line_letter_typed` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 198105029 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -177,7 +177,6 @@
 285 <fontique::family_name::FamilyNameMap>::get
 280 __rustc::__rust_realloc
 280 gogo_ui::font_style::split_style
-271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 270 <fontique::collection::query::QueryState>::clear
 261 <parley::layout::line_break::BreakLines<u16>>::reset_line
 260 <parlance::generic_family::GenericFamily>::parse
@@ -185,6 +184,7 @@
 255 <parley_engine::shape::shaper::Shaper>::font_metrics
 252 <gogo_ui::runtime::Resolved>::follow
 250 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
+246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 244 parley::analysis::analyze_text::<()>
 240 <gogo_ui::document::DocumentView>::range_for
 240 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
@@ -211,9 +211,9 @@
 193 <gogo_ui::draw::DrawCache>::emit
 192 <parlance::script::Script as core::str::traits::FromStr>::from_str
 191 <gogo_text::TextEngine>::measured_keyed
-188 <turbodot::program::Program<storvald_perf::AppState>>::key_body
 187 <turbodot::pages::PageUi>::relayout
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
+186 <turbodot::program::Program<storvald_perf::AppState>>::key_body
 184 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed
 177 gogo_ui::runtime::shown_for_key
@@ -237,9 +237,9 @@
 156 <gogo_ui::layout::Lay>::stack_min
 153 <gogo_ui::layout::LayoutCache>::run
 152 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 150 <fontique::collection::Collection>::query
 150 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <std::sys::sync::once::futex::Once>::call
 146 <gogo_edit::edit::TextEdit>::replace_each
 138 <gogo_ui::layout::Lay>::inner_inset
@@ -361,7 +361,7 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 60 gogo_ui::draw::shows_a_part
-58 0x0000000005280680
+58 0x0000000005281680
 58 <gogo_ui::runtime::Runtime>::root_pose
 57 <alloc::vec::Vec<gogo_edit::changes::SourceByte> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_edit::changes::SourceByte, core::iter::adapters::flatten::Flatten<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#9}>, <gogo_ui::document::DocumentView>::show_carets::{closure#10}>>>>::from_iter
 57 <fontique::collection::Collection>::family_by_name

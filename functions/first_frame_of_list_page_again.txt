@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 8476916 in all.
+# `first_frame_of_list_page_again` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 8476891 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -109,7 +109,7 @@
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
-372 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+345 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 338 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 260 <gogo_ui::runtime::Runtime>::resolve_retained
@@ -123,14 +123,14 @@
 198 gogo_ui::runtime::kind_visual_default
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
-172 0x0000000005280680
+172 0x0000000005281680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 167 <gogo_ui::runtime::Runtime>::compose_motion
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
 148 gogo_ui::runtime::compose_anim::{closure#0}
 135 <gogo_ui::runtime::Runtime>::root_pose

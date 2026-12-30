@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 7849877 in all.
+# `splitter_drag_step` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 7849851 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -16,7 +16,7 @@
 83270 <gogo_ui::layout::LookCopy>::diff
 76935 <gogo_ui::layout::Lay>::inner_inset
 70987 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-69651 __memcpy_avx_unaligned_erms
+69663 __memcpy_avx_unaligned_erms
 69401 <gogo_ui::runtime::Resolved>::kind_default_of
 63456 <gogo_ui::layout::Lay>::content_min'2
 60046 gogo_ui::layout::star_split
@@ -98,10 +98,10 @@
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
 333 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
-312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 288 gogo_ui::splitter::limits_of
 281 <gogo_ui::splitter::Panes>::read
 280 parley::layout::alignment::align::<u16>
+279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 267 <gogo_ui::input::Input>::drag_splitter
 247 <gogo_ui::runtime::Runtime>::frame_retained
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
@@ -117,7 +117,7 @@
 163 <gogo_ui::draw::DrawCache>::remember
 153 <gogo_ui::layout::LayoutCache>::run
 152 gogo_ui::input::is_out_of_sight
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 142 <gogo_text::parley_parts::KeptParley>::breaks
 136 <gogo_ui::layout::Lay>::place_children
 134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
@@ -127,10 +127,10 @@
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <parley::layout::line_break::BreakerState>::reset_to
-108 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 105 <gogo_ui::input::Input>::follow_runtime
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 103 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
+101 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 97 gogo_ui::runtime::ladder_motion_and_seat
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>

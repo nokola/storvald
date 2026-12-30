@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 17280222 in all.
+# `first_frame_of_list_page` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 17276973 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 721368 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
 579190 parley_engine::analysis::analyze_text
-574441 __memcpy_avx_unaligned_erms
+572017 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 338180 harfrust::ot::layout::apply_forward
 311437 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -113,9 +113,9 @@
 20604 <str>::trim_matches::<<char>::is_whitespace>
 20200 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
-19201 __memcmp_avx2_movbe
 19190 <fontique::family_name::FamilyNameMap>::get
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+18401 __memcmp_avx2_movbe
 18180 <fontique::collection::query::QueryState>::clear
 17776 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 17650 <gogo_ui::layout::Lay>::pane_slot
@@ -299,7 +299,7 @@
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
-372 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+345 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 338 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 299 gogo_ui::runtime::compose_anim
@@ -322,9 +322,9 @@
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 154 <read_fonts::model::font::SharedFont>::kind
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 148 <gogo_ui::layout::Lay>::place_children
-138 0x0000000005280680
+138 0x0000000005281680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>

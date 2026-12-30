@@ -1,4 +1,4 @@
-# `text_change` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 68480 in all.
+# `text_change` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 68449 in all.
 # A function's own code only: what it calls is counted at the called function.
 14584 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -21,9 +21,9 @@
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
 313 <gogo_ui::runtime::Resolved>::follow
-312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 291 <gogo_ui::layout::Lay>::size_at_flag
 280 <gogo_ui::layout::Lay>::text_extent
+279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 270 gogo_text::parley_parts::layout_key
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 247 <gogo_ui::runtime::Runtime>::frame_retained
@@ -40,8 +40,8 @@
 170 <turbodot::pages::PageUi>::frame
 160 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 153 <gogo_ui::layout::LayoutCache>::run
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 150 gogo_ui::draw::shows_a_part
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 144 gogo_ui::draw::seen_in_depth
 142 gogo_ui::runtime::resolve_into::{closure#47}
 140 <gogo_text::TextEngine>::measured_keyed

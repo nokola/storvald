@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 7257071 in all.
+# `field_letter_typed` at commit a7e86b91d7d8aad1eea0d5be34c7569ec113d44d: instructions by function, 7256398 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 150544 harfrust::shape::shape_with_font
-128172 __memcpy_avx_unaligned_erms
+127692 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -95,8 +95,8 @@
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
-3759 __memcmp_avx2_movbe
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
+3599 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -220,8 +220,8 @@
 322 <gogo_ui::field::FieldView>::lay_out
 322 __libc_malloc2
 313 <gogo_ui::runtime::Resolved>::follow
-312 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 282 <gogo_ui::input::Input>::key
+279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 252 harfrust::plan::features_equivalent
 248 <gogo_ui::layout::Lay>::field_height
 242 <gogo_edit::edit::TextEdit>::change
@@ -241,7 +241,7 @@
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
 188 <gogo_edit::edit::TextEdit>::type_text
-188 <turbodot::program::Program<storvald_perf::AppState>>::key_body
+186 <turbodot::program::Program<storvald_perf::AppState>>::key_body
 175 gogo_ui::input::event_action
 175 gogo_ui::runtime::deref
 174 <gogo_ui::runtime::Resolved>::font
@@ -256,7 +256,7 @@
 168 <parley_engine::analyzer::Analyzer>::analyze
 164 <gogo_ui::layout::Lay>::content_min
 153 <gogo_ui::layout::LayoutCache>::run
-149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+151 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 146 <gogo_edit::edit::TextEdit>::replace_each
 144 _int_free_maybe_trim
 138 <gogo_ui::layout::Lay>::inner_inset
