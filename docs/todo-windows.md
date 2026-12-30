@@ -1016,6 +1016,9 @@ sub-line.
     while the handler runs is one pointer wide
     (`Nav::panes_from_outside`). Whether `leave_and_come_back` is back:
     read at the next perf job.
+  - Read 2026-12-30, the perf job at `3da63a3`, green: `leave_and_come_back`
+    is 113,724 again. `color_code` moved once more, to 92,290,342
+    (+0.36 % against `daaff44`), at a push that touched none of its code.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN20: A page's compile costs 0.2 % more since the word `pane_windows=`.**
   GitHub's perf job at `a66c7c1` (2026-12-29), against the run before
