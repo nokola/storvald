@@ -25,6 +25,8 @@ $hover = #272A33
 $tabHover = #1B1D22
 $pick = #2F4C7A
 $accent = accent
+// Claude's own color, its logo's (`assets/icons/claude.svg`).
+$claude = #D97757
 $space = #05060B
 // The line of a file the caret is on.
 $caretLine = #FFFFFF0D

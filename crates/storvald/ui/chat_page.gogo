@@ -29,7 +29,7 @@ style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, paddi
 }
 
 // The animation beside what Claude does: its SVG's own motion, again and
-// again while the picture shows.
+// again. Code starts it, and it stands while its picture is hidden.
 anim playClaudeAnim for=claudeAnim, repeat=forever
 // The animation beside what Claude asks: it knocks again and again until the
 // person answers.
@@ -48,11 +48,15 @@ View chatPage background=$back {
                     Document talk width=fill, height=hug, max_height=1, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
                         accessibility_name="Chat",
                         on:run_activate=LinkPressed
-                    // What Claude does now: words, and beside them an animation
-                    // while it works. Code picks the picture (`src/claude_anims.rs`).
-                    Row doingLine width=fill, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {
-                        Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$ink, valign=center, visibility=gone,
-                            on:show=play(playClaudeAnim)
+                    // What Claude does now. As tall with a tool's line as with an
+                    // animation, so what was said does not move between the two.
+                    Row doingLine width=fill, height=40, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {
+                        // While Claude thinks, writes or compacts: an animation, whose
+                        // picture code picks (`src/claude_anims.rs`), and words in
+                        // Claude's color, as large as what was said.
+                        Image claudeAnim 72x28, source="res://assets/claude_anim/beach.svg", color=$claude, valign=center, visibility=gone
+                        Label doingBesideAnim text="", width=fill, clip_text=end, valign=center, font_size=14, font_color=$claude, visibility=gone
+                        // A tool's line, and a program that starts: words alone.
                         Label doing text="", width=fill, clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
                     }
                 }

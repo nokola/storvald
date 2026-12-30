@@ -4,10 +4,12 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
-- **A small animation plays under a chat while Claude works**, with a line of its own
-  while Claude thinks ("Fishing for the cause…"). Another one takes its place every few
-  seconds. While Claude compacts the conversation, one animation plays until that is done.
-  Before, the line said "Claude is thinking…".
+- **A small animation plays under a chat's last words while Claude thinks**, in Claude's
+  orange, with a line of its own ("Fishing for the cause…"). Another one takes its place
+  every few seconds. A tool's line shows without one. Before, the line said "Claude is
+  thinking…".
+- **While Claude compacts the conversation, the line says how long it has taken**
+  ("Compacting… 1m 23s"), beside one animation that plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
 - **A chat, a terminal and your app in Run live move into another project's panes**, as a
   file does (Windows): drag the tab out, hold its window over the other project's panes or

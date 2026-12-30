@@ -54,8 +54,8 @@ impl ClaudeAnim {
 /// What an animation shows for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnimFor {
-    /// Claude thinks, writes or uses a tool: one of `AT_WORK`, and
-    /// another once that one was shown for its time.
+    /// Claude's turn goes on: one of `AT_WORK`, and another once that
+    /// one was shown for its time.
     Work,
     /// Claude compacts the conversation: one of `COMPACTING`, the same
     /// one until that is over.
@@ -111,9 +111,12 @@ impl ShownAnim {
         true
     }
 
-    /// A frame `passed` after the one before. An animation of `AT_WORK`
-    /// that was shown for its time gives way to another one. One of
-    /// `COMPACTING` stays.
+    /// A frame `passed` after the one before, in which the animation
+    /// showed. An animation of `AT_WORK` that was shown for its time gives
+    /// way to another one. One of `COMPACTING` stays.
+    ///
+    /// Gotcha: a frame in which the page hides the animation (beside a
+    /// tool's line) is not to be counted: call for the others only.
     ///
     /// Returns whether `anim` is another one than before the call.
     pub fn advance(&mut self, passed: Seconds) -> bool {
@@ -157,7 +160,7 @@ impl ShownAnim {
     }
 }
 
-/// The animations that show while Claude thinks, writes or uses a tool:
+/// The animations that show while Claude thinks or writes:
 /// every one of the manifest but those of its group "Compacting" and
 /// the three that play once. Of those, `needs-you` plays beside what
 /// Claude asks, and `finished` and `failed` have no file.

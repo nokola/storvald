@@ -13,6 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -153,7 +154,8 @@ pub enum Doing {
     Writing,
     /// It uses a tool: what the tool does, in words (`chat_text::doing`).
     Uses(String),
-    Compacting,
+    /// It sums the conversation up, since `since`.
+    Compacting { since: Instant },
     /// The person pressed Stop, and the turn is not over yet.
     Stopping,
 }
@@ -1023,7 +1025,7 @@ impl Chat {
                     agent.tell_about_itself();
                 }
             }
-            AgentEvent::Compacts => state.doing = Doing::Compacting,
+            AgentEvent::Compacts => state.doing = Doing::Compacting { since: Instant::now() },
             // How full its memory is now it says after this turn, or with its
             // next reply.
             AgentEvent::Compacted(tokens) => {
@@ -1116,7 +1118,7 @@ impl Chat {
             AgentEvent::Named(name) => state.name = Some(name),
             AgentEvent::ConversationIs(id) => state.conversation = Some(id),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) => state.hear_about_itself(event, &self.models),
-            AgentEvent::Compacts => state.doing = Doing::Compacting,
+            AgentEvent::Compacts => state.doing = Doing::Compacting { since: Instant::now() },
             AgentEvent::Compacted(_) => state.doing = Doing::Thinking,
             // The note has them as they were last.
             AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) | AgentEvent::SaidElsewhere(_) => {}

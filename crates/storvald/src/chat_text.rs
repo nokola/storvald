@@ -116,6 +116,14 @@ pub fn model_name(model: &str) -> String {
     )
 }
 
+/// How long something has taken, in few letters: `23s`, `1m 23s`.
+pub fn time_spent(seconds: u64) -> String {
+    match seconds / 60 {
+        0 => format!("{seconds}s"),
+        minutes => format!("{minutes}m {}s", seconds % 60),
+    }
+}
+
 /// `number` in few letters: `950`, `37K`, `1.2M`.
 pub fn short_number(number: u64) -> String {
     match number {
@@ -331,6 +339,13 @@ pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Red when a minute shows as 60 seconds or more, or a time under a
+    /// minute with a "0m".
+    #[test]
+    fn a_time_spent_is_seconds_then_minutes_and_seconds() {
+        assert_eq!([0, 23, 59, 60, 83, 3725].map(time_spent), ["0s", "23s", "59s", "1m 0s", "1m 23s", "62m 5s"]);
+    }
     use serde_json::json;
 
     fn project() -> &'static Path {
