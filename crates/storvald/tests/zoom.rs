@@ -162,7 +162,7 @@ fn the_tabs_of_the_window_and_of_files_zoom_together() {
     assert_eq!(program.app().settings.zoom.of(zoom_parts::TABS), 1.0);
     assert_eq!((bar(&program).h.0, strip(&program).h.0), (title_bar, files));
     // Between the tabs and the window's buttons nothing zooms.
-    let local: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons);
+    let local: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons.root);
     program.wheel(local.center(), 1.0, Mods::CTRL);
     assert_eq!(program.app().settings.zoom.of(zoom_parts::TABS), 1.0);
 }

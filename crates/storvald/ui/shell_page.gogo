@@ -17,6 +17,7 @@
 // Ctrl and the wheel over the tabs zooms these and those of every project's
 // panes (`src/zoom_parts.rs`).
 uses "look.gogo"
+uses "window_buttons.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
@@ -91,22 +92,9 @@ View shellPage background=$space {
                     OnOffSwitch autoBuild value=1, valign=center, on:changed=AutoBuildChanged
                 }
             }
-            Row windowButtons height=fill {
-                WindowButton minimize .WindowControl, action=minimize, accessibility_name="Minimize" {
-                    Image source="res://assets/icons/window-minimize.svg", width=16, height=16, halign=center, valign=center
-                }
-                WindowButton maximize .WindowControl, action=maximize, accessibility_name="Maximize" {
-                    Image maximizeSign source="res://assets/icons/window-maximize.svg", width=16, height=16, halign=center, valign=center
-                    // While the window is as large as its screen.
-                    Image restoreSign source="res://assets/icons/window-restore.svg", width=16, height=16, halign=center, valign=center, visibility=gone
-                    when maximized maximizeSign.visibility=gone
-                    when maximized restoreSign.visibility=visible
-                }
-                // Its handler runs before the window is asked to close.
-                WindowButton closeWindow .WindowClose, action=close, accessibility_name="Close the window", on:activate=WindowClosed {
-                    Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
-                }
-            }
+            // The page hears the close button before the window is asked to
+            // close.
+            WindowButtons windowButtons on:close_pressed=WindowClosed
         }
         // At the first start after a crash, until its cross is pressed.
         Row crashed width=fill, spacing=12, padding=6, padding_left=14, padding_right=10, background=$side, visibility=gone {

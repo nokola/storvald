@@ -45,7 +45,7 @@ sub-line.
 | WN14: Where one window alone shows, Settings' close button asks to close Storvald | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | on a PC whose GPU is refused, a press on the X of Settings closes Storvald |
 | WN15: The new kinds made nearly every count of the perf job rise | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29, every count back | SILENT-DROP | nothing to see; a page with many texts took 1 % longer to draw |
 | WN13: A frame of a program with one window costs 16 instructions more | P2 | <span style='color:orange'>LATER</span> 9 of the 16 are back; 7 left | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `47b59bf` |
-| WN25: Every Dock carries the lines of a pane window's title bar | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; a pane dropped in a Dock costs 2.3 % more instructions, and GitHub's perf job was red once, at `84d7b86` |
+| WN25: Every Dock carries the lines of a pane window's title bar | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 | SILENT-DROP | nothing to see; a pane dropped in a Dock costs 2.3 % more instructions, and GitHub's perf job was red once, at `84d7b86` |
 | WN24: The count `color_code` moves with every change of the program | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job is red at a push that made nothing slower (`4280b4e`) |
 | WN20: A page's compile costs 0.2 % more since the word `pane_windows=` | P2 | <span style='color:orange'>LATER</span> | SILENT-DROP | nothing to see; GitHub's perf job was red once, at `a66c7c1` |
 | WN16: Storvald closes at a click on Settings | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-29, the user tried it | SILENT-DROP | a click on Settings ends Storvald on Windows, with no message and no `crash.txt` |
@@ -744,6 +744,15 @@ sub-line.
             at (`shell::a_projects_pane_window_is_drawn_with_storvalds_title_bar`).
             Remaining: a shared widget for the window buttons that
             Storvald's pages write four times now.
+          - landed 2026-12-29 (the user: "Both"): Storvald's three window
+            buttons are one widget, `WindowButtons`
+            (`crates/storvald/ui/window_buttons.gogo`), in its first
+            window, in a window of tabs and in the title bar of a pane's
+            window. `$close_name=` is what a screen reader says for the
+            close button; the signal `close_pressed` is heard before the
+            window is asked to close. Settings keeps its one close button.
+            Checks: Storvald's suite (282 passed), and pictures of the
+            first window and of a pane's window that were looked at.
           - TRIED (2026-12-29, the user): "I can't test it. Moved Scribefu
             project out without dropping mouse, then moved back over tab
             but scribefu stayed solid window". A project's tab was dragged:
@@ -1051,7 +1060,7 @@ sub-line.
       whose tab closes stay where they are (the user: "maybe keep them,
       let's test it out").
 
-- P2 · <span style='color:orange'>LATER</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:
   `dock_drop` 2,117,450 to 2,165,257 instructions (+2.26 %),
   `dock_drag_step` 555,048 to 562,802 (+1.40 %), `dock_bar_step`
@@ -1068,6 +1077,18 @@ sub-line.
   Check: `dock_drop` on `perf-data` at or under 2,117,450 for a Dock
   that does not say the word.
   SILENT-DROP, confidence high.
+  - DECIDED 2026-12-29 (the user), asked whether to build this and the
+    shared window buttons: "Both".
+  - SHIPPED (2026-12-29): the build writes the pool of pane windows only
+    into a Dock whose line says `can_drag_pane_to_new_window=` (and not
+    `false`); `DockPlan::windows` is `NO_NODE` for every other one.
+    `Runtime::move_pane_to_window` gives `None` there, a saved layout
+    with a pane window puts that pane in the Dock, and a
+    `template TitleBar` in such a Dock does not build (G7028). Checks:
+    `dock::a_tab_dragged_out_of_its_dock_gets_a_pane_window` (seen red),
+    and `dock_drop` places 454 nodes again
+    (`perf/expected_counts.txt`). Owed: the read of `dock_drop` on
+    `perf-data` after the push.
 
 - P2 · <span style='color:orange'>LATER</span> · **WN24: The count `color_code` moves with every change of the program.**
   GitHub's perf job at `4280b4e` (2026-12-29) was red for two counts,

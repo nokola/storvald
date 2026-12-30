@@ -8,6 +8,7 @@
 uses "look.gogo"
 uses "file_menu.gogo"
 uses "needed_line.gogo"
+uses "window_buttons.gogo"
 
 View projectPage background=$back {
     Dock panes can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept, on:pane_from_outside=PanesArrived {
@@ -60,21 +61,7 @@ View projectPage background=$back {
         template TitleBar $title="", $icon="", height=34, spacing=8, padding_left=12, background=$side, show_under_system_title_bar_macos_linux=false {
             Image paneIcon source=$icon, width=16, height=16, valign=center
             Label paneTitle text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=center
-            Row height=fill {
-                WindowButton .WindowControl, action=minimize, accessibility_name="Minimize" {
-                    Image source="res://assets/icons/window-minimize.svg", width=16, height=16, halign=center, valign=center
-                }
-                WindowButton .WindowControl, action=maximize, accessibility_name="Maximize" {
-                    Image paneMaximizeSign source="res://assets/icons/window-maximize.svg", width=16, height=16, halign=center, valign=center
-                    // While the window is as large as its screen.
-                    Image paneRestoreSign source="res://assets/icons/window-restore.svg", width=16, height=16, halign=center, valign=center, visibility=gone
-                    when maximized paneMaximizeSign.visibility=gone
-                    when maximized paneRestoreSign.visibility=visible
-                }
-                WindowButton .WindowClose, action=close, accessibility_name="Move back into project" {
-                    Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
-                }
-            }
+            WindowButtons close_name="Move back into project"
         }
         layout Row {
             // Dragged wider, it makes room for long file names.

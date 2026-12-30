@@ -335,8 +335,8 @@ fn the_title_bars_free_room_moves_the_window() {
     let right_of_homes_tab: Epx = rect(&program, SHELL.home).right() + Epx(20.0);
     assert_eq!(top_edge(&program, right_of_homes_tab), Some(TitleBarPart::MovesWindow));
     for tabs in 0..16 {
-        assert_eq!([SHELL.minimize, SHELL.maximize, SHELL.close_window].map(|button| part(&program, button)), [None, Some(TitleBarPart::Maximize), None]);
-        let beside_the_buttons: Epx = rect(&program, SHELL.window_buttons).x - Epx(4.0);
+        assert_eq!([SHELL.window_buttons.minimize, SHELL.window_buttons.maximize, SHELL.window_buttons.close_window].map(|button| part(&program, button)), [None, Some(TitleBarPart::Maximize), None]);
+        let beside_the_buttons: Epx = rect(&program, SHELL.window_buttons.root).x - Epx(4.0);
         assert_eq!(top_edge(&program, beside_the_buttons), Some(TitleBarPart::MovesWindow), "with {tabs} more tabs");
         assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: rect(&program, SHELL.title_bar).bottom() + Epx(1.0) }), None, "the page under it");
         if let Some(last) = program.ui().rows(SHELL.projects).last().copied() {
@@ -1355,7 +1355,7 @@ fn where_one_window_shows_settings_closes_by_a_step_back() {
     assert_eq!(program.window_count(), 1);
     assert!(program.with_child_page(SHELL.content, |_: &mut SettingsWindowPage, _| ()), "the Settings window's page is the page under the tabs");
     let shell_bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
-    let beside_the_buttons: Epx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons).x - Epx(4.0);
+    let beside_the_buttons: Epx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons.root).x - Epx(4.0);
     assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: shell_bar.center().y }), Some(TitleBarPart::MovesWindow), "the window's title bar is the shell's");
     let own_title: PointEpx = content(&program).layout().expect("laid out").rect(WINDOW.window_title).center();
     assert!(own_title.y > shell_bar.bottom());
@@ -1382,15 +1382,15 @@ fn the_windows_buttons_ask_for_what_they_show() {
         tap_at(program, at, t);
         std::iter::from_fn(|| program.take_platform_ask()).collect()
     };
-    assert_eq!(press(&mut program, SHELL.minimize), [PlatformAsk::MinimizeWindow]);
-    assert_eq!(press(&mut program, SHELL.maximize), [PlatformAsk::MaximizeOrRestoreWindow]);
-    assert_eq!(press(&mut program, SHELL.close_window), [PlatformAsk::AskToCloseWindow]);
+    assert_eq!(press(&mut program, SHELL.window_buttons.minimize), [PlatformAsk::MinimizeWindow]);
+    assert_eq!(press(&mut program, SHELL.window_buttons.maximize), [PlatformAsk::MaximizeOrRestoreWindow]);
+    assert_eq!(press(&mut program, SHELL.window_buttons.close_window), [PlatformAsk::AskToCloseWindow]);
     for is_maximized in [true, false] {
         program.set_window_maximized(is_maximized);
         program.screen_changed();
         frame(&mut program, 1.0 / 60.0);
         let shows = |node: NodeId| program.ui().layout().expect("laid out").rect(node).h > Epx::ZERO;
-        assert_eq!((shows(SHELL.maximize_sign), shows(SHELL.restore_sign)), (!is_maximized, is_maximized));
+        assert_eq!((shows(SHELL.window_buttons.maximize_sign), shows(SHELL.window_buttons.restore_sign)), (!is_maximized, is_maximized));
     }
 }
 

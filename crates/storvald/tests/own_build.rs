@@ -670,7 +670,7 @@ fn a_new_version_says_what_changed() {
         assert!(program.child_page::<WhatChangedPage>(SHELL.content).is_some());
         let changes: &str = content(&program).source_of(CHANGED.changes).expect("the changes");
         assert!(changes.starts_with("## 0.6.0") && changes.contains("Updates in place") && changes.contains("0.5.0") && !changes.contains("0.7.0"), "{changes}");
-        let maximize: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.maximize).center();
+        let maximize: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons.maximize).center();
         assert_eq!(program.title_bar_part_at(maximize), Some(TitleBarPart::Maximize), "the window's buttons stay in reach");
         if is_by_button {
             let back: PointEpx = content(&program).layout().expect("laid out").rect(CHANGED.back_button).center();

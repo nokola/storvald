@@ -446,7 +446,7 @@ fn the_window_asks_before_it_closes_over_a_command() {
     // The title bar is the person's still: a pick of a tab goes on working, and
     // the window's X pressed again is a yes.
     assert!(!close_window(&mut program));
-    press_button(&mut program, SHELL.close_window.node());
+    press_button(&mut program, SHELL.window_buttons.close_window.node());
     assert_eq!(asks(&mut program), [PlatformAsk::AskToCloseWindow]);
     press_button(&mut program, SHELL.home.node());
     assert_eq!(question(&program), None);
