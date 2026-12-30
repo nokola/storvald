@@ -12478,11 +12478,7 @@ impl Resolved {
             None if matches!(key, PropKey::StopColor(_)) => {
                 let PropKey::StopColor(n) = key else { return None };
                 let list = self.prop_as_written(page, node, PropKey::Stops)?;
-                match page.list(list).get((n as usize).checked_sub(1)?)? {
-                    Value::VStop { color, .. } => *color,
-                    Value::VColor(c) => *c,
-                    _ => return None,
-                }
+                self.stop(page, *page.list(list).get((n as usize).checked_sub(1)?)?)?.0
             }
             _ => return None,
         };
@@ -12491,6 +12487,25 @@ impl Resolved {
             c = c.with_opacity(a);
         }
         Some(c)
+    }
+
+    /// The color of one entry of a Gradient's `stops=`, and where it is when
+    /// the entry says so (`@0.24`).
+    ///
+    /// Needed because an entry may name a color of the theme
+    /// (`stops=[$top, $foot]`), which the build leaves as a name so that it
+    /// follows the theme.
+    ///
+    /// Gotcha: a name with a place (`$top@0`) has its color from the build
+    /// (`Compiler::ref_stop`), and keeps that one when the theme changes.
+    ///
+    /// Returns `None` for an entry that is no color.
+    pub(crate) fn stop(&self, page: &Page, entry: Value) -> Option<(Color_Straight_Srgb_4xU8_RGBA, Option<f32>)> {
+        match shown_for_key(page, self.variant, entry, PropKey::Stops) {
+            Value::VStop { color, pos } => Some((color, pos)),
+            Value::VColor(color) => Some((color, None)),
+            _ => None,
+        }
     }
 
     /// The rectangle of its picture an Image or a `Surface draw=picture`

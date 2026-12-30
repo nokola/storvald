@@ -4,6 +4,10 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Tabs have a new look**: sheets with slanted sides that overlap, the picked one on top and
+  running into its page. Projects' tabs in the title bar are larger; a picked file's tab has a
+  blue upper edge. Over the tabs there is always room to move the window by. Pages, strips and
+  buttons have new colors to go with them.
 - **A small animation plays under a chat's last words while Claude thinks**, in Claude's
   orange, with a line of its own ("Fishing for the cause…"). Another one takes its place
   every few seconds. A tool's line shows without one. Before, the line said "Claude is
@@ -28,6 +32,8 @@ What changed in Storvald for the people who use it, newest first.
 - **An arrow over a chat's last lines jumps to its end**, while you read further up.
 - **Fixed: of two pictures dropped on a chat at once, one could show twice** and the other was
   lost.
+- **Fixed, for a gogo page of your own: a `Gradient` with your theme's colors drew nothing**
+  (`stops=[$top, $foot]`).
 - **Fixed: a message Claude did not have yet was lost when Storvald closed**: one you sent
   while Claude Code was still starting, or one that said "Queued". The next start has it in
   the chat's box, for you to send.

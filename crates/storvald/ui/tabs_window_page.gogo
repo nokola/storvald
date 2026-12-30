@@ -8,47 +8,57 @@
 // box under the strip keeps a page a tab, and what a tab's page opens shows
 // in the box too.
 uses "look.gogo"
+uses "tab_sheet.gogo"
 uses "window_buttons.gogo"
 
 View tabsWindowPage background=$space {
     Column width=fill, height=fill {
         // Where the system draws a title bar it lies over this one, which
         // stays for its tabs.
-        TitleBar titleBar width=fill, height=hug, background=$back, show_under_system_title_bar_macos_linux=true {
-            // As in Storvald's first window.
-            Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
-                on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
-                template Tab $title="" {
-                    Row spacing=8, padding=10, padding_left=14 {
-                        Label title text=$title, font_size=13, font_color=$ink, valign=center
-                        Button close .TabClose visibility=space_only, valign=center, accessibility_name="Move back to main window", on:activate=TabClosed {
-                            Image cross source="res://assets/icons/close.svg", width=16, height=16
+        Layers width=fill, height=hug {
+            // The strip's line runs on beside the tabs; the picked one lies over it.
+            Gradient width=fill, height=fill, angle=180, stops=[$titleTop, $titleFoot]
+            Rectangle color=$stripLine, height=1, valign=bottom
+            TitleBar titleBar width=fill, height=hug, show_under_system_title_bar_macos_linux=true {
+                // As in Storvald's first window.
+                Tabs tabs width=fill, height=44, padding_top=12, padding_left=12, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
+                    on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
+                    template Tab $title="" {
+                        Layers height=fill {
+                            TabSheet
+                            Row spacing=7, height=fill, padding_left=22, padding_right=12 {
+                                Label title text=$title, font_size=13, font_color=$tabInk, valign=center
+                                Button close .TabClose visibility=space_only, valign=center, accessibility_name="Move back to main window", on:activate=TabClosed {
+                                    Image cross source="res://assets/icons/close.svg", width=16, height=16
+                                }
+                            }
+                        }
+                        // A right click on the tab.
+                        Menu {
+                            MenuItem text="Move into new window", on:activate=TabMovedOut
+                            MenuItem text="Move back to main window", on:activate=TabMovedBack
+                        }
+                        when hovered {
+                            title.font_color = $tabInkHover
+                            close.visibility = visible
+                        }
+                        when selected {
+                            title.font_color = $tabInkPicked
+                            title.font_weight = semibold
+                            close.visibility = visible
                         }
                     }
-                    // A right click on the tab.
-                    Menu {
-                        MenuItem text="Move into new window", on:activate=TabMovedOut
-                        MenuItem text="Move back to main window", on:activate=TabMovedBack
-                    }
-                    when hovered {
-                        background = $tabHover
-                        close.visibility = visible
-                    }
-                    when selected {
-                        background = $side
-                        close.visibility = visible
+                    layout Row spacing=-10, height=fill {
+                        repeat projects by $item.path {
+                            Tab project title=$item.name
+                        }
                     }
                 }
-                layout Row {
-                    repeat projects by $item.path {
-                        Tab project title=$item.name
-                    }
-                }
+                // Tabs that fill the strip leave this much to move the window by.
+                gap 48
+                // Closed, the window's tabs go back to Storvald's first window.
+                WindowButtons windowButtons
             }
-            // Tabs that fill the strip leave this much to move the window by.
-            gap 48
-            // Closed, the window's tabs go back to Storvald's first window.
-            WindowButtons windowButtons
         }
         ChildPage content width=fill, height=fill, open_pages_inside=true
     }

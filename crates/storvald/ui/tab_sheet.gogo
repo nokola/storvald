@@ -1,0 +1,40 @@
+// The shape of a tab: a sheet whose two sides lean and run out into the strip.
+// It has three looks: as it lies, under the mouse, and picked. It takes the
+// state of the Tab it is written in, and lies under the tab's words.
+//
+// The two ends are pictures, each with the three looks as parts (`off`,
+// `hover`, `on`), and the shadow of the picked one. Between them the colors
+// are written here: the same as in the pictures (`assets/tabs`).
+//
+// `$slant`: how far a side leans. An end picture is 14 wider: the shadow's
+// room.
+uses "look.gogo"
+
+widget TabSheet $left="res://assets/tabs/top-left.svg", $right="res://assets/tabs/top-right.svg", $slant=16, $end_width=30, $light=#FFFFFF1A, $light_height=1, $light_top=1 {
+    Layers {
+        Image leftEnd source=$left, width=$end_width, height=fill, halign=left, margin_left=-14, part.hover.opacity=0, part.on.opacity=0
+        Image rightEnd source=$right, width=$end_width, height=fill, halign=right, margin_right=-14, part.hover.opacity=0, part.on.opacity=0
+        Gradient fill angle=180, stops=[#202228, #18191E], margin_left=$slant, margin_right=$slant
+        Rectangle edge color=#2C2F36, height=1, valign=top, margin_left=$slant, margin_right=$slant
+        // The strip's line goes on under each tab but the picked one, which
+        // runs into its page.
+        Rectangle foot color=$stripLine, height=1, valign=bottom
+        // The light on the picked one's upper edge.
+        Rectangle lightEdge color=$light, height=$light_height, valign=top, margin_top=$light_top, margin_left=$slant, margin_right=$slant, visibility=gone
+        when hovered {
+            leftEnd.part.hover.opacity = 1
+            rightEnd.part.hover.opacity = 1
+            fill.stop_1_color = #292B32
+            fill.stop_2_color = #1F2126
+        }
+        when selected {
+            leftEnd.part.on.opacity = 1
+            rightEnd.part.on.opacity = 1
+            fill.stop_1_color = #363943
+            fill.stop_2_color = $back
+            edge.color = $stripLine
+            foot.visibility = gone
+            lightEdge.visibility = visible
+        }
+    }
+}

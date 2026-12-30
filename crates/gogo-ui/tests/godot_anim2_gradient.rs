@@ -638,6 +638,21 @@ fn a_ref_stop_carries_its_position() {
     assert_eq!(g[0].stops[0].1, Color_Straight_Srgb_4xU8_RGBA([0x10, 0x20, 0x30, 0x40]), "{g:#?}");
 }
 
+/// A stop that names a color of the theme is drawn in that color, with no
+/// place written too.
+///
+/// Red when a Gradient with the theme's colors draws nothing.
+#[test]
+fn a_ref_stop_without_a_position_is_drawn() {
+    let src = "$top = #14161A\n$foot = #0E0F12\nView v { Gradient g width=100, height=10, stops=[$top, white, alpha($foot, 0.5)] }";
+    assert!(!fails(src), "{:#?}", diags(src));
+    let (_, _, draws) = scene(src);
+    let g = gradients(&draws);
+    assert_eq!(g.len(), 1, "{g:#?}");
+    assert_eq!(g[0].stops[0], (0.0, Color_Straight_Srgb_4xU8_RGBA([0x14, 0x16, 0x1A, 0xFF])), "{g:#?}");
+    assert_eq!(g[0].stops[2], (1.0, Color_Straight_Srgb_4xU8_RGBA([0x0E, 0x0F, 0x12, 0x80])), "{g:#?}");
+}
+
 /// `_gradient_tests` 8311 (gradient.opacity-entry): `/opacity` goes on a
 /// stops entry — `alpha(accent, 0.5)@0.3` lands at alpha 0.5. (The Godot fixture's
 /// first entry is `$edge@0`; here it is the same hex written directly,

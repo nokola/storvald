@@ -3075,7 +3075,9 @@ Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B,
   spelling (hex, palette names, `$refs`, each in `alpha(…)` or not), optionally
   pinned with **`@position`** (0..1, after the `)` of an `alpha(…)`): no positions =
   even spacing; **if one entry is pinned, all must be** (all-or-none);
-  positions never decrease (equal = a hard step); under `repeat=mirror` they
+  positions never decrease (equal = a hard step). A `$ref` with no position
+  follows the theme as it changes; one with a position keeps the color the
+  file gives it. Under `repeat=mirror` positions
   stop at 0.5 (the second half is the reflection). One stop = error `G2003`
   with a behavior fix — a solid is a `Rectangle`. **Fading out**: stops
   mix with their alpha already multiplied in (premultiplied Oklab), so a
@@ -3901,7 +3903,8 @@ already: the page shows what belongs to it (`show_tabs`). The others:
   `repeat` picks the first row it gets.
 - **The picked tab lies over its neighbours.** Tabs that overlap
   (`layout Row spacing=-10`) show the picked one whole, and a press
-  where two overlap is the picked tab's. A tab picked out of view is
+  where two overlap is the picked tab's. Of two others, the one nearer to
+  the picked tab lies over the other. A tab picked out of view is
   brought into view in the frame that picks it.
 - **The pick stays with its key.** `set_items` in another order keeps
   the same item picked. When the picked tab's item is gone, the tab

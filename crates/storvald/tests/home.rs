@@ -500,6 +500,6 @@ fn home_is_drawn_with_its_stars_and_its_menu() {
     let lit: usize = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y)[0] > 0x60).count();
     assert!(lit > 40, "stars show: {lit} bright pixels");
     let title: RectEpx = rect(&program, HOME.title);
-    let ink: usize = (title.y.0 as u32..(title.y + title.h).0 as u32).flat_map(|y| (title.x.0 as u32..(title.x + title.w).0 as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == [0xE8, 0xE8, 0xEC, 0xFF]).count();
+    let ink: usize = (title.y.0 as u32..(title.y + title.h).0 as u32).flat_map(|y| (title.x.0 as u32..(title.x + title.w).0 as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == [0xE3, 0xE6, 0xEC, 0xFF]).count();
     assert!(ink > 100, "the title's letters: {ink}");
 }

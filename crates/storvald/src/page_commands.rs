@@ -37,7 +37,7 @@ const LONGEST_SIDE: f32 = 4096.0;
 
 /// What lies behind a page that paints no background of its own: the color of
 /// the preview's pane.
-const BEHIND: [u8; 3] = [0x17, 0x18, 0x1C];
+const BEHIND: [u8; 3] = [0x26, 0x28, 0x2E];
 
 /// A page to draw, and how: what `draw-page` was asked.
 #[derive(Clone, Debug, PartialEq)]

@@ -207,8 +207,8 @@ fn the_back_button_of_the_about_page_returns_to_the_settings() {
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn the_pages_are_drawn_as_their_files_say() {
-    const BACK: [u8; 4] = [0x17, 0x18, 0x1C, 0xFF];
-    const INK: [u8; 4] = [0xE8, 0xE8, 0xEC, 0xFF];
+    const BACK: [u8; 4] = [0x26, 0x28, 0x2E, 0xFF];
+    const INK: [u8; 4] = [0xE3, 0xE6, 0xEC, 0xFF];
 
     /// How many text-colored pixels `picture` has inside `r`.
     fn ink_in(picture: &Picture, r: RectEpx) -> usize {
@@ -231,7 +231,7 @@ fn the_pages_are_drawn_as_their_files_say() {
 
     // A switch has the accent color on "On" only.
     let accent_in_the_switch = |program: &mut Program<AppState>| -> usize {
-        const ACCENT: [u8; 4] = [0x5B, 0x8C, 0xFF, 0xFF];
+        const ACCENT: [u8; 4] = [0x4D, 0x8D, 0xFF, 0xFF];
         let picture: Picture = gpu.draw_program(program).expect("the settings page is drawn");
         picture.save_png(&Path::new(pictures).join("settings_switch.png")).expect("the picture is saved");
         let r: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.folder_names.root);

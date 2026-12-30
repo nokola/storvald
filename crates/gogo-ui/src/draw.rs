@@ -1747,11 +1747,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // (color, position): `@pos` as written, else spread evenly —
             // the compiler holds `@` to all-or-none (G2005), so a list is
             // wholly pinned or wholly even, never a mix.
-            let mut colored: Vec<(Color_Straight_Srgb_4xU8_RGBA, Option<f32>)> = stops.iter().filter_map(|v| match v {
-                Value::VStop { color, pos } => Some((mul_alpha(*color, opacity), *pos)),
-                Value::VColor(c) => Some((mul_alpha(*c, opacity), None)),
-                _ => None,
-            }).collect();
+            let mut colored: Vec<(Color_Straight_Srgb_4xU8_RGBA, Option<f32>)> = stops.iter().filter_map(|v| res.stop(page, *v)).map(|(color, pos)| (mul_alpha(color, opacity), pos)).collect();
             let n = colored.len();
             for (i, (_, pos)) in colored.iter_mut().enumerate() {
                 if pos.is_none() {

@@ -6,6 +6,7 @@
 // tab (`file_page.gogo`). The person sizes the panes; the page opens with
 // them as they were left (`src/project_page.rs`).
 uses "look.gogo"
+uses "tab_sheet.gogo"
 uses "window_buttons.gogo"
 
 // The project's name on the tab of its pane "Project", while panes of another
@@ -22,51 +23,57 @@ View projectPage background=$back {
         // it and not saved yet shows a dot in the place of the cross, until
         // the mouse is on the tab.
         template Tab $title="", $folder="", $folder_shows=gone, $icon="", $close_button=visible, $saved=visible, $not_saved=gone, $is_temporary=false {
-            Row spacing=8, height=fill, padding_left=10, padding_right=8 {
-                Image icon source=$icon, width=16, height=16, valign=center
-                Row spacing=6, valign=center {
-                    Label title text=$title, italic=$is_temporary, font_size=13, font_color=$ink, valign=baseline
-                    Label folder text=$folder, visibility=$folder_shows, font_size=11, font_color=$dim, valign=baseline
-                }
-                Layers closeRoom visibility=$close_button, valign=center {
-                    Layers savedRoom visibility=$saved {
-                        Button close .TabClose visibility=space_only, accessibility_name="Close", on:activate=PaneClosed {
-                            Image cross source="res://assets/icons/close.svg", width=16, height=16
-                        }
+            Layers height=fill {
+                // Blue on its upper edge while picked.
+                TabSheet left="res://assets/tabs/file-left.svg", right="res://assets/tabs/file-right.svg", slant=13, end_width=27, light=$accent, light_height=2, light_top=0
+                Row spacing=7, height=fill, padding_left=18, padding_right=10 {
+                    Image icon source=$icon, width=16, height=16, valign=center
+                    Row spacing=6, valign=center {
+                        Label title text=$title, italic=$is_temporary, font_size=12.5, font_color=$tabInk, valign=baseline
+                        Label folder text=$folder, visibility=$folder_shows, font_size=11, font_color=$dim, valign=baseline
                     }
-                    Layers notSavedRoom visibility=$not_saved {
-                        Image dot source="res://assets/icons/not-saved.svg", width=16, height=16, halign=center, valign=center
-                        Button closeNotSaved .TabClose visibility=space_only, accessibility_name="Close, not saved", on:activate=PaneClosed {
-                            Image notSavedCross source="res://assets/icons/close.svg", width=16, height=16
+                    Layers closeRoom visibility=$close_button, valign=center {
+                        Layers savedRoom visibility=$saved {
+                            Button close .TabClose visibility=space_only, accessibility_name="Close", on:activate=PaneClosed {
+                                Image cross source="res://assets/icons/close.svg", width=16, height=16
+                            }
+                        }
+                        Layers notSavedRoom visibility=$not_saved {
+                            Image dot source="res://assets/icons/not-saved.svg", width=16, height=16, halign=center, valign=center
+                            Button closeNotSaved .TabClose visibility=space_only, accessibility_name="Close, not saved", on:activate=PaneClosed {
+                                Image notSavedCross source="res://assets/icons/close.svg", width=16, height=16
+                            }
                         }
                     }
                 }
             }
             when hovered {
-                background = $hover
+                title.font_color = $tabInkHover
                 close.visibility = visible
                 dot.visibility = gone
                 closeNotSaved.visibility = visible
             }
             when selected {
-                background = $back
+                title.font_color = $tabInkPicked
+                title.font_weight = semibold
                 close.visibility = visible
             }
         }
         // One height for every strip: a tab with a close button needs more
-        // than one without.
-        template Tabs background=$side, height=34, on:zoom=TabsZoomed
+        // than one without. The room over the tabs moves the window where a
+        // strip is in a title bar.
+        template Tabs background=$strip, height=36, padding_top=8, padding_left=10, spacing=-8, on:zoom=TabsZoomed
         template Splitter color=$rule
         // The title bar of the window a pane is dragged into: the window's
         // tabs, and the window's buttons as Storvald's other windows have
         // them. Its close button puts the pane back.
-        template TitleBar height=34, background=$side, show_under_system_title_bar_macos_linux=false {
+        template TitleBar height=36, background=$strip, show_under_system_title_bar_macos_linux=false {
             PaneTabs
             WindowButtons close_name="Move back into project"
         }
         layout Row {
             // Dragged wider, it makes room for long file names.
-            Pane sidePane title="Project", folder=$projectName, folder_shows=visible, icon="res://assets/icons/folder.svg", close_button=gone, width=300, min_width=160, background=$side {
+            Pane sidePane title="Project", folder=$projectName, folder_shows=visible, icon="res://assets/icons/folder.svg", close_button=gone, width=300, min_width=160, background=$back {
                 // The tree: a page of its own (`project_tree_page.gogo`), so
                 // the pane's page moves as a file's does.
                 ChildPage tree page="project_tree_page.gogo", width=fill, height=fill

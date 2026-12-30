@@ -17,7 +17,7 @@
 //! is a pre-order walk that climbs by the parent table instead of
 //! keeping a stack.
 
-use crate::page::{NO_NODE, NodeId, Page};
+use crate::page::{Kind, NO_NODE, NodeId, Page};
 
 /// Nodes a host's text places itself, not its layout: the Checks of a
 /// Markdown text's tasks on a Label or a Document (docs/todo-richtext.md
@@ -70,8 +70,9 @@ pub struct PlacedTree {
     paint_order: Vec<NodeId>,
     /// Scratch for the build: each parent's chain tail, then a done mark.
     last: Vec<NodeId>,
-    /// Scratch for the paint sort under a parent with raised children.
-    sort: Vec<(i32, NodeId)>,
+    /// Scratch for the paint sort under a parent with raised children: a
+    /// child's raise, its place among those of the same raise, the child.
+    sort: Vec<(i32, i32, NodeId)>,
 }
 
 /// The tables only: the build scratch (`last`, `sort`) is not part of
@@ -200,6 +201,10 @@ impl PlacedTree {
         self.paint_next.clone_from(&self.next);
         // The paint chains: a parent with a raised child gets its chain
         // stable-sorted by raise. `last` doubles as the done mark.
+        //
+        // Of the tabs of a strip, those after the picked one are drawn from
+        // the last to the first. Needed where tabs overlap: each then lies
+        // under its neighbour on the picked tab's side, on both sides of it.
         for (node, _) in raised {
             if node.index() >= n || self.off[node.index()] {
                 continue;
@@ -211,15 +216,18 @@ impl PlacedTree {
             self.last[p.index()] = NO_NODE;
             self.sort.clear();
             let mut c = self.first[p.index()];
+            let mut is_after_picked_tab: bool = false;
             while c != NO_NODE {
                 let raise: i32 = raised.iter().find(|(r, _)| *r == c).map(|(_, v)| *v).unwrap_or(0);
-                self.sort.push((raise, c));
+                let place: i32 = self.sort.len() as i32;
+                self.sort.push((raise, if is_after_picked_tab { -place } else { place }, c));
+                is_after_picked_tab |= raise > 0 && page.nodes[c].kind == Kind::Tab;
                 c = self.next[c.index()];
             }
-            self.sort.sort_by_key(|(raise, _)| *raise);
+            self.sort.sort_unstable_by_key(|(raise, place, _)| (*raise, *place));
             let mut prev = NO_NODE;
             for k in 0..self.sort.len() {
-                let c = self.sort[k].1;
+                let c = self.sort[k].2;
                 if prev == NO_NODE {
                     self.paint_first[p.index()] = c;
                 } else {
@@ -576,5 +584,20 @@ mod tests {
         assert_eq!(res.tree.paint_children(l).collect::<Vec<NodeId>>(), vec![b, c, a]);
         assert_eq!(res.tree.paint_subtree(l).collect::<Vec<NodeId>>(), vec![l, b, c, a]);
         assert_eq!(res.tree.paint_order(), [page.find("v").unwrap(), l, b, c, a], "the kept order is the root's paint walk");
+    }
+
+    /// The picked tab is drawn over all others, and each other one over its
+    /// neighbour that is farther from the picked tab.
+    ///
+    /// Red when, of tabs that overlap, those right of the picked one lie the
+    /// other way round than those left of it.
+    #[test]
+    fn tabs_are_drawn_over_those_farther_from_the_picked_one() {
+        let page = ok("View v {\n Tabs t {\n  template Tab { Label text=\"x\" }\n  layout Row spacing=-4 {\n   Tab a\n   Tab b\n   Tab c selected=true\n   Tab d\n   Tab e\n  }\n }\n}\n");
+        let rt = Runtime::new(&page);
+        let res = resolve(&page, &rt);
+        let strip: NodeId = page.nodes[page.find("a").unwrap()].parent;
+        assert_eq!(names(&page, res.tree.children(strip)), ["a", "b", "c", "d", "e"]);
+        assert_eq!(names(&page, res.tree.paint_children(strip)), ["e", "d", "a", "b", "c"]);
     }
 }

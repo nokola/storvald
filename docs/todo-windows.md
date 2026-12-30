@@ -55,7 +55,9 @@ sub-line.
 | WN21: A project whose tab was closed opens as new | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user: "go with: Recommended") | DESIGN | close a project's tab and open the project again: its open files, its pane sizes and its pane windows are gone |
 | WN23: A tab closed in a window of tabs closes its project | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-29 (the user) | DESIGN | the cross on a project's tab in a second window closes the project, while that window's own cross puts its tabs back |
 | WN22: Panes of two projects in one place | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-30: every pane moves between projects, each tab says its project, Ctrl+P finds files of all; whole projects side by side: WN27 | DESIGN | a file or a chat of PaintTest1 cannot lie beside Storvald's files; two projects side by side need two windows |
-| WN27: Projects side by side in one window | P2 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
+| WN27: Projects side by side in one window | P2 | <span style='color:red'>TODO</span> decided 2026-12-30 ("go with your idea and design you recommend"); in work | DESIGN | one window shows one project: to see two whole projects at once, a person needs two windows |
+| WN28: Tabs as slanted sheets | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | tabs were flat plates; the picked one differed by a shade |
+| WN29: What gogo lacks for shapes and themes | P3 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | a tab's shape takes two pictures and six boxes, and a theme cannot change it |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1674,6 +1676,66 @@ sub-line.
     window of its own. Not tried: input there.
   - A window of tabs (`TabsWindowPage`) could then be a pane window of that
     Dock, which takes that page and its own drag code away.
+  - DECIDED 2026-12-30 (the user): "for projects - go with your idea and
+    design you recommend".
+    1. Title bar: "What if we use the mockup tab styles from this
+       screenshot? [...] also top is "Slaned Sheets" and files is "Slanted
+       Sheets Accent Edge". Note the tabs have some free space to the side
+       and top, which means there's always some window draggable area. If we
+       implement these, let's check the html and try to make them exact (or
+       better). if there are any potential things to add to gogo or controls
+       - think better theming, gradients (already exist but are they good?)
+       etc, please mention. At some point I'll have themes from storvald in
+       settings pane too. Colors but maybe also control styles and shapes".
+    2. Which project shows: "we'll always have one file selected so that
+       would be the project I assume. I guess in few cases we may have 2 e.g.
+       if I just open them without putting cursor in. in that case both
+       projects are "main" for sorting purposes etc."
+    3. Width: "yes add something to hide tree. I'd like it visible, not sure
+       where best to show it".
+    4. Speed: "yes" (measured before and after).
+
+- P2 · <span style='color:orange'>PENDING</span> · **WN28: Tabs as slanted sheets.**
+  The user, 2026-12-30, with a mockup of theirs: "What if we use the mockup
+  tab styles from this screenshot? [...] top is "Slaned Sheets" and files is
+  "Slanted Sheets Accent Edge" [...] try to make them exact (or better)".
+  USER SEES: sheets with leaning sides that overlap, the picked one on top
+  with a shadow and running into its page; a file's picked tab has a blue
+  upper edge.
+  - BUILT (2026-12-30): widget `TabSheet` (`ui/tab_sheet.gogo`) under the
+    words of every tab, its two ends as pictures (`assets/tabs`). Sizes,
+    colors, gradients and the ends' curve are the mockup's; compared with
+    the mockup drawn in a browser, enlarged four times. The pages took the
+    mockup's colors too (`ui/look.gogo`): there a page is lighter than its
+    strip, and the picked tab ends in the page's color.
+    gogo: of two tabs that overlap, the one nearer to the picked tab lies
+    over the other (`tree::tabs_are_drawn_over_those_farther_from_the_picked_one`,
+    seen red), and a `Gradient` draws the theme's colors
+    (`a_ref_stop_without_a_position_is_drawn`, seen red).
+  - Differs from the mockup: the line at a strip's foot ends with the last
+    tab in a project's strips (WN29, 4); in the title bar it runs on.
+
+- P3 · <span style='color:red'>TODO</span> · **WN29: What gogo lacks for shapes and themes.**
+  The user, 2026-12-30: "if there are any potential things to add to gogo or
+  controls - think better theming, gradients (already exist but are they
+  good?) etc, please mention. At some point I'll have themes from storvald in
+  settings pane too. Colors but maybe also control styles and shapes".
+  A theme's colors, sizes and the style of a kind can change while a program
+  runs (`theme <name> { }`, `Runtime::set_theme_variant`). Shapes cannot.
+  PROPOSED (Claude), none built, each a word on any box, so a style, a `when`
+  and a theme can hold it:
+  1. `background=[#363943, #26282E]`: a gradient as a background. Today it is
+     a node of its own, so a look with three states changes the stops of a
+     box that lies under everything else.
+  2. `slant=16`: the two sides lean, with the border, the background and the
+     press along them. Today: two pictures and three boxes a tab.
+  3. `shadow_color=`, `shadow_size=`, `shadow_y=`: a soft shadow. gogo has
+     none; the tab's is eight strokes in a picture.
+  4. `line_color=` on a `Tabs` and a Dock's `template Tabs`: the line along
+     the strip's foot, which the picked tab lies over.
+  5. A stop with a place (`$top@0`) keeps its color from the build: a theme
+     does not change it. One without a place follows the theme.
+  With 1 to 4, `TabSheet` and its four pictures become one style.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

@@ -1041,7 +1041,7 @@ fn a_row_is_lit_from_edge_to_edge() {
         }
     };
     program.mouse_moved(at, 3.0, Mods::NONE);
-    check(&mut program, "hovered", [0x27, 0x2A, 0x33, 0xFF]);
+    check(&mut program, "hovered", [0x31, 0x34, 0x3C, 0xFF]);
     program.mouse_button(Buttons::PRIMARY, true, at, 4.0, Mods::NONE);
     check(&mut program, "pressed", [0x2F, 0x4C, 0x7A, 0xFF]);
     program.mouse_button(Buttons::PRIMARY, false, at, 5.0, Mods::NONE);
@@ -4364,7 +4364,7 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
     frame(&mut program, 1.0 / 60.0);
     let title: PointEpx = tab_of(&program, "menu.gogo");
     let ui: &PageUi = content(&program);
-    let tab_icon: RectEpx = (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image).map(|node| rect(ui, node)).find(|r| r.w > Epx::ZERO && (r.y.0 + r.h.0 / 2.0 - title.y.0).abs() < 4.0 && r.x.0 < title.x.0 && title.x.0 - r.x.0 < 120.0).expect("an icon left of the tab's name");
+    let tab_icon: RectEpx = (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image).map(|node| rect(ui, node)).find(|r| r.w == Epx(16.0) && (r.y.0 + r.h.0 / 2.0 - title.y.0).abs() < 4.0 && r.x.0 < title.x.0 && title.x.0 - r.x.0 < 120.0).expect("an icon left of the tab's name");
     let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
     assert!(is_near(icon_color(&picture, px, tab_icon, (3.0, 8.0)), 0x8466E6), "gogo's icon on the tab: {:?}", icon_color(&picture, px, tab_icon, (3.0, 8.0)));
     program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });

@@ -8,7 +8,7 @@ uses "look.gogo"
 uses "file_menu.gogo"
 uses "needed_line.gogo"
 
-View projectTree background=$side {
+View projectTree background=$back {
     // Ctrl and the wheel zooms all of it (`src/zoom_parts.rs`).
     Column side width=fill, height=fill, on:zoom=TreeZoomed {
         // 14 at the right, here and in the rows: the tree's scroll bar

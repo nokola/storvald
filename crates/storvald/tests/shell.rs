@@ -968,14 +968,14 @@ fn with_side_pane_in_a_window(folder: &Path) -> (Program<AppState>, WindowId) {
 fn a_projects_pane_window_has_storvalds_title_bar() {
     let folder: PathBuf = test_folder("pane_window_bar");
     let (mut program, window) = with_side_pane_in_a_window(&folder);
-    // The bar is 34 epx high; its three buttons, 46 epx each, end it.
+    // The bar is 36 epx high; its three buttons, 46 epx each, end it.
     let corner: Epx = Epx(turbodot::gogo::dock::PANE_WINDOWS_APART_EPX);
     let tab: RectEpx = {
         let page = &content(&program).page;
         let tab = page.children(PROJECT.side_pane).find(|child| page.nodes[*child].kind == turbodot::gogo::page::Kind::Tab).expect("the pane's tab");
         content(&program).layout().expect("laid out").rect(tab)
     };
-    assert!(tab.x == corner && tab.y >= Epx::ZERO && tab.bottom() == Epx(34.0) && tab.right() < Epx(corner.0 + 160.0), "the pane's tab is in the bar: {tab:?}");
+    assert!(tab.x == Epx(corner.0 + 10.0) && tab.y == Epx(8.0) && tab.bottom() == Epx(36.0) && tab.right() < Epx(corner.0 + 160.0), "the pane's tab is in the bar: {tab:?}");
     let in_window = |x: f32, y: f32| PointEpx::new(x - corner.0, y);
     assert_eq!(program.pane_window_title_bar_part_at(window, in_window(tab.center().x.0, tab.center().y.0)), None, "the tab takes its own press");
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(170.0, 17.0)), Some(TitleBarPart::MovesWindow), "the free room beside the tab");
@@ -983,7 +983,7 @@ fn a_projects_pane_window_has_storvalds_title_bar() {
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 23.0, 17.0)), None, "the close button takes its own press");
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 40.0)), None, "under the bar: the pane");
     let side = |program: &Program<AppState>| -> RectEpx { content(program).layout().expect("laid out").rect(PROJECT.side_pane) };
-    assert_eq!((side(&program).x, side(&program).y), (corner, Epx(34.0)), "under the bar, with no second row for its tab");
+    assert_eq!((side(&program).x, side(&program).y), (corner, Epx(36.0)), "under the bar, with no second row for its tab");
 
     // The close button, as the loop sends the press: from the page's corner.
     let on_close: PointEpx = PointEpx::new(corner.0 + 320.0 - 23.0, 17.0);
@@ -1415,7 +1415,7 @@ fn a_window_of_tabs_closes_with_its_last_tab() {
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_window_of_tabs_is_drawn() {
     const TABS: tabs_window_page::Names = tabs_window_page::NAMES;
-    const INK: [u8; 4] = [0xE8, 0xE8, 0xEC, 0xFF];
+    const INK: [u8; 4] = [0xF4, 0xF6, 0xFA, 0xFF];
     let folder: PathBuf = test_folder("tab_window_drawn");
     let rover: PathBuf = project_in(&folder, "Rover");
     let mut program: Program<AppState> = shown();
@@ -1522,10 +1522,10 @@ fn the_window_is_drawn_with_its_tabs() {
     // The picked tab has the color of the strips right under it, and the
     // others are darker.
     let picked_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
-    assert_eq!(picture.at(picked_tab.x.0 as u32 + 3, picked_tab.y.0 as u32 + 3), [0x1F, 0x21, 0x27, 0xFF], "the picked tab");
-    assert_eq!(picture.at(picked_tab.x.0 as u32 + 3, picked_tab.bottom().0 as u32 + 3), [0x1F, 0x21, 0x27, 0xFF], "what is under it");
+    assert_eq!(picture.at(picked_tab.center().x.0 as u32, picked_tab.bottom().0 as u32 - 1), [0x26, 0x28, 0x2E, 0xFF], "the picked tab ends in the color of a page");
+    assert_eq!(picture.at(picked_tab.center().x.0 as u32 + 300, picked_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip's line beside it");
     let other_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
-    assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "a tab that is not picked has the strip's color");
+    assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the line goes on under a tab that is not picked");
     tap_tab(&mut program, SHELL.home, 5.0);
     for _ in 0..90 {
         frame(&mut program, 1.0 / 60.0);
@@ -1536,7 +1536,7 @@ fn the_window_is_drawn_with_its_tabs() {
     press_in_page(&mut program, HOME.settings, 7.0);
     let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("shell_settings.png")).expect("the picture is saved");
-    assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "the strip shows");
+    assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip shows");
     // The start after a crash.
     std::fs::write(folder.join("crash.txt"), format!("2026-12-22 18:00:00, thread 'main'\n{}", std::backtrace::Backtrace::force_capture())).expect("the note can be written");
     let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder), ..Start::default() }).expect("the pages can be shown");

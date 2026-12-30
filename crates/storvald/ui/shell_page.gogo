@@ -17,84 +17,96 @@
 // Ctrl and the wheel over the tabs zooms these and those of every project's
 // panes (`src/zoom_parts.rs`).
 uses "look.gogo"
+uses "tab_sheet.gogo"
 uses "window_buttons.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
-        // Dark, with the picked tab in the color of what is right under it:
-        // the strips of a project's panes.
-        TitleBar titleBar width=fill, height=hug, background=$back, show_under_system_title_bar_macos_linux=true {
-            // Its scroll bar is at the bottom: at the top the window's own
-            // edge takes the mouse, to resize the window.
-            Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
-                on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
-                // A project's tab: its folder's name, and a button that
-                // closes it.
-                template Tab $title="" {
-                    Row spacing=8, padding=10, padding_left=14 {
-                        Label title text=$title, font_size=13, font_color=$ink, valign=center
-                        Button close .TabClose visibility=space_only, valign=center, accessibility_name="Close", on:activate=TabClosed {
-                            Image cross source="res://assets/icons/close.svg", width=16, height=16
+        Layers width=fill, height=hug {
+            // The strip's line runs on beside the tabs; the picked one lies over it.
+            Gradient width=fill, height=fill, angle=180, stops=[$titleTop, $titleFoot]
+            Rectangle color=$stripLine, height=1, valign=bottom
+            TitleBar titleBar width=fill, height=hug, show_under_system_title_bar_macos_linux=true {
+                // The tabs stand on the bar's foot: the room over them moves the
+                // window, however many there are. Their scroll bar is at the
+                // bottom: at the top the window's own edge takes the mouse, to
+                // resize the window.
+                Tabs tabs width=fill, height=44, padding_top=12, padding_left=12, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
+                    on:close=TabClosed, on:reorder=ProjectMoved, on:drag_out=TabDraggedOut, on:zoom=TabsZoomed {
+                    // A project's tab: its folder's name, and a button that
+                    // closes it.
+                    template Tab $title="" {
+                        Layers height=fill {
+                            TabSheet
+                            Row spacing=7, height=fill, padding_left=22, padding_right=12 {
+                                Label title text=$title, font_size=13, font_color=$tabInk, valign=center
+                                Button close .TabClose visibility=space_only, valign=center, accessibility_name="Close", on:activate=TabClosed {
+                                    Image cross source="res://assets/icons/close.svg", width=16, height=16
+                                }
+                            }
+                        }
+                        // A right click on the tab. The tab leaves the same way
+                        // when it is dragged out of the strip.
+                        Menu {
+                            MenuItem text="Move into new window", on:activate=TabMovedOut
+                        }
+                        when hovered {
+                            title.font_color = $tabInkHover
+                            close.visibility = visible
+                        }
+                        when selected {
+                            title.font_color = $tabInkPicked
+                            title.font_weight = semibold
+                            close.visibility = visible
                         }
                     }
-                    // A right click on the tab. The tab leaves the same way
-                    // when it is dragged out of the strip.
-                    Menu {
-                        MenuItem text="Move into new window", on:activate=TabMovedOut
-                    }
-                    when hovered {
-                        background = $tabHover
-                        close.visibility = visible
-                    }
-                    when selected {
-                        background = $side
-                        close.visibility = visible
-                    }
-                }
-                layout Row {
-                    // Home has Storvald's mark and no close button. Picked, it
-                    // has the color of Home's sky.
-                    Tab home padding=14 {
-                        Row spacing=8 {
-                            Image source="res://icon/storvald.svg", width=16, height=16, valign=center
-                            Label text="Home", font_size=13, font_color=$ink, valign=center
+                    layout Row spacing=-10, height=fill {
+                        // Home has Storvald's mark and no close button.
+                        Tab home {
+                            Layers height=fill {
+                                TabSheet
+                                Row spacing=7, height=fill, padding_left=22, padding_right=22 {
+                                    Image homeIcon source="res://icon/storvald.svg", width=14, height=14, valign=center, opacity=0.6
+                                    Label homeTitle text="Home", font_size=13, font_color=$tabInk, valign=center
+                                }
+                            }
+                            when hovered homeTitle.font_color=$tabInkHover, homeIcon.opacity=0.8
+                            when selected homeTitle.font_color=$tabInkPicked, homeTitle.font_weight=semibold, homeIcon.opacity=1
                         }
-                        when hovered background=$tabHover
-                        when selected background=$space
-                    }
-                    repeat projects by $item.path {
-                        Tab project title=$item.name
+                        repeat projects by $item.path {
+                            Tab project title=$item.name
+                        }
                     }
                 }
-            }
-            // Tabs that fill the strip leave this much to move the window by.
-            gap 48
-            // Storvald's own build, with its sources open as a project
-            // (`src/own_build.rs`), and a new version from GitHub. Each shows
-            // only while it has something to say.
-            Row ownBuild height=fill, spacing=6, padding_right=8 {
-                Button whatChanged .TitleButton, text="What changed", valign=center, visibility=gone, on:activate=WhatChangedOpened
-                // One of these four at a time, or none: what Storvald's own
-                // build does, or what the person can press next.
-                Label building text="", font_size=12, font_color=$dim, valign=center, visibility=gone
-                Button buildError .TitleButton, text="", valign=center, visibility=gone, on:activate=BuildErrorOpened
-                Button build .UpdateButton, text="", valign=center, visibility=gone, on:activate=BuildPressed
-                // A new version waits beside this one: a press puts it in
-                // place, and the window opens again as it was.
-                Button update .UpdateButton, text="Update", valign=center, visibility=gone, on:activate=Updated
-                // Its updates come from its own sources, in the project named
-                // here, and whether it builds itself at each change. Last, so
-                // what comes and goes before them never moves them.
-                gap 8
-                Label localBuild text="", font_size=12, font_color=$ink, valign=center, visibility=gone
-                Row autoBuildRow spacing=6, padding_left=8, valign=center, visibility=gone {
-                    Label text="Auto-build:", font_size=12, font_color=$ink, valign=center
-                    OnOffSwitch autoBuild value=1, valign=center, on:changed=AutoBuildChanged
+                // Tabs that fill the strip leave this much to move the window by.
+                gap 48
+                // Storvald's own build, with its sources open as a project
+                // (`src/own_build.rs`), and a new version from GitHub. Each shows
+                // only while it has something to say.
+                Row ownBuild height=fill, spacing=6, padding_right=8 {
+                    Button whatChanged .TitleButton, text="What changed", valign=center, visibility=gone, on:activate=WhatChangedOpened
+                    // One of these four at a time, or none: what Storvald's own
+                    // build does, or what the person can press next.
+                    Label building text="", font_size=12, font_color=$dim, valign=center, visibility=gone
+                    Button buildError .TitleButton, text="", valign=center, visibility=gone, on:activate=BuildErrorOpened
+                    Button build .UpdateButton, text="", valign=center, visibility=gone, on:activate=BuildPressed
+                    // A new version waits beside this one: a press puts it in
+                    // place, and the window opens again as it was.
+                    Button update .UpdateButton, text="Update", valign=center, visibility=gone, on:activate=Updated
+                    // Its updates come from its own sources, in the project named
+                    // here, and whether it builds itself at each change. Last, so
+                    // what comes and goes before them never moves them.
+                    gap 8
+                    Label localBuild text="", font_size=12, font_color=$ink, valign=center, visibility=gone
+                    Row autoBuildRow spacing=6, padding_left=8, valign=center, visibility=gone {
+                        Label text="Auto-build:", font_size=12, font_color=$ink, valign=center
+                        OnOffSwitch autoBuild value=1, valign=center, on:changed=AutoBuildChanged
+                    }
                 }
+                // The page hears the close button before the window is asked to
+                // close.
+                WindowButtons windowButtons on:close_pressed=WindowClosed
             }
-            // The page hears the close button before the window is asked to
-            // close.
-            WindowButtons windowButtons on:close_pressed=WindowClosed
         }
         // At the first start after a crash, until its cross is pressed.
         Row crashed width=fill, spacing=12, padding=6, padding_left=14, padding_right=10, background=$side, visibility=gone {
