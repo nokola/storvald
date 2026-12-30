@@ -1947,7 +1947,7 @@ fn row_names_impl(struct_name: &str, root: &str, indent: &str) -> String {
 /// (`<repeat>/item`): (repeat node, prefix). A Dock's own, which no file
 /// writes, are left out.
 fn repeat_templates(page: &Page) -> Vec<(NodeId, String)> {
-    let is_docks = |node: NodeId| -> bool { page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns, dock.bars].contains(&node)) };
+    let is_docks = |node: NodeId| -> bool { page.docks.iter().any(|dock| dock.pools().contains(&node)) };
     page.repeats.iter().filter(|r| !is_docks(r.node)).map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
 }
 

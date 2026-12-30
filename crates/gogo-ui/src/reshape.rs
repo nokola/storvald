@@ -615,7 +615,7 @@ fn same_docks(old: &Page, shown: &Page) -> Result<(), ShapeChange> {
             .map(|dock| {
                 let parts = &page.dock_parts[dock.parts.0 as usize..(dock.parts.0 + dock.parts.1) as usize];
                 let panes = parts.iter().flat_map(|part| &page.dock_panes[part.panes.0 as usize..(part.panes.0 + part.panes.1) as usize]).map(|pane| pane.node);
-                [dock.dock, dock.groups, dock.rows, dock.columns, dock.bars].into_iter().chain(parts.iter().map(|part| part.empty)).chain(panes).collect()
+                [dock.dock, dock.groups, dock.rows, dock.columns, dock.bars, dock.windows].into_iter().chain(parts.iter().map(|part| part.empty)).chain(panes).collect()
             })
             .collect()
     };
@@ -755,7 +755,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
     drop_downs.iter_mut().for_each(|info| [&mut info.node, &mut info.list, &mut info.scroll].into_iter().for_each(put));
     box_labels.iter_mut().for_each(put);
     splitters.iter_mut().for_each(|split| [&mut split.bar, &mut split.before, &mut split.after, &mut split.stack].into_iter().for_each(put));
-    docks.iter_mut().for_each(|dock| [&mut dock.dock, &mut dock.groups, &mut dock.rows, &mut dock.columns, &mut dock.bars].into_iter().for_each(put));
+    docks.iter_mut().for_each(|dock| [&mut dock.dock, &mut dock.groups, &mut dock.rows, &mut dock.columns, &mut dock.bars, &mut dock.windows].into_iter().for_each(put));
     dock_parts.iter_mut().for_each(|part| put(&mut part.empty));
     dock_panes.iter_mut().for_each(|pane| put(&mut pane.node));
     backdrop_in.iter_mut().for_each(put);

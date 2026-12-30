@@ -47,6 +47,11 @@ impl Compiler<'_> {
                     if self.page.prop(id, PropKey::Action).is_none() {
                         self.error_at(i, "G7034", line, "a `WindowButton` says what it does to the window, on its own line: `action=minimize`, `action=maximize` or `action=close`");
                     }
+                    // The bar of a Dock's pane windows is the build's own
+                    // lines: one bar a window, and no `TitleBar` of the page.
+                    if self.is_in_made_repeat(id) {
+                        continue;
+                    }
                     if !self.is_in_kind(id, Kind::TitleBar) {
                         self.error_at(i, "G7034", line, "a `WindowButton` out of a `TitleBar` — it is a button of the window's title bar, gone where the system draws that bar; write it in a `TitleBar`, or a `Button` whose handler asks the program for the same");
                     } else if self.is_in_kind(id, Kind::Repeat) {
@@ -57,6 +62,20 @@ impl Compiler<'_> {
             }
         }
         self.page.title_bar = title_bar;
+    }
+
+    /// Whether `node` is in a `repeat` the build wrote, as the pools of a
+    /// Dock are.
+    fn is_in_made_repeat(&self, node: NodeId) -> bool {
+        let mut at: NodeId = self.page.nodes[node].parent;
+        while at != NO_NODE {
+            let name: crate::page::StrId = self.page.nodes[at].name;
+            if self.page.nodes[at].kind == Kind::Repeat && name != crate::page::NO_STR && super::dock::is_made_name(Some(self.page.str(name))) {
+                return true;
+            }
+            at = self.page.nodes[at].parent;
+        }
+        false
     }
 
     /// Whether `node` is written in a box of kind `kind`, however deep.

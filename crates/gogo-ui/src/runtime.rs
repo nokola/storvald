@@ -2637,7 +2637,7 @@ impl Runtime {
         let mut made: Vec<(NodeId, usize)> = Vec::new();
         for from in pools {
             // A Dock makes its boxes again (`carry_docks_by_name`).
-            if old_page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns, dock.bars].contains(&from.repeat)) {
+            if old_page.docks.iter().any(|dock| dock.pools().contains(&from.repeat)) {
                 continue;
             }
             let Some(was) = old_page.repeats.iter().find(|r| r.node == from.repeat) else { continue };

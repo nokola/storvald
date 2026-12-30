@@ -691,6 +691,33 @@ sub-line.
             moves a real pointer. Remaining: the title bar (the user's
             go); "small picture" in place of the window, if the
             see-through window does not please.
+          - DECIDED 2026-12-29 (the user), on the title bar, after the
+            places it could be written were shown (a `template TitleBar`
+            in the Dock; a block named for the window,
+            `template PaneWindow { TitleBar { … } }`; no word at all, a
+            plain bar gogo draws): "hmm, I see the connection between
+            Dock and windows now. Maybe we rename
+            `can_drag_pane_to_new_window` and then build option 3 and 2
+            with template TitleBar."
+          - landed 2026-12-29: every pane window has a title bar its Dock
+            draws, with no new word: the name of the pane its first group
+            shows, and buttons that minimize, maximize and close that
+            window. On Windows the loop takes the system's title bar off
+            the pane's window; the bar's free room moves it, and a window
+            moved by it shows the mark, is see-through and lands as one
+            dragged by its tab. Elsewhere the system's bar stays and the
+            Dock's is gone (`Runtime::leave_pane_window_bar_to_system`).
+            The bar is lines of gogo the build writes into each Dock
+            (`compile::dock::PANE_WINDOW_LINES`, a fifth pool
+            `DockPlan::windows`). Checks:
+            `dock::a_pane_window_has_a_title_bar`,
+            `a_pane_windows_title_bar_moves_and_closes_that_window`, and
+            with a real window
+            `a_pane_windows_real_window_has_its_docks_title_bar` (each
+            seen red). The move by a real mouse ran in no test: Windows
+            moves the window inside one call. Remaining: the template
+            that lets a page write that bar (which of the two shapes: asked
+            the user); a shared widget for Storvald's window buttons.
           - TRIED (2026-12-29, the user): "I can't test it. Moved Scribefu
             project out without dropping mouse, then moved back over tab
             but scribefu stayed solid window". A project's tab was dragged:

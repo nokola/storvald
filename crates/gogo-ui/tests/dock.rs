@@ -1199,6 +1199,9 @@ fn the_build_refuses_what_a_dock_cannot_be() {
 /// The corner of the first pane window's boxes, beside the page.
 const APART: f32 = gogo_ui::dock::PANE_WINDOWS_APART_EPX;
 
+/// How high the title bar is that a Dock draws on a pane window.
+const BAR: f32 = 36.0;
+
 /// A pane moves into a pane window of its own: its boxes lie beside the page,
 /// as large as the window, with its tab over it, and a point there finds the
 /// pane. The Dock itself goes on without it. Closed, the window gives the pane
@@ -1217,9 +1220,9 @@ fn a_pane_moves_into_a_window_of_its_own() {
     assert!(fx.rt.take_pane_windows_news() && !fx.rt.take_pane_windows_news(), "said once");
     let place: RectEpx = RectEpx::new(APART, 0.0, 600.0, 300.0);
     assert_eq!(fx.rt.pane_windows(&fx.page), vec![gogo_ui::dock::PaneWindowLook { id: window, dock: fx.id("work"), place, pane: b, at_desktop: None }]);
-    assert_eq!(fx.rect_of(b), RectEpx::new(APART, 30.0, 600.0, 270.0), "under its strip, in all of its window");
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, BAR + 30.0, 600.0, 270.0 - BAR), "under its window's bar and its strip, in all the rest of its window");
     let tab: RectEpx = fx.rect_of(fx.tab(b));
-    assert!(tab.x.0 >= APART && tab.bottom().0 <= 30.0, "{tab:?}");
+    assert!(tab.x.0 >= APART && tab.y.0 >= BAR && tab.bottom().0 <= BAR + 30.0, "{tab:?}");
     assert_eq!((fx.rect("v"), fx.rect_of(a)), (before, RectEpx::new(201.0, 30.0, 500.0, 371.0)), "the page is as large as it was, and a.rs shows in the Dock");
     assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("b.rs")), "the pane in use");
     let found: Option<NodeId> = gogo_ui::hit(&fx.page, fx.kept.frame(), PointEpx::new(APART + 300.0, 150.0), true);
@@ -1229,7 +1232,7 @@ fn a_pane_moves_into_a_window_of_its_own() {
     // The window is sized: its boxes follow.
     assert!(fx.rt.set_pane_window_place(window, RectEpx::new(APART, 0.0, 800.0, 500.0)));
     fx.frame();
-    assert_eq!(fx.rect_of(b), RectEpx::new(APART, 30.0, 800.0, 470.0));
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, BAR + 30.0, 800.0, 470.0 - BAR));
 
     // Its one pane has no other window to go to.
     assert_eq!(fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(100.0, 100.0)), None);
@@ -1257,7 +1260,7 @@ fn panes_are_arranged_in_a_pane_window() {
     fx.frame();
     // Into the middle of the window: behind a tab of its group.
     fx.drag(tab_center(&fx, a), (APART + 300.0, 165.0));
-    assert_eq!(fx.rect_of(a), RectEpx::new(APART, 30.0, 600.0, 270.0));
+    assert_eq!(fx.rect_of(a), RectEpx::new(APART, BAR + 30.0, 600.0, 270.0 - BAR));
     assert!(fx.rect_of(fx.tab(b)).x < fx.rect_of(fx.tab(a)).x);
     // To its right side: half of it, a bar between.
     let (mark, _) = fx.drag(tab_center(&fx, a), (APART + 590.0, 165.0));
@@ -1301,9 +1304,9 @@ fn a_tab_dragged_out_of_its_dock_gets_a_pane_window() {
     fx.touch(Phase::Move, from.0, -30.0);
     let windows = fx.rt.pane_windows(&fx.page);
     assert_eq!(windows.len(), 1, "30 epx over it: the pane has a window");
-    assert_eq!((windows[0].pane, windows[0].place), (b, RectEpx::new(APART, 0.0, 500.0, 401.0)), "as large as the group of the open files");
+    assert_eq!((windows[0].pane, windows[0].place), (b, RectEpx::new(APART, 0.0, 500.0, 401.0 + BAR)), "as large as the group of the open files, with its bar over it");
     assert_eq!(fx.mark(), None, "the drag is over");
-    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(tab.w.0 / 2.0, tab.h.0 / 2.0)), "the middle of its tab is under the pointer");
+    assert_eq!(fx.rt.take_held_pane_window(windows[0].id), Some(PointEpx::new(tab.w.0 / 2.0, BAR + tab.h.0 / 2.0)), "the middle of its tab, under the window's bar, is under the pointer");
     assert_eq!(fx.rt.take_held_pane_window(windows[0].id), None, "said once");
     assert!(fx.touch(Phase::Up, from.0, -30.0).is_empty());
     assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1);
@@ -1528,6 +1531,97 @@ fn a_pane_from_outside_lands_where_the_dock_showed_its_mark() {
     assert!(plain.rt.drop_outside_pane(&plain.page, plain.kept.rects(), over_right).is_none());
 }
 
+/// A pane window has a title bar the Dock draws: a row over its panes, as
+/// wide as the window, with the name of the pane that shows and three
+/// buttons. Its close button closes the pane window, the other two ask the
+/// host for what its window does. Where the system draws the window's title
+/// bar, the host says so and the Dock's is gone.
+///
+/// Red when a pane's window has no bar to take it by once the host took the
+/// system's off, when its close button closes the program's own window, and
+/// when a window on macOS shows two title bars.
+#[test]
+fn a_pane_window_has_a_title_bar() {
+    use gogo_ui::prop::WindowAction;
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
+    assert_eq!(fx.rt.pane_window_bar(&fx.page, window), None, "its boxes are placed at the next frame");
+    fx.frame();
+    let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the pane window has a bar");
+    assert_eq!(fx.rect_of(bar.bar), RectEpx::new(APART, 0.0, 600.0, BAR), "over all its window's width");
+    let title: NodeId = fx.page.children(bar.bar).find(|child| fx.page.nodes[*child].kind == Kind::Label).expect("the bar has a title");
+    assert_eq!(fx.rt.text_of(&fx.page, title), Some("b.rs"), "the name on the tab of the pane that shows");
+    assert!(fx.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, text, .. } if rect.y.0 < BAR && rect.x.0 >= APART && fx.page.str(*text) == "b.rs")), "drawn in the bar");
+    let buttons: Vec<NodeId> = fx.page.children(bar.bar).filter(|child| fx.page.nodes[*child].kind == Kind::WindowButton).collect();
+    let actions: Vec<Option<WindowAction>> = buttons.iter().map(|button| fx.page.window_action(*button)).collect();
+    assert_eq!(actions, vec![Some(WindowAction::Minimize), Some(WindowAction::Maximize), Some(WindowAction::Close)]);
+    assert_eq!(bar.maximize, buttons[1]);
+    assert_eq!(fx.rect_of(buttons[2]).right().0, APART + 600.0, "the close button ends the bar");
+
+    // Another pane shows in the window: the bar names that one.
+    fx.drag(tab_center(&fx, a), (APART + 300.0, BAR + 150.0));
+    assert_eq!(fx.rt.text_of(&fx.page, title), Some("a.rs"));
+    fx.tap_tab(b);
+    assert_eq!(fx.rt.text_of(&fx.page, title), Some("b.rs"), "a tap on the other tab of the window");
+    // The item of the pane that shows gets another name.
+    let items: Vec<Item> = [("a.rs", "a.rs"), ("b.rs", "lib.rs"), ("c.rs", "c.rs")].iter().map(|(path, name)| Item::Record(vec![("path".to_string(), ItemValue::Str(path.to_string())), ("name".to_string(), ItemValue::Str(name.to_string()))])).collect();
+    let open: NodeId = fx.id("open");
+    fx.rt.set_items(&mut fx.page, open, &items).expect("the items fit");
+    fx.frame();
+    assert_eq!(fx.rt.text_of(&fx.page, title), Some("lib.rs"));
+    assert!(fx.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, text, .. } if rect.y.0 < BAR && rect.x.0 >= APART && fx.page.str(*text) == "lib.rs")), "the bar draws the new name");
+
+    // Minimize and maximize are the host's: it has the window.
+    fx.rt.take_pane_windows_news();
+    let middle = |fx: &Fx, node: NodeId| -> (f32, f32) {
+        let rect: RectEpx = fx.rect_of(node);
+        (rect.x.0 + rect.w.0 / 2.0, rect.y.0 + rect.h.0 / 2.0)
+    };
+    let (x, y): (f32, f32) = middle(&fx, buttons[1]);
+    let events: EventList = fx.tap(x, y);
+    let pressed: Vec<NodeId> = events.iter().filter(|event| matches!(event.kind, EventKind::Activate)).map(|event| event.node).collect();
+    assert_eq!(pressed, vec![buttons[1]], "a tap on the button is heard as on any other");
+    assert!(fx.rt.press_pane_window_button(&fx.page, buttons[1]));
+    assert!(fx.rt.take_pane_windows_news(), "the host hears that the pane window asks");
+    assert_eq!((fx.rt.take_pane_window_ask(window), fx.rt.take_pane_window_ask(window)), (Some(WindowAction::Maximize), None), "asked once");
+    assert_eq!(fx.rt.pane_windows(&fx.page).len(), 1, "the pane window is as it was");
+
+    // The host's window is as large as its screen: the button shows it.
+    let sign: NodeId = fx.page.children(bar.maximize).find(|child| fx.page.nodes[*child].kind == Kind::Rectangle).expect("the button's sign");
+    assert_eq!(fx.rect_of(sign).w.0, 10.0, "the sign of a window that grows");
+    assert!(fx.rt.set_pane_window_maximized(window, true));
+    fx.frame();
+    assert_eq!(fx.rect_of(sign).w.0, 7.0, "the sign of a window that goes back to its size");
+    assert!(fx.rt.set_pane_window_maximized(window, false));
+    fx.frame();
+    assert_eq!(fx.rect_of(sign).w.0, 10.0);
+
+    // A button of the page's own does to the page's window what it says.
+    assert!(!fx.rt.press_pane_window_button(&fx.page, fx.id("add")));
+
+    // Where the system draws the window's title bar, the Dock's is gone.
+    assert!(fx.rt.leave_pane_window_bar_to_system(window));
+    fx.frame();
+    assert_eq!(fx.rt.pane_window_bar(&fx.page, window), None);
+    assert_eq!(fx.rect_of(b), RectEpx::new(APART, 30.0, 600.0, 270.0), "the panes have all of the window");
+    assert!(!fx.shows("×"), "no button of the bar is drawn");
+
+    // The close button closes the pane window, and no other window.
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let b: NodeId = fx.pane_of("b.rs");
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("a window");
+    fx.frame();
+    let bar = fx.rt.pane_window_bar(&fx.page, window).expect("the pane window has a bar");
+    let close: NodeId = fx.page.children(bar.bar).find(|child| fx.page.window_action(*child) == Some(WindowAction::Close)).expect("a close button");
+    assert!(fx.rt.press_pane_window_button(&fx.page, close));
+    fx.frame();
+    assert!(fx.rt.pane_windows(&fx.page).is_empty(), "the pane window is closed");
+    assert!(fx.rt.pick_tab(&fx.page, fx.dock(), &file("b.rs")));
+    fx.frame();
+    assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0), "b.rs is back among the open files");
+}
+
 /// A layout that is saved names each pane window after the Dock's own
 /// boxes, with its window's size and place on the desktop. Put back, the
 /// pane window is there again, and the host hears of it.
@@ -1557,7 +1651,7 @@ fn a_pane_window_is_saved_and_put_back() {
     let b: NodeId = again.pane_of("b.rs");
     assert_eq!(windows.len(), 1);
     assert_eq!((windows[0].place, windows[0].pane, windows[0].at_desktop), (RectEpx::new(APART, 0.0, 600.0, 300.0), b, Some(gogo_ui::dock::DesktopPoint { x: 2100, y: -40 })));
-    assert_eq!(again.rect_of(b), RectEpx::new(APART, 30.0, 600.0, 270.0));
+    assert_eq!(again.rect_of(b), RectEpx::new(APART, BAR + 30.0, 600.0, 270.0 - BAR));
     assert_eq!(again.rect_of(again.pane_of("a.rs")), RectEpx::new(201.0, 30.0, 500.0, 371.0), "a.rs has the Dock's place for open files alone");
     assert_eq!(again.rt.save_layout(&again.page), saved, "saved again, it is the same");
 

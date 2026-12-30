@@ -161,6 +161,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 // Before the frame that draws it: its page lays the panes
                 // out for the new size in that frame.
                 if more.is_pane_window {
+                    // The button of its title bar that maximizes shows what
+                    // a press does now.
+                    let (id, is_maximized): (crate::WindowId, bool) = (more.id, more.kept.window.as_ref().is_some_and(|window| window.is_maximized()));
+                    self.ui.program.set_pane_window_maximized(id, is_maximized);
                     self.tell_pane_window_size(at);
                 }
                 if draws_inside_resize_step(cfg!(target_os = "windows"), self.frames_drawn) {
@@ -173,6 +177,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 Self::note_place_of(&mut self.more_windows[at]);
                 if self.more_windows[at].is_pane_window {
                     self.tell_pane_window_desktop_place(at);
+                }
+                // The person moves a pane window by the free room of its
+                // title bar: the pointer holds it as one dragged by its tab,
+                // until Windows says the lift (`title_bar::say_when_let_go`).
+                #[cfg(target_os = "windows")]
+                if self.held_window.is_none() && self.more_windows[at].is_pane_window && self.more_windows[at].kept.window.as_ref().is_some_and(|window| title_bar::is_moved_by_its_bar(window)) {
+                    self.held_window = Some(self.more_windows[at].id);
                 }
                 if self.held_window == Some(self.more_windows[at].id) {
                     if self.more_windows[at].is_pane_window {
@@ -291,6 +302,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 WindowsAsk::Open { id, name, options, opener } => self.open_more_window(event_loop, id, name, options, opener, false, None),
                 WindowsAsk::OpenPaneWindow { id, of, options, at_desktop } => self.open_more_window(event_loop, id, PANE_WINDOW, options, of, true, at_desktop),
                 WindowsAsk::FollowPointer { id } => self.follow_pointer(id),
+                WindowsAsk::Minimize { id } => self.carry_out_more_window_ask(WindowAsk::Minimize, id),
+                WindowsAsk::MaximizeOrRestore { id } => self.carry_out_more_window_ask(WindowAsk::MaximizeOrRestore, id),
                 WindowsAsk::BringToFront { id } => {
                     if let Some(window) = self.more_windows.iter().find(|more| more.id == id).and_then(|more| more.kept.window.as_ref()) {
                         window.set_minimized(false);
@@ -326,8 +339,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// window closes again.
     ///
     /// `is_pane_window`: the window shows a pane window of a page of window
-    /// `opener` (`WindowsAsk::OpenPaneWindow`). It keeps the system's title
-    /// bar, with the program's title, and has no screen reader.
+    /// `opener` (`WindowsAsk::OpenPaneWindow`). Its title bar is the one the
+    /// page's Dock draws where the system's can be taken off (Windows), and
+    /// the system's elsewhere. It has the program's title and no screen
+    /// reader.
     ///
     /// `at_desktop`: where a pane window's window was when its page's layout
     /// was saved. It opens there when a screen of now shows enough of its
@@ -417,8 +432,16 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
         if is_pane_window {
-            // Its page's window keeps what that one's pages chose: the title
-            // bar, and what a screen reader hears.
+            // The title bar first, as for a window with pages
+            // (`set_up_new_window_in_turn`). Where the system's stays, the
+            // one the page's Dock draws goes.
+            if title_bar::take_title_bar_off(&window) {
+                #[cfg(target_os = "windows")]
+                title_bar::say_when_let_go(&window);
+            } else {
+                self.ui.program.leave_pane_window_bar_to_system(id);
+            }
+            // What a screen reader hears is its page's window's.
             window_color::fill(&window, self.color_with_no_frame());
         } else {
             self.set_up_new_window_in_turn(event_loop, &window);
@@ -925,6 +948,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if !(more.is_picture_due || more.frames_drawn == 0 || is_page_moving || more.was_moving || is_screen_changed || is_surface_new || more.picture_stamp != stamp) {
             return Some(());
         }
+        // Where the title bar its Dock draws is now: Windows asks at each
+        // move of the mouse what is under it.
+        if let Some(window) = &self.in_turn.window {
+            title_bar::note_pane_window_place(&self.ui.program, id, window, px_per_epx);
+        }
         self.present_window_in_turn(px_per_epx, screen, Some(id))?;
         let more: &mut MoreWindow = &mut self.more_windows[self.more_in_turn?];
         if more.frames_drawn == 0 {
@@ -1256,6 +1284,60 @@ mod tests {
         pump(&mut event_loop, &mut app, "the Dock's layout", |app| app.frames_drawn >= first_before + 3);
         assert!(app.ui.program.pane_window_views().is_empty());
         assert_eq!(inside(&app), in_dock, "back where it was");
+    }
+
+    /// A pane window's real window has the title bar its Dock draws, and
+    /// none of Windows': Windows is told that the bar's free room moves the
+    /// window, that its button that maximizes is one, and that the rest is
+    /// the page's. Moved by that bar, the window counts as held by the
+    /// pointer until the lift.
+    ///
+    /// Red when a pane's window keeps Windows' title bar over the Dock's
+    /// one, when the Dock's bar does not move the window, and when a window
+    /// moved by its bar over the Dock shows no mark and lands nowhere.
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn a_pane_windows_real_window_has_its_docks_title_bar() {
+        use crate::program::pane_windows_test::DockPage;
+        use crate::title_bar::TitleBarPart;
+        const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
+
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(640.0, 480.0)), ..StartOptions::default() };
+        let program: Program<()> = Program::new(&ui::BUILT, (), DockPage).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        assert!(app.ui.program.with_page::<DockPage>(|_, host| assert!(host.ui.move_pane_to_window(DOCK.shown, SizeEpx::new(400.0, 300.0)).is_some())));
+        pump(&mut event_loop, &mut app, "the pane window's pictures", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 2));
+        let id: crate::WindowId = app.more_windows[0].id;
+        let window: Arc<Window> = app.more_windows[0].kept.window.clone().expect("its window");
+        assert!(title_bar::is_on(window_color::hwnd_of(&window).expect("its handle")), "Windows' title bar is off");
+        assert!(!title_bar::is_on(window_color::hwnd_of(app.in_turn.window.as_ref().expect("the first window")).expect("its handle")), "the first window's page draws none, and keeps Windows'");
+
+        // Points of the bar, in epx of the window: it is as wide as its
+        // window, its three buttons 46 epx each at its right.
+        let view: crate::PaneWindowView = app.ui.program.pane_window_view(id).expect("the window shows a pane window");
+        let scale: f32 = window.scale_factor() as f32;
+        let told = |x: f32, y: f32| title_bar::part_told_at(&window, ((x * scale).round() as i32, (y * scale).round() as i32));
+        let right: f32 = view.place.w.0;
+        assert_eq!(told(100.0, 18.0), Some(TitleBarPart::MovesWindow), "the free room of the bar");
+        assert_eq!(told(right - 69.0, 18.0), Some(TitleBarPart::Maximize));
+        assert_eq!((told(right - 115.0, 18.0), told(right - 23.0, 18.0)), (None, None), "the buttons that minimize and close take their own press");
+        assert_eq!(told(100.0, 100.0), None, "under the bar");
+
+        // Windows moves the window by its bar: the pointer holds it.
+        assert_eq!(app.held_window, None);
+        title_bar::count_as_moved_by_its_bar(&window, true);
+        app.more_window_event(0, WindowEvent::Moved(winit::dpi::PhysicalPosition::new(40, 40)));
+        assert_eq!(app.held_window, Some(id));
+        title_bar::count_as_moved_by_its_bar(&window, false);
+        let device_id: winit::event::DeviceId = winit::event::DeviceId::dummy();
+        app.more_window_event(0, WindowEvent::MouseInput { device_id, state: ElementState::Released, button: MouseButton::Left });
+        assert_eq!((app.held_window, app.more_windows.len()), (None, 1), "let go where no Dock is: it stays a window");
+        // A move that is none by its bar, as by the keys.
+        app.more_window_event(0, WindowEvent::Moved(winit::dpi::PhysicalPosition::new(60, 60)));
+        assert_eq!(app.held_window, None);
     }
 
     /// A pane window's window made see-through says so, goes on getting

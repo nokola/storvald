@@ -12,6 +12,8 @@ const VIEW: SizeEpx = SizeEpx { w: Epx(800.0), h: Epx(600.0) };
 // High enough for all the page in the pane shows.
 const PANE_VIEW: SizeEpx = SizeEpx { w: Epx(400.0), h: Epx(500.0) };
 const DT: f32 = 0.016;
+/// How high the title bar is that a Dock draws on a pane window.
+const BAR: f32 = 36.0;
 const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
 
 /// The page in the pane's box, and the page that takes the place of the one
@@ -89,7 +91,7 @@ fn a_pane_window_gets_a_window_of_the_program() {
     let place: RectEpx = RectEpx::new(PANE_WINDOWS_APART_EPX, 0.0, 400.0, 500.0);
     assert_eq!(program.pane_window_view(window), Some(PaneWindowView { id: window, of: WindowId::FIRST, place }));
     assert!(program.is_pane_window_shown(window));
-    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), Epx(400.0)), "under its tab, as wide as its window");
+    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(BAR + 30.0), Epx(400.0)), "under its window's bar and its tab, as wide as its window");
 
     // A press in the window, as the loop sends it: moved by the corner.
     let field: PointEpx = program.child_page_ui(DOCK.content).expect("the page in the pane").layout().expect("laid out").rect(ui::loop_test_page::NAMES.field).center();
@@ -102,7 +104,7 @@ fn a_pane_window_gets_a_window_of_the_program() {
 
     program.set_pane_window_size(window, SizeEpx::new(600.0, 550.0));
     program.frame(VIEW, DT);
-    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), Epx(600.0)));
+    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(BAR + 30.0), Epx(600.0)));
     assert_eq!(program.pane_window_view(window).expect("its view").place, RectEpx::new(PANE_WINDOWS_APART_EPX, 0.0, 600.0, 550.0));
 
     program.close_pane_window(window);
@@ -129,8 +131,8 @@ fn a_tab_dragged_out_asks_for_a_window_under_the_pointer() {
     program.frame(VIEW, DT);
     let Some(WindowsAsk::OpenPaneWindow { id, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
     let held_at: PointEpx = options.held_at.expect("the pointer holds it");
-    assert!(held_at.x > Epx(8.0) && held_at.x < Epx(60.0) && held_at.y == Epx(15.0), "the middle of its tab: {held_at:?}");
-    assert_eq!(options.size, SizeEpx::new(599.0, 600.0), "as large as the group it left");
+    assert!(held_at.x > Epx(8.0) && held_at.x < Epx(60.0) && held_at.y == Epx(BAR + 15.0), "the middle of its tab, under the window's bar: {held_at:?}");
+    assert_eq!(options.size, SizeEpx::new(599.0, 600.0 + BAR), "as large as the group it left, with its bar over it");
     program.touch(Phase::Up, over_the_dock, 1.2);
     program.frame(VIEW, DT);
     assert!(program.pane_window_view(id).is_some() && program.take_windows_ask().is_none(), "the lift changes nothing");
@@ -321,8 +323,59 @@ fn a_saved_layout_asks_for_its_pane_window_again() {
     let Some(WindowsAsk::OpenPaneWindow { id, options, at_desktop, .. }) = again.take_windows_ask() else { panic!("the program asks for a window") };
     assert_eq!((options.size, options.held_at, at_desktop), (PANE_VIEW, None, Some(at)));
     again.frame(VIEW, DT);
-    assert_eq!(inside(&again), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), PANE_VIEW.w), "the page in the pane is laid out in the pane window");
+    assert_eq!(inside(&again), (Epx(PANE_WINDOWS_APART_EPX), Epx(BAR + 30.0), PANE_VIEW.w), "the page in the pane is laid out in the pane window");
     assert!(again.pane_window_view(id).is_some());
+}
+
+/// A pane window's window has the title bar its Dock draws: the bar's free
+/// room moves that window, its buttons minimize, maximize and close that
+/// window and no other. Where the loop keeps the system's title bar, the
+/// Dock's is gone and the pane has the room.
+///
+/// Red when a pane's window has nothing to take it by once Windows' title
+/// bar is off, and when the close button of a pane's window closes the
+/// program.
+#[test]
+fn a_pane_windows_title_bar_moves_and_closes_that_window() {
+    use crate::TitleBarPart;
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    // Points of the pane's window, from its own corner: 400 epx wide, the
+    // three buttons 46 epx each at the right of the bar.
+    let (on_title, on_minimize, on_maximize, on_close): (PointEpx, PointEpx, PointEpx, PointEpx) = (PointEpx::new(100.0, 18.0), PointEpx::new(285.0, 18.0), PointEpx::new(331.0, 18.0), PointEpx::new(377.0, 18.0));
+    assert_eq!(program.pane_window_title_bar_part_at(window, on_title), Some(TitleBarPart::MovesWindow), "the pane's name moves the window");
+    assert_eq!(program.pane_window_title_bar_part_at(window, on_maximize), Some(TitleBarPart::Maximize));
+    assert_eq!(program.pane_window_title_bar_part_at(window, on_minimize), None, "a button takes its own press");
+    assert_eq!(program.pane_window_title_bar_part_at(window, on_close), None);
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(100.0, BAR + 15.0)), None, "under the bar: the pane's tab");
+    assert_eq!(program.title_bar_part_at(on_title), None, "the page's own window has no bar of the Dock's");
+
+    // A press as the loop sends it: moved by the pane window's corner.
+    let press = |program: &mut Program<()>, at: PointEpx| {
+        let in_page: PointEpx = PointEpx::new(PANE_WINDOWS_APART_EPX + at.x.0, at.y.0);
+        program.touch(Phase::Down, in_page, 1.0);
+        program.touch(Phase::Up, in_page, 1.1);
+        program.frame(VIEW, DT);
+    };
+    press(&mut program, on_minimize);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Minimize { id: window }));
+    press(&mut program, on_maximize);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::MaximizeOrRestore { id: window }));
+    assert_eq!(program.take_platform_ask(), None, "the page's own window is asked nothing");
+
+    press(&mut program, on_close);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }), "the pane's window closes");
+    assert_eq!((program.pane_window_view(window), program.take_platform_ask()), (None, None), "and no other");
+    program.frame(VIEW, DT);
+    assert_eq!(inside(&program).0, Epx(201.0), "the pane is back in its Dock");
+
+    // A loop that keeps the system's title bar on the pane's window.
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    program.leave_pane_window_bar_to_system(window);
+    program.frame(VIEW, DT);
+    assert_eq!(program.pane_window_title_bar_part_at(window, on_title), None);
+    assert_eq!(inside(&program), (Epx(PANE_WINDOWS_APART_EPX), Epx(30.0), Epx(400.0)), "the pane has the room of the bar");
 }
 
 /// The one tab of a pane window, dragged, takes the window along: the
@@ -334,8 +387,8 @@ fn a_saved_layout_asks_for_its_pane_window_again() {
 fn a_pane_window_dragged_by_its_one_tab_follows_the_pointer() {
     let mut program: Program<()> = with_dock();
     let window: WindowId = moved_out(&mut program);
-    // Its tab is the first of its strip, at the pane window's corner.
-    let on_tab: PointEpx = PointEpx::new(PANE_WINDOWS_APART_EPX + 20.0, 15.0);
+    // Its tab is the first of its strip, under the pane window's bar.
+    let on_tab: PointEpx = PointEpx::new(PANE_WINDOWS_APART_EPX + 20.0, BAR + 15.0);
     program.touch(Phase::Down, on_tab, 1.0);
     program.touch(Phase::Move, PointEpx::new(on_tab.x.0, 100.0), 1.1);
     program.frame(VIEW, DT);

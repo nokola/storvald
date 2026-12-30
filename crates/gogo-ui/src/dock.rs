@@ -48,6 +48,13 @@ const LEAST_PANE_EPX: Epx = Epx(40.0);
 /// corner loses no part of an epx.
 pub const PANE_WINDOWS_APART_EPX: f32 = 65536.0;
 
+/// How high the title bar is that a Dock draws on each of its pane windows.
+///
+/// Needed in two places that must agree: the bar's line the build writes
+/// (`compile::dock`), and the point a new pane window is held by, which
+/// lies on its first tab, under the bar.
+pub(crate) const PANE_WINDOW_BAR_HEIGHT_EPX: Epx = Epx(36.0);
+
 /// Names a pane window of a page for as long as it is open
 /// (`Runtime::pane_windows`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -74,6 +81,94 @@ pub(crate) struct PaneWindow {
     /// (`Runtime::set_pane_window_desktop_place`). gogo only keeps it, for
     /// the layout a program saves.
     pub at_desktop: Option<DesktopPoint>,
+    /// The box that is as large as its window: the title bar the Dock
+    /// draws, over `root`. A row of the Dock's pool of them
+    /// (`DockPlan::windows`); `NO_NODE` until the next `settle`.
+    pub frame: NodeId,
+    /// The host's window has a title bar the system draws
+    /// (`Runtime::leave_pane_window_bar_to_system`): the Dock's own is
+    /// gone.
+    pub is_bar_left_to_system: bool,
+    /// The host's window is as large as its screen, as the host said last
+    /// (`Runtime::set_pane_window_maximized`).
+    pub is_maximized: bool,
+    /// What a press of a button of its bar asks of the host's window, until
+    /// the host takes it (`Runtime::take_pane_window_ask`).
+    pub asked: Option<crate::prop::WindowAction>,
+}
+
+impl PaneWindow {
+    /// A pane window that shows `root` in `place`, new: its host has heard
+    /// nothing of it yet.
+    pub(crate) fn new(id: PaneWindowId, root: Part, place: RectEpx, held_at: Option<PointEpx>, at_desktop: Option<DesktopPoint>) -> PaneWindow {
+        PaneWindow { id, root, place, held_at, at_desktop, frame: NO_NODE, is_bar_left_to_system: false, is_maximized: false, asked: None }
+    }
+}
+
+impl PaneWindow {
+    /// The title bar in its frame; `NO_NODE` before the frame has a node.
+    fn bar(&self, page: &Page) -> NodeId {
+        if self.frame == NO_NODE {
+            return NO_NODE;
+        }
+        page.children(self.frame).find(|child| page.nodes[*child].kind == Kind::Row).unwrap_or(NO_NODE)
+    }
+
+    /// The button of its bar that does `action` to the window.
+    fn button(&self, page: &Page, action: crate::prop::WindowAction) -> NodeId {
+        let bar: NodeId = self.bar(page);
+        if bar == NO_NODE {
+            return NO_NODE;
+        }
+        page.children(bar).find(|child| page.window_action(*child) == Some(action)).unwrap_or(NO_NODE)
+    }
+
+    /// Shows the bar, or hides it where the system draws one, and writes on
+    /// it the name of the pane its first group shows: the words of that
+    /// pane's tab.
+    ///
+    /// The name is the tab's first Label with words, as the file or code
+    /// wrote them last.
+    fn write_bar(&self, rt: &mut Runtime, page: &Page) {
+        let bar: NodeId = self.bar(page);
+        if bar == NO_NODE {
+            return;
+        }
+        set_shown(rt, bar, !self.is_bar_left_to_system);
+        if self.is_bar_left_to_system {
+            return;
+        }
+        let Some(title) = page.children(bar).find(|child| page.nodes[*child].kind == Kind::Label) else { return };
+        let tab: Option<NodeId> = self.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some())).and_then(Part::group).and_then(|group| group.shown().map(|at| group.tabs[at].tab));
+        let words_of = |label: NodeId| -> Option<Value> {
+            if page.nodes[label].kind != Kind::Label {
+                return None;
+            }
+            let words: Value = rt.written_value(label, PropKey::Text).or_else(|| page.prop(label, PropKey::Text))?;
+            matches!(words, Value::VText { .. } | Value::VRich(_) | Value::VRef { .. }).then_some(words)
+        };
+        let words: Option<Value> = tab.filter(|tab| *tab != NO_NODE).and_then(|tab| page.descendants(tab).find_map(words_of));
+        match words {
+            Some(words) => write(rt, title, PropKey::Text, words),
+            None => rt.clear_prop(title, PropKey::Text),
+        }
+        let maximize: NodeId = self.button(page, crate::prop::WindowAction::Maximize);
+        if maximize != NO_NODE {
+            rt.set_window_maximized(page, maximize, self.is_maximized);
+        }
+    }
+}
+
+/// The title bar a Dock draws on a pane window, as a host reads it
+/// (`Runtime::pane_window_bar`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneWindowBar {
+    /// The bar's own box. Its free room moves the window: where no button
+    /// of it takes a press.
+    pub bar: NodeId,
+    /// Its button that makes the window as large as its screen; `NO_NODE`
+    /// for a bar with none.
+    pub maximize: NodeId,
 }
 
 /// A point of the desktop: the top left corner of a host's window with its
@@ -121,9 +216,20 @@ pub struct DockPlan {
     pub rows: NodeId,
     pub columns: NodeId,
     pub bars: NodeId,
+    /// The counted `repeat` of the boxes its pane windows are in, each with
+    /// the window's title bar.
+    pub windows: NodeId,
     /// Its boxes in `Page::dock_parts` (first, count). The first is the one
     /// after the word `layout`.
     pub parts: (u32, u32),
+}
+
+impl DockPlan {
+    /// The counted `repeat`s the build writes into the Dock, which no file
+    /// writes.
+    pub fn pools(&self) -> [NodeId; 5] {
+        [self.groups, self.rows, self.columns, self.bars, self.windows]
+    }
 }
 
 /// One box of a Dock's `layout` block.
@@ -855,6 +961,20 @@ impl Dock {
         for (repeat, rows) in repeats.into_iter().zip(&in_use) {
             rt.show_rows(page, repeat, rows);
         }
+        // A pane window whose panes all hide has no box, and no frame.
+        if self.windows.is_empty() && rt.row_slots(plan.windows).is_empty() {
+            return;
+        }
+        let mut frames: Vec<NodeId> = self.windows.iter().filter(|window| window.root.node != NO_NODE).map(|window| window.frame).filter(|frame| *frame != NO_NODE).collect();
+        for window in &mut self.windows {
+            if window.root.node == NO_NODE {
+                window.frame = NO_NODE;
+            } else if window.frame == NO_NODE {
+                window.frame = rt.free_row(page, plan.windows, &frames);
+                frames.push(window.frame);
+            }
+        }
+        rt.show_rows(page, plan.windows, &frames);
     }
 
     /// The line of the file that made the pane of `tab`.
@@ -928,18 +1048,24 @@ impl Dock {
         // the zoom of the box it lies on, so it is written smaller by that.
         let zoom: f32 = rt.resolved.zoom_of(NodeId::new(0));
         for window in &self.windows {
-            let node: NodeId = window.root.node;
-            if node == NO_NODE {
+            let (frame, root): (NodeId, NodeId) = (window.frame, window.root.node);
+            if frame == NO_NODE || root == NO_NODE {
                 continue;
             }
-            write(rt, node, PropKey::Width, Sizing::Exact(window.place.w / zoom).into_value());
-            write(rt, node, PropKey::Height, Sizing::Exact(window.place.h / zoom).into_value());
-            write(rt, node, PropKey::MinWidth, Value::VLen(Epx::ZERO));
-            write(rt, node, PropKey::MinHeight, Value::VLen(Epx::ZERO));
-            rt.clear_prop(node, PropKey::MaxWidth);
-            rt.clear_prop(node, PropKey::MaxHeight);
-            write(rt, node, PropKey::Overlay, Value::VBool(true));
+            write(rt, frame, PropKey::Width, Sizing::Exact(window.place.w / zoom).into_value());
+            write(rt, frame, PropKey::Height, Sizing::Exact(window.place.h / zoom).into_value());
+            write(rt, frame, PropKey::Overlay, Value::VBool(true));
+            // Its first box takes what the bar leaves. That box's node may
+            // have been one of a split.
+            write(rt, root, PropKey::Width, Sizing::Fill(1.0).into_value());
+            write(rt, root, PropKey::Height, Sizing::Fill(1.0).into_value());
+            write(rt, root, PropKey::MinWidth, Value::VLen(Epx::ZERO));
+            write(rt, root, PropKey::MinHeight, Value::VLen(Epx::ZERO));
+            rt.clear_prop(root, PropKey::MaxWidth);
+            rt.clear_prop(root, PropKey::MaxHeight);
+            write(rt, root, PropKey::Overlay, Value::VBool(false));
         }
+        self.write_bars(rt, page);
         // The `empty` blocks of groups with a pane, or that are gone.
         let (first, count): (u32, u32) = page.docks[self.plan].parts;
         for at in first..first + count {
@@ -962,7 +1088,10 @@ impl Dock {
         }
         // On the page's first box, as a Popup is: no box around the Dock
         // cuts what lies beside the page.
-        seats.extend(self.windows.iter().filter(|window| window.root.node != NO_NODE).map(|window| (NodeId::new(0), window.root.node)));
+        for window in self.windows.iter().filter(|window| window.frame != NO_NODE && window.root.node != NO_NODE) {
+            seats.push((NodeId::new(0), window.frame));
+            seats.push((window.frame, window.root.node));
+        }
         let mut free_bars = bars.iter().copied();
         self.each_open(page, &mut |part| match &part.holds {
             Holds::Split { parts, .. } => {
@@ -1277,6 +1406,10 @@ impl Runtime {
         let Some(line) = panes_of(page, &page.docks[self.docks[at].plan]).find(|pane| pane.node == repeat).copied() else { return };
         let rows: Vec<(ItemKey, NodeId)> = self.keyed_rows(repeat);
         if !self.docks[at].take_rows(page, line, &rows, false) {
+            // The same panes, one of them with another name maybe.
+            if !self.docks[at].windows.is_empty() {
+                self.name_pane_windows(page);
+            }
             return;
         }
         self.docks[at].tell_of_pane_windows();
@@ -1284,6 +1417,21 @@ impl Runtime {
         docks[at].write_looks_of_panes(self, page);
         self.docks = docks;
         self.dirty = true;
+    }
+
+    /// Writes on the title bar of each pane window of every Dock the name
+    /// of the pane it shows, as that pane's tab says it now.
+    ///
+    /// Needed after the items of a `repeat` of panes are set again: a file
+    /// that was renamed kept its old name on its window's bar.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn name_pane_windows(&mut self, page: &Page) {
+        let docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        for dock in &docks {
+            dock.write_bars(self, page);
+        }
+        self.docks = docks;
     }
 
     fn dock_at(&self, page: &Page, dock: NodeId) -> Option<usize> {
@@ -1352,6 +1500,8 @@ impl Runtime {
         {
             show_group(self, page, part.node, group);
         }
+        // The bar of a pane window names the pane its first group shows.
+        docks[at].write_bars(self, page);
         self.docks = docks;
         self.dirty = true;
         is_in_use_now
@@ -1650,6 +1800,98 @@ impl Runtime {
         closed.is_some()
     }
 
+    fn pane_window(&self, id: PaneWindowId) -> Option<&PaneWindow> {
+        self.docks.iter().flat_map(|dock| &dock.windows).find(|window| window.id == id)
+    }
+
+    /// The pane window `id` with its Dock, to change it: the Dock places its
+    /// boxes again before the next look, and the host reads the pane
+    /// windows again.
+    fn pane_window_to_change(&mut self, id: PaneWindowId) -> Option<&mut PaneWindow> {
+        let dock: &mut Dock = self.docks.iter_mut().find(|dock| dock.windows.iter().any(|window| window.id == id))?;
+        dock.is_stale = true;
+        self.dirty = true;
+        dock.windows.iter_mut().find(|window| window.id == id)
+    }
+
+    /// The title bar the Dock draws on the pane window `id`: a row over its
+    /// panes with the name of the pane that shows, and buttons that
+    /// minimize, maximize and close the window.
+    ///
+    /// Needed by the host, which takes the system's title bar off its
+    /// window: the bar's free room moves that window, and its buttons act on
+    /// it.
+    ///
+    /// Returns `None` for a pane window whose bar is left to the system
+    /// (`leave_pane_window_bar_to_system`), whose boxes are not placed yet,
+    /// and for no pane window of this page.
+    pub fn pane_window_bar(&self, page: &Page, id: PaneWindowId) -> Option<PaneWindowBar> {
+        let window: &PaneWindow = self.pane_window(id).filter(|window| !window.is_bar_left_to_system)?;
+        let bar: NodeId = window.bar(page);
+        (bar != NO_NODE).then(|| PaneWindowBar { bar, maximize: window.button(page, crate::prop::WindowAction::Maximize) })
+    }
+
+    /// Hides the title bar the Dock draws on the pane window `id`: its
+    /// host's window has the one the system draws.
+    ///
+    /// Needed where the host cannot take the system's title bar off, as on
+    /// macOS and Linux: the window had two bars, each with its buttons.
+    ///
+    /// Returns false when the page has no such pane window.
+    pub fn leave_pane_window_bar_to_system(&mut self, id: PaneWindowId) -> bool {
+        let Some(window) = self.pane_window_to_change(id) else { return false };
+        window.is_bar_left_to_system = true;
+        true
+    }
+
+    /// Says whether the host's window of the pane window `id` is as large
+    /// as its screen: the button of its bar that maximizes shows what a
+    /// press does now.
+    ///
+    /// Returns false when the page has no such pane window.
+    pub fn set_pane_window_maximized(&mut self, id: PaneWindowId, is_maximized: bool) -> bool {
+        if self.pane_window(id).is_some_and(|window| window.is_maximized == is_maximized) {
+            return true;
+        }
+        let Some(window) = self.pane_window_to_change(id) else { return false };
+        window.is_maximized = is_maximized;
+        true
+    }
+
+    /// Does what the `WindowButton` `button` says, when it is a button of a
+    /// pane window's title bar: `close` closes that pane window, and its
+    /// panes go back into their Dock. `minimize` and `maximize` are kept
+    /// for the host, which has the window (`take_pane_window_ask`).
+    ///
+    /// Needed because such a button is in the page of the Dock, and acts on
+    /// another window than that page's: a host that did to the page's
+    /// window what the button says closed the whole program by a pane's
+    /// close button.
+    ///
+    /// Returns false for a button of no pane window's bar: it acts on the
+    /// window its page is in.
+    pub fn press_pane_window_button(&mut self, page: &Page, button: NodeId) -> bool {
+        let Some(action) = page.window_action(button) else { return false };
+        let Some(id) = self.docks.iter().flat_map(|dock| &dock.windows).find(|window| window.button(page, action) == button).map(|window| window.id) else { return false };
+        if action == crate::prop::WindowAction::Close {
+            return self.close_pane_window(page, id);
+        }
+        for dock in &mut self.docks {
+            if let Some(window) = dock.windows.iter_mut().find(|window| window.id == id) {
+                window.asked = Some(action);
+                dock.has_window_news = true;
+            }
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// What a press of a button of the pane window `id`'s title bar asks of
+    /// the host's window, once: `Minimize` or `Maximize`.
+    pub fn take_pane_window_ask(&mut self, id: PaneWindowId) -> Option<crate::prop::WindowAction> {
+        self.docks.iter_mut().flat_map(|dock| &mut dock.windows).find(|window| window.id == id)?.asked.take()
+    }
+
     /// The rectangle of the pane window `at` lies in: a Popup opened there
     /// stays inside it.
     pub(crate) fn pane_window_place_at(&self, at: PointEpx) -> Option<RectEpx> {
@@ -1678,15 +1920,15 @@ impl Runtime {
     #[inline(never)]
     pub fn seat_pane_windows(&self, rects: &mut [RectEpx]) {
         for window in self.docks.iter().flat_map(|dock| &dock.windows) {
-            let root: NodeId = window.root.node;
-            if root == NO_NODE || root.index() >= rects.len() {
+            let frame: NodeId = window.frame;
+            if frame == NO_NODE || frame.index() >= rects.len() {
                 continue;
             }
-            let step: PointEpx = window.place.origin() - rects[root.index()].origin();
+            let step: PointEpx = window.place.origin() - rects[frame.index()].origin();
             if step == PointEpx::ZERO {
                 continue;
             }
-            for node in self.resolved.tree.subtree(root) {
+            for node in self.resolved.tree.subtree(frame) {
                 let rect: &mut RectEpx = &mut rects[node.index()];
                 *rect = rect.moved(step);
             }
@@ -1714,7 +1956,7 @@ impl Runtime {
             let side = |saved: f32, least: f32| Epx(if saved.is_finite() && saved >= least { saved } else { LEAST_PANE_EPX.0 * 8.0 });
             let place: RectEpx = RectEpx { x: self.free_pane_window_corner(), y: Epx::ZERO, w: side(window.width, LEAST_PANE_EPX.0), h: side(window.height, LEAST_PANE_EPX.0) };
             let at_desktop: Option<DesktopPoint> = window.x.zip(window.y).map(|(x, y)| DesktopPoint { x, y });
-            self.docks[at].open_window(PaneWindow { id, root, place, held_at: None, at_desktop });
+            self.docks[at].open_window(PaneWindow::new(id, root, place, None, at_desktop));
         }
         self.take_rows_of_dock(page, at, true);
         let docks: Vec<Dock> = std::mem::take(&mut self.docks);
@@ -1798,6 +2040,14 @@ impl Dock {
         self.prune(page);
         (self.has_window_news, self.is_changed, self.is_stale) = (true, true, true);
         true
+    }
+
+    /// Shows or hides the title bar of each pane window, and writes on it
+    /// the name of the pane that window shows (`PaneWindow::write_bar`).
+    fn write_bars(&self, rt: &mut Runtime, page: &Page) {
+        for window in &self.windows {
+            window.write_bar(rt, page);
+        }
     }
 
     /// Shows the picked pane of each group, for code that asks before the

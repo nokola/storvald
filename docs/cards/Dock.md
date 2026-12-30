@@ -44,7 +44,8 @@ View page {
 - `can_drag_pane_to_new_window=true` on the Dock's line lets a pane leave the window:
   drag its tab 24 epx out of the Dock, and the pane opens in a window of
   its own that you can move to another monitor. The window's close button
-  puts its panes back.
+  puts its panes back, and its title bar dragged over the Dock lands them
+  where the mark shows (Windows).
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:

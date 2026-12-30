@@ -142,6 +142,12 @@ pub enum WindowsAsk {
     FollowPointer { id: WindowId },
     /// Bring the window to the front: a page asked to show one that is open.
     BringToFront { id: WindowId },
+    /// Minimize the window, which shows a pane window: the person pressed
+    /// that button of the title bar its Dock draws.
+    Minimize { id: WindowId },
+    /// Make the window as large as its screen, or give it back the size it
+    /// had: the button of a pane window's title bar that maximizes.
+    MaximizeOrRestore { id: WindowId },
     /// Close the window: its pages are gone.
     Close { id: WindowId },
 }

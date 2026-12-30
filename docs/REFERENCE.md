@@ -4062,6 +4062,12 @@ View page {
   - A pane window with one pane moves by that pane's tab: drag the tab,
     or its strip, and the window follows the pointer again. Let go over
     the Dock and the pane is back in it (Windows).
+  - A pane window has a title bar the Dock draws, 36 epx high: the name
+    of the pane its first group shows (the words of that pane's tab), and
+    buttons that minimize, maximize and close the window. The bar's free
+    room moves the window as a `TitleBar`'s does, and a window moved by it
+    lands as one dragged by its tab (Windows). On macOS and Linux the
+    window keeps the system's title bar, and the Dock draws none.
   - The window's close button puts its panes back where a new pane of
     their line opens.
   - The last pane the Dock itself shows stays in it.

@@ -13,7 +13,9 @@
 #[cfg(all(feature = "window", target_os = "windows"))]
 mod on_windows;
 #[cfg(all(feature = "window", target_os = "windows"))]
-pub(crate) use on_windows::{forget, frame_size, is_on, note_place, take_title_bar_off};
+pub(crate) use on_windows::{forget, frame_size, is_moved_by_its_bar, is_on, note_pane_window_place, note_place, say_when_let_go, take_title_bar_off};
+#[cfg(all(test, feature = "window", target_os = "windows"))]
+pub(crate) use on_windows::{count_as_moved_by_its_bar, part_told_at};
 
 use gogo_ui::prop::WindowAction;
 use gogo_ui::{Epx, NodeId, PointEpx, RectEpx};
@@ -55,13 +57,12 @@ pub(crate) fn leave_title_bar_to_system(page_ui: &mut PageUi) {
         runtime.set_visible(page, bar, false);
         return;
     }
-    // Every WindowButton is in the page's one TitleBar: the build refuses
-    // another place.
-    for at in 0..page.nodes.len() {
-        let node: NodeId = NodeId::from_index(at);
-        if page.window_action(node).is_some() {
-            runtime.set_visible(page, node, false);
-        }
+    // The buttons of the page's one TitleBar. A Dock's pane windows have
+    // buttons of their own, each for its window
+    // (`gogo_ui::Runtime::leave_pane_window_bar_to_system`).
+    let buttons: Vec<NodeId> = page.window_buttons().collect();
+    for node in buttons {
+        runtime.set_visible(page, node, false);
     }
 }
 
@@ -73,11 +74,11 @@ pub(crate) fn leave_title_bar_to_system(page_ui: &mut PageUi) {
 #[inline(never)]
 pub(crate) fn tell_window_buttons_maximized(page_ui: &mut PageUi, is_maximized: bool) {
     let PageUi { page, runtime, .. } = page_ui;
-    for at in 0..page.nodes.len() {
-        let node: NodeId = NodeId::from_index(at);
-        if page.window_action(node).is_some() {
-            runtime.set_window_maximized(page, node, is_maximized);
-        }
+    // The buttons of the page's one TitleBar: those of a Dock's pane
+    // windows say how large their own window is
+    // (`Program::set_pane_window_maximized`).
+    for node in page.window_buttons() {
+        runtime.set_window_maximized(page, node, is_maximized);
     }
 }
 
@@ -108,6 +109,33 @@ pub(crate) struct TitleBarPlace {
 }
 
 impl TitleBarPlace {
+    /// No page that shows has a title bar.
+    pub(crate) fn clear(&mut self) {
+        self.bar = None;
+        self.maximize = None;
+        self.taken.clear();
+    }
+
+    /// Reads the title bar `bar` of `page`, which another window than the
+    /// page's shows from `corner` of the page on: the bar of a pane window
+    /// (`Program::read_pane_window_title_bar_place`). `maximize`: the bar's
+    /// button that makes the window as large as its screen.
+    ///
+    /// What takes a press in the bar is every box of the page that does and
+    /// lies over it. The places are that window's: from its own corner.
+    pub(crate) fn read_bar_of(&mut self, page: &PageUi, bar: NodeId, maximize: Option<NodeId>, corner: PointEpx) {
+        let in_window = |rect: RectEpx| rect.moved(PointEpx { x: -corner.x, y: -corner.y });
+        let Some(bar_rect) = shown_rect(page, bar) else { return };
+        self.bar = Some(in_window(bar_rect));
+        self.maximize = maximize.and_then(|maximize| shown_rect(page, maximize)).map(in_window);
+        gogo_ui::input_boxes(&page.page, page.kept.frame(), &mut self.boxes);
+        for &node in &self.boxes {
+            if node != bar {
+                self.taken.extend(shown_rect(page, node).filter(|rect| is_over(*rect, bar_rect)).map(in_window));
+            }
+        }
+    }
+
     /// What `at` does to the window; `None` for a place that is the page's.
     pub(crate) fn part_at(&self, at: PointEpx) -> Option<TitleBarPart> {
         if !self.bar?.contains(at) {
@@ -128,6 +156,10 @@ pub(crate) fn take_title_bar_off(_window: &winit::window::Window) -> bool {
 
 #[cfg(all(feature = "window", not(target_os = "windows")))]
 pub(crate) fn note_place<A: crate::App>(_program: &Program<A>, _window: &winit::window::Window) {}
+
+/// The window keeps the title bar its system draws.
+#[cfg(all(feature = "window", not(target_os = "windows")))]
+pub(crate) fn note_pane_window_place<A: crate::App>(_program: &Program<A>, _id: crate::WindowId, _window: &winit::window::Window, _px_per_epx: gogo_ui::PxPerEpx) {}
 
 /// No window has a page's title bar to forget.
 #[cfg(all(feature = "window", not(target_os = "windows")))]
@@ -202,9 +234,7 @@ impl<A: crate::App> Program<A> {
     /// covering page has there to press: a `Scroll` over the whole window is no
     /// such thing, a button in it is.
     pub(crate) fn read_title_bar_place(&self, place: &mut TitleBarPlace) {
-        place.bar = None;
-        place.maximize = None;
-        place.taken.clear();
+        place.clear();
         let order: &[PageId] = &self.stack.order;
         // A page that stands in for a window draws no window's title bar.
         let has_bar = |id: &PageId| self.objects[id.index()].as_ref().filter(|_| !self.is_stand_in(*id)).and_then(|_| title_bar_of(self.stack.get(*id)));

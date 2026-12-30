@@ -66,6 +66,57 @@ pub(super) fn is_made_name(name: Option<&str>) -> bool {
     name.is_some_and(|name| name.contains('#'))
 }
 
+/// The box a pane window of a Dock is in: the window's title bar, over the
+/// window's panes, which the Dock seats under it (`crate::dock`).
+///
+/// Needed as lines of gogo, as every other look is: the bar's size, its
+/// signs and its names are changed here, and no code draws it.
+///
+/// The bar is the first `Row`, its title the bar's first `Label`: the Dock
+/// finds them so (`dock::PaneWindow::bar`). `{bar}`: the bar's height.
+///
+/// The signs of the three buttons are white, on the plate a button has with
+/// no look written: they show whatever colors the page's theme has. Two of
+/// them are drawn boxes: many fonts have no square.
+const PANE_WINDOW_LINES: &str = r#"Column {
+    Row width=fill, height={bar} {
+        Label width=fill, padding_left=12, valign=center, clip_text=end
+        WindowButton action=minimize, width=46, height=fill, accessibility_name="Minimize" {
+            Rectangle color=#FFFFFF, width=10, height=1, halign=center, valign=center
+        }
+        WindowButton action=maximize, width=46, height=fill, accessibility_name="Maximize" {
+            Rectangle sign color=#FFFFFF00, width=10, height=10, halign=center, valign=center, border_thickness=1, border_color=#FFFFFF
+            when maximized sign.width=7, sign.height=7
+        }
+        WindowButton action=close, text="×", font_color=#FFFFFF, width=46, height=fill, accessibility_name="Close"
+    }
+}"#;
+
+/// The lines of `PANE_WINDOW_LINES`, as if they stood where `at` does: a
+/// mistake in them is reported on the Dock's line.
+fn pane_window_lines(at: &AstNode) -> AstNode {
+    let mut mistakes: Vec<crate::diag::Diagnostic> = Vec::new();
+    let text: String = PANE_WINDOW_LINES.replace("{bar}", &crate::dock::PANE_WINDOW_BAR_HEIGHT_EPX.0.to_string());
+    let lines: Vec<AstItem> = crate::parser::parse(&text, &mut mistakes).items;
+    debug_assert!(mistakes.is_empty(), "the lines of a pane window's box are gogo: {mistakes:?}");
+    let Some(AstItem::Node(mut frame)) = lines.into_iter().next() else { return made(at, "Column", None, Vec::new(), Vec::new()) };
+    put_at(&mut frame, at);
+    frame
+}
+
+/// Gives `node` and all in it the line and the file of `at`.
+fn put_at(node: &mut AstNode, at: &AstNode) {
+    (node.line, node.origin) = (at.line, at.origin);
+    for p in &mut node.props {
+        (p.line, p.origin) = (at.line, at.origin);
+    }
+    for item in &mut node.children {
+        if let AstItem::Node(child) = item {
+            put_at(child, at);
+        }
+    }
+}
+
 /// Whether a Dock's lines are read already (`Compiler::dock_lines`).
 pub(super) fn is_read(n: &AstNode) -> bool {
     n.flags.iter().any(|flag| flag == READ)
@@ -165,11 +216,12 @@ impl Compiler<'_> {
             splitter.styles = bar.styles.clone();
             splitter.children = bar.children.clone();
         }
-        let pools: [(&str, AstNode); 4] = [
+        let pools: [(&str, AstNode); 5] = [
             ("groups", made(n, "Column", None, Vec::new(), vec![strip])),
             ("rows", made(n, "Row", None, Vec::new(), Vec::new())),
             ("columns", made(n, "Column", None, Vec::new(), Vec::new())),
             ("bars", splitter),
+            ("windows", pane_window_lines(n)),
         ];
         out.children.extend(pools.into_iter().map(|(pool, row)| AstItem::Node(made(n, "repeat", Some(format!("{name}#{pool}")), Vec::new(), vec![row]))));
         self.dock_drafts.push(draft);
@@ -398,10 +450,10 @@ impl Compiler<'_> {
             // The name of a node made from a line of the Dock.
             let full = |name: &str| -> String { if draft.scope.is_empty() { name.to_string() } else { format!("{}/{name}", draft.scope) } };
             let pool = |pool: &str| -> NodeId { self.page.find(&full(&format!("{}#{pool}", draft.name))).unwrap_or(NO_NODE) };
-            let (groups, rows, columns, bars): (NodeId, NodeId, NodeId, NodeId) = (pool("groups"), pool("rows"), pool("columns"), pool("bars"));
+            let (groups, rows, columns, bars, windows): (NodeId, NodeId, NodeId, NodeId, NodeId) = (pool("groups"), pool("rows"), pool("columns"), pool("bars"), pool("windows"));
             // By its boxes: a Dock that is the whole body of a widget has the
             // name of the widget's copy. None for a line that was refused.
-            if [groups, rows, columns, bars].contains(&NO_NODE) {
+            if [groups, rows, columns, bars, windows].contains(&NO_NODE) {
                 continue;
             }
             let dock: NodeId = self.page.nodes[groups].parent;
@@ -434,7 +486,7 @@ impl Compiler<'_> {
                 let parent: u32 = if part.parent == NO_PART { NO_PART } else { first + part.parent };
                 self.page.dock_parts.push(DockPart { parent, kind: part.kind, size: part.size, name, empty, panes });
             }
-            self.page.docks.push(DockPlan { dock, groups, rows, columns, bars, parts: (first, draft.parts.len() as u32) });
+            self.page.docks.push(DockPlan { dock, groups, rows, columns, bars, windows, parts: (first, draft.parts.len() as u32) });
         }
         // A Pane anywhere else has no Dock to show it.
         for at in 0..self.page.nodes.len() {

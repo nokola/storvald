@@ -51,7 +51,7 @@ dock_drag_step allocations 0
 dock_drag_step nodes_placed 0
 dock_drag_step nodes_measured 0
 dock_drop allocations 7
-dock_drop nodes_placed 454
+dock_drop nodes_placed 463
 dock_drop nodes_measured 40
 text_change allocations 3
 text_change nodes_placed 0

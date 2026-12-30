@@ -13,7 +13,7 @@
 //! window, snap it and take a double click, with the mouse, a finger or a pen.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 
 use gogo_ui::{PointPx, PxPerEpx};
 use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -24,7 +24,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, 
 use windows_sys::Win32::UI::Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, EnableMenuItem, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetSystemMenu, GetWindowLongPtrW, GetWindowLongW, HTCAPTION, HTCLIENT, HTMAXBUTTON, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetMenuDefaultItem, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD, TrackPopupMenu, WINDOWPOS, WM_DPICHANGED, WM_EXITMENULOOP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetMenuDefaultItem, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD, TrackPopupMenu, WINDOWPOS, WM_DPICHANGED, WM_EXITMENULOOP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOVING, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
     WM_NCRBUTTONUP, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDPROC, WS_THICKFRAME,
 };
 use winit::dpi::PhysicalSize;
@@ -65,7 +65,19 @@ struct PlaceOfWindow {
     hwnd: isize,
     place: TitleBarPlace,
     px_per_epx: PxPerEpx,
+    /// The loop hears when the person lets go of the window after a move
+    /// by its title bar (`say_when_let_go`).
+    says_when_let_go: bool,
 }
+
+/// The window Windows moves right now because the person pressed the free
+/// room of its title bar, when that window says when it is let go
+/// (`say_when_let_go`); 0 for none.
+static MOVED_BY_BAR: AtomicIsize = AtomicIsize::new(0);
+
+/// Whether Windows moved `MOVED_BY_BAR` at all since the press: a click on
+/// the bar moves nothing.
+static DID_MOVE: AtomicBool = AtomicBool::new(false);
 
 /// The window whose button that makes it as large as its screen the mouse is
 /// on; 0 for none. Windows tells of it as of a button of its own, and the page
@@ -131,7 +143,7 @@ pub(crate) fn take_title_bar_off(window: &Window) -> bool {
     }
     PROC_BEFORE.store(before, Ordering::Relaxed);
     if let Ok(mut places) = PLACES.lock() {
-        places.push(PlaceOfWindow { hwnd, place: TitleBarPlace::default(), px_per_epx: PxPerEpx::ONE });
+        places.push(PlaceOfWindow { hwnd, place: TitleBarPlace::default(), px_per_epx: PxPerEpx::ONE, says_when_let_go: false });
     }
     let (across, down): (i32, i32) = frame_size(hwnd);
     // SAFETY: `hwnd` is live. `FRAMECHANGED` has Windows ask for the page's
@@ -162,6 +174,82 @@ pub(crate) fn note_place<A: crate::App>(program: &Program<A>, window: &Window) {
     let Some(of) = places.iter_mut().find(|of| of.hwnd == hwnd) else { return };
     program.read_title_bar_place(&mut of.place);
     of.px_per_epx = program.px_per_epx();
+}
+
+/// Notes where the title bar is that a Dock draws on the pane window which
+/// `window` shows, the program's window `id`, as the last frame laid it out
+/// (`Program::read_pane_window_title_bar_place`). `px_per_epx`: that
+/// window's scale. Nothing for a window with Windows' title bar.
+///
+/// Called when the window gets a picture. It allocates nothing once its
+/// lists have grown.
+pub(crate) fn note_pane_window_place<A: crate::App>(program: &Program<A>, id: crate::WindowId, window: &Window, px_per_epx: PxPerEpx) {
+    if PROC_BEFORE.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let Some(hwnd) = hwnd_of(window) else { return };
+    let Ok(mut places) = PLACES.lock() else { return };
+    let Some(of) = places.iter_mut().find(|of| of.hwnd == hwnd) else { return };
+    program.read_pane_window_title_bar_place(id, &mut of.place);
+    of.px_per_epx = px_per_epx;
+}
+
+/// From now on the loop hears when the person lets go of `window` after
+/// Windows moved it by the free room of its title bar: winit says a lift
+/// of the mouse's left button that no press came before, as it does for a
+/// window it has Windows move itself (`Window::drag_window`).
+///
+/// Needed for a window that lands where it is let go, as a pane window
+/// over its Dock: Windows moves a window inside one call, and tells nobody
+/// when that is over.
+///
+/// WARNING: after `take_title_bar_off` said true for the window.
+pub(crate) fn say_when_let_go(window: &Window) {
+    let Some(hwnd) = hwnd_of(window) else { return };
+    if let Ok(mut places) = PLACES.lock()
+        && let Some(of) = places.iter_mut().find(|of| of.hwnd == hwnd)
+    {
+        of.says_when_let_go = true;
+    }
+}
+
+/// Whether Windows moves `window` right now because the person pressed the
+/// free room of its title bar, for a window that says when it is let go
+/// (`say_when_let_go`).
+pub(crate) fn is_moved_by_its_bar(window: &Window) -> bool {
+    hwnd_of(window).is_some_and(|hwnd| MOVED_BY_BAR.load(Ordering::Relaxed) == hwnd)
+}
+
+/// What Windows is told lies at `at`, a point of the inside of `window` in
+/// px: the answer of the window's own procedure to Windows' question.
+#[cfg(test)]
+pub(crate) fn part_told_at(window: &Window, at: (i32, i32)) -> Option<TitleBarPart> {
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+    let hwnd: isize = hwnd_of(window)?;
+    let mut point: POINT = POINT { x: at.0, y: at.1 };
+    // SAFETY: this process's live window; `point` is ours.
+    unsafe { ClientToScreen(hwnd, &mut point) };
+    let on_screen: isize = (u32::from(point.x as i16 as u16) | u32::from(point.y as i16 as u16) << 16) as isize;
+    // SAFETY: as above; the message holds no pointer.
+    match unsafe { SendMessageW(hwnd, WM_NCHITTEST, 0, on_screen) } as u32 {
+        HTCAPTION => Some(TitleBarPart::MovesWindow),
+        HTMAXBUTTON => Some(TitleBarPart::Maximize),
+        _ => None,
+    }
+}
+
+/// Has `window` count as moved by Windows by its title bar, or no longer:
+/// a test has no person who presses that bar.
+#[cfg(test)]
+pub(crate) fn count_as_moved_by_its_bar(window: &Window, is_moved: bool) {
+    MOVED_BY_BAR.store(if is_moved { hwnd_of(window).unwrap_or(0) } else { 0 }, Ordering::Relaxed);
+}
+
+/// Whether the window `hwnd` says when it is let go (`say_when_let_go`).
+/// False while a frame notes the places: never waited for.
+fn says_when_let_go(hwnd: isize) -> bool {
+    PLACES.try_lock().is_ok_and(|places| places.iter().any(|of| of.hwnd == hwnd && of.says_when_let_go))
 }
 
 /// What Windows puts around the inside of a window with a title bar, at `dpi`:
@@ -221,6 +309,24 @@ unsafe extern "system" fn title_bar_proc(hwnd: isize, message: u32, wparam: usiz
             if take_off_maximize(hwnd) {
                 track_leaving(hwnd, TME_LEAVE);
             }
+            hand_on(message, wparam, lparam)
+        }
+        // A press on the free room of the bar: Windows moves the window
+        // inside this call, and comes back when the person lets go.
+        WM_NCLBUTTONDOWN if wparam == HTCAPTION as usize && says_when_let_go(hwnd) => {
+            DID_MOVE.store(false, Ordering::Relaxed);
+            MOVED_BY_BAR.store(hwnd, Ordering::Relaxed);
+            let answer: isize = hand_on(message, wparam, lparam);
+            MOVED_BY_BAR.store(0, Ordering::Relaxed);
+            if DID_MOVE.swap(false, Ordering::Relaxed) {
+                // SAFETY: the live window this message was for. winit
+                // makes the lift of a button from it.
+                unsafe { PostMessageW(hwnd, WM_LBUTTONUP, 0, 0) };
+            }
+            answer
+        }
+        WM_MOVING if MOVED_BY_BAR.load(Ordering::Relaxed) == hwnd => {
+            DID_MOVE.store(true, Ordering::Relaxed);
             hand_on(message, wparam, lparam)
         }
         WM_NCRBUTTONUP if wparam == HTCAPTION as usize => {

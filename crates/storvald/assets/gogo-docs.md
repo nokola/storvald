@@ -208,7 +208,8 @@ View page {
 - `can_drag_pane_to_new_window=true` on the Dock's line lets a pane leave the window:
   drag its tab 24 epx out of the Dock, and the pane opens in a window of
   its own that you can move to another monitor. The window's close button
-  puts its panes back.
+  puts its panes back, and its title bar dragged over the Dock lands them
+  where the mark shows (Windows).
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - The pane in use is the picked pane of the group pressed last:
@@ -3625,8 +3626,9 @@ View page {
 
 - The pane stays a pane of its page: its name, its events and its code work as before.
 - In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
+- The new window has a title bar the Dock draws: the name of the pane that shows, and buttons that minimize, maximize and close the window (Windows). On macOS and Linux the window keeps the title bar of the system.
 - Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows). While you hold it there, the Dock shows where it lands, and the held window is see-through.
-- To put a pane back by hand, drag its tab in the new window: the window follows the pointer again. Let go over the Dock.
+- To put a pane back by hand, drag the new window by its title bar, or by the pane's tab, and let go over the Dock.
 - The window's close button puts its panes back into the Dock.
 - The last pane that the Dock itself shows stays in the Dock.
 - `host.ui.save_layout()` keeps the new window with its place on the desktop, and `host.ui.restore_layout(&saved)` opens it again.

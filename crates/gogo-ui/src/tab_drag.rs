@@ -326,13 +326,17 @@ impl Runtime {
             return None;
         }
         let group: RectEpx = rects[dock.find(&|part| part.id == source)?.node];
+        // The window's title bar lies over its first strip of tabs.
+        let bar: Epx = crate::dock::PANE_WINDOW_BAR_HEIGHT_EPX;
         let held_at: PointEpx = match drag.what {
             // Its tab is the window's first: the middle of that tab.
-            Dragged::Tab(tab) => PointEpx { x: rects[tab].w / 2.0, y: rects[tab].h / 2.0 },
+            Dragged::Tab(tab) => PointEpx { x: rects[tab].w / 2.0, y: bar + rects[tab].h / 2.0 },
             // The strip comes whole: the point of it the pointer is at.
-            Dragged::Group(strip) => PointEpx { x: (at.x - group.x).max(Epx::ZERO).min(group.w), y: rects[strip].h / 2.0 },
+            Dragged::Group(strip) => PointEpx { x: (at.x - group.x).max(Epx::ZERO).min(group.w), y: bar + rects[strip].h / 2.0 },
         };
-        self.move_to_pane_window(page, drag.holder, drag.what, group.size(), Some(held_at))
+        // As large as the group was, with the bar over it.
+        let size: crate::units::SizeEpx = crate::units::SizeEpx { w: group.w, h: group.h + bar };
+        self.move_to_pane_window(page, drag.holder, drag.what, size, Some(held_at))
     }
 
     /// Shows where the pane window `id` lands if its window is let go with
@@ -670,7 +674,7 @@ impl Dock {
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
-                    TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow { id, root: made, place, held_at, at_desktop: None }),
+                    TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow::new(id, made, place, held_at, None)),
                     TabDrop::Strip { .. } | TabDrop::Join(_) => {}
                 }
                 // What opened in the group it was opens in the one it is.

@@ -63,6 +63,12 @@ impl<A: App> Program<A> {
                 if page_ui.runtime.take_held_pane_window(look.id).is_some() {
                     self.windows.asks.push(WindowsAsk::FollowPointer { id: view.id });
                 }
+                // A button of the title bar its Dock draws.
+                match page_ui.runtime.take_pane_window_ask(look.id) {
+                    Some(gogo_ui::prop::WindowAction::Minimize) => self.windows.asks.push(WindowsAsk::Minimize { id: view.id }),
+                    Some(gogo_ui::prop::WindowAction::Maximize) => self.windows.asks.push(WindowsAsk::MaximizeOrRestore { id: view.id }),
+                    Some(gogo_ui::prop::WindowAction::Close) | None => {}
+                }
                 continue;
             }
             if self.windows.shows_one_window {
@@ -150,6 +156,67 @@ impl<A: App> Program<A> {
     fn set_pane_window_desktop_place_body(&mut self, id: WindowId, at: Option<gogo_ui::dock::DesktopPoint>) {
         let Some(view) = self.pane_view(id) else { return };
         self.stack.get_mut(view.page).runtime.set_pane_window_desktop_place(view.pane_window, at);
+    }
+
+    /// The window `id`, which shows a pane window, keeps the title bar the
+    /// system draws: the one its Dock draws is gone
+    /// (`gogo_ui::Runtime::leave_pane_window_bar_to_system`).
+    ///
+    /// Needed by a loop that cannot take the system's title bar off, as on
+    /// macOS and Linux: the window had two bars, each with its buttons.
+    pub fn leave_pane_window_bar_to_system(&mut self, id: WindowId) {
+        door!(self.leave_pane_window_bar_to_system_body(id: WindowId))
+    }
+
+    fn leave_pane_window_bar_to_system_body(&mut self, id: WindowId) {
+        let Some(view) = self.pane_view(id) else { return };
+        self.stack.get_mut(view.page).runtime.leave_pane_window_bar_to_system(view.pane_window);
+    }
+
+    /// Says whether window `id`, which shows a pane window, is as large as
+    /// its screen: the button of its title bar that maximizes shows what a
+    /// press does now.
+    pub fn set_pane_window_maximized(&mut self, id: WindowId, is_maximized: bool) {
+        door!(self.set_pane_window_maximized_body(id: WindowId, is_maximized: bool))
+    }
+
+    fn set_pane_window_maximized_body(&mut self, id: WindowId, is_maximized: bool) {
+        let Some(view) = self.pane_view(id) else { return };
+        self.stack.get_mut(view.page).runtime.set_pane_window_maximized(view.pane_window, is_maximized);
+    }
+
+    /// Writes into `place` where the title bar is that the Dock draws on the
+    /// pane window which window `id` shows, as the last frame laid it out,
+    /// in that window's own epx. Nothing of it is in `place` for a window
+    /// whose bar is the system's.
+    ///
+    /// Needed by a loop that takes the system's title bar off window `id`:
+    /// the bar's free room moves the window, where no button of it takes a
+    /// press.
+    pub(crate) fn read_pane_window_title_bar_place(&self, id: WindowId, place: &mut crate::title_bar::TitleBarPlace) {
+        place.clear();
+        let Some(view) = self.pane_view(id) else { return };
+        let page: &PageUi = self.stack.get(view.page);
+        let Some(bar) = page.runtime.pane_window_bar(&page.page, view.pane_window) else { return };
+        place.read_bar_of(page, bar.bar, (bar.maximize != gogo_ui::NO_NODE).then_some(bar.maximize), view.place.origin());
+    }
+
+    /// What a press at `at` of window `id` does to that window, which shows
+    /// a pane window, as the title bar its Dock draws says; `None` for a
+    /// place that is the page's: a button of the bar, a tab, a pane.
+    ///
+    /// Needed by a test of a pane window's bar: with a window, Windows takes
+    /// the presses on the bar's free room, and the page gets none.
+    ///
+    /// Allocates: a window's loop keeps the places of the last frame.
+    pub fn pane_window_title_bar_part_at(&self, id: WindowId, at: PointEpx) -> Option<crate::TitleBarPart> {
+        door!(&self.pane_window_title_bar_part_at_body(id: WindowId, at: PointEpx) -> Option<crate::TitleBarPart>)
+    }
+
+    fn pane_window_title_bar_part_at_body(&self, id: WindowId, at: PointEpx) -> Option<crate::TitleBarPart> {
+        let mut place: crate::title_bar::TitleBarPlace = crate::title_bar::TitleBarPlace::default();
+        self.read_pane_window_title_bar_place(id, &mut place);
+        place.part_at(at)
     }
 
     /// Closes window `id`, which shows a pane window: its panes go back

@@ -2043,6 +2043,11 @@ fn do_window_action<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<b
     if event.kind != EventKind::Activate || prevented.get() {
         return;
     }
+    // A button of the title bar a Dock draws on a pane window acts on that
+    // window, which is another than the page's.
+    if host.ui.page.window_action(event.node).is_some() && host.ui.runtime.press_pane_window_button(&host.ui.page, event.node) {
+        return;
+    }
     match host.ui.page.window_action(event.node) {
         Some(WindowAction::Minimize) => host.platform.minimize_window(),
         Some(WindowAction::Maximize) => host.platform.maximize_or_restore_window(),
