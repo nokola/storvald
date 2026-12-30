@@ -228,19 +228,61 @@ impl KeptWindowPlace {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use on_windows::{maximized_size, pointer_on_screen, show_maximized, window_under_pointer};
+#[cfg(test)]
+pub(crate) use on_windows::is_see_through;
+#[cfg(target_os = "windows")]
+pub(crate) use on_windows::{maximized_size, pointer_on_screen, set_see_through, show_maximized, window_under_pointer};
 
 #[cfg(target_os = "windows")]
 mod on_windows {
     use windows_sys::Win32::Foundation::{POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetClientRect, GetCursorPos, GetWindow, GetWindowPlacement, IsIconic, SW_SHOWMAXIMIZED, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GWL_EXSTYLE, GetClientRect, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowPlacement, IsIconic, LWA_ALPHA, SW_SHOWMAXIMIZED, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_EX_LAYERED};
     use winit::dpi::{LogicalSize, PhysicalSize};
     use winit::window::Window;
 
     use super::WindowPlace;
     use crate::title_bar;
     use crate::window_color::hwnd_of;
+
+    /// How much of a see-through window covers what is under it, of 255
+    /// (`set_see_through`): the window can still be read, and a mark under
+    /// it shows.
+    const SEE_THROUGH_ALPHA: u8 = 140;
+
+    /// Makes all of `window` see-through, or solid again.
+    ///
+    /// Needed while the pointer holds a window over a place it can land in:
+    /// the window covers that place, and the mark that shows where it lands.
+    ///
+    /// Returns false when the system refuses: the window is as it was.
+    pub(crate) fn set_see_through(window: &Window, is_see_through: bool) -> bool {
+        let Some(hwnd) = hwnd_of(window) else { return false };
+        // SAFETY: `hwnd` is this process's live window.
+        unsafe {
+            let style: isize = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if is_see_through {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED as isize);
+                SetLayeredWindowAttributes(hwnd, 0, SEE_THROUGH_ALPHA, LWA_ALPHA) != 0
+            } else {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED as isize));
+                true
+            }
+        }
+    }
+
+    /// Whether `window` is see-through now (`set_see_through`), as the
+    /// system says it.
+    #[cfg(test)]
+    pub(crate) fn is_see_through(window: &Window) -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetLayeredWindowAttributes;
+        let Some(hwnd) = hwnd_of(window) else { return false };
+        let (mut alpha, mut flags): (u8, u32) = (255, 0);
+        // SAFETY: `hwnd` is this process's live window; `alpha` and `flags`
+        // are ours.
+        let is_layered: bool = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED as isize != 0 && GetLayeredWindowAttributes(hwnd, std::ptr::null_mut(), &mut alpha, &mut flags) != 0 };
+        is_layered && flags & LWA_ALPHA != 0 && alpha < 255
+    }
 
     /// Where the pointer is on the screen, in the screen's pixels.
     ///

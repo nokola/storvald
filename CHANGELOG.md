@@ -13,7 +13,9 @@ What changed in Storvald for the people who use it, newest first.
   monitor: a file, a terminal, a chat, the project's tree. The window follows the pointer
   until you let go (Windows): over another such window, the two panes share it. Its close
   button puts the pane back among the project's panes.
-  Drag the window by its pane's tab back over the project to put the pane back.
+  Drag the window by its pane's tab back over the project to put the pane back: the project
+  shows where it lands, and the held window is see-through meanwhile. A window that holds
+  several panes side by side lands whole.
   Storvald opens the window again at its next start, where you left it. When that monitor
   is gone, the window opens on one that is there.
   The window shows while its project's tab is the picked one. The last pane of a project

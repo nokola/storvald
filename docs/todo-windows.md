@@ -660,6 +660,30 @@ sub-line.
             page writes that title bar, and a held window that is seen
             through while it is over a Dock (it covers the mark
             otherwise).
+          - DECIDED 2026-12-29 (the user): on the mark: "let's try the see
+            through window first, but I'm thinking small picture might work
+            too"; on a window with several groups landing whole: "yes"; on
+            the title bar, a question: "will this simplify existing code as
+            well? e.g. the one in settings and about?" (answered: no; no
+            go yet).
+          - landed 2026-12-29: while the system moves a held pane window,
+            the loop asks where the pointer is at each move and the page's
+            Dock shows its mark there (`Runtime::show_pane_window_landing`,
+            `Program::show_pane_window_landing`, the loop's
+            `held_pane_window_moved`); the held window is see-through
+            while a mark shows (`window_place::set_see_through`, a layered
+            window, 140 of 255, Windows). A pane window with several
+            groups lands whole (`Dock::land_window`): beside a place or
+            beside everything as its groups lie, behind a place's tabs as
+            tabs. Checks:
+            `dock::a_pane_window_with_two_groups_lands_whole_under_its_mark`,
+            `a_pane_window_held_over_its_page_shows_where_it_lands`, and
+            with a real window `a_pane_window_made_see_through_is_drawn_on`
+            (Vulkan and Direct3D 12; each seen red). The loop's part that
+            follows the pointer ran in no test: nobody but the person
+            moves a real pointer. Remaining: the title bar (the user's
+            go); "small picture" in place of the window, if the
+            see-through window does not please.
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
         - a pane window on a monitor of another scale draws the page's

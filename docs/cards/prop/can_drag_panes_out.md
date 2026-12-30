@@ -14,7 +14,7 @@ View page {
 
 - The pane stays a pane of its page: its name, its events and its code work as before.
 - In the new window panes are arranged as in the Dock: a tab dropped there joins, splits or lies beside.
-- Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows).
+- Let go of the new window over another such window, or over the Dock, and the pane lands there (Windows). While you hold it there, the Dock shows where it lands, and the held window is see-through.
 - To put a pane back by hand, drag its tab in the new window: the window follows the pointer again. Let go over the Dock.
 - The window's close button puts its panes back into the Dock.
 - The last pane that the Dock itself shows stays in the Dock.

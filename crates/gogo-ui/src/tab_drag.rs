@@ -317,30 +317,57 @@ impl Runtime {
         self.move_to_pane_window(page, drag.holder, drag.what, group.size(), Some(held_at))
     }
 
+    /// Shows where the pane window `id` lands if its window is let go with
+    /// the pointer at `at` of the page: the mark a group dragged there shows
+    /// (`Runtime::drop_mark`). `None`: the window is let go or left, and the
+    /// mark goes.
+    ///
+    /// Needed because a person who moves a pane's window over the Dock
+    /// cannot tell otherwise whether it joins a group, takes half of a place,
+    /// or lies beside everything.
+    ///
+    /// `rects`: the last frame's.
+    ///
+    /// Returns whether a mark shows: a drop there lands.
+    pub fn show_pane_window_landing(&mut self, page: &Page, rects: &[RectEpx], id: PaneWindowId, at: Option<PointEpx>) -> bool {
+        let found = self.docks.iter().find_map(|dock| {
+            let window: usize = dock.windows.iter().position(|window| window.id == id)?;
+            Some((page.docks[dock.plan].dock, at.and_then(|at| dock.landing_of_window(page, &self.resolved, rects, window, at))))
+        });
+        let Some((dock, landing)) = found else { return false };
+        self.show_drop_mark(dock, landing);
+        landing.is_some()
+    }
+
     /// Lands the pane window `id` at `at` of the page, where the person let
     /// go of its window: over the Dock, or over another pane window of it.
-    /// Its panes go where a group dragged there by its strip goes: behind
-    /// the tabs of the group under `at`, into half of that group's room, or
-    /// beside everything.
+    /// It goes where a group dragged there by its strip goes: behind the
+    /// tabs of the group under `at`, into half of that group's room, or
+    /// beside everything. A window with several groups keeps how they lie,
+    /// but behind the tabs of a group its panes are tabs there, one after
+    /// the other.
     ///
     /// Needed for a pane in a window of its own to come back among the
     /// others, and for two such panes to share one window.
     ///
-    /// Gotcha: a pane window whose panes lie in several groups stays a
-    /// window. `rects`: the last frame's.
+    /// `rects`: the last frame's.
     ///
     /// Returns whether it landed: its window is gone then
     /// (`take_pane_windows_news`).
     pub fn drop_pane_window_at(&mut self, page: &Page, rects: &[RectEpx], id: PaneWindowId, at: PointEpx) -> bool {
-        let found = self.docks.iter().find_map(|dock| {
-            let window: &PaneWindow = dock.windows.iter().find(|window| window.id == id)?;
-            // One group: its strip is what a pointer would drag.
-            let strip: NodeId = window.root.group().filter(|_| window.root.node != NO_NODE).map(|_| strip_in(page, window.root.node))?;
-            let landing: Landing = dock.landing_at(page, &self.resolved, rects, Dragged::Group(strip), at)?;
-            Some((page.docks[dock.plan].dock, strip, landing.drop))
+        let found = self.docks.iter().enumerate().find_map(|(dock_at, dock)| {
+            let window: usize = dock.windows.iter().position(|window| window.id == id)?;
+            let landing: Landing = dock.landing_of_window(page, &self.resolved, rects, window, at)?;
+            Some((dock_at, window, landing.drop))
         });
-        let Some((dock, strip, drop)) = found else { return false };
-        self.drop_in_dock(page, dock, Dragged::Group(strip), drop);
+        let Some((dock_at, window, drop)) = found else { return false };
+        let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        docks[dock_at].land_window(page, window, drop);
+        docks[dock_at].write_looks_of_panes(self, page);
+        let dock: NodeId = page.docks[docks[dock_at].plan].dock;
+        self.docks = docks;
+        self.show_drop_mark(dock, None);
+        self.dirty = true;
         true
     }
 
@@ -359,6 +386,21 @@ impl Runtime {
     }
 }
 
+/// What a drop moves, as the search for its landing needs it.
+#[derive(Clone, Copy)]
+struct Moved {
+    /// Its group. `NO_PART`: a pane window with several groups, which is in
+    /// none.
+    source: u32,
+    /// A tab's place in `source`.
+    from: usize,
+    /// Whether nothing of `source` stays behind.
+    is_all: bool,
+    /// One tab, which lands between two tabs of a strip. Else all of a
+    /// group or of a pane window, which lands behind a strip's tabs.
+    is_tab: bool,
+}
+
 impl Dock {
     /// How many groups have room on screen, those of pane windows too.
     fn group_count(&self, page: &Page) -> usize {
@@ -374,13 +416,9 @@ impl Dock {
     }
 
     fn landing_at(&self, page: &Page, res: &Resolved, rects: &[RectEpx], what: Dragged, at: PointEpx) -> Option<Landing> {
-        // The Dock itself or the pane window the pointer is over: a drop
-        // lands among the boxes of that one.
-        let root: &Part = self.roots().find(|root| root.node != NO_NODE && rects[root.node].contains(at))?;
-        let whole: RectEpx = rects[root.node];
         // Where it comes from: its group, its place there, and whether the
         // group goes with it.
-        let (source, from, is_all): (u32, usize, bool) = match what {
+        let moved: Moved = match what {
             Dragged::Tab(tab) => {
                 let (id, from) = self.place_of(tab)?;
                 let group: &Group = self.group(id)?;
@@ -388,17 +426,42 @@ impl Dock {
                 if !group.tabs[from].is_here() {
                     return None;
                 }
-                (id, from, group.tabs.iter().filter(|tab| tab.is_here()).count() == 1)
+                Moved { source: id, from, is_all: group.tabs.iter().filter(|tab| tab.is_here()).count() == 1, is_tab: true }
             }
-            Dragged::Group(strip) => (self.group_of_strip(page, strip)?, 0, true),
+            Dragged::Group(strip) => Moved { source: self.group_of_strip(page, strip)?, from: 0, is_all: true, is_tab: false },
         };
+        self.landing_of(page, res, rects, moved, at)
+    }
+
+    /// Where the pane window at `window` of `self.windows` lands when its
+    /// window is let go with the pointer at `at`.
+    ///
+    /// Returns `None` where it would change nothing: off the Dock and its
+    /// other pane windows, or over its own boxes.
+    fn landing_of_window(&self, page: &Page, res: &Resolved, rects: &[RectEpx], window: usize, at: PointEpx) -> Option<Landing> {
+        let root: &Part = &self.windows[window].root;
+        if root.node != NO_NODE && rects[root.node].contains(at) {
+            return None;
+        }
+        // One group lands as its strip dragged there does; several are in
+        // no group that a drop could be a drop back into.
+        let source: u32 = if root.group().is_some() { root.id } else { NO_PART };
+        self.landing_of(page, res, rects, Moved { source, from: 0, is_all: true, is_tab: false }, at)
+    }
+
+    fn landing_of(&self, page: &Page, res: &Resolved, rects: &[RectEpx], moved: Moved, at: PointEpx) -> Option<Landing> {
+        let Moved { source, from, is_all, is_tab } = moved;
+        // The Dock itself or the pane window the pointer is over: a drop
+        // lands among the boxes of that one.
+        let root: &Part = self.roots().find(|root| root.node != NO_NODE && rects[root.node].contains(at))?;
+        let whole: RectEpx = rects[root.node];
         let part: &Part = root.find(&|part| part.group().is_some() && part.node != NO_NODE && rects[part.node].contains(at))?;
         let group: &Group = part.group()?;
         let room: RectEpx = rects[part.node];
         let strip: NodeId = strip_in(page, part.node);
         let has_strip: bool = group.shown().is_some();
         if has_strip && rects[strip].contains(at) {
-            if matches!(what, Dragged::Group(_)) {
+            if !is_tab {
                 return (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: room, line: None });
             }
             // A pane that is hidden, or whose item has not come, has no tab
@@ -502,6 +565,62 @@ impl Dock {
         self.is_stale = true;
         let group: &Group = self.group(used)?;
         group.shown().map(|at| group.tabs[at].tab).filter(|tab| Some(*tab) != shown)
+    }
+
+    /// Puts the boxes of the pane window at `window` of `self.windows` where
+    /// `drop` says, in the Dock itself or in another pane window, and closes
+    /// that window. Beside a group or beside everything its boxes stay as
+    /// they lie; in a group its panes are tabs, in the order of its groups.
+    fn land_window(&mut self, page: &Page, window: usize, drop: TabDrop) {
+        let PaneWindow { root, .. } = self.take_window(window);
+        let mut first: Option<u32> = None;
+        root.each(&mut |part| first = first.or(part.group().map(|_| part.id)));
+        // What joins a group: every tab, and which of the first group's
+        // shows.
+        let tabs_of = |root: &Part| -> (Vec<DockTab>, usize) {
+            let (mut tabs, mut picked): (Vec<DockTab>, Option<usize>) = (Vec::new(), None);
+            root.each(&mut |part| {
+                if let Some(group) = part.group() {
+                    picked = picked.or(Some(group.picked));
+                    tabs.extend(group.tabs.iter().cloned());
+                }
+            });
+            (tabs, picked.unwrap_or(0))
+        };
+        let used: Option<u32> = match drop {
+            TabDrop::Strip { group: id, at } => {
+                let (tabs, picked) = tabs_of(&root);
+                self.group_mut(|part, _| part.id == id).map(|(_, group)| {
+                    let at: usize = at.min(group.tabs.len());
+                    group.tabs.splice(at..at, tabs);
+                    group.picked = (at + picked).min(group.tabs.len().saturating_sub(1));
+                    id
+                })
+            }
+            TabDrop::Join(id) => {
+                let (tabs, picked) = tabs_of(&root);
+                self.group_mut(|part, _| part.id == id).map(|(_, group)| {
+                    group.picked = group.tabs.len() + picked;
+                    group.tabs.extend(tabs);
+                    id
+                })
+            }
+            TabDrop::Beside(beside, side) => {
+                self.put_beside(page, beside, side, root);
+                first
+            }
+            TabDrop::Edge(side, size, in_root) => {
+                self.put_at_edge(page, self.root_of(in_root), side, size, root);
+                first
+            }
+            // No landing of a window is a window.
+            TabDrop::Window { .. } => None,
+        };
+        self.prune(page);
+        if let Some(used) = used {
+            self.note_use(used);
+        }
+        (self.is_changed, self.is_stale) = (true, true);
     }
 
     /// Puts `made` at the side `side` of the group `id`, which gives it half

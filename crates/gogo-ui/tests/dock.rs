@@ -1418,6 +1418,67 @@ fn a_pane_window_let_go_over_the_dock_lands_there() {
     assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2] && lefts[2] < 700.0, "after the tab that stayed: {lefts:?}");
 }
 
+/// A pane window with two groups side by side lands whole: beside a place
+/// of the Dock its groups lie as they did, and behind a place's tabs its
+/// panes are tabs there. While its window is held over the Dock, the Dock
+/// shows the mark of where it lands.
+///
+/// Red when a window that holds a file beside a terminal comes back into
+/// the Dock only by its close button, or when a person who moves a pane's
+/// window over the Dock sees nothing of where it goes.
+#[test]
+fn a_pane_window_with_two_groups_lands_whole_under_its_mark() {
+    // b.rs and a.rs side by side in one pane window; c.rs stays in the Dock.
+    let two_groups = || {
+        let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+        let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+        let size = gogo_ui::SizeEpx::new(600.0, 300.0);
+        let of_b = fx.rt.move_pane_to_window(&fx.page, b, size).expect("a window");
+        let of_a = fx.rt.move_pane_to_window(&fx.page, a, size).expect("a second window");
+        fx.frame();
+        assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), of_a, PointEpx::new(APART + 580.0, 165.0)), "into the right half of the other window");
+        fx.frame();
+        assert!(fx.rect_of(a).x > fx.rect_of(b).x && fx.rect_of(b).x.0 == APART && fx.rect_of(b).w.0 > 0.0, "side by side: {:?} {:?}", fx.rect_of(b), fx.rect_of(a));
+        (fx, of_b, a, b)
+    };
+    let (mut fx, window, a, b) = two_groups();
+    let c: NodeId = fx.pane_of("c.rs");
+    let files: RectEpx = fx.rect_of(c);
+
+    // Held over the right of the open files: a tint of that half.
+    let over_right: PointEpx = PointEpx::new(files.right().0 - 20.0, 200.0);
+    assert!(fx.rt.drop_mark(&fx.page).is_none());
+    assert!(fx.rt.show_pane_window_landing(&fx.page, fx.kept.rects(), window, Some(over_right)));
+    let Some(Draw::Quad { rect: mark, .. }) = fx.rt.drop_mark(&fx.page) else { panic!("a tint shows where it lands") };
+    assert!(mark.x.0 > files.x.0 + 200.0 && mark.right() == files.right(), "the right half of {files:?}: {mark:?}");
+    // Off the Dock and its windows, and let go of: no mark.
+    assert!(!fx.rt.show_pane_window_landing(&fx.page, fx.kept.rects(), window, Some(PointEpx::new(450.0, 3000.0))));
+    assert!(fx.rt.drop_mark(&fx.page).is_none());
+    assert!(fx.rt.show_pane_window_landing(&fx.page, fx.kept.rects(), window, Some(over_right)));
+    assert!(!fx.rt.show_pane_window_landing(&fx.page, fx.kept.rects(), window, None));
+    assert!(fx.rt.drop_mark(&fx.page).is_none());
+
+    // Let go there: c.rs, b.rs, a.rs side by side in the Dock.
+    assert!(fx.rt.show_pane_window_landing(&fx.page, fx.kept.rects(), window, Some(over_right)));
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), window, over_right));
+    fx.frame();
+    assert!(fx.rt.drop_mark(&fx.page).is_none(), "the mark goes with the drop");
+    assert!(fx.rt.take_pane_windows_news() && fx.rt.pane_windows(&fx.page).is_empty());
+    let (of_c, of_b, of_a): (RectEpx, RectEpx, RectEpx) = (fx.rect_of(c), fx.rect_of(b), fx.rect_of(a));
+    assert!(of_c.x < of_b.x && of_b.x < of_a.x && of_a.right() <= files.right() && of_b.w.0 > 0.0 && of_a.w.0 > 0.0, "{of_c:?} {of_b:?} {of_a:?}");
+
+    // Let go over the middle of the open files: tabs behind c.rs.
+    let (mut fx, window, a, b) = two_groups();
+    let c: NodeId = fx.pane_of("c.rs");
+    let files: RectEpx = fx.rect_of(c);
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), window, files.center()));
+    fx.frame();
+    assert!(fx.rt.pane_windows(&fx.page).is_empty());
+    let lefts: Vec<f32> = [c, b, a].iter().map(|pane| fx.rect_of(fx.tab(*pane)).x.0).collect();
+    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2], "one strip, in the order of the window's groups: {lefts:?}");
+    assert_eq!(fx.rect_of(b), files, "the pane that showed first in the window shows");
+}
+
 /// A layout that is saved names each pane window after the Dock's own
 /// boxes, with its window's size and place on the desktop. Put back, the
 /// pane window is there again, and the host hears of it.

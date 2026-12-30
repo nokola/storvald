@@ -52,6 +52,9 @@ pub(super) struct MoreWindow {
     /// True while the loop keeps a pane window's window off the screen: its
     /// page is not drawn (`Program::is_pane_window_shown`).
     is_hidden: bool,
+    /// True while the window is see-through: the pointer holds it over a
+    /// place its pane window can land in (`held_pane_window_moved`).
+    is_see_through: bool,
 }
 
 /// The name of every window that shows a pane window, for the log.
@@ -170,6 +173,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 Self::note_place_of(&mut self.more_windows[at]);
                 if self.more_windows[at].is_pane_window {
                     self.tell_pane_window_desktop_place(at);
+                    if self.held_window == Some(self.more_windows[at].id) {
+                        self.held_pane_window_moved(at);
+                    }
                 }
             }
             // The system's move of a window that the pointer held is over:
@@ -402,7 +408,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             window_place: place.filter(|_| !is_pane_window),
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
-        self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false });
+        self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, is_see_through: false });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
         if is_pane_window {
@@ -525,19 +531,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     #[cfg(not(target_os = "windows"))]
     fn held_window_let_go(&mut self, _at: usize) {}
 
-    /// The person let go of the other window at `at`, which shows a pane
-    /// window and which the system moved with the pointer: over the window
-    /// of its page, or over another pane window of that page, its panes land
-    /// there (`Program::drop_pane_window`). Anywhere else it stays a window.
-    /// With the first window in turn.
+    /// Where the pointer is in the page whose pane window the other window
+    /// at `at` shows, when it is over that page's own window or over
+    /// another pane window of that page, under the window at `at`.
     ///
-    /// Needed for a pane dragged out of its Dock to go into a pane window
-    /// that is open already, and back into the Dock.
+    /// Needed while the system moves the window at `at` with the pointer,
+    /// and when the person lets go of it: no window of the program hears
+    /// where the pointer is then.
+    ///
+    /// Returns the point as `Program::drop_pane_window` takes it. `None`:
+    /// the pointer is over nothing that shows the page.
     #[cfg(target_os = "windows")]
-    fn held_pane_window_let_go(&mut self, at: usize) {
-        let Some(let_go) = self.more_windows[at].kept.window.clone() else { return };
-        let id: crate::WindowId = self.more_windows[at].id;
-        let Some(view) = self.ui.program.pane_window_view(id) else { return };
+    fn pointer_in_page_of_pane_window(&self, at: usize) -> Option<PointEpx> {
+        let held: Arc<Window> = self.more_windows[at].kept.window.clone()?;
+        let view = self.ui.program.pane_window_view(self.more_windows[at].id)?;
         // Each window that shows a part of the page: the page's own, then
         // its other pane windows. With the corner of the part it shows, and
         // its scale.
@@ -556,11 +563,73 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
         }
         let windows: Vec<&Window> = shown.iter().map(|(window, ..)| &**window).collect();
-        let Some((under, pointer)) = crate::window_place::window_under_pointer(&let_go, &windows) else { return };
+        let (under, pointer) = crate::window_place::window_under_pointer(&held, &windows)?;
         let (_, corner, px_per_epx): &(Arc<Window>, PointEpx, PxPerEpx) = &shown[under];
         let in_window: PointEpx = pointer / *px_per_epx;
-        let at_page: PointEpx = PointEpx { x: in_window.x + corner.x, y: in_window.y + corner.y };
-        self.ui.program.in_window(view.of, |program| program.drop_pane_window(id, at_page));
+        Some(PointEpx { x: in_window.x + corner.x, y: in_window.y + corner.y })
+    }
+
+    /// The system moved the other window at `at`, which shows a pane window
+    /// and which the pointer holds: the page shows where the pane window
+    /// lands if the person lets go now (`Program::show_pane_window_landing`),
+    /// and the held window is see-through while it can land. With the first
+    /// window in turn.
+    ///
+    /// Needed because the held window covers the place it lands in: without
+    /// the mark, and the window that lets it show, a person drops a pane
+    /// blind.
+    #[cfg(target_os = "windows")]
+    fn held_pane_window_moved(&mut self, at: usize) {
+        let id: crate::WindowId = self.more_windows[at].id;
+        let Some(view) = self.ui.program.pane_window_view(id) else { return };
+        let over: Option<PointEpx> = self.pointer_in_page_of_pane_window(at);
+        let lands: bool = self.ui.program.in_window(view.of, |program| program.show_pane_window_landing(id, over)).unwrap_or(false);
+        self.set_see_through(at, lands);
+        self.ask_for_frame();
+    }
+
+    /// No other system moves a window with the pointer.
+    #[cfg(not(target_os = "windows"))]
+    fn held_pane_window_moved(&mut self, _at: usize) {}
+
+    /// Makes the other window at `at` see-through, or solid again
+    /// (`window_place::set_see_through`). Nothing when it is that already.
+    #[cfg(target_os = "windows")]
+    fn set_see_through(&mut self, at: usize, is_see_through: bool) {
+        let more: &mut MoreWindow = &mut self.more_windows[at];
+        if more.is_see_through == is_see_through {
+            return;
+        }
+        let Some(window) = more.kept.window.as_ref() else { return };
+        if crate::window_place::set_see_through(window, is_see_through) {
+            more.is_see_through = is_see_through;
+            // Solid again, its picture is to be drawn anew.
+            more.is_picture_due = true;
+            window.request_redraw();
+        }
+    }
+
+    /// The person let go of the other window at `at`, which shows a pane
+    /// window and which the system moved with the pointer: over the window
+    /// of its page, or over another pane window of that page, its panes land
+    /// there (`Program::drop_pane_window`). Anywhere else it stays a window.
+    /// The mark of where it lands goes, and the window is solid again. With
+    /// the first window in turn.
+    ///
+    /// Needed for a pane dragged out of its Dock to go into a pane window
+    /// that is open already, and back into the Dock.
+    #[cfg(target_os = "windows")]
+    fn held_pane_window_let_go(&mut self, at: usize) {
+        let id: crate::WindowId = self.more_windows[at].id;
+        let Some(view) = self.ui.program.pane_window_view(id) else { return };
+        let over: Option<PointEpx> = self.pointer_in_page_of_pane_window(at);
+        self.set_see_through(at, false);
+        self.ui.program.in_window(view.of, |program| {
+            program.show_pane_window_landing(id, None);
+            if let Some(at_page) = over {
+                program.drop_pane_window(id, at_page);
+            }
+        });
     }
 
     /// No other system moves a window with the pointer.
@@ -1074,6 +1143,38 @@ mod tests {
         pump(&mut event_loop, &mut app, "the Dock's layout", |app| app.frames_drawn >= first_before + 3);
         assert!(app.ui.program.pane_window_views().is_empty());
         assert_eq!(inside(&app), in_dock, "back where it was");
+    }
+
+    /// A pane window's window made see-through says so, goes on getting
+    /// pictures, and is solid again after.
+    ///
+    /// Red when the system refuses a see-through window that the GPU draws
+    /// into, or when such a window gets no picture any more: a person who
+    /// holds a pane's window over the Dock then sees a window that froze.
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn a_pane_window_made_see_through_is_drawn_on() {
+        use crate::program::pane_windows_test::DockPage;
+        use crate::window_place::is_see_through;
+        const DOCK: ui::dock_test_page::Names = ui::dock_test_page::NAMES;
+
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(640.0, 480.0)), ..StartOptions::default() };
+        let program: Program<()> = Program::new(&ui::BUILT, (), DockPage).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        assert!(app.ui.program.with_page::<DockPage>(|_, host| assert!(host.ui.move_pane_to_window(DOCK.shown, SizeEpx::new(400.0, 300.0)).is_some())));
+        pump(&mut event_loop, &mut app, "the pane window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
+        let window: Arc<Window> = app.more_windows[0].kept.window.clone().expect("its window");
+        assert!(!is_see_through(&window));
+
+        for (is_on, what) in [(true, "a picture of the see-through window"), (false, "a picture of the window solid again")] {
+            app.set_see_through(0, is_on);
+            assert_eq!((is_see_through(&window), app.more_windows[0].is_see_through), (is_on, is_on));
+            let before: u64 = app.more_windows[0].frames_drawn;
+            pump(&mut event_loop, &mut app, what, |app| app.more_windows[0].frames_drawn > before);
+        }
     }
 
     /// A pane window opens where its page's saved layout says its window

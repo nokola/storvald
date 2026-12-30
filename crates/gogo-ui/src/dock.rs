@@ -1749,6 +1749,13 @@ impl Dock {
         self.has_window_news |= !self.windows.is_empty();
     }
 
+    /// Takes the pane window at `at` of `self.windows` out, for boxes that
+    /// land elsewhere: its host closes its window.
+    pub(crate) fn take_window(&mut self, at: usize) -> PaneWindow {
+        self.has_window_news = true;
+        self.windows.remove(at)
+    }
+
     /// Adds the pane window `window`, which a drop just made.
     pub(crate) fn open_window(&mut self, window: PaneWindow) {
         self.windows.push(window);

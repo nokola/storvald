@@ -4053,7 +4053,12 @@ View page {
     group, splits one, or lies beside everything.
   - Let go of the new window over another pane window, or over the Dock,
     and its pane lands there, as a strip dragged there does (Windows). So
-    two panes share one window.
+    two panes share one window. While the window is held there, the Dock
+    shows the mark of where it lands, and the window is see-through so
+    the mark shows under it.
+  - A pane window with several groups lands whole. Beside a place, or
+    beside everything, its groups lie as they did. Behind the tabs of a
+    place its panes are tabs there, in the order of its groups.
   - A pane window with one pane moves by that pane's tab: drag the tab,
     or its strip, and the window follows the pointer again. Let go over
     the Dock and the pane is back in it (Windows).

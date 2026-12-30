@@ -157,6 +157,31 @@ fn a_pane_window_let_go_over_its_page_lands_in_the_dock() {
     assert_eq!(inside(&program), (Epx(0.0), in_dock.1, VIEW.w), "where the pane \"Files\" is");
 }
 
+/// While a pane window's window is held over its page's Dock, the page
+/// shows the Dock's mark of where it lands. Off the page, and once it is let
+/// go, no mark shows.
+///
+/// Red when a person who moves a pane's window over the program's window
+/// sees nothing of where the pane goes.
+#[test]
+fn a_pane_window_held_over_its_page_shows_where_it_lands() {
+    let mut program: Program<()> = with_dock();
+    let window: WindowId = moved_out(&mut program);
+    let has_mark = |program: &Program<()>| program.ui().runtime.drop_mark(&program.ui().page).is_some();
+    assert!(!has_mark(&program));
+    assert!(program.show_pane_window_landing(window, Some(PointEpx::new(100.0, 300.0))), "over the pane \"Files\"");
+    assert!(has_mark(&program));
+    assert!(!program.show_pane_window_landing(window, Some(PointEpx::new(400.0, 5000.0))), "under the window");
+    assert!(!has_mark(&program));
+    assert!(program.show_pane_window_landing(window, Some(PointEpx::new(100.0, 300.0))));
+    assert!(!program.show_pane_window_landing(window, None));
+    assert!(!has_mark(&program));
+    // Let go over the mark: the pane lands, and the mark is gone.
+    assert!(program.show_pane_window_landing(window, Some(PointEpx::new(100.0, 300.0))));
+    assert!(program.drop_pane_window(window, PointEpx::new(100.0, 300.0)));
+    assert!(!has_mark(&program));
+}
+
 /// A page's saved layout holds where the window of its pane window was on
 /// the desktop. Put back in another run, the program asks for that window
 /// again, at that place and of that size.

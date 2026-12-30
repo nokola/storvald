@@ -191,6 +191,29 @@ impl<A: App> Program<A> {
         page.runtime.drop_pane_window_at(&page.page, page.kept.rects(), view.pane_window, at)
     }
 
+    /// Shows where the pane window that window `id` shows lands if the
+    /// person lets go of that window with the pointer at `at`: the mark of
+    /// the page's Dock (`gogo_ui::Runtime::show_pane_window_landing`). `at`
+    /// is a point as `drop_pane_window` takes it; `None` takes the mark
+    /// away.
+    ///
+    /// Needed by a loop that moves the window with the pointer: the person
+    /// sees where the pane goes before letting go.
+    ///
+    /// WARNING: call with the page's window in turn (`in_window`).
+    ///
+    /// Returns whether a mark shows: let go there, the pane window lands.
+    pub fn show_pane_window_landing(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
+        door!(self.show_pane_window_landing_body(id: WindowId, at: Option<PointEpx>) -> bool)
+    }
+
+    fn show_pane_window_landing_body(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
+        let Some(view) = self.pane_view(id) else { return false };
+        let page: &mut PageUi = self.stack.get_mut(view.page);
+        let at: Option<PointEpx> = at.map(|at| page.to_page(at));
+        page.runtime.show_pane_window_landing(&page.page, page.kept.rects(), view.pane_window, at)
+    }
+
     /// Whether the page whose pane window the window `id` shows is drawn
     /// in its own window this frame: the loop hides the window while it is
     /// not, as behind another tab.
