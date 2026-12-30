@@ -359,9 +359,12 @@ pub struct AppState {
 impl turbodot::App for AppState {
     /// Hands the pages of the projects what their trees noted, before any
     /// page's own `frame` and before the pages are laid out: a press on a
-    /// row shows what it opened in the frame that follows it.
+    /// row shows what it opened in the frame that follows it. Then has a
+    /// project's page work on whose tab is not picked while a pane of it
+    /// shows (`project_page::work_on_unseen`).
     fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) {
         project_tree_page::hand_on_tree_notes(host);
+        project_page::work_on_unseen(host);
     }
 
     /// The window lost the keyboard: how everything was left is written.

@@ -336,6 +336,8 @@ pub struct ProjectPage {
     chats: Vec<(String, &'static str)>,
     /// The page shows: no other tab is picked.
     is_in_view: bool,
+    /// The page got its own `frame` since `work_on_unseen` last asked.
+    had_frame: bool,
     /// Whether the files' tabs say their folders, as the setting was when the
     /// tab of this project was picked last.
     shows_folder_names: bool,
@@ -483,6 +485,7 @@ impl ProjectPage {
             asleep_terminals: 0,
             chats: Vec::new(),
             is_in_view: false,
+            had_frame: false,
             shows_folder_names: false,
             is_set_up: false,
             run_command: None,
@@ -936,12 +939,13 @@ impl ProjectPage {
     }
 
     /// Follows the sessions that run in the project, for as long as the
-    /// person sees them: the page shows and "Working on" is open.
+    /// person sees them: the page shows, or a pane of it elsewhere
+    /// (`shows_elsewhere`), and "Working on" is open.
     fn follow_sessions(&mut self, host: &mut Host<AppState>) {
         if host.app.programs.is_none() {
             return;
         }
-        let is_seen: bool = self.is_in_view && ProjectPage::is_open(host, &RowKey::List(List::WorkingOn));
+        let is_seen: bool = (self.is_in_view || self.shows_elsewhere(host)) && ProjectPage::is_open(host, &RowKey::List(List::WorkingOn));
         let Some(programs) = &host.app.programs else { return };
         if !is_seen {
             self.watch = None;
@@ -2728,6 +2732,96 @@ impl ProjectPage {
     }
 }
 
+impl ProjectPage {
+    /// Whether a pane of this page shows though its tab may not be picked:
+    /// in a window of its own, or as a guest in another project's page.
+    fn shows_elsewhere(&self, host: &Host<AppState>) -> bool {
+        !self.shown_elsewhere.is_empty() || host.ui.runtime.has_pane_windows()
+    }
+
+    /// What the page does at each frame: gives the panes that came to show
+    /// their files' pages, takes what was read, looks through the whole
+    /// project when that is due, counts the saved files a frame had no time
+    /// for yet, and follows the sessions, the terminals, the chats and what
+    /// runs live.
+    ///
+    /// Needed apart from `Page::frame` because a page whose tab is not
+    /// picked gets no frame, and a pane of it may still show
+    /// (`work_on_unseen`).
+    fn work_on(&mut self, host: &mut Host<AppState>) {
+        // Rules and skills Storvald took from GitHub, or took back.
+        if SETS.version() != self.set_version {
+            self.set_version = SETS.version();
+            self.ai_files = AiFiles::read(&self.ai_folders);
+            self.show_rows(host);
+            self.show_open_files(host);
+        }
+        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
+            host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, level);
+        }
+        self.follow_naming(host);
+        self.follow_question(host);
+        self.follow_deletes(host);
+        self.follow_unsaved(host);
+        self.follow_wrap(host);
+        self.follow_guests(host);
+        self.show_file_pages(host, false);
+        if let Some((reading, reads_of_rows)) = self.reading.take() {
+            let is_first_wait: bool = !self.has_waited;
+            self.has_waited = true;
+            match reading.take(if is_first_wait { host.app.longest_wait_for(WAIT_FOR_ROWS) } else { Duration::ZERO }) {
+                Some(read) => self.take(host, read, &reading, reads_of_rows),
+                None => {
+                    self.reading = Some((reading, reads_of_rows));
+                    // A drive that is slow or gone: the lists show, and Files
+                    // says that it is read.
+                    if is_first_wait {
+                        self.show_rows(host);
+                    }
+                }
+            }
+        } else if self.is_look_due {
+            self.is_look_due = false;
+            self.saved_since.clear();
+            self.reading = Some((Reading::everything(self.ai_folders.clone(), ProjectPage::open_folders(host)), self.reads_of_rows));
+        }
+        if !self.to_count.is_empty() {
+            let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
+            self.show_counts(host, &counted);
+        }
+        // The first rows come first: what Storvald kept shows while the first
+        // look at the sessions runs.
+        if self.left.is_none() {
+            self.say_first_message(host);
+            self.follow_sessions(host);
+            self.follow_terminals(host);
+            self.follow_chats(host);
+            self.follow_live_run(host);
+        }
+    
+    }
+}
+
+/// Has the page of each project work on (`ProjectPage::work_on`) whose tab
+/// is not picked while a pane of it shows: in a window of its own, or as a
+/// guest in another project's page. Called at the start of a frame, before
+/// any page's own `frame`.
+///
+/// Needed because such a page gets no `frame`: the pane "Project" in a
+/// window of its own kept the row of a terminal that had ended, and its
+/// sessions said what they did when the tab was left.
+pub(crate) fn work_on_unseen(host: &mut turbodot::AppHost<'_, AppState>) {
+    // One project open: its page is the one that shows.
+    if host.app.tabs.projects.len() < 2 {
+        return;
+    }
+    host.with_every_page(|page: &mut ProjectPage, host| {
+        if !std::mem::take(&mut page.had_frame) && page.shows_elsewhere(host) {
+            page.work_on(host);
+        }
+    });
+}
+
 impl Page<AppState> for ProjectPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
@@ -2818,62 +2912,11 @@ impl Page<AppState> for ProjectPage {
         }
     }
 
-    /// Gives the panes that came to show their files' pages, takes what was
-    /// read, looks through the whole project when that is
-    /// due, and counts the saved files a frame had no time for yet.
-    ///
-    /// The first frame waits for the first rows, so the page opens with its
-    /// tree in it (`WAIT_FOR_ROWS`).
+    /// The page works on (`work_on`). The first frame waits for the first
+    /// rows, so the page opens with its tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        // Rules and skills Storvald took from GitHub, or took back.
-        if SETS.version() != self.set_version {
-            self.set_version = SETS.version();
-            self.ai_files = AiFiles::read(&self.ai_folders);
-            self.show_rows(host);
-            self.show_open_files(host);
-        }
-        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
-            host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, level);
-        }
-        self.follow_naming(host);
-        self.follow_question(host);
-        self.follow_deletes(host);
-        self.follow_unsaved(host);
-        self.follow_wrap(host);
-        self.follow_guests(host);
-        self.show_file_pages(host, false);
-        if let Some((reading, reads_of_rows)) = self.reading.take() {
-            let is_first_wait: bool = !self.has_waited;
-            self.has_waited = true;
-            match reading.take(if is_first_wait { host.app.longest_wait_for(WAIT_FOR_ROWS) } else { Duration::ZERO }) {
-                Some(read) => self.take(host, read, &reading, reads_of_rows),
-                None => {
-                    self.reading = Some((reading, reads_of_rows));
-                    // A drive that is slow or gone: the lists show, and Files
-                    // says that it is read.
-                    if is_first_wait {
-                        self.show_rows(host);
-                    }
-                }
-            }
-        } else if self.is_look_due {
-            self.is_look_due = false;
-            self.saved_since.clear();
-            self.reading = Some((Reading::everything(self.ai_folders.clone(), ProjectPage::open_folders(host)), self.reads_of_rows));
-        }
-        if !self.to_count.is_empty() {
-            let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
-            self.show_counts(host, &counted);
-        }
-        // The first rows come first: what Storvald kept shows while the first
-        // look at the sessions runs.
-        if self.left.is_none() {
-            self.say_first_message(host);
-            self.follow_sessions(host);
-            self.follow_terminals(host);
-            self.follow_chats(host);
-            self.follow_live_run(host);
-        }
+        self.had_frame = true;
+        self.work_on(host);
     }
 
     fn needs_frames(&self, app: &AppState) -> bool {

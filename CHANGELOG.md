@@ -22,6 +22,9 @@ What changed in Storvald for the people who use it, newest first.
 - **A press on the row of a file, a chat or a terminal whose pane is in a window of its own
   brings that window to the front.** Before, the press showed nothing while the window lay
   behind others.
+- **The pane "Project" in a window of its own goes on showing its project while another
+  project's tab is picked.** Before, a terminal that had ended kept its row there, and the
+  sessions said what they did when you left the tab.
 - **Files of two projects share one window**: hold the window of one project's file over
   the window of another project's file, and let go where the mark shows (Windows). The file
   is a tab there. Before, it stayed a window of its own.

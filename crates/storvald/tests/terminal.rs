@@ -1165,3 +1165,53 @@ fn a_press_on_a_row_brings_the_window_of_its_pane_to_the_front() {
     frames(&mut program);
     assert_eq!(asks(&mut program), [WindowsAsk::BringToFront { id: window }]);
 }
+
+/// The pane "Project" in a window of its own goes on showing its project
+/// while another project's tab is picked: a file that comes is listed, and
+/// a terminal whose program ended leaves its list.
+///
+/// Red when that window shows the project as it was when its tab was left:
+/// a new file has no row, and a terminal that is gone keeps its row.
+#[test]
+fn the_project_pane_in_its_own_window_follows_its_project_behind_another_tab() {
+    let place: Place = Place::new("tree_behind", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, shell) = with_terminal(&place);
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    while program.take_windows_ask().is_some() {}
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(320.0, 480.0)).is_some())));
+    frames(&mut program);
+    assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::OpenPaneWindow { .. })), "the pane has its window");
+    show_project(&mut program, &rover);
+    frames(&mut program);
+
+    // The keys of Moon Lander's rows, its page behind Rover's.
+    let lander: PathBuf = place.folder.clone();
+    let rows = |program: &mut Program<AppState>| -> Vec<RowKey> {
+        let mut rows: Vec<RowKey> = Vec::new();
+        program.with_page(|_: &mut ShellPage, host| {
+            host.with_every_page(|page: &mut ProjectPage, _| {
+                if page.folder() == lander {
+                    rows = page.side_rows().iter().map(|row| row.key.clone()).collect();
+                }
+            });
+        });
+        rows
+    };
+    assert!(rows(&mut program).contains(&RowKey::Terminal(0)) && !rows(&mut program).contains(&RowKey::File("later.rs".to_string())));
+    std::fs::write(place.folder.join("later.rs"), "text").expect("the file can be written");
+    program.files_changed(&[place.folder.join("later.rs")]);
+    shell.end("");
+    let started: std::time::Instant = std::time::Instant::now();
+    loop {
+        frame(&mut program);
+        let now: Vec<RowKey> = rows(&mut program);
+        if now.contains(&RowKey::File("later.rs".to_string())) && !now.contains(&RowKey::Terminal(0)) {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "the pane's window follows the project: {now:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}

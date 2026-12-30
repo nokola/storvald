@@ -1945,6 +1945,14 @@ impl Runtime {
         self.docks.iter().flat_map(|dock| dock.windows.iter().map(move |window| look(dock, window))).filter(|look| look.pane != NO_NODE).collect()
     }
 
+    /// Whether a pane of this page shows in a pane window (`pane_windows`).
+    ///
+    /// Needed by code that asks at each frame, as a page that works on
+    /// while its pane's window shows: `pane_windows` makes a list.
+    pub fn has_pane_windows(&self) -> bool {
+        self.docks.iter().any(|dock| dock.windows.iter().any(|window| window.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some())).is_some()))
+    }
+
     /// Whether a pane window came or went since the last call: the host
     /// reads `pane_windows` again.
     #[inline]

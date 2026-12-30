@@ -1408,6 +1408,19 @@ sub-line.
             tree, which is elsewhere.
           - DECIDED 2026-12-30 (the user): "2. a". What a press in a
             guest tree opens shows where the tree is.
+          - Found 2026-12-30, and fixed as the first part: a project's
+            page behind another project's tab gets no `frame`
+            (`Program::put_behind`), and all it follows is followed
+            there. USER SAW: with the pane "Project" in a window of its
+            own and another project's tab picked, a terminal whose
+            program had ended kept its row in that window, and the
+            sessions said what they did when the tab was left. Now
+            Storvald's state has such a page work on at each frame while
+            a pane of it shows, in a window of its own or as a guest
+            (`project_page::work_on_unseen`, `ProjectPage::work_on`,
+            `shows_elsewhere`; gogo: `Runtime::has_pane_windows`). Check:
+            `terminal::the_project_pane_in_its_own_window_follows_its_project_behind_another_tab`
+            (red before the fix).
           - Engine part, Claude's to choose: the Dock tells the page that
             gives panes of a pane the file writes by itself (today
             `Host::with_page_of_outside_panes` hands over the keys of a
