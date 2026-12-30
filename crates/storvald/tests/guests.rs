@@ -10,6 +10,7 @@ use storvald::AppState;
 use storvald::file_page::FilePage;
 use storvald::pane_kind::{TREE_PATH, guest_path};
 use storvald::project_page::ProjectPage;
+use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::terminal_path;
 use storvald::ui::{file_page, project_page};
@@ -428,4 +429,117 @@ fn alt_left_passes_over_a_file_of_a_closed_project() {
     program.key(Key::Left, Mods { alt: true, ..Mods::NONE });
     frames(&mut program);
     assert!(page(&program).is_in_use("notes.txt"), "before the guest");
+}
+
+/// Storvald closed, and started again on the same data.
+fn started_again(place: &Place, mut program: Program<AppState>) -> Program<AppState> {
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    frames(&mut again);
+    again
+}
+
+/// After a start, panes of one project lie among another project's as the
+/// last run left them: a file with its tab, a terminal, the tree with its
+/// rows. Their own project has no pane of them.
+///
+/// Red when a start puts such panes back into their own project, or shows
+/// their places empty.
+#[test]
+fn panes_lie_among_another_projects_after_a_start() {
+    let (place, rover, mut program) = two_projects("guest_start", &[("main.rs", "one\n")]);
+    open_and_keep(&mut program, "main.rs");
+    show_project(&mut program, &rover);
+    open_and_keep(&mut program, "notes.txt");
+    show_project(&mut program, &place.folder);
+    tap(&mut program, &RowKey::List(List::Terminals));
+    tap(&mut program, &RowKey::NewTerminal);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    frames(&mut program);
+    let_go_over(&mut program, "main.rs", &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, &terminal_path(0), &rover);
+    show_project(&mut program, &place.folder);
+    let_go_pane_over(&mut program, |_| PROJECT.side_pane, &rover);
+    let [main, terminal, tree]: [String; 3] = ["main.rs", &terminal_path(0), TREE_PATH].map(|path| guest_path(&place.folder, path));
+    let places = |program: &Program<AppState>| [&main, &terminal, &tree].map(|path| rect(program, pane_of(program, path)));
+    let before: [RectEpx; 3] = places(&program);
+
+    let mut program: Program<AppState> = started_again(&place, program);
+    assert_eq!(page(&program).folder(), rover, "Rover's tab is picked, as it was");
+    assert_eq!(page(&program).open_files(), ["notes.txt".to_string(), main.clone(), terminal.clone(), tree.clone()]);
+    assert_eq!(places(&program), before, "each where it was");
+    assert_eq!((count_of(&program, "main.rs") > 0, count_of(&program, "Moon Lander")), (true, 3), "the tabs name them and their project");
+    until(&mut program, |program| guest_tree(program, &tree).rows(TREE.rows).len() > 3);
+    let key: ItemKey = ItemKey::from(terminal.as_str());
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| _ = host.ui.pick_tab(PROJECT.panes, &project_page::Pane::File(key))));
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    show_project(&mut program, &place.folder);
+    assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of them at home");
+    assert_eq!(rect(&program, PROJECT.side_pane).w, Epx::ZERO, "the tree is in Rover");
+
+    // Rover closed: they are at home again, also after a start.
+    close_project(&mut program, "Rover");
+    frames(&mut program);
+    let mut program: Program<AppState> = started_again(&place, program);
+    assert_eq!(page(&program).open_files(), ["main.rs".to_string(), terminal_path(0)]);
+    assert!(rect(&program, PROJECT.side_pane).w > Epx::ZERO && tree_rect(&program, TREE.rows).h > Epx::ZERO, "its tree too");
+    show_project(&mut program, &rover);
+    assert_eq!(page(&program).open_files(), ["notes.txt".to_string()], "and Rover opens without them");
+}
+
+/// A file in a window of its own has that window after a start that picks
+/// another project's tab, and the window shows the file. The panes behind
+/// that tab start nothing until their tab is picked.
+///
+/// Red when a window the person left open comes back only with its project's
+/// tab, or when a start runs the terminals of every open project.
+#[test]
+fn a_files_window_is_there_after_a_start_on_another_tab() {
+    let (place, rover, mut program) = two_projects("window_start", &[("main.rs", "one\n")]);
+    tap(&mut program, &RowKey::List(List::Terminals));
+    tap(&mut program, &RowKey::NewTerminal);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    open_and_keep(&mut program, "main.rs");
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from("main.rs")).expect("the pane");
+        assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
+    }));
+    frames(&mut program);
+    show_project(&mut program, &rover);
+    frames(&mut program);
+
+    let mut program: Program<AppState> = started_again(&place, program);
+    assert_eq!(page(&program).folder(), rover);
+    let asks: Vec<WindowsAsk> = std::iter::from_fn(|| program.take_windows_ask()).collect();
+    let [WindowsAsk::OpenPaneWindow { id, options, .. }] = asks.as_slice() else { panic!("one window: {asks:?}") };
+    assert_eq!(options.size, SizeEpx::new(400.0, 300.0));
+    assert!(program.is_pane_window_shown(*id));
+    let mut shown: Option<String> = None;
+    program.with_page(|_: &mut ShellPage, host| _ = host.with_every_page(|_: &mut FilePage, host| shown = host.ui.source_of(FILE.code).map(str::to_string)));
+    assert_eq!(shown.as_deref(), Some("one\n"), "the window shows the file");
+    assert_eq!(place.programs.started.lock().unwrap().len(), 1, "the terminal behind Rover's tab waits");
+
+    show_project(&mut program, &place.folder);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+}
+
+/// A file that was deleted while Storvald was closed has no pane after the
+/// next start, among another project's panes too.
+///
+/// Red when its tab stays there with "Missing file".
+#[test]
+fn a_guest_file_deleted_between_two_runs_is_closed() {
+    let (place, rover, mut program) = two_projects("guest_gone", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    for path in ["a.txt", "b.txt"] {
+        show_project(&mut program, &place.folder);
+        open_and_keep(&mut program, path);
+        let_go_over(&mut program, path, &rover);
+    }
+    program.quitting();
+    drop(program);
+    std::fs::remove_file(place.folder.join("a.txt")).expect("the file can be deleted");
+    let mut program: Program<AppState> = place.start();
+    until(&mut program, |program| page(program).open_files() == [guest_path(&place.folder, "b.txt")]);
 }

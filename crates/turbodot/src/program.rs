@@ -2895,7 +2895,7 @@ impl<A: App> Program<A> {
     /// come while it is still a drawn page.
     fn put_asleep(&mut self, id: PageId) {
         // Windows show pane windows of it: it stays laid out for them.
-        if self.has_pane_views() && self.has_pane_views_of(id) {
+        if self.has_pane_windows_of(id) {
             return self.put_behind(id);
         }
         // Its box was not drawn: it heard `covered` then, and hears one

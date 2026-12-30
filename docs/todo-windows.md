@@ -1216,7 +1216,7 @@ sub-line.
         - Landed 2026-12-30 for a chat. Remaining: the tree (WN22.12).
         - Landed 2026-12-30 for the tree (WN22.12) and for files
           (WN22.14).
-    - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
+    - WN22.2 <span style='color:lightgreen'>DONE</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the
         pages of panes carry their project already (`FilePage::new(folder,
@@ -1396,7 +1396,7 @@ sub-line.
             (seen red). The reference and the card of
             `can_drag_pane_to_new_window` say it. Not run: a real window.
             Remaining: Ctrl+P over a guest program.
-        - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
+        - WN22.12 <span style='color:lightgreen'>DONE</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).
           - Found 2026-12-30, OPEN, the user decides before it is built:
@@ -1470,7 +1470,7 @@ sub-line.
           - DECIDED and landed 2026-12-30 with WN22.14: the file opens in
             the tree's own window. A file that is open in its own project
             moves to where the guest tree opens it, with its page.
-        - WN22.13 <span style='color:red'>TODO</span>: `tabs.json` keeps
+        - WN22.13 <span style='color:lightgreen'>DONE</span>: `tabs.json` keeps
           where each guest shows; the next start puts it back.
           - Found 2026-12-30, OPEN, the user decides before it is built:
             a project's page is made when its tab is first picked, and a
@@ -1488,7 +1488,31 @@ sub-line.
           - DECIDED 2026-12-30 (the user): "Yes, start should open all
             pages - project pages are not special anymore." Every open
             project's page is made at the start, with or without guests.
-        - WN22.14 <span style='color:red'>TODO</span>: panes are not
+          - Landed 2026-12-30. The first window and each window of tabs make
+            the page of every project of theirs, the picked one last
+            (`shell_page::make_pages_behind`); the others sleep in their
+            box. A page with a pane in a window of its own does not sleep:
+            its windows open at the start (TurboDot
+            `Program::has_pane_windows_of`). USER SAW before: the window of
+            a project's file came back only once that project's tab was
+            picked. A project's kept open files hold the guests of its page
+            (`guest_path`), its layout their places; the project a pane is
+            of finds it there (`OpenTabs::shown_elsewhere`). A pane behind
+            another tab gets its page, and a terminal its program, when it
+            shows (`ProjectPage::show_file_pages`), and a project nobody
+            sees reads its folder then too (`start_first_read`).
+            Measured, optimized build with no window, eight projects of 440
+            files: first frame after 15.6 ms before, 15.8 ms now, 14.6 ms
+            with one project; with all eight reading at once it was 22 ms.
+            Checks, each seen red:
+            `guests::panes_lie_among_another_projects_after_a_start`,
+            `guests::a_files_window_is_there_after_a_start_on_another_tab`,
+            `guests::a_guest_file_deleted_between_two_runs_is_closed`,
+            `open_tabs::a_project_knows_its_panes_in_other_projects_until_it_closes`,
+            TurboDot
+            `a_page_behind_another_from_the_start_asks_for_its_panes_window`.
+            Not run: a real window.
+        - WN22.14 <span style='color:lightgreen'>DONE</span>: panes are not
           special. The user, 2026-12-30: "Lets simplify- panes are not
           special. Each pane e.g. file or the project pane carries a
           project. Opening file by clicking, opens it in tbe same group
@@ -1519,15 +1543,19 @@ sub-line.
             wherever they lie. A rename or a delete at home reaches them
             too. Checks, each seen red: `crates/storvald/tests/guests.rs`,
             gogo `dock::a_new_pane_opens_near_the_pane_it_was_asked_for`.
-            Remaining: the tab of the pane "Project" in its OWN page does
-            not say its project while other tabs do, as a page's code
-            cannot write into the tab of a `Pane` the file writes by
-            itself (the tree's own first line says the name); files an
-            earlier version kept by their full path in another project
-            stay so until WN22.13.
+            Files an earlier, unreleased version kept by their full path
+            in another project stay so until they are closed. The tab of
+            the pane "Project" in its own page: WN22.16.
           - Not as asked, the user may change it: a link in Run live (a
             mistake, Pick) opens the file BESIDE the app and not over it,
             so the app stays in view.
+        - WN22.16 <span style='color:red'>TODO</span>: the tab of the pane "Project"
+          in its own project's page says no project while the other tabs
+          there do. Found 2026-12-30: a page's code cannot write into the
+          tab of a `Pane` that the file writes by itself (gogo gives code
+          no names for the parts of `template Tab`). The tree's own first
+          line says the name. To decide with the user: a way in gogo to
+          set such a pane's `$params` from code.
         - WN22.15 <span style='color:red'>TODO</span>: Ctrl+P over every
           open project, from anywhere. The user, 2026-12-30: "Ctrl+p -
           make it search in any project showing for each match it's
@@ -1539,12 +1567,16 @@ sub-line.
           - DECIDED 2026-12-30 (the user, dialog), Ctrl+P in a terminal
             and in an app that runs live: "Storvald, always
             (Recommended)".
-    - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
+    - WN22.3 <span style='color:lightgreen'>DONE</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.
-    - WN22.4 <span style='color:red'>TODO</span>: the panes of a project
+      - Landed 2026-12-30 with WN22.11 to WN22.14.
+    - WN22.4 <span style='color:gray'>CUT</span>: the panes of a project
       whose tab closes stay where they are (the user: "maybe keep them,
       let's test it out").
+      - CUT 2026-12-30 (the user, dialog): "Closes with A
+        (Recommended)": a project that closes takes its panes along
+        (WN22.14).
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

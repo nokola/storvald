@@ -136,6 +136,69 @@ fn a_pane_window_stays_while_the_box_of_its_page_shows_another_page() {
     assert!(program.pane_window_views().is_empty());
 }
 
+/// The page with the Dock, laid out as an earlier run left it.
+struct LeftDockPage(gogo_ui::SavedLayout);
+
+impl Page<()> for LeftDockPage {
+    const PAGE: &'static crate::BuiltPage = &ui::dock_test_page::PAGE;
+    type Handler = ui::dock_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        host.ui.restore_layout(&self.0);
+        host.nav.show_child_page(DOCK.content, "inside", InsidePage::default);
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A page whose box makes the page with the Dock and shows another page in
+/// its place at once, as a start makes the page of each tab and shows that of
+/// the picked one.
+struct StartPage(gogo_ui::SavedLayout);
+
+impl Page<()> for StartPage {
+    const PAGE: &'static crate::BuiltPage = &ui::box_test_page::PAGE;
+    type Handler = ui::box_test_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<'_, ()>) {
+        const BOX: ui::box_test_page::Names = ui::box_test_page::NAMES;
+        let left: gogo_ui::SavedLayout = self.0.clone();
+        host.nav.show_child_page(BOX.content, "dock", move || LeftDockPage(left));
+        host.nav.show_child_page(BOX.content, "other", OtherPage::default);
+    }
+
+    fn handle(&mut self, _host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A page whose pane was in a window of its own in the last run asks for that
+/// window, though another page took its place in its box before any frame.
+///
+/// Red when the window of a project's file is not there after a start that
+/// picks another project's tab.
+#[test]
+fn a_page_behind_another_from_the_start_asks_for_its_panes_window() {
+    const BOX: ui::box_test_page::Names = ui::box_test_page::NAMES;
+    let mut before: Program<()> = with_dock();
+    moved_out(&mut before);
+    let mut saved: Option<gogo_ui::SavedLayout> = None;
+    assert!(before.with_page::<DockPage>(|_, host| saved = Some(host.ui.save_layout())));
+
+    let mut program: Program<()> = Program::new(&ui::BUILT, (), StartPage(saved.expect("the page was there"))).expect("the test page can be shown");
+    let started: u32 = INSIDE_FRAMES.with(std::cell::Cell::get);
+    for _ in 0..4 {
+        program.frame(VIEW, DT);
+    }
+    assert!(program.child_page::<OtherPage>(BOX.content).is_some(), "the box shows the other page");
+    let Some(WindowsAsk::OpenPaneWindow { id, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
+    assert_eq!(options.size, PANE_VIEW);
+    assert!(program.is_pane_window_shown(id));
+    assert!(INSIDE_FRAMES.with(std::cell::Cell::get) >= started + 2, "the page in the pane gets its frames");
+}
+
 /// The window of a pane stays on the screen while the box of the page with
 /// the Dock is not drawn, as a project's behind another tab: the page in
 /// the pane goes on getting frames and hears nothing, while the page with

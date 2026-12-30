@@ -155,6 +155,16 @@ impl<A: App> Program<A> {
         self.windows.pane_views.iter().any(|view| view.page == id)
     }
 
+    /// Whether windows show pane windows of page `id`, or will once it is laid
+    /// out.
+    ///
+    /// Needed for a page that another one takes the place of before its first
+    /// frame, as those of the tabs a start does not pick: its panes' windows,
+    /// kept from the last run, are asked for by its first layout.
+    pub(super) fn has_pane_windows_of(&self, id: PageId) -> bool {
+        self.has_pane_views_of(id) || self.stack.get(id).runtime.has_pane_windows()
+    }
+
     /// Whether the box of child page `id` keeps it behind the page it shows
     /// now (`put_behind`).
     #[inline]
@@ -201,7 +211,7 @@ impl<A: App> Program<A> {
     #[cold]
     #[inline(never)]
     pub(super) fn put_asleep_behind(&mut self) {
-        while let Some(id) = self.windows.pages_behind.iter().copied().find(|id| !self.has_pane_views_of(*id)) {
+        while let Some(id) = self.windows.pages_behind.iter().copied().find(|id| !self.has_pane_windows_of(*id)) {
             self.windows.pages_behind.retain(|other| *other != id);
             self.fall_asleep(id);
         }

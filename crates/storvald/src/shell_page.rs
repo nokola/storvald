@@ -37,7 +37,7 @@ use crate::at_work::{AtWork, unsaved_in_words};
 use crate::crash_page::CrashPage;
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::new_project_page::NewProjectPage;
-use crate::open_tabs::{OpenProject, TabsWindowId};
+use crate::open_tabs::{OpenProject, OpenTabs, TabsWindowId};
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
@@ -145,8 +145,7 @@ impl ShellPage {
 
     /// Shows the picked tab's page in the box under the strip: Home's
     /// page, or the page of the picked project. The box keeps a page a
-    /// tab, so a page is made at its tab's first pick only: at a start the
-    /// projects of the other tabs are not read.
+    /// tab, those of the other tabs too (`make_pages_behind`).
     fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
         match host.ui.picked_tab(NAMES.tabs) {
             Some(Tab::Project(ItemKey::Str(path))) => {
@@ -267,6 +266,21 @@ pub(crate) fn show_place_of_drop(ui: &mut PageUi, bar: NodeId, strip: NodeId, ta
     let over: Option<PointEpx> = at.filter(|at| place_of_drop(ui, bar, tabs, *at).is_some());
     ui.show_drop_line(strip, tabs, over);
     over.is_some()
+}
+
+/// Makes the page of each project of `window` whose tab is not picked, in the
+/// box `content` of the page that calls. Each is asleep until its tab is
+/// picked, but for the panes of it that lie in windows of their own.
+///
+/// Needed at a start, before the picked tab's page shows in that box: a pane
+/// lies wherever the person put it, in a window of its own or among another
+/// project's panes, and shows whichever tab is picked.
+pub(crate) fn make_pages_behind(host: &mut Host<AppState>, content: NodeId, window: TabsWindowId) {
+    let tabs: &OpenTabs = &host.app.tabs;
+    let behind: Vec<OpenProject> = tabs.in_window(window).filter(|project| !tabs.is_picked(&project.folder)).cloned().collect();
+    for left in behind {
+        host.nav.show_child_page(content, left.folder.display().to_string(), move || ProjectPage::new(left));
+    }
 }
 
 /// Closes the tab of the project in `path`, whose page box `content` of the
@@ -439,6 +453,7 @@ impl Page<AppState> for ShellPage {
                 host.app.give_projects_back(window);
             }
         }
+        make_pages_behind(host, NAMES.content, TabsWindowId::FIRST);
         match host.app.tabs.picked.clone() {
             Some(folder) if host.app.tabs.project(&folder).is_some_and(|project| project.window == TabsWindowId::FIRST) => self.show_project(host, &folder),
             _ => self.show_tabs(host),

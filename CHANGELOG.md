@@ -22,6 +22,9 @@ What changed in Storvald for the people who use it, newest first.
   you typed in its panes and closes them with it.
 - **While panes of several projects lie together, each tab names its project.** With one
   project's panes, no tab does.
+- **Storvald starts with every pane where you left it**, whichever tab is picked: a file of
+  one project among another's, and each pane in its own window. Before, a pane's window came
+  back once you picked its project's tab.
 - **A press in the pane "Project" opens the file in the same window**, among the files you
   used last there, or beside the tree when that window has none. Before, the file opened in
   another window.

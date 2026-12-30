@@ -18,7 +18,7 @@ use crate::AppState;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TabsWindowId};
 use crate::project_page::ProjectPage;
-use crate::shell_page::{ShellPage, place_of_drop, show_place_of_drop};
+use crate::shell_page::{ShellPage, make_pages_behind, place_of_drop, show_place_of_drop};
 use crate::ui::tabs_window_page::{Handler, NAMES, PAGE, Tab};
 use crate::zoom_parts;
 
@@ -91,8 +91,7 @@ impl TabsWindowPage {
     }
 
     /// Shows the picked tab's page in the box under the strip. The box keeps
-    /// a page a tab: one that moved here is shown as it was, any other is
-    /// made at its tab's first pick.
+    /// a page a tab, those of the other tabs too (`make_pages_behind`).
     fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
         if let Some(Tab::Project(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.tabs) {
             let folder: PathBuf = PathBuf::from(&path);
@@ -152,9 +151,12 @@ impl Page<AppState> for TabsWindowPage {
             // Picked before its tab is there: the strip picks it when the
             // tab comes with the list.
             host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(path)));
-        } else if let Some(picked) = host.app.tabs.picked_in(self.window) {
+        } else {
             // As the last run left it.
-            host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(picked.display().to_string())));
+            make_pages_behind(host, NAMES.content, self.window);
+            if let Some(picked) = host.app.tabs.picked_in(self.window) {
+                host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(picked.display().to_string())));
+            }
         }
         self.show_tabs(host);
     }

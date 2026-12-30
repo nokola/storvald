@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use turbodot::gogo::SavedLayout;
 
 use crate::kept_terminals::OpenTerminal;
+use crate::pane_kind::PaneKind;
 use crate::session_watch::Look;
 use crate::settings::read_kept;
 
@@ -121,7 +122,10 @@ pub struct OpenProject {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub done_todo_files: Vec<String>,
     /// The files that are open, in the order they were opened. Where each
-    /// is and which one shows is the layout's.
+    /// is and which one shows is the layout's. A pane of another project that
+    /// lies in this one's page is among them (`pane_kind::guest_path`), and
+    /// one of this project that lies in another's is too: it opens here when
+    /// that page does not have it any more.
     pub open_files: Vec<String>,
     /// The open files that were looked at, not kept: the next file opened
     /// takes the place of the one it would lie beside. In the order they
@@ -220,15 +224,47 @@ impl OpenTabs {
     /// was left for the next `OpenTabs::open` of it.
     ///
     /// Gotcha: its terminals are not kept. Those at rest end with the tab,
-    /// and one at work is found again by the program, not by this file.
+    /// and one at work is found again by the program, not by this file. Nor
+    /// are the panes of other projects in its page, which go home, and its
+    /// own in other projects' pages, which close there.
     pub fn close(&mut self, folder: &Path) {
         let Some(at) = self.projects.iter().position(|project| project.folder == folder) else { return };
-        let left: OpenProject = self.projects.remove(at);
+        let mut left: OpenProject = self.projects.remove(at);
+        left.open_files.retain(|path| !matches!(PaneKind::of(path), PaneKind::Guest { .. }));
+        for other in &mut self.projects {
+            other.open_files.retain(|path| !matches!(PaneKind::of(path), PaneKind::Guest { project, .. } if Path::new(project) == folder));
+        }
         self.picked_elsewhere.retain(|picked| picked != folder);
         self.closed.retain(|closed| closed.folder != folder);
         self.closed.push(OpenProject { window: TabsWindowId::FIRST, terminals: Vec::new(), ..left });
         let over: usize = self.closed.len().saturating_sub(CLOSED_PROJECT_LIMIT);
         self.closed.drain(..over);
+    }
+
+    /// The panes of the project in `folder` that lie in other projects'
+    /// pages, as those pages were left: the path of each in its own project,
+    /// and the folder of the project whose page has it.
+    ///
+    /// Needed at a start: the page a pane lies in keeps its place there, and
+    /// the project the pane is of must know that it is open.
+    pub fn shown_elsewhere(&self, folder: &Path) -> Vec<(String, PathBuf)> {
+        let mut shown: Vec<(String, PathBuf)> = Vec::new();
+        for other in self.projects.iter().filter(|other| other.folder != folder) {
+            for path in &other.open_files {
+                if let PaneKind::Guest { path, project } = PaneKind::of(path)
+                    && Path::new(project) == folder
+                {
+                    shown.push((path.to_string(), other.folder.clone()));
+                }
+            }
+        }
+        shown
+    }
+
+    /// Whether the tab of the project in `folder` is picked in its window: the
+    /// window shows its page.
+    pub fn is_picked(&self, folder: &Path) -> bool {
+        self.project(folder).is_some_and(|project| if project.window == TabsWindowId::FIRST { self.picked.as_deref() == Some(folder) } else { self.picked_in(project.window) == Some(folder) })
     }
 
     /// The projects whose tabs are in `window`, in its strip's order.
@@ -376,6 +412,30 @@ mod tests {
         let json: String = serde_json::to_string(&project).expect("a project is written");
         assert!(json.ends_with(r#""layout":{"panes":{"row":[{"width":312.0,"tabs":["sidePane"]},{"fill":1.0,"name":"editors","tabs":["file:a.md","file:src/b.rs"],"picked":1}]}}}"#), "{json}");
         assert_eq!(serde_json::from_str::<OpenProject>(&json).expect("and read"), project);
+    }
+
+    /// Each project knows which of its panes lie in other projects' pages. A
+    /// project that closes has none of another's after it, and leaves none in
+    /// another's page.
+    ///
+    /// Red when a pane is open in two projects after a start, or in one whose
+    /// own project is closed.
+    #[test]
+    fn a_project_knows_its_panes_in_other_projects_until_it_closes() {
+        use crate::pane_kind::guest_path;
+
+        let [lander, rover, probe]: [PathBuf; 3] = ["lander", "rover", "probe"].map(PathBuf::from);
+        let mut tabs: OpenTabs = OpenTabs::default();
+        assert!([&lander, &rover, &probe].into_iter().all(|folder| tabs.open(folder)));
+        let own = |path: &str| path.to_string();
+        tabs.projects[1].open_files = vec![own("notes.md"), guest_path(&lander, "main.rs"), guest_path(&probe, "a.rs")];
+        tabs.projects[2].open_files = vec![guest_path(&lander, "terminal:1")];
+        assert_eq!(tabs.shown_elsewhere(&lander), [(own("main.rs"), rover.clone()), (own("terminal:1"), probe.clone())]);
+        assert_eq!((tabs.shown_elsewhere(&probe), tabs.shown_elsewhere(&rover)), (vec![(own("a.rs"), rover.clone())], Vec::new()));
+        tabs.close(&lander);
+        assert_eq!(tabs.projects.iter().map(|project| project.open_files.clone()).collect::<Vec<_>>(), [vec![own("notes.md"), guest_path(&probe, "a.rs")], Vec::new()]);
+        tabs.close(&rover);
+        assert_eq!(tabs.closed.last().map(|project| project.open_files.clone()), Some(vec![own("notes.md")]));
     }
 
     /// A project whose tab was closed opens as its page was left, in the
