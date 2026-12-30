@@ -818,10 +818,10 @@ fn a_program_that_runs_live_is_a_guest_in_another_projects_panes() {
     let mistakes: RectEpx = guest_ui(&program, &guest).expect("its page").layout().expect("laid out").rect(LIVE.mistakes);
     tap_at(&mut program, PointEpx { x: mistakes.x + Epx(40.0), y: mistakes.y + Epx(16.0) });
     wait(&mut program, |program| page(program).open_files().len() == 2);
-    let full: String = place.folder.join("src/main.rs").to_string_lossy().replace('\\', "/");
-    assert_eq!(page(&program).open_files()[1], full, "by its full path");
+    let file: String = guest_path(&place.folder, "src/main.rs");
+    assert_eq!(page(&program).open_files()[1], file, "a guest too");
     let pane_of = |program: &Program<AppState>, path: &str| content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("it has a pane");
-    assert!([pane_of(&program, &full), pane_of(&program, &guest)].iter().all(|pane| content(&program).is_pane_shown(*pane)), "beside the program");
+    assert!([pane_of(&program, &file), pane_of(&program, &guest)].iter().all(|pane| content(&program).is_pane_shown(*pane)), "beside the program");
 
     // Its row is in Moon Lander's tree. A press there shows it in Rover.
     show_project(&mut program, &place.folder);

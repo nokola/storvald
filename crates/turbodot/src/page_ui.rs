@@ -779,6 +779,18 @@ impl PageUi {
         self.runtime.is_new_pane_beside(&self.page, pane)
     }
 
+    /// Has the next new pane of a `repeat` open in the window `pane` is in,
+    /// among the panes used last there.
+    ///
+    /// Needed by a page with a list in a pane of its own: a press there
+    /// opens the file beside the list, which stays in view.
+    ///
+    /// Returns false when that window has no place for such a pane: give
+    /// the new pane one with `move_pane_beside`.
+    pub fn open_new_panes_near(&mut self, pane: impl NodeName) -> bool {
+        self.runtime.open_new_panes_near(&self.page, pane)
+    }
+
     /// Moves `pane`, a pane of a Dock, into a new group of tabs at the side
     /// `side` of the group `beside` is in, as the person does who drags its tab
     /// there (`gogo_ui::Runtime::move_pane_beside`).

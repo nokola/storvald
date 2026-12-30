@@ -597,8 +597,7 @@ impl FilePage {
             return;
         }
         self.show_preview(host, true);
-        let path: String = self.path.clone();
-        host.with_parent_page(|project: &mut ProjectPage, host| project.note_preview(host, path, true));
+        host.with_parent_page(|project: &mut ProjectPage, host| project.note_preview(host, project.path_here(&self.folder, &self.path), true));
     }
 
     /// Has the page of a `.gogo` file compiled at each change while "Preview"
@@ -707,8 +706,7 @@ impl FilePage {
     /// The person leaves `caret` in this file by a jump: Alt+Left comes back to
     /// it.
     fn note_jump(&self, host: &mut Host<AppState>, caret: Option<SourceByte>) {
-        let place: Place = Place { path: self.path.clone(), caret };
-        host.with_parent_page(|project: &mut ProjectPage, _| project.note_jump(place));
+        host.with_parent_page(|project: &mut ProjectPage, _| project.note_jump(Place { path: project.path_here(&self.folder, &self.path), caret }));
     }
 
     /// The line of the file's text its selection starts on, from 1.
@@ -924,7 +922,7 @@ impl FilePage {
         match copy_to_own(&claude_folder, &self.path) {
             Ok(path) => {
                 self.show_offer_bar(host);
-                host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, path, true));
+                host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, &self.folder, &path, true));
             }
             Err(why) => self.say_in_offer_bar(host, &cannot(format!("copy `{}`", name_at(Path::new(&self.path))), why), ""),
         }
@@ -946,7 +944,7 @@ impl FilePage {
     /// Opens the person's own file that Claude uses in place of this one.
     fn open_own(&mut self, host: &mut Host<AppState>) {
         let Some(own) = host.app.claude_folder.as_deref().and_then(|claude_folder| own_version(claude_folder, &self.path)) else { return };
-        host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, own.path(), false));
+        host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, &self.folder, &own.path(), false));
     }
 
     /// Shows `words` in the bar over the file ("": none), and `about` beside its
@@ -1163,11 +1161,8 @@ impl FilePage {
             host.ui.runtime.set_prop(NAMES.code, prop::WRAP, wraps);
         }
         let shows_lines: bool = self.shows_lines();
-        if shows_lines != self.is_wrap_offered {
-            let path: String = self.path.clone();
-            if host.with_parent_page(|project: &mut ProjectPage, host| project.note_lines(host, path, shows_lines)) {
-                self.is_wrap_offered = shows_lines;
-            }
+        if shows_lines != self.is_wrap_offered && host.with_parent_page(|project: &mut ProjectPage, host| project.note_lines(host, project.path_here(&self.folder, &self.path), shows_lines)) {
+            self.is_wrap_offered = shows_lines;
         }
     }
 
@@ -1356,7 +1351,7 @@ impl Page<AppState> for FilePage {
                 }
                 if let Some(path) = linked_file(&self.path, &address) {
                     self.note_jump(host, self.caret(host));
-                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
+                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_link_of(host, &self.folder, &path));
                 }
             }
             Handler::Find => {
@@ -1477,7 +1472,7 @@ impl Page<AppState> for FilePage {
                 match file {
                     None => self.show_at(host, line),
                     Some(path) => {
-                        host.with_parent_page(|project: &mut ProjectPage, host| project.open_at(host, path, line));
+                        host.with_parent_page(|project: &mut ProjectPage, host| project.open_at_of(host, &self.folder, &path, line));
                     }
                 }
             }

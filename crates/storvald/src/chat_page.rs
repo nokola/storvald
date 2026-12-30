@@ -975,8 +975,8 @@ impl Page<AppState> for ChatPage {
                     // a file of the chat's own project.
                     let of: &Path = &self.folder;
                     host.with_parent_page(|project: &mut ProjectPage, host| match line {
-                        Some(line) => project.open_at_of(host, of, path, line),
-                        None => project.open_link_of(host, of, path),
+                        Some(line) => project.open_at_of(host, of, &path, line),
+                        None => project.open_link_of(host, of, &path),
                     });
                 }
             }

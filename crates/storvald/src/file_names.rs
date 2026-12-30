@@ -122,25 +122,26 @@ pub fn renamed(path: &str, from: &str, to: &str) -> Option<String> {
     is_in(path, from).then(|| format!("{to}{}", &path[from.len()..]))
 }
 
-/// `layout` once `from` is called `to`: each open file's pane where it was.
-pub fn renamed_in_layout(layout: &SavedLayout, from: &str, to: &str) -> SavedLayout {
+/// `layout` once each open file has the path `renamed` gives for it, `None`
+/// for one that keeps its own: each file's pane where it was.
+pub fn renamed_in_layout(layout: &SavedLayout, renamed: &dyn Fn(&str) -> Option<String>) -> SavedLayout {
     /// What a pane of an open file is called there, before its path.
     const FILE: &str = "file:";
-    fn rename_in(boxes: &mut [SavedBox], from: &str, to: &str) {
+    fn rename_in(boxes: &mut [SavedBox], renamed: &dyn Fn(&str) -> Option<String>) {
         for group in boxes {
             for tab in group.tabs.iter_mut().chain(&mut group.hidden) {
-                if let Some(path) = tab.strip_prefix(FILE).and_then(|path| renamed(path, from, to)) {
+                if let Some(path) = tab.strip_prefix(FILE).and_then(renamed) {
                     *tab = format!("{FILE}{path}");
                 }
             }
-            rename_in(&mut group.row, from, to);
-            rename_in(&mut group.column, from, to);
+            rename_in(&mut group.row, renamed);
+            rename_in(&mut group.column, renamed);
         }
     }
     let mut layout: SavedLayout = layout.clone();
     for part in layout.parts.values_mut() {
         if let SavedPart::Row(boxes) | SavedPart::Column(boxes) = part {
-            rename_in(boxes, from, to);
+            rename_in(boxes, renamed);
         }
     }
     layout
@@ -218,7 +219,7 @@ mod tests {
             layout.parts.insert("panes".to_string(), SavedPart::Row(vec![group(&["sidePane"]), SavedBox { column: vec![group(&["file:b.md", first]), group(&[second])], ..SavedBox::default() }]));
             layout
         };
-        assert_eq!(renamed_in_layout(&layout("file:docs/a.md", "file:docs/x/c.rs"), "docs", "texts"), layout("file:texts/a.md", "file:texts/x/c.rs"));
+        assert_eq!(renamed_in_layout(&layout("file:docs/a.md", "file:docs/x/c.rs"), &|path| renamed(path, "docs", "texts")), layout("file:texts/a.md", "file:texts/x/c.rs"));
     }
 
     #[test]

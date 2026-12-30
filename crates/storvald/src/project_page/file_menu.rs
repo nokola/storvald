@@ -10,12 +10,13 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use turbodot::gogo::Key;
 use turbodot::prelude::*;
 
-use super::ProjectPage;
+use super::{PaneLook, ProjectPage};
 use crate::AppState;
 use crate::cannot::cannot;
 use crate::file_icons::icon_of;
 use crate::file_names::{Made, is_free, make, on_disk, path_named, rename, renamed, renamed_in_layout, stem_len};
 use crate::file_page::{FilePage, PlaceLeft};
+use crate::pane_kind::guest_path;
 use crate::project_files::{folder_of, is_in};
 use crate::project_tree_page::ProjectTreePage;
 use crate::side_rows::{List, RowKey, SideRow};
@@ -331,37 +332,66 @@ impl ProjectPage {
     /// Gotcha: their steps of undo are gone, as each gets a page of its new
     /// name.
     fn rename_to(&mut self, host: &mut Host<AppState>, from: &str, to: &str) -> Result<(), String> {
-        let open: Vec<String> = self.open_files.iter().filter(|path| is_in(path, from)).cloned().collect();
+        let elsewhere: Vec<(String, PathBuf)> = self.shown_elsewhere.iter().filter(|(path, _)| is_in(path, from)).cloned().collect();
+        let open: Vec<String> = self.open_files.iter().chain(elsewhere.iter().map(|(path, _)| path)).filter(|path| is_in(path, from)).cloned().collect();
         for path in &open {
             if !self.save_file(host, path) {
                 return Err(format!("Your changes in {} are not saved yet.", name_of(path)));
             }
         }
         rename(&self.folder, from, to)?;
-        let layout = renamed_in_layout(&host.ui.save_layout(), from, to);
+        self.rename_open(host, &|path| renamed(path, from, to));
+        // The files of it that lie in other projects' pages.
+        for (path, shown_in) in elsewhere {
+            let Some(now) = renamed(&path, from, to) else { continue };
+            let (guest, guest_now): (String, String) = (guest_path(&self.folder, &path), guest_path(&self.folder, &now));
+            let look: PaneLook = self.look_of(host, &now);
+            self.note_guest_shown_in(&now, &shown_in);
+            self.shown_elsewhere.retain(|(shown, _)| *shown != path);
+            ProjectPage::with_project_page(host, &shown_in, |page, host| {
+                page.guests.insert(guest_now.clone(), look);
+                page.rename_open(host, &|path| (path == guest).then(|| guest_now.clone()));
+            });
+        }
+        for path in ProjectPage::open_folders(host).iter().filter_map(|path| renamed(path, from, to)) {
+            ProjectPage::open_row(host, &row_of(&path));
+        }
+        self.paths_changed(host, &[from, to]);
+        self.show_in_files(host, to);
+        Ok(())
+    }
+
+    /// Gives each open file here the path `renamed` has for it, `None` for
+    /// one that keeps its own: its pane stays where it is, with a page of
+    /// its new name at the place it showed.
+    fn rename_open(&mut self, host: &mut Host<AppState>, renamed: &dyn Fn(&str) -> Option<String>) {
+        let open: Vec<String> = self.open_files.iter().filter(|path| renamed(path).is_some()).cloned().collect();
+        let layout = renamed_in_layout(&host.ui.save_layout(), renamed);
         for path in &open {
             let mut left: Option<PlaceLeft> = None;
             if let Some((_, content)) = ProjectPage::box_of(host, path) {
                 host.with_child_page(content, |file: &mut FilePage, host| left = file.place_left(host));
             }
-            if let (Some(left), Some(path)) = (left, renamed(path, from, to)) {
+            if let (Some(left), Some(path)) = (left, renamed(path)) {
                 self.places_due.push((path, left));
             }
-            self.free_page(host, path);
+            // Not `free_page`: the pane stays, and no project hears that it
+            // closed.
+            self.guests.remove(path);
+            self.files_of_lines.retain(|of_lines| of_lines != path);
+            if self.files_with_page.remove(path)
+                && let Some((_, content)) = ProjectPage::box_of(host, path)
+            {
+                host.nav.close_child_page(content, path.as_str());
+            }
         }
         for path in self.open_files.iter_mut().chain(&mut self.opened_last).chain(&mut self.temporary_files).chain(&mut self.files_without_preview).chain(&mut self.file_in_use).chain(self.jumps.paths_mut()) {
-            if let Some(now) = renamed(path, from, to) {
+            if let Some(now) = renamed(path) {
                 *path = now;
             }
         }
-        for path in ProjectPage::open_folders(host).iter().filter_map(|path| renamed(path, from, to)) {
-            ProjectPage::open_row(host, &row_of(&path));
-        }
         self.show_open_files(host);
         host.ui.restore_layout(&layout);
-        self.paths_changed(host, &[from, to]);
-        self.show_in_files(host, to);
-        Ok(())
     }
 
     /// Picks the row of the file or the folder at `path` in Files, opening what
@@ -427,8 +457,9 @@ impl ProjectPage {
             self.save_file(host, &open);
             self.close_pane(host, &open);
         }
-        // A chat in it that is a guest in another project's page closes there.
+        // What is a guest of it in another project's page closes there.
         for (shown, shown_in) in self.shown_elsewhere.iter().filter(|(shown, _)| is_in(shown, &path)).cloned().collect::<Vec<_>>() {
+            self.save_file(host, &shown);
             self.close_guest(host, &shown, &shown_in);
         }
         let (to_page, answer) = mpsc::channel();

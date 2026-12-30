@@ -452,6 +452,9 @@ pub(crate) struct Dock {
     /// For the panes of a `repeat`, by their place: the group one of them
     /// was used in last. A new item opens there.
     pub(crate) used: Vec<(u16, u32)>,
+    /// Every group a pane of a `repeat` was used in, the one used last
+    /// first, whichever window it is in (`Runtime::open_new_panes_near`).
+    recent: Vec<u32>,
     /// A pane code picked before its item came.
     wanted: Option<(u16, ItemKey)>,
     /// The boxes are to be placed again before the next look.
@@ -755,7 +758,7 @@ pub(crate) fn is_strip(page: &Page, node: NodeId) -> bool {
 impl Dock {
     /// The Dock at `plan` of `Page::docks`, as its file writes it.
     pub(crate) fn from_file(page: &Page, plan: usize) -> Dock {
-        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
+        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), recent: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
         dock.root = dock.part_from_file(page, page.docks[plan].parts.0);
         dock.active = dock.first_group(page);
         dock
@@ -849,6 +852,27 @@ impl Dock {
             Some(entry) => entry.1 = id,
             None => self.used.push((place, id)),
         }
+        if self.recent.first() != Some(&id) {
+            let is_there: Vec<u32> = self.recent.iter().copied().filter(|other| *other != id && self.group(*other).is_some()).collect();
+            self.recent = std::iter::once(id).chain(is_there).collect();
+        }
+    }
+
+    /// The group near `pane` that a new pane of the line `place` opens in
+    /// (`Runtime::open_new_panes_near`): one in the window `pane` is in.
+    fn group_near(&self, page: &Page, pane: NodeId, place: u16) -> Option<u32> {
+        let holds = |part: &Part, is: &dyn Fn(&DockTab) -> bool| part.group().is_some_and(|group| group.tabs.iter().any(is));
+        let is_pane = |tab: &DockTab| tab.pane == pane;
+        // A row of the `repeat` that shows a tab there, `pane` itself apart.
+        let is_row = |tab: &DockTab| tab.place == place && tab.key.is_some() && tab.pane != pane && tab.is_here();
+        let root: &Part = self.roots().find(|root| root.find(&|part| holds(part, &is_pane)).is_some())?;
+        if let Some(own) = root.find(&|part| holds(part, &is_pane) && holds(part, &is_row)) {
+            return Some(own.id);
+        }
+        let used = self.recent.iter().find_map(|id| root.find(&|part| part.id == *id && holds(part, &is_row)));
+        let home: u32 = home_of(page, &page.docks[self.plan], place).unwrap_or(NO_PART);
+        let near = used.or_else(|| root.find(&|part| holds(part, &is_row))).or_else(|| root.find(&|part| part.group().is_some_and(|group| group.home == home) && !holds(part, &is_pane)));
+        near.map(|part| part.id)
     }
 
     /// The group a new pane of the line `place` opens in: the one a pane of
@@ -1821,6 +1845,34 @@ impl Runtime {
             });
             is_beside
         })
+    }
+
+    /// Has the next new pane of a `repeat` open near `pane`, in the window
+    /// `pane` is in: in the group of `pane` when another row has its tab
+    /// there, else in the group of that window a row was used in last, else
+    /// where the file writes the row.
+    ///
+    /// Needed by a program with a list of files in a pane of its own: a
+    /// press there opens the file beside the list, which stays in view, and
+    /// not in another window, where a file was used last.
+    ///
+    /// Returns false, with nothing changed, when that window has no such
+    /// group: the program gives the new pane one (`move_pane_beside`).
+    pub fn open_new_panes_near(&mut self, page: &Page, pane: impl NodeName) -> bool {
+        let pane: NodeId = pane.node();
+        let mut has_group: bool = false;
+        for dock in &mut self.docks {
+            let places: Vec<u16> = panes_of(page, &page.docks[dock.plan]).filter(|line| line.is_repeat).map(|line| line.place).collect();
+            for place in places {
+                let Some(id) = dock.group_near(page, pane, place) else { continue };
+                has_group = true;
+                match dock.used.iter_mut().find(|(of, _)| *of == place) {
+                    Some(entry) => entry.1 = id,
+                    None => dock.used.push((place, id)),
+                }
+            }
+        }
+        has_group
     }
 
     /// The tab of the pane at `place` with `key`, wherever it sits in the

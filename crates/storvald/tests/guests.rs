@@ -1,4 +1,5 @@
-//! The tree of one project as a guest in another project's panes.
+//! Panes of one project as guests among another project's: its files and its
+//! tree.
 
 use crate::place;
 
@@ -6,12 +7,14 @@ use std::path::PathBuf;
 
 use place::*;
 use storvald::AppState;
+use storvald::file_page::FilePage;
 use storvald::pane_kind::{TREE_PATH, guest_path};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::terminal_path;
-use turbodot::gogo::{NodeId, PointEpx, RectEpx, SizeEpx};
-use turbodot::prelude::{Epx, ItemKey, PageUi};
+use storvald::ui::{file_page, project_page};
+use turbodot::gogo::{Key, Mods, NodeId, PointEpx, RectEpx, SizeEpx};
+use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Program, WindowId, WindowsAsk};
 
 /// The page of the tree in the pane with the path `guest`, of the project
@@ -90,19 +93,25 @@ fn a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there() {
     // A press on a file in it: Moon Lander's file opens in Rover, beside it.
     tap_in_guest_tree(&mut program, &guest, &RowKey::File("main.rs".to_string()));
     frames(&mut program);
-    let full: String = place.folder.join("main.rs").to_string_lossy().replace('\\', "/");
-    assert_eq!(page(&program).open_files(), [guest.clone(), full.clone()], "by its full path");
+    let file: String = guest_path(&place.folder, "main.rs");
+    assert_eq!(page(&program).open_files(), [guest.clone(), file.clone()], "a guest too");
     let is_shown = |program: &Program<AppState>, path: &str| content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).is_some_and(|pane| content(program).is_pane_shown(pane));
-    assert!(is_shown(&program, &guest) && is_shown(&program, &full), "the tree stays in view beside the file");
+    assert!(is_shown(&program, &guest) && is_shown(&program, &file), "the tree stays in view beside the file");
 
-    // "+ New terminal" in it: the terminal opens in Rover, a guest.
+    // Pressed once more, the file is open already: the tree has the keyboard.
+    tap_in_guest_tree(&mut program, &guest, &RowKey::File("main.rs".to_string()));
+    frames(&mut program);
+    assert!(guest_tree(&program, &guest).input.focused().is_some(), "for its arrow keys");
+
+    // "+ New terminal" in it: the terminal opens in Rover, a guest. It takes
+    // the place of the file, which was looked at.
     tap_in_guest_tree(&mut program, &guest, &RowKey::List(List::Terminals));
     frames(&mut program);
     tap_in_guest_tree(&mut program, &guest, &RowKey::NewTerminal);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     frames(&mut program);
     let terminal: String = guest_path(&place.folder, &terminal_path(0));
-    assert_eq!(page(&program).open_files(), [guest.clone(), full.clone(), terminal.clone()], "the terminal is a guest beside the tree");
+    assert_eq!(page(&program).open_files(), [guest.clone(), terminal.clone()], "the terminal is a guest beside the tree");
     assert!(is_shown(&program, &guest) && is_shown(&program, &terminal), "the tree stays in view beside the terminal");
     let rows: Vec<RowKey> = {
         let ui: &PageUi = guest_tree(&program, &guest);
@@ -120,7 +129,7 @@ fn a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there() {
     show_project(&mut program, &rover);
     assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
     frames(&mut program);
-    assert_eq!(page(&program).open_files(), [full, terminal]);
+    assert_eq!(page(&program).open_files(), [terminal]);
     show_project(&mut program, &place.folder);
     frames(&mut program);
     assert!(rect(&program, PROJECT.side_pane).w > Epx::ZERO && tree_rect(&program, TREE.rows).h > Epx::ZERO, "the pane \"Project\" shows its tree");
@@ -157,4 +166,266 @@ fn a_guest_tree_let_go_over_its_own_projects_panes_is_its_pane_again() {
     assert_eq!(page(&program).open_files(), ["main.rs".to_string()], "a press in it opens in Moon Lander again");
     show_project(&mut program, &rover);
     assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "Rover has no guest left");
+}
+
+const FILE: file_page::Names = file_page::NAMES;
+
+/// Moon Lander with `files`, a path and its text each, and Rover with
+/// `notes.txt`: both open, Moon Lander's tab picked.
+fn two_projects(name: &str, files: &[(&str, &str)]) -> (Place, PathBuf, Program<AppState>) {
+    let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
+    let place: Place = Place::new(name, &paths);
+    for (path, text) in files {
+        std::fs::write(place.folder.join(path), text).expect("the file can be written");
+    }
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    std::fs::write(rover.join("notes.txt"), "to the crater\n").expect("the file can be written");
+    let mut program: Program<AppState> = place.start_and_look();
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    (place, rover, program)
+}
+
+/// Opens the file at `path` of the project whose tab shows, and keeps it.
+fn open_and_keep(program: &mut Program<AppState>, path: &str) {
+    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| {
+        page.open_link(host, path.to_string());
+        page.keep_file(host, path);
+    }));
+    read(program, path);
+}
+
+fn pane_of(program: &Program<AppState>, path: &str) -> NodeId {
+    content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"))
+}
+
+/// Calls `call` with the page of the open file at `path`, of the project whose
+/// tab shows.
+fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
+    let pane: NodeId = pane_of(program, path);
+    let mut answer: Option<R> = None;
+    program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| answer = Some(call(file, host)));
+    });
+    answer.unwrap_or_else(|| panic!("no page for `{path}`"))
+}
+
+/// Frames until the page of the open file at `path` knows what the disk holds.
+fn read(program: &mut Program<AppState>, path: &str) {
+    let started: std::time::Instant = std::time::Instant::now();
+    frames(program);
+    while in_file(program, path, |file, _| file.is_reading()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame(program);
+    }
+    frames(program);
+}
+
+/// Types `words` at the start of the text of the open file at `path`.
+fn type_at_start(program: &mut Program<AppState>, path: &str, words: &str) {
+    let text: RectEpx = in_file(program, path, |_, host| host.ui.layout().expect("laid out").rect(FILE.code));
+    tap_at(program, text.center());
+    program.key(Key::Home, Mods { ctrl: true, ..Mods::NONE });
+    for letter in words.chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    frame(program);
+    frame(program);
+}
+
+/// How many places of the page of the project whose tab shows say `words`.
+fn count_of(program: &Program<AppState>, words: &str) -> usize {
+    let ui: &PageUi = content(program);
+    (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.text_of(*node) == Some(words) && rect(program, *node).w > Epx::ZERO).count()
+}
+
+/// While panes of two projects lie in one page, the tab of each says its
+/// project, and what stands over a file stays as it was in its own project.
+/// With one project's panes alone, no tab does.
+///
+/// Red when a person with a `main.rs` of each of two projects open cannot
+/// tell the tabs apart, or loses "Wrap" over a file they dragged.
+#[test]
+fn tabs_say_their_projects_while_panes_of_two_lie_together() {
+    let (place, rover, mut program) = two_projects("guest_names", &[("main.rs", "fn main() {}\n")]);
+    open_and_keep(&mut program, "main.rs");
+    assert_eq!(count_of(&program, "Moon Lander"), 0, "one project's panes");
+    show_project(&mut program, &rover);
+    open_and_keep(&mut program, "notes.txt");
+    assert_eq!(count_of(&program, "Rover"), 0, "one project's panes");
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, "main.rs", &rover);
+
+    let guest: String = guest_path(&place.folder, "main.rs");
+    assert_eq!(page(&program).open_files(), ["notes.txt".to_string(), guest.clone()]);
+    assert_eq!((count_of(&program, "Moon Lander"), count_of(&program, "Rover")), (1, 1), "the tab of each file");
+    let over: project_page::OpenFilesSlot = PROJECT.open_files.at(pane_of(&program, &guest));
+    assert!(is_shown(&program, over.wrap_lines), "\"Wrap\" is over it");
+    assert_eq!(content(&program).text_of(over.file_path), Some("main.rs"), "its path in its own project");
+
+    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
+    frames(&mut program);
+    assert_eq!(count_of(&program, "Rover"), 0, "one project's panes again");
+}
+
+/// A project that closes takes its file along that lies among another
+/// project's panes, once what was typed in it is on the disk. The project
+/// opened again has the file open.
+///
+/// Red when a file of a project that is closed stays open in another one, or
+/// when closing the project loses what was typed there.
+#[test]
+fn a_project_that_closes_saves_and_closes_its_file_in_another_project() {
+    let (place, rover, mut program) = two_projects("guest_file_closed", &[("a.txt", "land\n")]);
+    open_and_keep(&mut program, "a.txt");
+    let_go_over(&mut program, "a.txt", &rover);
+    let guest: String = guest_path(&place.folder, "a.txt");
+    type_at_start(&mut program, &guest, "soon ");
+    assert_eq!(std::fs::read_to_string(place.folder.join("a.txt")).unwrap(), "land\n", "not saved yet");
+    let unsaved = |program: &Program<AppState>| program.app().unsaved_files.iter().map(|file| (file.project.clone(), file.path.clone())).collect::<Vec<_>>();
+    assert_eq!(unsaved(&program), [(place.folder.clone(), "a.txt".to_string())], "under its own project");
+
+    close_project(&mut program, "Moon Lander");
+    frames(&mut program);
+    assert_eq!(std::fs::read_to_string(place.folder.join("a.txt")).unwrap(), "soon land\n");
+    assert_eq!((page(&program).folder(), page(&program).open_files()), (rover.as_path(), Vec::<String>::new().as_slice()), "Rover has no guest left");
+    assert_eq!(unsaved(&program), []);
+    show_project(&mut program, &place.folder);
+    assert_eq!(page(&program).open_files(), ["a.txt".to_string()], "open again with its project");
+}
+
+/// A press on a file in the pane "Project" that is in a window of its own
+/// opens the file in that window, beside the tree. The next one takes its
+/// place there, and the file that was looked at in the first window stays.
+///
+/// Red when such a press opens the file in another window, where the person
+/// does not look, or closes the file they looked at there.
+#[test]
+fn a_press_in_a_tree_in_its_own_window_opens_in_that_window() {
+    let (_place, _rover, mut program) = two_projects("tree_window", &[("a.txt", "a"), ("b.txt", "b"), ("c.txt", "c")]);
+    tap(&mut program, &RowKey::File("a.txt".to_string()));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(1000.0, 800.0)).is_some())));
+    frames(&mut program);
+    let window_of = |program: &Program<AppState>, pane: NodeId| content(program).runtime.pane_window_of(&content(program).page, pane);
+    let trees = window_of(&program, PROJECT.side_pane);
+    assert!(trees.is_some());
+
+    tap(&mut program, &RowKey::File("b.txt".to_string()));
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), ["a.txt".to_string(), "b.txt".to_string()], "the file looked at in the first window stays");
+    assert_eq!((window_of(&program, pane_of(&program, "a.txt")), window_of(&program, pane_of(&program, "b.txt"))), (None, trees));
+    assert!(content(&program).is_pane_shown(PROJECT.side_pane) && content(&program).is_pane_shown(pane_of(&program, "b.txt")), "side by side");
+
+    tap(&mut program, &RowKey::File("c.txt".to_string()));
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), ["a.txt".to_string(), "c.txt".to_string()], "in the place of the one looked at there");
+    assert_eq!(window_of(&program, pane_of(&program, "c.txt")), trees);
+}
+
+/// A link in a file that is a guest opens its own project's file in the same
+/// group of tabs. A file that is open in its own project comes from there
+/// with its page, at the line asked for.
+///
+/// Red when such a link looks for the file in the project it is pressed in,
+/// or opens it elsewhere than where the person pressed.
+#[test]
+fn a_link_in_a_guest_file_opens_in_its_group_of_tabs() {
+    let (place, rover, mut program) = two_projects("guest_link", &[("plan.md", "[code](main.rs)\n"), ("main.rs", "one\ntwo\nthree\n")]);
+    open_and_keep(&mut program, "main.rs");
+    let before: *const FilePage = in_file(&mut program, "main.rs", |file, _| std::ptr::from_ref(file));
+    open_and_keep(&mut program, "plan.md");
+    show_project(&mut program, &rover);
+    open_and_keep(&mut program, "notes.txt");
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, "plan.md", &rover);
+    let [plan, main]: [String; 2] = ["plan.md", "main.rs"].map(|path| guest_path(&place.folder, path));
+    let is_shown = |program: &Program<AppState>, path: &str| content(program).is_pane_shown(pane_of(program, path));
+    assert!(is_shown(&program, &plan) && is_shown(&program, "notes.txt"), "beside each other");
+
+    let text: RectEpx = in_file(&mut program, &plan, |_, host| host.ui.layout().expect("laid out").rect(FILE.markdown));
+    tap_at(&mut program, PointEpx { x: text.x + Epx(32.0), y: text.y + Epx(32.0) });
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), ["notes.txt".to_string(), plan.clone(), main.clone()]);
+    assert!(is_shown(&program, &main) && is_shown(&program, "notes.txt") && !is_shown(&program, &plan), "over the file with the link");
+    assert_eq!(in_file(&mut program, &main, |file, _| std::ptr::from_ref(file)), before, "with the page that showed it in Moon Lander");
+
+    // As a chat's link to a line does.
+    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.open_at_of(host, &place.folder, "main.rs", 3)));
+    frames(&mut program);
+    assert_eq!(in_file(&mut program, &main, |file, host| file.caret(host)).map(|at| at.0), Some("one\ntwo\n".len()));
+}
+
+/// A file renamed in its own project's tree keeps its pane among another
+/// project's, with what was typed in it, and closes there once it is
+/// deleted.
+///
+/// Red when the pane of a renamed file says "Missing file" there, or loses
+/// what was typed.
+#[test]
+fn a_file_renamed_or_deleted_at_home_is_so_in_another_project() {
+    let (place, rover, mut program) = two_projects("guest_renamed", &[("a.txt", "land\n")]);
+    open_and_keep(&mut program, "a.txt");
+    let_go_over(&mut program, "a.txt", &rover);
+    type_at_start(&mut program, &guest_path(&place.folder, "a.txt"), "soon ");
+
+    show_project(&mut program, &place.folder);
+    let keys = |program: &mut Program<AppState>, keys: &[Key]| {
+        for key in keys {
+            program.key(*key, Mods::NONE);
+            frame(program);
+            frame(program);
+        }
+    };
+    let pick = |program: &mut Program<AppState>, path: &str| {
+        let key: ItemKey = ItemKey::from(&RowKey::File(path.to_string()));
+        assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+            host.with_child_page(PROJECT.tree, |_: &mut storvald::project_tree_page::ProjectTreePage, host| {
+                host.ui.set_selected(TREE.lists, std::slice::from_ref(&key)).expect("one row");
+                let row: NodeId = host.ui.row_for_key(TREE.lists, &key).expect("its row");
+                host.focus(row);
+            });
+        }));
+        frames(program);
+    };
+    pick(&mut program, "a.txt");
+    keys(&mut program, &[Key::F(2), Key::Char('b'), Key::Enter]);
+    assert_eq!(std::fs::read_to_string(place.folder.join("b.txt")).expect("renamed"), "soon land\n", "with what was typed");
+    show_project(&mut program, &rover);
+    let guest: String = guest_path(&place.folder, "b.txt");
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&guest), "it keeps its pane");
+    read(&mut program, &guest);
+    assert_eq!(in_file(&mut program, &guest, |_, host| host.ui.source_of(FILE.code).map(str::to_string)).as_deref(), Some("soon land\n"));
+    assert_eq!((count_of(&program, "b.txt") > 0, count_of(&program, "a.txt")), (true, 0), "its tab too");
+
+    show_project(&mut program, &place.folder);
+    pick(&mut program, "b.txt");
+    keys(&mut program, &[Key::Delete, Key::Enter]);
+    until(&mut program, |_| !place.folder.join("b.txt").exists());
+    frames(&mut program);
+    show_project(&mut program, &rover);
+    assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "closed with the file");
+}
+
+/// Alt+Left passes over a file of a project that is closed.
+///
+/// Red when the key does nothing there, as if the way back ended.
+#[test]
+fn alt_left_passes_over_a_file_of_a_closed_project() {
+    let (place, rover, mut program) = two_projects("guest_jump", &[("a.txt", "land\n")]);
+    std::fs::write(rover.join("map.txt"), "north\n").expect("the file can be written");
+    open_and_keep(&mut program, "a.txt");
+    show_project(&mut program, &rover);
+    open_and_keep(&mut program, "notes.txt");
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, "a.txt", &rover);
+    open_and_keep(&mut program, "map.txt");
+    close_project(&mut program, "Moon Lander");
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), ["notes.txt".to_string(), "map.txt".to_string()]);
+
+    program.key(Key::Left, Mods { alt: true, ..Mods::NONE });
+    frames(&mut program);
+    assert!(page(&program).is_in_use("notes.txt"), "before the guest");
 }

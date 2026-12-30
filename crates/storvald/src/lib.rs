@@ -354,6 +354,11 @@ pub struct AppState {
     /// What the pages of projects' trees noted for the pages of their projects
     /// since the last frame began (`project_tree_page`).
     pub(crate) tree_notes: Vec<project_tree_page::TreeNote>,
+    /// Panes that were guests in another project's page and closed there
+    /// while the page of their own project could not be told: that project's
+    /// folder, and the pane's path there
+    /// (`project_page::hand_on_closed_guests`).
+    pub(crate) closed_guests: Vec<(PathBuf, String)>,
 }
 
 impl turbodot::App for AppState {
@@ -363,6 +368,7 @@ impl turbodot::App for AppState {
     /// project's page work on whose tab is not picked while a pane of it
     /// shows (`project_page::work_on_unseen`).
     fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) {
+        project_page::hand_on_closed_guests(host);
         project_tree_page::hand_on_tree_notes(host);
         project_page::work_on_unseen(host);
     }
@@ -1402,7 +1408,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     // constructor, and with it last run's project, its chats and its live run,
     // which each hand state's waker to a thread.
     let make_app = move |waker: Waker| {
-        let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), file_typing_count: 0, own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note, tree_notes: Vec::new() };
+        let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), file_typing_count: 0, own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note, tree_notes: Vec::new(), closed_guests: Vec::new() };
         app.bring_terminals_back();
         app
     };

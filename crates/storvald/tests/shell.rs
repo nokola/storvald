@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use storvald::about_page::AboutPage;
 use storvald::crash_page::CrashPage;
 use storvald::home_page::HomePage;
+use storvald::pane_kind::guest_path;
 use storvald::project_page::ProjectPage;
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::settings_window_page::SettingsWindowPage;
@@ -1185,9 +1186,9 @@ fn file_page_at(program: &mut Program<AppState>, content: impl turbodot::gogo::N
 }
 
 /// A file of one project, let go in its pane's window over the panes of
-/// another project, is open in that project, where the mark showed: as a
-/// file from outside the project, and with the page that showed it before.
-/// Its own project has it open no more, and its pane's window closes.
+/// another project, is a guest there, where the mark showed, with the page
+/// that showed it before. Its own project has no pane of it, and its pane's
+/// window closes.
 ///
 /// Red when a file dragged from one project into another project's panes
 /// stays where it was, or opens there anew: without what was typed in it,
@@ -1241,10 +1242,10 @@ fn a_file_let_go_over_another_projects_panes_is_open_there() {
     assert!(program.drop_pane_window_outside(held, over));
     frames(&mut program);
 
-    let full: String = rover.join("notes.txt").to_string_lossy().replace('\\', "/");
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), std::slice::from_ref(&full), "open in Moon Lander, by its full path");
+    let guest: String = guest_path(&rover, "notes.txt");
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), std::slice::from_ref(&guest), "a guest in Moon Lander");
     assert_eq!(program.in_window(rovers, |program| program.child_page::<ProjectPage>(TABS.content).expect("Rover's page").open_files().to_vec()), Some(Vec::new()), "and in Rover no more");
-    assert_eq!(file_page_at(&mut program, SHELL.content, &full), Some(before), "the page that showed the file in Rover shows it here");
+    assert_eq!(file_page_at(&mut program, SHELL.content, &guest), Some(before), "the page that showed the file in Rover shows it here");
     assert!(content(&program).runtime.drop_mark(&content(&program).page).is_none());
     let mut asks: Vec<WindowsAsk> = Vec::new();
     while let Some(ask) = program.take_windows_ask() {
@@ -1322,10 +1323,10 @@ fn a_file_let_go_over_another_projects_file_window_is_a_tab_there() {
     let landers_tab: NodeId = project_tab(&program, 0);
     tap_tab(&mut program, landers_tab, 10.0);
     frames(&mut program);
-    let full: String = rover.join("notes.txt").to_string_lossy().replace('\\', "/");
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), ["plan.txt".to_string(), full.clone()], "open in Moon Lander, by its full path");
-    assert_eq!(file_page_at(&mut program, SHELL.content, &full), Some(before), "the page that showed the file in Rover shows it here");
-    let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from(full.as_str())).expect("the file's pane");
+    let guest: String = guest_path(&rover, "notes.txt");
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("Moon Lander's page").open_files(), ["plan.txt".to_string(), guest.clone()], "a guest in Moon Lander");
+    assert_eq!(file_page_at(&mut program, SHELL.content, &guest), Some(before), "the page that showed the file in Rover shows it here");
+    let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from(guest.as_str())).expect("the file's pane");
     let place: RectEpx = content(&program).layout().expect("laid out").rect(pane);
     assert!(place.x >= Epx(PANE_WINDOWS_APART_EPX) && place.w > Epx(0.0), "the pane shows in the window of Moon Lander's file: {place:?}");
     let _ = std::fs::remove_dir_all(&folder);

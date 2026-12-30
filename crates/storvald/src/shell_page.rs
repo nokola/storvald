@@ -272,24 +272,21 @@ pub(crate) fn show_place_of_drop(ui: &mut PageUi, bar: NodeId, strip: NodeId, ta
 /// Closes the tab of the project in `path`, whose page box `content` of the
 /// page that calls keeps: the project leaves the open ones, and its page goes
 /// with its tab. How its page is now is kept: opened again, the project shows
-/// as it did. `is_picked`: its tab shows, so what was typed in it is saved
-/// first.
+/// as it did.
+///
+/// What was typed in it is saved first, also while another tab is picked: a
+/// file of it may lie in that one's page, and one of another project in its
+/// own.
 ///
 /// Returns false, with nothing closed, for a project with a file that cannot
 /// be saved.
-fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path: &str, is_picked: bool) -> bool {
-    if is_picked {
-        host.with_child_page(content, |project: &mut ProjectPage, host| {
-            project.save_files(host);
-        });
-    }
-    if host.app.unsaved_in(Path::new(path)).next().is_some() {
+fn close_project_tab(host: &mut Host<AppState>, content: NodeId, path: &str) -> bool {
+    let mut is_all_saved: bool = true;
+    ProjectPage::with_project_page(host, Path::new(path), |project, host| is_all_saved = project.save_files(host));
+    if !is_all_saved || host.app.unsaved_in(Path::new(path)).next().is_some() {
         return false;
     }
-    if is_picked {
-        // A project behind another tab kept its page when that tab covered it.
-        host.with_child_page(content, |project: &mut ProjectPage, host| project.keep(host));
-    }
+    ProjectPage::with_project_page(host, Path::new(path), |project, host| project.keep(host));
     host.app.close_project(Path::new(path));
     // Storvald's own sources; nothing for any other project.
     host.files.stop_watching(path);
@@ -644,11 +641,11 @@ impl Page<AppState> for ShellPage {
             //
             // One with a file that cannot be saved stays, and shows it.
             Handler::TabClosed(Tab::Project(ItemKey::Str(path))) => {
-                let is_picked: bool = host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone())));
-                if close_project_tab(host, NAMES.content, &path, is_picked) {
+                if close_project_tab(host, NAMES.content, &path) {
                     self.show_tabs(host);
                 } else {
-                    self.show_project(host, Path::new(&path));
+                    let shown_in: PathBuf = ProjectPage::project_with_unsaved(host, Path::new(&path));
+                    self.show_project(host, &shown_in);
                     host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
                 }
             }

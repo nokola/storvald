@@ -30,6 +30,19 @@ pub fn guest_path(project: &Path, path: &str) -> String {
     format!("{GUEST}{path}|{}", project.display())
 }
 
+/// The folder of the project the pane at `path` is of, and its path there:
+/// that of `guest_path`, else `own`, the folder of the project whose page
+/// has `path`, and `path` itself.
+///
+/// Needed because every pane is of a project, whichever project's page it
+/// lies in.
+pub fn project_and_path<'a>(path: &'a str, own: &'a Path) -> (&'a Path, &'a str) {
+    match PaneKind::of(path) {
+        PaneKind::Guest { path, project } => (Path::new(project), path),
+        _ => (own, path),
+    }
+}
+
 /// What a pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaneKind<'a> {
@@ -89,5 +102,7 @@ mod tests {
         let guest: String = guest_path(Path::new("/home/ann/moon|lander"), &terminal);
         assert_eq!(PaneKind::of(&guest), PaneKind::Guest { path: &terminal, project: "/home/ann/moon|lander" });
         assert!(!PaneKind::of(&guest).is_on_disk());
+        let rover: &Path = Path::new("/home/ann/rover");
+        assert_eq!((project_and_path(&guest, rover), project_and_path("src/main.rs", rover)), ((Path::new("/home/ann/moon|lander"), terminal.as_str()), (rover, "src/main.rs")));
     }
 }

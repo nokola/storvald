@@ -11,6 +11,7 @@ use turbodot::prelude::*;
 use super::ProjectPage;
 use crate::AppState;
 use crate::file_page::{FilePage, PlaceToShow};
+use crate::pane_kind::project_and_path;
 
 /// How many places are kept each way: one more forgets the one left longest
 /// ago.
@@ -112,7 +113,9 @@ impl ProjectPage {
     pub(super) fn walk_jumps(&mut self, host: &mut Host<AppState>, is_back: bool) {
         let now: Option<Place> = self.place_now(host);
         let mut jumps: Jumps = std::mem::take(&mut self.jumps);
-        let place: Option<Place> = jumps.step(is_back, now, |place| self.open_files.contains(&place.path) || self.can_open(&place.path));
+        // Nothing opens a file of a project whose tab is closed.
+        let is_project_open = |path: &str| host.app.tabs.projects.iter().any(|open| open.folder == project_and_path(path, &self.folder).0);
+        let place: Option<Place> = jumps.step(is_back, now, |place| self.open_files.contains(&place.path) || (is_project_open(&place.path) && self.can_open(&place.path)));
         self.jumps = jumps;
         let Some(Place { path, caret }) = place else { return };
         // In use already: what is left now is no place to come back to once

@@ -958,6 +958,10 @@ fn words_not_sent_outlive_a_storvald_that_is_ended() {
     press(&mut again, &session, CHAT.prompt);
     program_says_it(&mut again);
     assert_eq!((typed(&again, &session).as_str(), draft()), ("", None), "sent words are gone from the file at once");
+    // Claude's program may start only now: a message waits for it, and is
+    // written as it is said (docs/todo-claude.md/CL78).
+    let talk_file: PathBuf = place.folder.join(chat_path(&session));
+    until(&mut again, |_| std::fs::read_to_string(&talk_file).is_ok_and(|talk| talk.contains("Make the boss")));
     again.quitting();
     drop(again);
     let mut last: Program<AppState> = place.start();
@@ -2165,8 +2169,8 @@ fn a_chat_let_go_over_another_projects_panes_is_a_guest_there() {
             break;
         }
     }
-    let full: String = place.folder.join("main.rs").to_string_lossy().replace('\\', "/");
-    assert_eq!(page(&program).open_files(), [guest.clone(), full.clone()], "the link opens Moon Lander's file, by its full path");
+    let file: String = guest_path(&place.folder, "main.rs");
+    assert_eq!(page(&program).open_files(), [guest.clone(), file.clone()], "the link opens Moon Lander's file, a guest too");
 
     // Its row is in Moon Lander's tree. A press there shows it in Rover.
     show_project(&mut program, &place.folder);
@@ -2185,7 +2189,7 @@ fn a_chat_let_go_over_another_projects_panes_is_a_guest_there() {
     program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program);
     frame(&mut program);
-    assert_eq!(page(&program).open_files(), std::slice::from_ref(&full), "the guest's tab is closed");
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&file), "the chat's tab is closed");
     until(&mut program, |_| claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed));
     show_project(&mut program, &place.folder);
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);

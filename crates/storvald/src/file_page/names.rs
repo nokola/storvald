@@ -240,7 +240,7 @@ impl FilePage {
     /// can name, as it writes them. None until the project was looked through.
     pub(super) fn files_to_name(&self, host: &mut Host<AppState>, sort: FileSort, text: &str) -> Vec<String> {
         let mut named: Vec<String> = Vec::new();
-        host.with_parent_page(|project: &mut ProjectPage, _| {
+        ProjectPage::with_project_page(host, &self.folder, |project, _| {
             if let Some((found, files)) = self.names.found.as_ref().zip(project.every_file()) {
                 named = found.files_to_name(sort, text, files);
             }
@@ -274,10 +274,9 @@ impl FilePage {
             self.text_changed(host);
         }
         self.save(host);
-        let from: &str = &self.path;
         host.with_parent_page(|project: &mut ProjectPage, host| {
-            project.keep_file(host, from);
-            project.open_new_file(host, path);
+            project.keep_file(host, &project.path_here(&self.folder, &self.path));
+            project.open_new_file(host, &self.folder, &path);
         });
         Ok(())
     }
@@ -304,10 +303,9 @@ impl FilePage {
                 // The project's page saves the others as it opens one, and
                 // does not reach this one now.
                 self.save(host);
-                let from: &str = &self.path;
                 host.with_parent_page(|project: &mut ProjectPage, host| {
-                    project.keep_file(host, from);
-                    project.go_to(host, path, line);
+                    project.keep_file(host, &project.path_here(&self.folder, &self.path));
+                    project.go_to(host, project.path_here(&self.folder, &path), line);
                 });
             }
         }

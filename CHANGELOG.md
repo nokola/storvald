@@ -13,23 +13,24 @@ What changed in Storvald for the people who use it, newest first.
   your message, compacting since it began ("Compacting… 23s"). While Claude compacts,
   one animation plays until Claude is done.
 - **An animation knocks beside what Claude asks** until you answer.
-- **A chat, a terminal, your app in Run live and the pane "Project" move into another
-  project's panes**, as a file does (Windows): drag the tab out, hold its window over the
-  other project's panes or over a file's window, and let go where the mark shows. Claude and
-  your programs work on, and the tab names its project. Its row stays in its own project:
-  press it to see the pane where it is. A link in the chat or in Run live opens its
-  project's file beside it. A press in a tree that lies in another project's panes opens
-  the file, the chat or the terminal beside the tree. The pane closes with its own project.
-  Before, all of them stayed in their window.
+- **Any pane moves into another project's panes** (Windows): a file, a chat, a terminal,
+  your app in Run live, the pane "Project". Drag the tab out, hold its window over the other
+  project's panes or over a file's window, and let go where the mark shows. A file keeps what
+  you typed, your caret and your place; Claude and your programs work on. The pane stays its
+  own project's: its row is in that project's tree, where a press shows you the pane where it
+  is, and a link in it opens that project's file. Close the project, and Storvald saves what
+  you typed in its panes and closes them with it.
+- **While panes of several projects lie together, each tab names its project.** With one
+  project's panes, no tab does.
+- **A press in the pane "Project" opens the file in the same window**, among the files you
+  used last there, or beside the tree when that window has none. Before, the file opened in
+  another window.
 - **A press on the row of a file, a chat or a terminal whose pane is in a window of its own
   brings that window to the front.** Before, the press showed nothing while the window lay
   behind others.
 - **The pane "Project" in a window of its own goes on showing its project while another
   project's tab is picked.** Before, a terminal that had ended kept its row there, and the
   sessions said what they did when you left the tab.
-- **Files of two projects share one window**: hold the window of one project's file over
-  the window of another project's file, and let go where the mark shows (Windows). The file
-  is a tab there. Before, it stayed a window of its own.
 - **A file in a window of its own stays on the screen when you pick another project's tab.**
   Before, the windows of a project's panes left the screen with its tab.
 - **A tab dragged out of its strip is a window at once** (Windows): it follows the pointer and
@@ -41,10 +42,6 @@ What changed in Storvald for the people who use it, newest first.
   tabs.
 - **The taskbar names a pane's window by its pane**: "notes.txt - Storvald", where each such
   window said "Storvald".
-- **Drag a file from one project into the panes of another**: drag its tab out of its
-  project, hold its window over the other project's panes, and let go where the mark shows
-  (Windows). The file is open there with what you typed, your caret and your place, and it
-  stays there when its own project closes.
 - **In a gogo page of your own, a `Dock` writes the title bar of its panes' windows**: a
   `template TitleBar { … }` in the Dock, with your own buttons. A `PaneTabs` line in it is
   where the window's tabs sit. Without the template the window has a plain bar.

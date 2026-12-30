@@ -1205,7 +1205,7 @@ sub-line.
           written in the file, and such a tab never leaves. Check:
           `tabs::a_tab_is_dragged_out_of_its_strip` (seen red). The
           reference and the card of `drag_out` say it.
-      - WN22.9 <span style='color:red'>TODO</span>: a project's tab closed:
+      - WN22.9 <span style='color:lightgreen'>DONE</span>: a project's tab closed:
         the tabs of other projects in its pane windows go back to their
         own project.
         - Landed 2026-12-30 for a terminal (WN22.11): `ProjectPage::left`
@@ -1214,6 +1214,8 @@ sub-line.
         - Landed 2026-12-30 for what runs live. Remaining: a chat, the
           tree.
         - Landed 2026-12-30 for a chat. Remaining: the tree (WN22.12).
+        - Landed 2026-12-30 for the tree (WN22.12) and for files
+          (WN22.14).
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the
@@ -1465,6 +1467,9 @@ sub-line.
             OPEN, the user decides: the pane "Project" in a window of its
             OWN project, with another project's tab picked: a press in it
             opens the file in its project's panes, behind that tab.
+          - DECIDED and landed 2026-12-30 with WN22.14: the file opens in
+            the tree's own window. A file that is open in its own project
+            moves to where the guest tree opens it, with its page.
         - WN22.13 <span style='color:red'>TODO</span>: `tabs.json` keeps
           where each guest shows; the next start puts it back.
           - Found 2026-12-30, OPEN, the user decides before it is built:
@@ -1479,9 +1484,61 @@ sub-line.
             nothing more, and until then the guest's place is empty.
             Until this is built a guest opens in its own project at the
             next start (`open_files_to_keep`).
-          - 2026-12-30 (the user): "3. explain with example". Explained
-            with a chat of one project beside another project's file;
-            the choice between (a) and (b) is still open.
+          - 2026-12-30 (the user): "3. explain with example".
+          - DECIDED 2026-12-30 (the user): "Yes, start should open all
+            pages - project pages are not special anymore." Every open
+            project's page is made at the start, with or without guests.
+        - WN22.14 <span style='color:red'>TODO</span>: panes are not
+          special. The user, 2026-12-30: "Lets simplify- panes are not
+          special. Each pane e.g. file or the project pane carries a
+          project. Opening file by clicking, opens it in tbe same group
+          of tabs where I clicked. When we have files with mixed projects
+          in tve same tab dock, we show the project name for each".
+          USER SEES: a file moved into another project's panes is still
+          its own project's file, and its tab says so.
+          - DECIDED 2026-12-30 (the user, dialog), a file pressed in the
+            tree: "Files' group, same window (Recommended)". The tree
+            stays in view; a link in a file or a chat opens in that one's
+            own group; a tree that shares a group with files opens there.
+          - DECIDED 2026-12-30 (the user, dialog), project A closed while
+            its file lies in B's panes: "Closes with A (Recommended)".
+            What was typed is saved first. This replaces "files moved to
+            B stay".
+          - Landed 2026-12-30. A file is a guest like the other kinds
+            (`pane_kind::guest_path`, `project_and_path`): `FilePage`
+            keeps its own project's folder and path, unsaved typing stays
+            listed under its own project, "Copy" and the line over the
+            text say its path there, "Wrap" and "Preview" stay. With a
+            guest in a page every tab there says its project
+            (`ProjectPage::show_open_files`), and "project/folder" where
+            two files of one project share a name. A press in the tree
+            opens in the tree's window (gogo
+            `Runtime::open_new_panes_near`, `ProjectPage::open_near_tree`),
+            in a group of its own beside the tree when that window has no
+            files. A project that closes saves and closes its panes
+            wherever they lie. A rename or a delete at home reaches them
+            too. Checks, each seen red: `crates/storvald/tests/guests.rs`,
+            gogo `dock::a_new_pane_opens_near_the_pane_it_was_asked_for`.
+            Remaining: the tab of the pane "Project" in its OWN page does
+            not say its project while other tabs do, as a page's code
+            cannot write into the tab of a `Pane` the file writes by
+            itself (the tree's own first line says the name); files an
+            earlier version kept by their full path in another project
+            stay so until WN22.13.
+          - Not as asked, the user may change it: a link in Run live (a
+            mistake, Pick) opens the file BESIDE the app and not over it,
+            so the app stays in view.
+        - WN22.15 <span style='color:red'>TODO</span>: Ctrl+P over every
+          open project, from anywhere. The user, 2026-12-30: "Ctrl+p -
+          make it search in any project showing for each match it's
+          project name and ctrl+p is always available anywhere. If Ctrl p
+          in a file from a given project or that projects pane, show it's
+          results first-ish in sort order". USER SEES: Ctrl+P on any tab
+          or window lists files of all open projects, each with its
+          project's name.
+          - DECIDED 2026-12-30 (the user, dialog), Ctrl+P in a terminal
+            and in an app that runs live: "Storvald, always
+            (Recommended)".
     - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
       page takes the pane, with its page as it is; its tab says the
       project it is of; `tabs.json` keeps it.

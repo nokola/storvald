@@ -208,7 +208,7 @@ impl LivePage {
     /// page names it; `line`: 0 for the file alone.
     pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
         let of: PathBuf = self.run.borrow().project.clone();
-        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside_pane_of(host, &of, LIVE_PATH, path, (line > 0).then(|| line.into())));
+        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside_pane_of(host, &of, LIVE_PATH, &path, (line > 0).then(|| line.into())));
     }
 
     /// `go_to`, for the line of a box that Pick picked in the program

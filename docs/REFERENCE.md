@@ -4236,6 +4236,12 @@ View page {
     `pane`'s `repeat` opens where `pane` is, as a tab beside it: a new one
     goes where the person used one last. For a page whose next file takes
     the place of one that was only looked at, in that place alone.
+  - `host.ui.open_new_panes_near(pane)` has the next new pane of a
+    `repeat` open in the window `pane` is in, among the panes used last
+    there. For a page with a list in a pane of its own: a press in the
+    list opens the file beside it, and the list stays in view. It returns
+    false when that window has no place for such a pane: give the new pane
+    one with `move_pane_beside`.
   - `visibility=gone` on the `Pane`'s line hides it until code shows it.
     The Pane of a `repeat` cannot say it, and a `when` cannot write it.
   - `save_layout` keeps which panes are hidden.
