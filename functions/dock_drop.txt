@@ -1,11 +1,11 @@
-# `dock_drop` at commit daaff44e4a727d685ab83b2fc1a3c8eed2e063ba: instructions by function, 2117541 in all.
+# `dock_drop` at commit 3da63a32175db28ab6b3582f245cc1ffd037cf3a: instructions by function, 2117450 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228814 <gogo_ui::page::Page>::kind_default::{closure#0}
 173804 <gogo_ui::runtime::Resolved>::override_of_by_id
 169033 gogo_ui::runtime::resolve_into
 157833 <gogo_ui::runtime::Resolved>::prop_as_written
-124958 __memcpy_avx_unaligned_erms
+124868 __memcpy_avx_unaligned_erms
 121813 <gogo_ui::page::Page>::prop_by_id
 48652 gogo_ui::draw::walk'2
 44302 <gogo_ui::tree::PlacedTree>::build
@@ -47,7 +47,7 @@
 1681 <gogo_ui::layout::Lay>::content_min
 1654 gogo_ui::layout::star_split
 1428 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-1363 <turbodot::pages::PageUi>::relayout
+1362 <turbodot::pages::PageUi>::relayout
 1328 gogo_ui::layout::free_axis
 1312 <gogo_ui::dock::Dock>::write_looks
 1280 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure

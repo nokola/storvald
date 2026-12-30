@@ -1,7 +1,7 @@
-# `start_program` at commit daaff44e4a727d685ab83b2fc1a3c8eed2e063ba: instructions by function, 813345 in all.
+# `start_program` at commit 3da63a32175db28ab6b3582f245cc1ffd037cf3a: instructions by function, 813092 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104302 __memcpy_avx_unaligned_erms
+104040 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -57,7 +57,7 @@
 2091 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gpos::PairKern1>
 2047 <parley::layout::data::LayoutData<()>>::process_shaped_run
 2046 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2008 <gogo_ui::runtime::Runtime>::new
+2007 <gogo_ui::runtime::Runtime>::new
 1994 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 1972 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1902 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-691 __memcmp_avx2_movbe
+701 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
