@@ -1,0 +1,1312 @@
+[
+  {
+    "id": "beach",
+    "group": "Classics",
+    "when": "Reading files",
+    "caption": "Soaking up the context…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/beach.svg"
+  },
+  {
+    "id": "juggling",
+    "group": "Classics",
+    "when": "Weighing options",
+    "caption": "Juggling options…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/juggling.svg"
+  },
+  {
+    "id": "fishing",
+    "group": "Classics",
+    "when": "Searching for a cause",
+    "caption": "Fishing for the cause…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/fishing.svg"
+  },
+  {
+    "id": "wheel",
+    "group": "Classics",
+    "when": "Building or running tests",
+    "caption": "Running the numbers…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/wheel.svg"
+  },
+  {
+    "id": "duck",
+    "group": "Classics",
+    "when": "Reviewing its own change",
+    "caption": "Consulting the duck…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/duck.svg"
+  },
+  {
+    "id": "simmer",
+    "group": "Classics",
+    "when": "Long thinking",
+    "caption": "Letting it simmer…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/simmer.svg"
+  },
+  {
+    "id": "pacing",
+    "group": "Classics",
+    "when": "Long thinking",
+    "caption": "Pacing…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/pacing.svg"
+  },
+  {
+    "id": "wallball",
+    "group": "Classics",
+    "when": "Long thinking",
+    "caption": "Bouncing it off the wall…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/wallball.svg"
+  },
+  {
+    "id": "detective",
+    "group": "Working",
+    "when": "Debugging",
+    "caption": "Following the trail…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/detective.svg"
+  },
+  {
+    "id": "untangling",
+    "group": "Working",
+    "when": "Refactoring",
+    "caption": "Untangling it…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/untangling.svg"
+  },
+  {
+    "id": "stacking",
+    "group": "Working",
+    "when": "Building",
+    "caption": "Stacking one more…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/stacking.svg"
+  },
+  {
+    "id": "chess",
+    "group": "Working",
+    "when": "Weighing options",
+    "caption": "Playing both sides…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/chess.svg"
+  },
+  {
+    "id": "sculptor",
+    "group": "Working",
+    "when": "Polishing",
+    "caption": "Chipping away…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/sculptor.svg"
+  },
+  {
+    "id": "tightrope",
+    "group": "Working",
+    "when": "Making a risky change",
+    "caption": "Treading carefully…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/tightrope.svg"
+  },
+  {
+    "id": "long-wait",
+    "group": "Reactive",
+    "when": "Running over 1 minute",
+    "caption": "Still on it…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/long-wait.svg"
+  },
+  {
+    "id": "finished",
+    "group": "Reactive",
+    "when": "Answer ready (plays once)",
+    "caption": "Got it.",
+    "once": true,
+    "width": 72,
+    "height": 28,
+    "file": "svg/finished.svg"
+  },
+  {
+    "id": "failed",
+    "group": "Reactive",
+    "when": "Tests or build failed (plays once)",
+    "caption": "2 tests broke.",
+    "once": true,
+    "width": 72,
+    "height": 28,
+    "file": "svg/failed.svg"
+  },
+  {
+    "id": "needs-you",
+    "group": "Reactive",
+    "when": "Waiting on the Op (knocks, then holds still)",
+    "caption": "Needs you: one decision.",
+    "once": true,
+    "width": 72,
+    "height": 28,
+    "file": "svg/needs-you.svg"
+  },
+  {
+    "id": "sessions",
+    "group": "Reactive",
+    "when": "Several sessions running",
+    "caption": "Three things at once…",
+    "once": false,
+    "width": 72,
+    "height": 84,
+    "file": "svg/sessions.svg"
+  },
+  {
+    "id": "duck-thinks",
+    "group": "Rare",
+    "when": "1 in 200",
+    "caption": "The duck is thinking…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/duck-thinks.svg"
+  },
+  {
+    "id": "nightcap",
+    "group": "Rare",
+    "when": "After midnight",
+    "caption": "Late one, Op…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/nightcap.svg"
+  },
+  {
+    "id": "playtest",
+    "group": "Rare",
+    "when": "Game project open",
+    "caption": "Playtesting yours…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/playtest.svg"
+  },
+  {
+    "id": "goose",
+    "group": "Ridiculous",
+    "when": "Syntax error",
+    "caption": "A goose has the semicolon…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/goose.svg"
+  },
+  {
+    "id": "ufo",
+    "group": "Ridiculous",
+    "when": "Long thinking",
+    "caption": "Consulting outside experts…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/ufo.svg"
+  },
+  {
+    "id": "duck-panel",
+    "group": "Ridiculous",
+    "when": "Code review",
+    "caption": "Facing the review board…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/duck-panel.svg"
+  },
+  {
+    "id": "unplugged",
+    "group": "Ridiculous",
+    "when": "Reconnecting",
+    "caption": "Who turned off the lights?",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/unplugged.svg"
+  },
+  {
+    "id": "pole-spin",
+    "group": "Ridiculous",
+    "when": "Starting a build",
+    "caption": "Spinning up…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/pole-spin.svg"
+  },
+  {
+    "id": "smaller-me",
+    "group": "Ridiculous",
+    "when": "Delegating to a sub-agent",
+    "caption": "Delegating to a smaller me…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/smaller-me.svg"
+  },
+  {
+    "id": "excalibur",
+    "group": "Ridiculous",
+    "when": "Long debugging",
+    "caption": "Pulling out the one true fix…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/excalibur.svg"
+  },
+  {
+    "id": "toaster",
+    "group": "Ridiculous",
+    "when": "Compiling",
+    "caption": "Nearly toasted…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/toaster.svg"
+  },
+  {
+    "id": "brawl",
+    "group": "Ridiculous",
+    "when": "Weighing options",
+    "caption": "Debating myself…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/brawl.svg"
+  },
+  {
+    "id": "cat",
+    "group": "Ridiculous",
+    "when": "Blocked on something",
+    "caption": "Blocked by a cat…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/cat.svg"
+  },
+  {
+    "id": "superhero",
+    "group": "Adventures",
+    "when": "Hotfix",
+    "caption": "Flying to the rescue…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/superhero.svg"
+  },
+  {
+    "id": "rocket",
+    "group": "Adventures",
+    "when": "Deploying",
+    "caption": "Preparing for launch…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/rocket.svg"
+  },
+  {
+    "id": "horse",
+    "group": "Adventures",
+    "when": "Installing dependencies",
+    "caption": "Hold your horses…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/horse.svg"
+  },
+  {
+    "id": "dog",
+    "group": "Adventures",
+    "when": "Checking its work",
+    "caption": "Asking a very good boy…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/dog.svg"
+  },
+  {
+    "id": "surf",
+    "group": "Adventures",
+    "when": "Streaming output",
+    "caption": "Riding the wave…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/surf.svg"
+  },
+  {
+    "id": "snowball",
+    "group": "Adventures",
+    "when": "Change is growing",
+    "caption": "Snowballing slightly…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/snowball.svg"
+  },
+  {
+    "id": "dj",
+    "group": "Adventures",
+    "when": "Working on audio",
+    "caption": "Finding the groove…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/dj.svg"
+  },
+  {
+    "id": "weights",
+    "group": "Adventures",
+    "when": "Heavy build",
+    "caption": "Doing the heavy lifting…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/weights.svg"
+  },
+  {
+    "id": "whack",
+    "group": "Tall tales",
+    "when": "Fixing errors",
+    "caption": "Whacking the bugs…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/whack.svg"
+  },
+  {
+    "id": "heist",
+    "group": "Tall tales",
+    "when": "Careful edit",
+    "caption": "Lifting one tiny file…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/heist.svg"
+  },
+  {
+    "id": "magician",
+    "group": "Tall tales",
+    "when": "Generating assets",
+    "caption": "Pulling something out of a hat…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/magician.svg"
+  },
+  {
+    "id": "archaeologist",
+    "group": "Tall tales",
+    "when": "Reading old code",
+    "caption": "Dusting off the legacy code…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/archaeologist.svg"
+  },
+  {
+    "id": "dragon",
+    "group": "Tall tales",
+    "when": "Tough bug",
+    "caption": "Facing the dragon…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/dragon.svg"
+  },
+  {
+    "id": "time-machine",
+    "group": "Tall tales",
+    "when": "Undo or git history",
+    "caption": "Going back a few commits…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/time-machine.svg"
+  },
+  {
+    "id": "conga",
+    "group": "Tall tales",
+    "when": "Parallel sub-agents",
+    "caption": "Forming a conga line…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/conga.svg"
+  },
+  {
+    "id": "submarine",
+    "group": "Tall tales",
+    "when": "Deep search",
+    "caption": "Taking a look around…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/submarine.svg"
+  },
+  {
+    "id": "yoga",
+    "group": "Tall tales",
+    "when": "Waiting on a slow process",
+    "caption": "Holding perfectly still…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/yoga.svg"
+  },
+  {
+    "id": "moon",
+    "group": "Tall tales",
+    "when": "Milestone reached",
+    "caption": "One small step…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/moon.svg"
+  },
+  {
+    "id": "horse-refusal",
+    "group": "New tricks",
+    "when": "Hitting a blocker",
+    "caption": "Riding a horse, briefly…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/horse-refusal.svg"
+  },
+  {
+    "id": "herding-cats",
+    "group": "New tricks",
+    "when": "Coordinating sub-agents",
+    "caption": "Herding cats…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/herding-cats.svg"
+  },
+  {
+    "id": "dunk",
+    "group": "New tricks",
+    "when": "Shipping it",
+    "caption": "Going for the dunk…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/dunk.svg"
+  },
+  {
+    "id": "tug-of-war",
+    "group": "New tricks",
+    "when": "Resolving a merge conflict",
+    "caption": "Negotiating with the goose…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/tug-of-war.svg"
+  },
+  {
+    "id": "vending",
+    "group": "New tricks",
+    "when": "Fetching a package",
+    "caption": "Fetching one package…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/vending.svg"
+  },
+  {
+    "id": "lift",
+    "group": "New tricks",
+    "when": "Queued",
+    "caption": "Taking the next one…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/lift.svg"
+  },
+  {
+    "id": "archery",
+    "group": "New tricks",
+    "when": "Testing edge cases",
+    "caption": "Testing the edge cases…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/archery.svg"
+  },
+  {
+    "id": "chimney",
+    "group": "New tricks",
+    "when": "Delivering (December)",
+    "caption": "Making a delivery…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/chimney.svg"
+  },
+  {
+    "id": "boomerang",
+    "group": "Backfires",
+    "when": "Retrying a request",
+    "caption": "Trying that again…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/boomerang.svg"
+  },
+  {
+    "id": "bowling",
+    "group": "Backfires",
+    "when": "Clearing out old files",
+    "caption": "Clearing the lane…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/bowling.svg"
+  },
+  {
+    "id": "golf",
+    "group": "Backfires",
+    "when": "Finding a workaround",
+    "caption": "Going around the problem…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/golf.svg"
+  },
+  {
+    "id": "cannon",
+    "group": "Backfires",
+    "when": "Restarting",
+    "caption": "Starting over…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/cannon.svg"
+  },
+  {
+    "id": "pole-vault",
+    "group": "Backfires",
+    "when": "Taking the simpler solution",
+    "caption": "Raising the bar…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/pole-vault.svg"
+  },
+  {
+    "id": "caption-thief",
+    "group": "Frame breakers",
+    "when": "Any wait (draws its own caption)",
+    "caption": "Thinking…",
+    "once": false,
+    "width": 160,
+    "height": 28,
+    "file": "svg/caption-thief.svg"
+  },
+  {
+    "id": "edge-of-world",
+    "group": "Frame breakers",
+    "when": "Infinite loop",
+    "caption": "Going round in circles…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/edge-of-world.svg"
+  },
+  {
+    "id": "gravity",
+    "group": "Frame breakers",
+    "when": "Layout bug",
+    "caption": "Fixing the alignment…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/gravity.svg"
+  },
+  {
+    "id": "saw",
+    "group": "Slapstick",
+    "when": "Removing a dependency",
+    "caption": "Removing a dependency…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/saw.svg"
+  },
+  {
+    "id": "dominoes",
+    "group": "Slapstick",
+    "when": "Side effects",
+    "caption": "Being very careful…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/dominoes.svg"
+  },
+  {
+    "id": "pinata",
+    "group": "Slapstick",
+    "when": "Guessing at a fix",
+    "caption": "Taking a few swings…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/pinata.svg"
+  },
+  {
+    "id": "fighter-jet",
+    "group": "Action",
+    "when": "Launching a big run",
+    "caption": "Cleared for takeoff…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/fighter-jet.svg"
+  },
+  {
+    "id": "motorbike",
+    "group": "Action",
+    "when": "Skipping steps",
+    "caption": "Jumping over the ducks…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/motorbike.svg"
+  },
+  {
+    "id": "montage",
+    "group": "Action",
+    "when": "Training or long build",
+    "caption": "Cue the training montage…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/montage.svg"
+  },
+  {
+    "id": "explosion",
+    "group": "Action",
+    "when": "Deploying on a Friday",
+    "caption": "Not looking back…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/explosion.svg"
+  },
+  {
+    "id": "pancakes",
+    "group": "Wholesome",
+    "when": "Generating several files",
+    "caption": "Cooking dinner for two…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/pancakes.svg"
+  },
+  {
+    "id": "bedtime",
+    "group": "Wholesome",
+    "when": "Reading documentation",
+    "caption": "Reading just one more page…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/bedtime.svg"
+  },
+  {
+    "id": "umbrella",
+    "group": "Wholesome",
+    "when": "Handling an error",
+    "caption": "Got you covered…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/umbrella.svg"
+  },
+  {
+    "id": "gardening",
+    "group": "Wholesome",
+    "when": "Waiting on something slow",
+    "caption": "Letting it grow…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/gardening.svg"
+  },
+  {
+    "id": "tree-star",
+    "group": "Wholesome",
+    "when": "Finishing touches (December)",
+    "caption": "Adding the finishing touch…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/tree-star.svg"
+  },
+  {
+    "id": "group-hug",
+    "group": "Wholesome",
+    "when": "Merging",
+    "caption": "Merging, with feeling…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/group-hug.svg"
+  },
+  {
+    "id": "skiing",
+    "group": "Sports",
+    "when": "Moving fast",
+    "caption": "Mostly in control…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/skiing.svg"
+  },
+  {
+    "id": "jump-rope",
+    "group": "Play",
+    "when": "Retrying",
+    "caption": "Picking up speed…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/jump-rope.svg"
+  },
+  {
+    "id": "duck-row",
+    "group": "Play",
+    "when": "Formatting or sorting",
+    "caption": "Getting my ducks in a row…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/duck-row.svg"
+  },
+  {
+    "id": "trampoline",
+    "group": "Sports",
+    "when": "Scaling up",
+    "caption": "Going a bit higher…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/trampoline.svg"
+  },
+  {
+    "id": "tennis",
+    "group": "Sports",
+    "when": "Checking back and forth",
+    "caption": "Playing against myself…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/tennis.svg"
+  },
+  {
+    "id": "skateboard",
+    "group": "Sports",
+    "when": "Failing, then not",
+    "caption": "Landing the trick…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/skateboard.svg"
+  },
+  {
+    "id": "ice-skating",
+    "group": "Sports",
+    "when": "Going deep",
+    "caption": "Spinning, gracefully…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/ice-skating.svg"
+  },
+  {
+    "id": "climbing",
+    "group": "Sports",
+    "when": "Hard problem",
+    "caption": "Reaching for the next hold…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/climbing.svg"
+  },
+  {
+    "id": "curling",
+    "group": "Sports",
+    "when": "Optimizing",
+    "caption": "Sweeping for speed…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/curling.svg"
+  },
+  {
+    "id": "hurdles",
+    "group": "Sports",
+    "when": "Clearing steps",
+    "caption": "Clearing the hurdles…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/hurdles.svg"
+  },
+  {
+    "id": "hula-hoop",
+    "group": "Play",
+    "when": "Multitasking",
+    "caption": "Keeping them all up…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/hula-hoop.svg"
+  },
+  {
+    "id": "kite",
+    "group": "Play",
+    "when": "Getting carried away",
+    "caption": "Getting a little carried away…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/kite.svg"
+  },
+  {
+    "id": "hide-and-seek",
+    "group": "Play",
+    "when": "Searching files",
+    "caption": "Ready or not…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/hide-and-seek.svg"
+  },
+  {
+    "id": "seesaw",
+    "group": "Play",
+    "when": "Load balancing",
+    "caption": "Balancing the load…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/seesaw.svg"
+  },
+  {
+    "id": "limbo",
+    "group": "Play",
+    "when": "Reducing size",
+    "caption": "How low can it go…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/limbo.svg"
+  },
+  {
+    "id": "musical-chairs",
+    "group": "Play",
+    "when": "Waiting for resources",
+    "caption": "Waiting for a seat…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/musical-chairs.svg"
+  },
+  {
+    "id": "laundry",
+    "group": "Everyday",
+    "when": "Cleaning up",
+    "caption": "Hanging things out to dry…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/laundry.svg"
+  },
+  {
+    "id": "wet-paint",
+    "group": "Everyday",
+    "when": "Cornered itself",
+    "caption": "Painting myself into a corner…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/wet-paint.svg"
+  },
+  {
+    "id": "sofa",
+    "group": "Everyday",
+    "when": "Making it fit",
+    "caption": "Making it fit…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/sofa.svg"
+  },
+  {
+    "id": "dog-walk",
+    "group": "Everyday",
+    "when": "Agent takes the lead",
+    "caption": "Walking the dog…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/dog-walk.svg"
+  },
+  {
+    "id": "revolving-door",
+    "group": "Slapstick",
+    "when": "Infinite loop",
+    "caption": "Going round again…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/revolving-door.svg"
+  },
+  {
+    "id": "treadmill",
+    "group": "Slapstick",
+    "when": "Speeding up",
+    "caption": "Setting a sensible pace…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/treadmill.svg"
+  },
+  {
+    "id": "inside-out",
+    "group": "Slapstick",
+    "when": "Weathering an error",
+    "caption": "A light breeze…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/inside-out.svg"
+  },
+  {
+    "id": "painted-tunnel",
+    "group": "Slapstick",
+    "when": "Taking a shortcut",
+    "caption": "Making a shortcut…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/painted-tunnel.svg"
+  },
+  {
+    "id": "catapult",
+    "group": "Slapstick",
+    "when": "Launching something",
+    "caption": "Launching, straight up…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/catapult.svg"
+  },
+  {
+    "id": "plates",
+    "group": "Slapstick",
+    "when": "Carrying a lot at once",
+    "caption": "Carrying everything at once…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/plates.svg"
+  },
+  {
+    "id": "pie",
+    "group": "Slapstick",
+    "when": "What goes around",
+    "caption": "Dodging that one…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/pie.svg"
+  },
+  {
+    "id": "mirror",
+    "group": "Slapstick",
+    "when": "Comparing two versions",
+    "caption": "Comparing, closely…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/mirror.svg"
+  },
+  {
+    "id": "blanket",
+    "group": "Endearing",
+    "when": "Running in the background",
+    "caption": "Keeping things quiet…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/blanket.svg"
+  },
+  {
+    "id": "last-cookie",
+    "group": "Endearing",
+    "when": "Sharing resources",
+    "caption": "Sharing the last one…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/last-cookie.svg"
+  },
+  {
+    "id": "sunset-wall",
+    "group": "Endearing",
+    "when": "Giving a helping hand",
+    "caption": "Helping someone see…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/sunset-wall.svg"
+  },
+  {
+    "id": "plaster",
+    "group": "Endearing",
+    "when": "A small fix",
+    "caption": "Making it better…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/plaster.svg"
+  },
+  {
+    "id": "waiting-up",
+    "group": "Endearing",
+    "when": "Waiting for a slow job",
+    "caption": "Leaving the light on…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/waiting-up.svg"
+  },
+  {
+    "id": "snail-crossing",
+    "group": "Endearing",
+    "when": "Slow tests",
+    "caption": "Letting someone cross…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/snail-crossing.svg"
+  },
+  {
+    "id": "baby-bird",
+    "group": "Endearing",
+    "when": "Restoring a file",
+    "caption": "Putting something back…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/baby-bird.svg"
+  },
+  {
+    "id": "shy-goose",
+    "group": "Endearing",
+    "when": "Adding a new agent",
+    "caption": "Room for one more…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/shy-goose.svg"
+  },
+  {
+    "id": "long-scarf",
+    "group": "Endearing",
+    "when": "Shared code",
+    "caption": "Knitting something to share…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/long-scarf.svg"
+  },
+  {
+    "id": "first-bike",
+    "group": "Endearing",
+    "when": "Handing work to a sub-agent",
+    "caption": "Letting go at the right time…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/first-bike.svg"
+  },
+  {
+    "id": "first-flight",
+    "group": "Endearing",
+    "when": "Third attempt",
+    "caption": "Third time lucky…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/first-flight.svg"
+  },
+  {
+    "id": "drawing",
+    "group": "Endearing",
+    "when": "Receiving feedback",
+    "caption": "Framing this one…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/drawing.svg"
+  },
+  {
+    "id": "stargazing",
+    "group": "Endearing",
+    "when": "Long quiet work",
+    "caption": "Looking up for a moment…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/stargazing.svg"
+  },
+  {
+    "id": "fireflies",
+    "group": "Endearing",
+    "when": "Freeing memory",
+    "caption": "Catching one, letting it go…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/fireflies.svg"
+  },
+  {
+    "id": "slow-dance",
+    "group": "Endearing",
+    "when": "Working in sync",
+    "caption": "Swaying along…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/slow-dance.svg"
+  },
+  {
+    "id": "leaning",
+    "group": "Endearing",
+    "when": "Holding still",
+    "caption": "Not moving a muscle…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/leaning.svg"
+  },
+  {
+    "id": "suitcase",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Packing light…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/suitcase.svg"
+  },
+  {
+    "id": "press",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Applying gentle pressure…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/press.svg"
+  },
+  {
+    "id": "squeeze",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Making myself smaller…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/squeeze.svg"
+  },
+  {
+    "id": "slurp",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Digesting all of that…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/slurp.svg"
+  },
+  {
+    "id": "vacuum-pack",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Vacuum packing…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/vacuum-pack.svg"
+  },
+  {
+    "id": "tiny-car",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Room for everyone…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/tiny-car.svg"
+  },
+  {
+    "id": "overpacked",
+    "group": "Compacting",
+    "when": "Compacting (cat bounces until done)",
+    "caption": "Making it all fit…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/overpacked.svg"
+  },
+  {
+    "id": "conveyor",
+    "group": "Compacting",
+    "when": "Compacting, any length",
+    "caption": "Flattening the backlog…",
+    "once": false,
+    "width": 72,
+    "height": 28,
+    "file": "svg/conveyor.svg"
+  }
+]
