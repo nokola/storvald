@@ -162,7 +162,10 @@ impl LivePage {
         self.ran_at = Some(Instant::now());
         let is_asleep: bool = self.run.borrow().is_asleep();
         if is_asleep {
-            host.with_parent_page(|project: &mut ProjectPage, host| project.start_live(host));
+            // Its own project starts it: in another project's page it is a
+            // guest.
+            let of: PathBuf = self.run.borrow().project.clone();
+            ProjectPage::with_project_page(host, &of, |project, host| project.start_live(host));
         } else {
             self.run.borrow_mut().start_again();
         }
@@ -204,13 +207,15 @@ impl LivePage {
     /// Opens a file of the project beside the program. `path`: as the project's
     /// page names it; `line`: 0 for the file alone.
     pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
-        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside(host, LIVE_PATH, path, (line > 0).then(|| line.into())));
+        let of: PathBuf = self.run.borrow().project.clone();
+        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside_pane_of(host, &of, LIVE_PATH, path, (line > 0).then(|| line.into())));
     }
 
     /// `go_to`, for the line of a box that Pick picked in the program
     /// (`ProjectPage::go_beside_live_pick`).
     fn go_to_picked(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
-        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside_live_pick(host, path, (line > 0).then(|| line.into())));
+        let of: PathBuf = self.run.borrow().project.clone();
+        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside_live_pick(host, &of, path, (line > 0).then(|| line.into())));
     }
 
     /// Has the project's tests run and show, or no more.
@@ -333,7 +338,8 @@ impl LivePage {
         if host.app.settings.preview.reveals_line && !has_keyboard(host) {
             // A press on this page's own tools leaves the outlines.
             let before: Option<&Line> = self.pick.line();
-            host.with_parent_page(|project: &mut ProjectPage, host| line = if project.is_in_use(LIVE_PATH) { before.cloned() } else { project.gogo_line_in_use(host) });
+            let run = self.run.borrow();
+            host.with_parent_page(|project: &mut ProjectPage, host| line = if project.is_pane_in_use(&run.project, LIVE_PATH) { before.cloned() } else { project.gogo_line_in_use_of(host, &run.project) });
         }
         self.pick.follow_line(line);
         let typed: u64 = host.app.typed_gogo.changes();
@@ -684,7 +690,8 @@ impl Page<AppState> for LivePage {
             // the keyboard: the file picked opens beside the program.
             Handler::App => match event.kind {
                 EventKind::Key { key: Key::Char('p'), mods } if mods.ctrl && !mods.alt && host.app.settings.live.has_debug_keys => {
-                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to_beside_live(host));
+                    let of: PathBuf = self.run.borrow().project.clone();
+                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to_beside_live(host, &of));
                 }
                 kind => {
                     // A key typed in the program with the mouse lying over it:

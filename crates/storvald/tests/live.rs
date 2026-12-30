@@ -20,7 +20,9 @@ use storvald::live_program::no_rinko;
 use storvald::needed::Needed;
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use storvald::live_run::Stage;
-use storvald::pane_kind::LIVE_PATH;
+use storvald::pane_kind::{LIVE_PATH, guest_path};
+use storvald::project_page::ProjectPage;
+use storvald::ui::project_page::Pane;
 use storvald::settings::{LiveLook, PreviewOrientation, PreviewSize};
 use storvald::side_rows::RowKey;
 use storvald::ui::{file_page, live_page};
@@ -774,6 +776,66 @@ fn a_mistake_leads_to_its_line() {
     wait(&mut program, |program| live_ui(program).is_some_and(|_| !shows(program, LIVE.mistakes) && !shows(program, LIVE.held)));
 }
 
+/// The program that runs live, let go in its pane's window over the panes of
+/// another project, shows there as a guest and runs on. A mistake's link
+/// opens its own project's file beside it there. Its row stays in its own
+/// project's tree, where a press shows it in the other project. Its tab
+/// closed there ends the run.
+///
+/// Red when a person cannot see their app beside another project's files:
+/// the window let go over them stays a window of its own. Red too when a
+/// link in the app's pane then leads nowhere, or to a file of the wrong
+/// project.
+#[test]
+fn a_program_that_runs_live_is_a_guest_in_another_projects_panes() {
+    let place: Place = Place::new("live_guest", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let mut program: Program<AppState> = place.start();
+    run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait_for_now(&mut program, "App is running");
+    let run = program.app().live_run(&place.folder).expect("it runs");
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, LIVE_PATH, &rover);
+
+    let guest: String = guest_path(&place.folder, LIVE_PATH);
+    assert_eq!(page(&program).open_files(), std::slice::from_ref(&guest), "a guest in Rover");
+    // The page of the guest's pane, in Rover.
+    fn guest_ui<'a>(program: &'a Program<AppState>, guest: &str) -> Option<&'a PageUi> {
+        let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(guest))?;
+        program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])
+    }
+    let shows_mistakes = |program: &Program<AppState>| guest_ui(program, &guest).is_some_and(|ui| ui.layout().is_some_and(|layout| layout.rect(LIVE.mistakes).h > Epx::ZERO));
+    let main: PathBuf = as_rinko_names(&place, "src/main.rs");
+    rinko.say(&mistake(&main, 2, "expected `u32`, found `&str`", true));
+    wait(&mut program, shows_mistakes);
+    assert_eq!(run.borrow().said().stage, Stage::Runs, "it runs on");
+
+    // The link at the start of the first line: Moon Lander's file, in Rover.
+    let mistakes: RectEpx = guest_ui(&program, &guest).expect("its page").layout().expect("laid out").rect(LIVE.mistakes);
+    tap_at(&mut program, PointEpx { x: mistakes.x + Epx(40.0), y: mistakes.y + Epx(16.0) });
+    wait(&mut program, |program| page(program).open_files().len() == 2);
+    let full: String = place.folder.join("src/main.rs").to_string_lossy().replace('\\', "/");
+    assert_eq!(page(&program).open_files()[1], full, "by its full path");
+    let pane_of = |program: &Program<AppState>, path: &str| content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("it has a pane");
+    assert!([pane_of(&program, &full), pane_of(&program, &guest)].iter().all(|pane| content(&program).is_pane_shown(*pane)), "beside the program");
+
+    // Its row is in Moon Lander's tree. A press there shows it in Rover.
+    show_project(&mut program, &place.folder);
+    assert_eq!(page(&program).open_files(), Vec::<String>::new().as_slice(), "no pane of it in Moon Lander");
+    open_live(&mut program);
+    wait(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == rover));
+    assert_eq!(content(&program).picked_tab(PROJECT.panes), Some(Pane::File(ItemKey::Str(guest.clone()))));
+
+    assert!(program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &guest)));
+    frame(&mut program);
+    assert!(program.app().live_run(&place.folder).is_none(), "its tab closed ends the run");
+    wait(&mut program, |_| run.borrow().said().stage == Stage::Over);
+}
+
 /// "Debug keys" is on at first: over a program that has the keyboard, Ctrl+P
 /// opens the box that goes to a file, and that file opens beside the program.
 /// Off, the program hears the key. The line under the tools is there with no
@@ -852,7 +914,10 @@ fn a_gogo_file_that_pick_opens_shows_its_text_alone() {
     };
     let project = |program: &mut Program<AppState>, call: &dyn Fn(&mut storvald::project_page::ProjectPage, &mut turbodot::prelude::Host<'_, AppState>)| _ = program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| call(project, host));
 
-    project(&mut program, &|project, host| project.go_beside_live_pick(host, "menu.gogo".to_string(), None));
+    project(&mut program, &|project, host| {
+        let of: PathBuf = project.folder().to_path_buf();
+        project.go_beside_live_pick(host, &of, "menu.gogo".to_string(), None);
+    });
     wait(&mut program, |program| preview(program, "menu.gogo").is_some());
     assert_eq!(preview(&program, "menu.gogo"), Some((false, false)), "picked: the text alone");
 
@@ -862,7 +927,8 @@ fn a_gogo_file_that_pick_opens_shows_its_text_alone() {
 
     project(&mut program, &|project, host| {
         host.app.set_gogo_preview(storvald::settings::GogoPreview::On).expect("the settings can be written");
-        project.go_beside_live_pick(host, "third.gogo".to_string(), None);
+        let of: PathBuf = project.folder().to_path_buf();
+        project.go_beside_live_pick(host, &of, "third.gogo".to_string(), None);
     });
     wait(&mut program, |program| preview(program, "third.gogo").is_some());
     assert_eq!(preview(&program, "third.gogo"), Some((true, true)), "Settings say \"On\"");

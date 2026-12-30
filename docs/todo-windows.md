@@ -1211,6 +1211,8 @@ sub-line.
         - Landed 2026-12-30 for a terminal (WN22.11): `ProjectPage::left`
           sends each guest home. Remaining: a chat, what runs live, the
           tree.
+        - Landed 2026-12-30 for what runs live. Remaining: a chat, the
+          tree.
     - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
       names its project; the pages of panes are told their project.
       - Found 2026-12-29, and asked of the user before building: the
@@ -1326,6 +1328,23 @@ sub-line.
             next gets a frame (its tab picked).
             Remaining: a chat and what runs live. The chat waits for the
             other session's uncommitted work on `chat_page.rs`.
+          - Landed 2026-12-30, the program that runs live: the same way
+            (`give_guest` takes `PaneKind::Live`). Its page asks its own
+            project to start it (`ProjectPage::with_project_page`, by
+            `LiveRun::project`), and the page it is in for a file beside
+            it: `go_beside_pane_of(of, pane, path)` opens the file of the
+            program's project by its full path where the pane is a guest
+            (a mistake's link, Pick). The line of the `.gogo` file in use
+            is named from the program's project (`gogo_line_in_use_of`,
+            `is_pane_in_use`). Its tab closed where it is a guest ends
+            the run, as at home; the other project's tab closed: its pane
+            is at home again, on the same run. Check:
+            `a_program_that_runs_live_is_a_guest_in_another_projects_panes`
+            in `tests/live.rs` (seen red).
+            Not built: Ctrl+P over a program that is a guest opens no box
+            (`open_go_to_beside_live`: the box lists the files of the
+            project it shows in).
+            Remaining: a chat.
         - WN22.12 <span style='color:red'>TODO</span>: the tree is a guest
           the same way. gogo offers a pane the file writes by itself to
           another page (today only a row of a `repeat`).

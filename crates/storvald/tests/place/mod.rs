@@ -19,13 +19,14 @@ use storvald::live_program::RinkoPlaces;
 use storvald::needed::Needed;
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
+use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Run, terminal_of_path};
 use storvald::update::{OwnProgram, Releases};
 use storvald::ui::{project_page, project_tree_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::Program;
-use turbodot::gogo::{NodeId, NodeName, Phase, PointEpx, RectEpx};
+use turbodot::{Program, WindowId, WindowsAsk};
+use turbodot::gogo::{Buttons, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 use own_folder::own_folder;
@@ -677,4 +678,55 @@ pub fn start_session_by(program: &mut Program<AppState>, row: &RowKey) {
         let folder: PathBuf = page(program).folder().to_path_buf();
         program.app().terminals_of(&folder).all(|terminal| terminal.run() != Run::Starts)
     });
+}
+
+/// Opens the project in `folder` in a tab of its own, picked, and waits
+/// until its files are read; for one that is open, picks its tab.
+pub fn show_project(program: &mut Program<AppState>, folder: &Path) {
+    let to: PathBuf = folder.to_path_buf();
+    assert!(program.with_page(|window: &mut ShellPage, host| {
+        host.app.open_project(to.clone()).expect("the settings can be written");
+        window.show_project(host, &to);
+    }));
+    until(program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.folder() == folder && !page.is_reading()));
+}
+
+/// Half a second of frames.
+pub fn frames(program: &mut Program<AppState>) {
+    for _ in 0..30 {
+        frame(program);
+    }
+}
+
+/// The pane with the path `path`, of the project whose tab shows, goes into
+/// a window of its own. The tab of the project in `to` is picked, and the
+/// window is let go over that project's panes.
+pub fn let_go_over(program: &mut Program<AppState>, path: &str, to: &Path) {
+    while program.take_windows_ask().is_some() {}
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| {
+        let pane: NodeId = host.ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the pane");
+        assert!(host.ui.move_pane_to_window(pane, SizeEpx::new(400.0, 300.0)).is_some());
+    }));
+    frames(program);
+    let Some(WindowsAsk::OpenPaneWindow { id: held, .. }) = program.take_windows_ask() else { panic!("the program asks for the pane's window") };
+    let held: WindowId = held;
+    show_project(program, to);
+    frames(program);
+    let (page_box, panes): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(SHELL.content), rect(program, PROJECT.panes));
+    let over: PointEpx = PointEpx { x: page_box.x + panes.right() - Epx(30.0), y: page_box.y + panes.center().y };
+    assert!(program.show_outside_pane_landing(held, Some(over)), "the panes of the project that shows take it");
+    assert!(program.drop_pane_window_outside(held, over));
+    frames(program);
+}
+
+/// Presses the mouse's middle button on the tab of the project called
+/// `name`, which closes it.
+pub fn close_project(program: &mut Program<AppState>, name: &str) {
+    let shell: &PageUi = program.ui();
+    let tab: RectEpx = (0..shell.page.nodes.len()).map(NodeId::from_index).find(|node| shell.text_of(*node) == Some(name)).map(|node| shell.layout().expect("laid out").rect(node)).expect("the project's tab");
+    let (at, t): (PointEpx, f64) = (tab.center(), program_clock());
+    program.mouse_button(Buttons::MIDDLE, true, at, t, Mods::NONE);
+    program.mouse_button(Buttons::MIDDLE, false, at, t + 0.04, Mods::NONE);
+    frame(program);
+    frame(program);
 }

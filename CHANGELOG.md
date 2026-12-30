@@ -9,11 +9,12 @@ What changed in Storvald for the people who use it, newest first.
   seconds. While Claude compacts the conversation, one animation plays until that is done.
   Before, the line said "Claude is thinking…".
 - **An animation knocks beside what Claude asks** until you answer.
-- **A terminal moves into another project's panes**, as a file does (Windows): drag its tab
-  out, hold its window over the other project's panes or over a file's window, and let go
-  where the mark shows. Its program runs on, and its tab names its project. Its row stays in
-  its own project: press it to see the terminal where it is. It closes with its own project.
-  Before, a terminal stayed in its window.
+- **A terminal and your app in Run live move into another project's panes**, as a file does
+  (Windows): drag the tab out, hold its window over the other project's panes or over a
+  file's window, and let go where the mark shows. The program runs on, and its tab names
+  its project. Its row stays in its own project: press it to see the pane where it is. A
+  link in Run live opens its project's file beside it. The pane closes with its own
+  project. Before, both stayed in their window.
 - **Files of two projects share one window**: hold the window of one project's file over
   the window of another project's file, and let go where the mark shows (Windows). The file
   is a tab there. Before, it stayed a window of its own.
