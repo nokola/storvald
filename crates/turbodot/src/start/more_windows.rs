@@ -23,8 +23,14 @@ pub(super) struct MoreWindow {
     /// The program's id for it.
     id: crate::WindowId,
     name: WindowName,
-    /// What a screen reader says the window is.
+    /// What a screen reader says the window is. For a window that shows a
+    /// pane window: the title the system shows for it
+    /// (`title_of_pane_window`).
     title: String,
+    /// The name of the pane window it shows, as `title` says it
+    /// (`Program::pane_window_name`). Empty for a window with pages, and
+    /// until a pane's window has a name.
+    pane_name: String,
     /// What the loop keeps of this window. While this window has the turn,
     /// what the loop keeps of the first one is here instead.
     kept: LoopWindow,
@@ -55,6 +61,21 @@ pub(super) struct MoreWindow {
     /// True while the window is see-through: the pointer holds it over a
     /// place its pane window can land in (`held_pane_window_moved`).
     is_see_through: bool,
+}
+
+/// The title of a window that shows the pane named `pane`, in a program
+/// with the title `program`: "notes.txt - Storvald".
+///
+/// Needed so the taskbar and the list of open windows tell a pane's window
+/// from the program's first one, and two panes' windows from each other.
+///
+/// Returns the program's title alone for a pane with no name.
+fn title_of_pane_window(pane: &str, program: &str) -> String {
+    match (pane.is_empty(), program.is_empty()) {
+        (true, _) => program.to_string(),
+        (false, true) => pane.to_string(),
+        (false, false) => format!("{pane} - {program}"),
+    }
 }
 
 /// The name of every window that shows a pane window, for the log.
@@ -341,7 +362,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// `is_pane_window`: the window shows a pane window of a page of window
     /// `opener` (`WindowsAsk::OpenPaneWindow`). Its title bar is the one the
     /// page's Dock draws where the system's can be taken off (Windows), and
-    /// the system's elsewhere. It has the program's title and no screen
+    /// the system's elsewhere. It has the program's title until its first
+    /// picture names its pane (`title_pane_window_in_turn`), and no screen
     /// reader.
     ///
     /// `at_desktop`: where a pane window's window was when its page's layout
@@ -428,7 +450,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             window_place: place.filter(|_| !is_pane_window),
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
-        self.more_windows.push(MoreWindow { id, name, title: options.title, kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, is_see_through: false });
+        let title: String = if is_pane_window { self.options.title.clone() } else { options.title };
+        self.more_windows.push(MoreWindow { id, name, title, pane_name: String::new(), kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, is_see_through: false });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
         if is_pane_window {
@@ -953,6 +976,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(window) = &self.in_turn.window {
             title_bar::note_pane_window_place(&self.ui.program, id, window, px_per_epx);
         }
+        self.title_pane_window_in_turn(id);
         self.present_window_in_turn(px_per_epx, screen, Some(id))?;
         let more: &mut MoreWindow = &mut self.more_windows[self.more_in_turn?];
         if more.frames_drawn == 0 {
@@ -963,6 +987,30 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         more.is_picture_due = false;
         more.was_moving = is_page_moving;
         Some(())
+    }
+
+    /// Gives the window whose turn it is, which shows the pane window `id`,
+    /// the title "<pane's name> - <program's title>" when the pane it
+    /// shows has another name than at its last picture.
+    ///
+    /// Needed because the taskbar and the list of open windows show a
+    /// window's title also where its page draws the title bar: each pane's
+    /// window was named as the program there.
+    ///
+    /// Allocates only when the name changed.
+    fn title_pane_window_in_turn(&mut self, id: crate::WindowId) {
+        let Some(at) = self.more_in_turn else { return };
+        let name: &str = self.ui.program.pane_window_name(id).unwrap_or("");
+        let more: &mut MoreWindow = &mut self.more_windows[at];
+        if more.pane_name == name {
+            return;
+        }
+        more.pane_name.clear();
+        more.pane_name.push_str(name);
+        more.title = title_of_pane_window(name, &self.options.title);
+        if let Some(window) = &self.in_turn.window {
+            window.set_title(&more.title);
+        }
     }
 
     /// The frame of the window whose turn it is, which is not the first, and
@@ -1133,6 +1181,17 @@ mod tests {
         }
     }
 
+    /// A pane's window is titled by its pane, then by the program; with no
+    /// name of one of the two, by the other alone.
+    ///
+    /// Red when the taskbar shows " - Storvald" for a pane with no name.
+    #[test]
+    fn a_pane_windows_title_names_the_pane_then_the_program() {
+        assert_eq!(title_of_pane_window("notes.txt", "Storvald"), "notes.txt - Storvald");
+        assert_eq!(title_of_pane_window("", "Storvald"), "Storvald");
+        assert_eq!(title_of_pane_window("notes.txt", ""), "notes.txt");
+    }
+
     /// How long a frame of the first window takes with no second window,
     /// with one that rests, and with one whose page changes in every frame.
     /// It prints the three; it fails only when a second window that changes
@@ -1290,11 +1349,13 @@ mod tests {
     /// none of Windows': Windows is told that the bar's free room moves the
     /// window, that its button that maximizes is one, and that the rest is
     /// the page's. Moved by that bar, the window counts as held by the
-    /// pointer until the lift.
+    /// pointer until the lift. Its title, which the taskbar shows, names
+    /// the pane and then the program.
     ///
     /// Red when a pane's window keeps Windows' title bar over the Dock's
-    /// one, when the Dock's bar does not move the window, and when a window
-    /// moved by its bar over the Dock shows no mark and lands nowhere.
+    /// one, when the Dock's bar does not move the window, when a window
+    /// moved by its bar over the Dock shows no mark and lands nowhere, and
+    /// when the taskbar names a pane's window as the program.
     #[cfg(target_os = "windows")]
     #[test]
     #[ignore = "opens two real windows and needs a GPU"]
@@ -1314,6 +1375,7 @@ mod tests {
         let window: Arc<Window> = app.more_windows[0].kept.window.clone().expect("its window");
         assert!(title_bar::is_on(window_color::hwnd_of(&window).expect("its handle")), "Windows' title bar is off");
         assert!(!title_bar::is_on(window_color::hwnd_of(app.in_turn.window.as_ref().expect("the first window")).expect("its handle")), "the first window's page draws none, and keeps Windows'");
+        assert_eq!(window.title(), "Shown - TurboDot", "the taskbar names the pane, then the program");
 
         // Points of the bar, in epx of the window: it is as wide as its
         // window, its three buttons 46 epx each at its right.

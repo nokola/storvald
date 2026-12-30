@@ -4072,6 +4072,10 @@ View page {
     room moves the window as a `TitleBar`'s does, and a window moved by it
     lands as one dragged by its tab (Windows). On macOS and Linux the
     window keeps the system's title bar, and the Dock draws none.
+  - The taskbar names a pane window by that pane and then by the program:
+    "notes.txt - Storvald". The name is the words of the pane's tab
+    (`Runtime::pane_window_name`), also where `template TitleBar` writes
+    the bar.
   - **`template TitleBar` writes that bar in the page's file.** Its line
     takes a `Row`'s words (`height=`, `background=`, `spacing=`), its
     block is what the bar holds, and a `WindowButton` in it acts on the

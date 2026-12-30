@@ -1647,6 +1647,31 @@ fn a_pane_window_has_a_title_bar() {
     assert_eq!(fx.rect_of(b), RectEpx::new(201.0, 30.0, 500.0, 371.0), "b.rs is back among the open files");
 }
 
+/// A pane window has the name of the pane its first group shows, as that
+/// pane's tab says it: a host gives its window that title. Another pane
+/// picked, or the item named anew, and the name follows.
+///
+/// Red when the taskbar names every pane's window as the program, so two
+/// of them cannot be told apart.
+#[test]
+fn a_pane_window_has_the_name_of_the_pane_it_shows() {
+    let mut fx = work_with_pane_windows(&["a.rs", "b.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let window = fx.rt.move_pane_to_window(&fx.page, b, gogo_ui::SizeEpx::new(600.0, 300.0)).expect("b.rs has a tab in the Dock");
+    fx.frame();
+    assert_eq!(fx.rt.pane_window_name(&fx.page, window), Some("b.rs"));
+    // A second pane in the window, in front of the first.
+    fx.drag(tab_center(&fx, a), (APART + 300.0, BAR + 150.0));
+    assert_eq!(fx.rt.pane_window_name(&fx.page, window), Some("a.rs"));
+    fx.tap_tab(b);
+    assert_eq!(fx.rt.pane_window_name(&fx.page, window), Some("b.rs"), "a tap on the other tab of the window");
+    let items: Vec<Item> = [("a.rs", "a.rs"), ("b.rs", "lib.rs")].iter().map(|(path, name)| Item::Record(vec![("path".to_string(), ItemValue::Str(path.to_string())), ("name".to_string(), ItemValue::Str(name.to_string()))])).collect();
+    let open: NodeId = fx.id("open");
+    fx.rt.set_items(&mut fx.page, open, &items).expect("the items fit");
+    fx.frame();
+    assert_eq!(fx.rt.pane_window_name(&fx.page, window), Some("lib.rs"), "the item's new name");
+}
+
 /// A Dock whose windows' title bar the file writes. `{under}`: whether the
 /// bar stays under a title bar the system draws.
 const WRITTEN_BAR: &str = "View v {

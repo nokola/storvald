@@ -201,6 +201,21 @@ impl<A: App> Program<A> {
         place.read_bar_of(page, bar.bar, (bar.maximize != gogo_ui::NO_NODE).then_some(bar.maximize), view.place.origin());
     }
 
+    /// The name of the pane window that window `id` shows: the words on
+    /// the tab of the pane its first group shows
+    /// (`gogo_ui::Runtime::pane_window_name`).
+    ///
+    /// Needed by a loop for the title of the pane's window: the taskbar
+    /// named every pane's window as the program.
+    ///
+    /// Returns `None` for a window with pages of its own, and for a pane
+    /// window whose tab has no words.
+    pub(crate) fn pane_window_name(&self, id: WindowId) -> Option<&str> {
+        let view: PaneView = self.pane_view(id)?;
+        let page: &PageUi = self.stack.get(view.page);
+        page.runtime.pane_window_name(&page.page, view.pane_window)
+    }
+
     /// What a press at `at` of window `id` does to that window, which shows
     /// a pane window, as the title bar its Dock draws says; `None` for a
     /// place that is the page's: a button of the bar, a tab, a pane.

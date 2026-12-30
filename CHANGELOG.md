@@ -4,6 +4,8 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **The taskbar names a pane's window by its pane**: "notes.txt - Storvald", where each such
+  window said "Storvald".
 - **Drag a file from one project into the panes of another**: drag its tab out of its
   project, hold its window over the other project's panes, and let go where the mark shows
   (Windows). The file is open there with what you typed, your caret and your place, and it

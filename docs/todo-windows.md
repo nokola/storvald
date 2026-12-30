@@ -782,6 +782,20 @@ sub-line.
             (seen red). The loop's part ran in no test.
         - the window's title is the program's, not the pane's, and the
           system draws its title bar;
+          - TRIED (2026-12-29, the user), with a file's pane in a window of
+            its own: "window title on taskbar to be \"<file name> -
+            Storvald\"".
+          - landed 2026-12-29: the loop titles a pane's window "<the pane's
+            name> - <the program's title>" at each picture where the name
+            is another (`title_pane_window_in_turn`,
+            `title_of_pane_window`); the name is the words of the tab of
+            the pane the window's first group shows
+            (`Runtime::pane_window_name`, `Program::pane_window_name`).
+            The title bar is the Dock's since `84d7b86`. Checks:
+            `dock::a_pane_window_has_the_name_of_the_pane_it_shows` and,
+            with a real window,
+            `a_pane_windows_real_window_has_its_docks_title_bar` (both seen
+            red), `a_pane_windows_title_names_the_pane_then_the_program`.
         - a pane window on a monitor of another scale draws the page's
           layout at its own scale: letters may sit a part of a pixel off;
         - no screen reader hears a pane window;

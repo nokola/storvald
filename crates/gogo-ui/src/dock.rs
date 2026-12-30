@@ -148,6 +148,17 @@ impl PaneWindow {
         false
     }
 
+    /// The tab of the pane that the window's first group shows.
+    ///
+    /// Needed because a pane window is named after that pane: on the plain
+    /// title bar, and in the title of its host's window.
+    ///
+    /// Returns `None` for a window whose panes all hide.
+    fn shown_tab(&self) -> Option<NodeId> {
+        let group: &Group = self.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some())).and_then(Part::group)?;
+        group.shown().map(|at| group.tabs[at].tab).filter(|tab| *tab != NO_NODE)
+    }
+
     /// Shows the bar, or hides it where the system draws one. On the plain
     /// bar, which no file writes, it writes the name of the pane its first
     /// group shows: the words of that pane's tab.
@@ -182,7 +193,7 @@ impl PaneWindow {
             return;
         }
         let Some(title) = page.children(bar).find(|child| page.nodes[*child].kind == Kind::Label) else { return };
-        let tab: Option<NodeId> = self.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some())).and_then(Part::group).and_then(|group| group.shown().map(|at| group.tabs[at].tab));
+        let tab: Option<NodeId> = self.shown_tab();
         let words_of = |label: NodeId| -> Option<Value> {
             if page.nodes[label].kind != Kind::Label {
                 return None;
@@ -190,7 +201,7 @@ impl PaneWindow {
             let words: Value = rt.written_value(label, PropKey::Text).or_else(|| page.prop(label, PropKey::Text))?;
             matches!(words, Value::VText { .. } | Value::VRich(_) | Value::VRef { .. }).then_some(words)
         };
-        let words: Option<Value> = tab.filter(|tab| *tab != NO_NODE).and_then(|tab| page.descendants(tab).find_map(words_of));
+        let words: Option<Value> = tab.and_then(|tab| page.descendants(tab).find_map(words_of));
         match words {
             Some(words) => write(rt, title, PropKey::Text, words),
             None => rt.clear_prop(title, PropKey::Text),
@@ -1979,6 +1990,23 @@ impl Runtime {
         let window: &PaneWindow = self.pane_window(id).filter(|window| !window.is_bar_left_to_system)?;
         let bar: NodeId = window.bar(page);
         (bar != NO_NODE).then(|| PaneWindowBar { bar, maximize: window.button(page, crate::prop::WindowAction::Maximize) })
+    }
+
+    /// The name of the pane window `id`: the words on the tab of the pane
+    /// that its first group shows, as the file or code wrote them last.
+    ///
+    /// Needed by the host for the title of the pane's window: the taskbar
+    /// and the list of open windows named every pane's window as the
+    /// program, so two of them could not be told apart.
+    ///
+    /// The words are the first Label's of that tab that has any. A `when`
+    /// write is not read (`text_of`).
+    ///
+    /// Returns `None` for a pane window whose panes all hide, for a tab
+    /// with no Label that has words, and for no pane window of this page.
+    pub fn pane_window_name<'a>(&self, page: &'a Page, id: PaneWindowId) -> Option<&'a str> {
+        let tab: NodeId = self.pane_window(id)?.shown_tab()?;
+        page.descendants(tab).filter(|inside| page.nodes[*inside].kind == Kind::Label).find_map(|label| self.text_of(page, label))
     }
 
     /// Hides the title bar the Dock draws on the pane window `id`: its

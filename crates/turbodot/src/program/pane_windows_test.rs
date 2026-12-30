@@ -349,6 +349,7 @@ fn a_pane_windows_title_bar_moves_and_closes_that_window() {
     assert_eq!(program.pane_window_title_bar_part_at(window, on_close), None);
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(100.0, BAR + 15.0)), None, "under the bar: the pane's tab");
     assert_eq!(program.title_bar_part_at(on_title), None, "the page's own window has no bar of the Dock's");
+    assert_eq!((program.pane_window_name(window), program.pane_window_name(WindowId::FIRST)), (Some("Shown"), None), "a loop titles the pane's window by the pane");
 
     // A press as the loop sends it: moved by the pane window's corner.
     let press = |program: &mut Program<()>, at: PointEpx| {
