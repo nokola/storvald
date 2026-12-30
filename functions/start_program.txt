@@ -1,7 +1,7 @@
-# `start_program` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 813214 in all.
+# `start_program` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 813149 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104124 __memcpy_avx_unaligned_erms
+104060 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -57,7 +57,7 @@
 2091 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gpos::PairKern1>
 2047 <parley::layout::data::LayoutData<()>>::process_shaped_run
 2046 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2014 <gogo_ui::runtime::Runtime>::new
+2007 <gogo_ui::runtime::Runtime>::new
 1994 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 1972 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1902 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-707 __memcmp_avx2_movbe
+711 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -198,8 +198,8 @@
 322 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>::{closure#0}>
 320 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 315 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
+315 <turbodot::program::Program<storvald_perf::AppState>>::with_made_app::<storvald_perf::pages::FirstPage, turbodot::page::AsPage, <turbodot::program::Program<storvald_perf::AppState>>::new<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>
 314 <gogo_ui::draw::DrawCache>::emit
-314 <turbodot::program::Program<storvald_perf::AppState>>::with_made_app::<storvald_perf::pages::FirstPage, turbodot::page::AsPage, <turbodot::program::Program<storvald_perf::AppState>>::new<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>
 312 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 306 _int_free_chunk
@@ -220,8 +220,8 @@
 248 <gogo_ui::layout::Lay>::main_min
 248 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 248 <read_fonts::tables::layout::ScriptList>::get
+241 <turbodot::pages::PageUi>::new
 240 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-240 <turbodot::pages::PageUi>::new
 237 <read_fonts::offset_array::ArrayOfOffsets<read_fonts::tables::layout::CoverageTable>>::get
 236 <icu_segmenter::word::WordSegmenter>::as_borrowed
 232 <icu_segmenter::line::LineSegmenter>::as_borrowed

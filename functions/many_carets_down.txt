@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 3373469229 in all.
+# `many_carets_down` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 3373469786 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -24,7 +24,7 @@
 47345310 <gogo_ui::document::edit::DocumentRows>::read_line
 44907351 __memset_avx2_unaligned_erms
 40616642 <parley::layout::run::Run<u16>>::line_slice
-39997722 __memcpy_avx_unaligned_erms
+39998274 __memcpy_avx_unaligned_erms
 35272347 <harfrust::buffer::Buffer>::push
 28921404 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 28859193 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -111,7 +111,7 @@
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 29370 core::unicode::unicode_data::conversions::to_lower
-28877 __memcmp_avx2_movbe
+28881 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>
@@ -230,7 +230,7 @@
 2136 <parley::resolve::ResolveContext>::variations
 1612 gogo_ui::document::push_draws::{closure#4}
 1602 harfrust::plan::features_equivalent
-1516 <gogo_ui::runtime::Runtime>::frame_retained
+1515 <gogo_ui::runtime::Runtime>::frame_retained
 1344 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 1085 gogo_ui::runtime::resolve_into
 1068 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
@@ -255,7 +255,7 @@
 244 <gogo_ui::document::tops::BlockTops>::block_at
 238 <gogo_ui::document::tops::BlockTops>::count_above
 234 <gogo_ui::runtime::Resolved>::follow
-227 <gogo_ui::input::Input>::tick
+229 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 212 gogo_ui::input::event_action
 205 <gogo_ui::layout::LayoutCache>::patch

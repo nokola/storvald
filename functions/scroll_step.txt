@@ -1,4 +1,4 @@
-# `scroll_step` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 3414305 in all.
+# `scroll_step` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 3414293 in all.
 # A function's own code only: what it calls is counted at the called function.
 721465 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 82592 <gogo_ui::layout::LookCopy>::diff
-68862 __memcpy_avx_unaligned_erms
+68850 __memcpy_avx_unaligned_erms
 43713 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
@@ -53,9 +53,9 @@
 389 <gogo_ui::input::Input>::tell_kept
 366 <gogo_ui::runtime::Runtime>::tick
 302 <gogo_ui::input::Input>::touch_press
-286 <gogo_ui::runtime::Runtime>::frame_retained
+284 <gogo_ui::runtime::Runtime>::frame_retained
 271 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-234 <gogo_ui::input::Input>::tick
+236 <gogo_ui::input::Input>::tick
 218 gogo_ui::scroll_bar::bars_of
 208 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
@@ -64,7 +64,7 @@
 169 <gogo_ui::draw::DrawCache>::remember
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 153 <gogo_ui::layout::LayoutCache>::run
-151 <gogo_ui::input::Input>::touch
+149 <gogo_ui::input::Input>::touch
 149 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
@@ -81,8 +81,8 @@
 98 gogo_ui::draw::walk::{closure#2}
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
+91 <turbodot::pages::PageStack>::pointer_to
 89 <gogo_ui::layout::LayoutCache>::remember_part
-89 <turbodot::pages::PageStack>::pointer_to
 86 __memset_avx2_unaligned_erms
 76 <gogo_ui::runtime::Runtime>::compose_motion
 74 <gogo_ui::draw::DrawCache>::run

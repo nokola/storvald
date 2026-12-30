@@ -1,10 +1,10 @@
-# `open_code_page` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 127453227 in all.
+# `open_code_page` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 127748704 in all.
 # A function's own code only: what it calls is counted at the called function.
 54612831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13638789 __memcmp_avx2_movbe
-5517137 __memcpy_avx_unaligned_erms
+13934286 __memcmp_avx2_movbe
+5517121 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
 3240428 core::slice::memchr::memchr_aligned
 1861968 gogo_ui::document::read_start_of_code_line
@@ -124,10 +124,10 @@
 1786 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 1772 <alloc::vec::Vec<f32> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<f32, core::iter::adapters::flatten::FlatMap<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<parley::layout::data::LineItemData>>, <parley::layout::line::Line<()>>::runs::{closure#0}>, alloc::vec::Vec<f32>, <gogo_text::TextEngine>::fixed_pitch::{closure#0}::{closure#0}>>>::from_iter
 1752 <fontique::collection::query::Query>::first_available_font
-1751 <gogo_ui::runtime::Runtime>::frame_retained
+1748 <gogo_ui::runtime::Runtime>::frame_retained
 1710 <read_fonts::model::charmap::SfntUnicodeCharmap>::map
 1680 roundf
-1611 <gogo_ui::runtime::Runtime>::new
+1608 <gogo_ui::runtime::Runtime>::new
 1549 <harfrust::ot::lookup::build::Source>::build
 1543 <parley::layout::data::LayoutData<u16>>::process_shaped_run
 1508 parley::layout::style_metrics::resolve_style_metrics::<u16>
@@ -294,9 +294,9 @@
 248 <gogo_ui::runtime::Runtime>::resolve_retained
 248 <read_fonts::tables::layout::ScriptList>::get
 242 <read_fonts::model::font::Font>::metrics
+241 <turbodot::pages::PageUi>::new
 240 <gogo_ui::document::DocumentView>::range_for
 240 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-240 <turbodot::pages::PageUi>::new
 237 <read_fonts::offset_array::ArrayOfOffsets<read_fonts::tables::layout::CoverageTable>>::get
 234 <gogo_ui::layout::Lay>::stack_min
 232 <read_fonts::TableDirectory>::is_sorted
@@ -434,7 +434,7 @@
 106 <harfrust::ot::lookup::coverage::ClassDef>::new
 105 <fontique::source_cache::SourceCache>::prune
 105 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
-102 <gogo_ui::input::Input>::tick
+103 <gogo_ui::input::Input>::tick
 100 <gogo_ui::layout::Lay>::reveal
 100 <std::time::Instant>::elapsed
 100 systrim.constprop.0

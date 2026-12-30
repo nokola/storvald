@@ -1,4 +1,4 @@
-# `mouse_move` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 119293 in all.
+# `mouse_move` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 119286 in all.
 # A function's own code only: what it calls is counted at the called function.
 16981 gogo_ui::runtime::resolve_into
 16264 gogo_ui::draw::walk'2
@@ -20,7 +20,7 @@
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
 734 gogo_ui::draw::walk
-644 <gogo_ui::input::Input>::apply_hover
+635 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
 438 <gogo_ui::runtime::Runtime>::end_state_anims
@@ -36,7 +36,7 @@
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 247 <gogo_ui::runtime::Runtime>::frame_retained
 240 roundf
-227 <gogo_ui::input::Input>::tick
+229 <gogo_ui::input::Input>::tick
 219 <gogo_ui::input::Input>::tell_kept
 218 gogo_ui::scroll_bar::bars_of
 210 gogo_ui::runtime::shown_for_key

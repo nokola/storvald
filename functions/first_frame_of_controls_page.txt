@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 4175940 in all.
+# `first_frame_of_controls_page` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 4175941 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -331,7 +331,7 @@
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
-102 <gogo_ui::input::Input>::tick
+103 <gogo_ui::input::Input>::tick
 98 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots

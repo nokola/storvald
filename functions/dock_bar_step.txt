@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 8757105 in all.
+# `dock_bar_step` at commit bd8f22dc3d9806202b235c52f859c3bdef3ab3f7: instructions by function, 8757111 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -114,7 +114,7 @@
 237 <gogo_text::TextEngine>::take_long
 216 <gogo_ui::input::Input>::tell_kept
 208 <gogo_ui::draw::DrawCache>::emit
-204 <gogo_ui::input::Input>::tick
+206 <gogo_ui::input::Input>::tick
 198 <parley::layout::line_break::SubtreeHistory>::current
 196 gogo_ui::draw::walk::{closure#2}
 180 <gogo_text::TextEngine>::narrowest_wrap
@@ -146,12 +146,12 @@
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
+91 <turbodot::pages::PageStack>::pointer_to
 90 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 90 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
-89 <turbodot::pages::PageStack>::pointer_to
 87 gogo_ui::runtime::compose_anim
 86 __memset_avx2_unaligned_erms
-83 <gogo_ui::input::Input>::touch
+85 <gogo_ui::input::Input>::touch
 82 <gogo_ui::splitter::SplitDrag>::step
 80 parley::layout::line_break::hangs::<()>
 78 <gogo_ui::runtime::Runtime>::is_moving
