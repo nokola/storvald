@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 587e6281b2264df17e6173fe60162d4a7ee33f83: instructions by function, 146777 in all.
+# `open_controls_page` at commit 1c167d77a30f2b83478db9cd3be6b34de61c3f09: instructions by function, 146830 in all.
 # A function's own code only: what it calls is counted at the called function.
 72297 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
@@ -23,10 +23,10 @@
 686 <gogo_ui::runtime::Runtime>::play_entrances
 668 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 616 <gogo_ui::runtime::Resolved>::gone_by_id
+603 __memcmp_avx2_movbe
 600 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
-550 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
