@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit 59a1b5938241be3ae9c0631464d43098af55c30e: instructions by function, 562456 in all.
+# `dock_drag_step` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 562342 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -26,7 +26,7 @@
 1122 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 660 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 559 <gogo_ui::runtime::Resolved>::gone_by_id
-543 <gogo_ui::page::Placement>::write
+429 <gogo_ui::page::Placement>::write
 381 <gogo_ui::dock::Dock>::landing_of
 366 <gogo_ui::runtime::Runtime>::tick
 336 <gogo_ui::input::Input>::tell_kept

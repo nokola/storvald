@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 59a1b5938241be3ae9c0631464d43098af55c30e: instructions by function, 7256429 in all.
+# `field_letter_typed` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 7256425 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -96,7 +96,7 @@
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
-3599 __memcmp_avx2_movbe
+3595 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id

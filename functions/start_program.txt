@@ -1,7 +1,7 @@
-# `start_program` at commit 59a1b5938241be3ae9c0631464d43098af55c30e: instructions by function, 813151 in all.
+# `start_program` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 813214 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104060 __memcpy_avx_unaligned_erms
+104124 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -57,7 +57,7 @@
 2091 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gpos::PairKern1>
 2047 <parley::layout::data::LayoutData<()>>::process_shaped_run
 2046 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2007 <gogo_ui::runtime::Runtime>::new
+2014 <gogo_ui::runtime::Runtime>::new
 1994 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 1972 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1902 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -97,7 +97,7 @@
 832 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 832 parley::layout::line_break::hanging_whitespace::<()>
 828 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
-814 <gogo_ui::layout::Lay>::stack_min
+806 <gogo_ui::layout::Lay>::stack_min
 802 <gogo_ui::runtime::Resolved>::kind_default_of
 800 <read_fonts::model::charmap::Charmap>::map_unicode::<u32>
 779 parley::layout::style_metrics::resolve_style_metrics::<()>
@@ -538,7 +538,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x000000000527f680
+34 0x0000000005280680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout

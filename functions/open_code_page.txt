@@ -1,19 +1,19 @@
-# `open_code_page` at commit 59a1b5938241be3ae9c0631464d43098af55c30e: instructions by function, 127235387 in all.
+# `open_code_page` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 127453227 in all.
 # A function's own code only: what it calls is counted at the called function.
 54612831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
-21122102 <gogo_ui::blocks::Blocks>::push_run
+21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13462572 __memcmp_avx2_movbe
-5517147 __memcpy_avx_unaligned_erms
-3761978 <gogo_ui::document::DocumentView>::lay_out
+13638789 __memcmp_avx2_movbe
+5517137 __memcpy_avx_unaligned_erms
+3801521 <gogo_ui::document::DocumentView>::lay_out
 3240428 core::slice::memchr::memchr_aligned
-1861954 gogo_ui::document::read_start_of_code_line
+1861968 gogo_ui::document::read_start_of_code_line
 1369662 <gogo_ui::blocks::Blocks>::letter_bytes_of
 1198507 gogo_ui::document::read_code
 1112866 <gogo_ui::blocks::Blocks>::push_block
 984502 <gogo_ui::document::tops::BlockTops>::place_all::<<gogo_ui::document::DocumentView>::guess_heights::{closure#0}, <gogo_ui::document::DocumentView>::guess_heights::{closure#1}>
 365227 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-299760 <gogo_ui::document::DocumentView>::end_read
+299766 <gogo_ui::document::DocumentView>::end_read
 299743 <gogo_ui::document::tops::BlockTops>::resize
 231602 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 222870 __memset_avx2_unaligned_erms
@@ -26,7 +26,7 @@
 99017 _int_malloc
 89908 parley::shape::shape_text::<()>
 86539 parley_engine::analysis::analyze_text
-77226 <gogo_ui::rich::RichText>::push_run
+76712 <gogo_ui::rich::RichText>::push_run
 62256 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 60340 <read_fonts::tables::cmap::Cmap4>::find_segment
 46288 parley_engine::shape::shaped_text::push_glyph_buffer
@@ -76,7 +76,7 @@
 8024 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 7690 <gogo_ui::rich::RichText>::clear
 7383 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure_rich
-7130 <gogo_ui::document::DocumentView>::write_words
+7245 <gogo_ui::document::DocumentView>::write_words
 7106 _int_free_maybe_trim
 6915 <read_fonts::model::font::tables::Tables>::new::<read_fonts::model::font::source::Source>::{closure#0}
 6890 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
@@ -90,16 +90,16 @@
 5257 <parley::layout::line_break::BreakLines<u16>>::break_next
 5173 <gogo_text::TextEngine>::measured_keyed
 5171 harfrust::algs::sift_down::<(font_types::tag::Tag, usize), <(font_types::tag::Tag, usize) as core::cmp::Ord>::cmp>
+5129 gogo_ui::document::push_draws
 5088 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 5020 <gogo_ui::page::Page>::prop_by_id
 4998 _int_free_chunk
-4988 gogo_ui::document::push_draws
 4320 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
 4155 <fontique::family_name::NameKey>::from_str
 4112 <gogo_ui::runtime::Resolved>::prop_as_written
 3948 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 3942 <gogo_ui::document::DocumentView>::measure_block
-3847 gogo_ui::document::push_draws::{closure#4}
+3842 gogo_ui::document::push_draws::{closure#4}
 3800 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
 3610 <parley::layout::run::Run<u16>>::line_slice
 3569 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -111,6 +111,7 @@
 2651 <gogo_text::parley_parts::ParleyParts>::build_rich
 2499 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 2470 <gogo_text::parley_parts::ParleyParts>::is_settled
+2377 <gogo_ui::document::letter_widths::LetterWidths>::measured
 2352 <harfrust::buffer::GlyphInfo>::init_unicode_props
 2200 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 2184 <parley_engine::shape::atom::ShapedSlice>::atom_at_char
@@ -123,10 +124,10 @@
 1786 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 1772 <alloc::vec::Vec<f32> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<f32, core::iter::adapters::flatten::FlatMap<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<parley::layout::data::LineItemData>>, <parley::layout::line::Line<()>>::runs::{closure#0}>, alloc::vec::Vec<f32>, <gogo_text::TextEngine>::fixed_pitch::{closure#0}::{closure#0}>>>::from_iter
 1752 <fontique::collection::query::Query>::first_available_font
-1744 <gogo_ui::runtime::Runtime>::frame_retained
+1751 <gogo_ui::runtime::Runtime>::frame_retained
 1710 <read_fonts::model::charmap::SfntUnicodeCharmap>::map
 1680 roundf
-1608 <gogo_ui::runtime::Runtime>::new
+1611 <gogo_ui::runtime::Runtime>::new
 1549 <harfrust::ot::lookup::build::Source>::build
 1543 <parley::layout::data::LayoutData<u16>>::process_shaped_run
 1508 parley::layout::style_metrics::resolve_style_metrics::<u16>
@@ -224,7 +225,7 @@
 461 <read_fonts::model::font::tables::Tables>::new::<read_fonts::model::font::source::Source>
 460 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 459 <fontique::font::FontInfo>::synthesis
-454 0x000000000527f680
+454 0x0000000005280680
 454 <harfrust::ot::lookup::build::Source>::coverage_cache
 450 <fontique::collection::query::QueryState>::clear
 442 <fontique::source_cache::SourceCache>::get

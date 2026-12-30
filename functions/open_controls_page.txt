@@ -1,8 +1,8 @@
-# `open_controls_page` at commit 59a1b5938241be3ae9c0631464d43098af55c30e: instructions by function, 146958 in all.
+# `open_controls_page` at commit 65cb1f66f930cfbb30a490937666917f9e6aab84: instructions by function, 146887 in all.
 # A function's own code only: what it calls is counted at the called function.
-72449 __memcpy_avx_unaligned_erms
+72369 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
-7254 <gogo_ui::runtime::Runtime>::new
+7267 <gogo_ui::runtime::Runtime>::new
 5668 _int_malloc
 5206 <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>> as alloc::vec::spec_extend::SpecExtend<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}>>>::spec_extend
 4553 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -28,7 +28,7 @@
 576 gogo_ui::draw::is_drawn_at
 549 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
-503 gogo_ui::anim::add_motion_tracks
+501 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
 458 <gogo_ui::input::Input>::tell_kept
 384 gogo_ui::draw::hit_walk::<false, false>
@@ -37,7 +37,7 @@
 340 <turbodot::program::Program<storvald_perf::AppState>>::make
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 318 gogo_ui::draw::hit_under_splitters
-309 <gogo_ui::anim::Player>::new
+307 <gogo_ui::anim::Player>::new
 272 <gogo_ui::runtime::Runtime>::write_state
 240 <turbodot::pages::PageUi>::new
 233 <turbodot::pages::PageStack>::pointer_to
@@ -155,9 +155,9 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x000000000527f430
-2 0x000000000527f4c0
-2 0x000000000527f680
+2 0x0000000005280430
+2 0x00000000052804c0
+2 0x0000000005280680
 2 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
 2 gogo_ui::draw::hit
