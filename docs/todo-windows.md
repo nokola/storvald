@@ -881,6 +881,32 @@ sub-line.
   - Remaining: all of it. The engine's part (what a Dock is told when a
     pane of another page is let go over it) was proposed to the user
     2026-12-29, with the title bar and the mark of WN19.6.7.
+  - DECIDED 2026-12-29 (the user), on the Dock's word: "on_pane_from_outside"
+    (written `on:pane_from_outside=`, as every event word is).
+  - Found 2026-12-29, before any of it was built, and asked of the user:
+    what moves with a pane. A pane of a project shows a page of its own
+    (`FilePage`, `ChatPage`, a terminal's, `LivePage`) in a `ChildPage`
+    box, and that page reaches its project through its parent
+    (`host.with_parent_page::<ProjectPage>`, 19 calls in 5 files). Moved
+    as it is into another project's page, it would save, run and search
+    in the wrong project. Two ways: (a) the page moves as it is, with
+    what was typed, its caret and its scroll, and each page is told its
+    project in place of asking its parent; (b) the other project's page
+    makes a new page for the same file, chat or terminal, and what was
+    typed is saved first. Claude recommends (a).
+  - The steps, once that is answered:
+    - WN22.1 <span style='color:red'>TODO</span>: gogo and TurboDot: a Dock
+      with `on:pane_from_outside=` shows its mark under a pane window of
+      another page and hears the drop; the page's code asks what came and
+      puts its own pane at the marked place.
+    - WN22.2 <span style='color:red'>TODO</span>: Storvald: a pane's key
+      names its project; the pages of panes are told their project.
+    - WN22.3 <span style='color:red'>TODO</span>: Storvald: a project's
+      page takes the pane, with its page as it is; its tab says the
+      project it is of; `tabs.json` keeps it.
+    - WN22.4 <span style='color:red'>TODO</span>: the panes of a project
+      whose tab closes stay where they are (the user: "maybe keep them,
+      let's test it out").
 
 - P2 · <span style='color:orange'>LATER</span> · **WN20: A page's compile costs 0.2 % more since the word `pane_windows=`.**
   GitHub's perf job at `a66c7c1` (2026-12-29), against the run before
