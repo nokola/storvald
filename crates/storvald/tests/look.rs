@@ -48,11 +48,12 @@ fn background(ui: &PageUi) -> Option<Value> {
     ui.runtime.resolved().prop(&ui.page, NodeId::from_index(0), PropKey::Background)
 }
 
-/// How high the line along the upper edge of the tab `tab` of `ui` is.
+/// How high the line along the upper edge of the tab `tab` of `ui` is, whole:
+/// the projects' tabs show a little larger than their file writes them.
 fn edge_height(ui: &PageUi, tab: NodeId) -> f32 {
     let is_edge = |node: &NodeId| ui.page.str(ui.page.nodes[node.index()].name).ends_with("pickedEdge");
     let edge: NodeId = ui.page.descendants(tab).find(is_edge).expect("each tab has the line");
-    ui.layout().expect("laid out").rect(edge).h.0
+    ui.layout().expect("laid out").rect(edge).h.0.round()
 }
 
 /// The heights of that line on the picked tab of the project, and on the tabs
@@ -151,7 +152,7 @@ fn the_looks_are_drawn() {
         // picture of its own.
         let tab = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
         for x in [tab.center().x, tab.x + Epx(15.0)] {
-            let foot: [u8; 4] = picture.at(x.0 as u32, tab.bottom().0 as u32 - 1);
+            let foot: [u8; 4] = picture.at(x.0 as u32, tab.bottom().0.round() as u32 - 1);
             // One step off: the sheet's color runs to the page's in the middle of
             // the last row.
             assert!(foot.iter().zip(behind).all(|(foot, behind)| foot.abs_diff(behind) <= 1), "{name}, at {x:?}: {foot:?}, not {behind:?}");

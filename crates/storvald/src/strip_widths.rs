@@ -24,9 +24,13 @@ impl StripWidths {
         StripWidths { keeps, written: Vec::new() }
     }
 
-    /// Has `strip` be `width` wide at the most; `None`: as wide as its group.
+    /// Has `strip` show `width` wide at the most; `None`: as wide as its group.
+    ///
+    /// Gotcha: what is written on a strip is zoomed with it, so it is written
+    /// without the zoom. Zoomed tabs lay under the box beside them else.
     pub fn set(&mut self, ui: &mut PageUi, strip: NodeId, width: Option<Epx>) {
-        let width: Epx = width.map_or(ANY_WIDTH_EPX, |width| width.max(Epx::ZERO));
+        let zoom: f32 = ui.runtime.resolved().zoom_of(strip);
+        let width: Epx = width.map_or(ANY_WIDTH_EPX, |width| width.max(Epx::ZERO) / zoom);
         match self.written.iter_mut().find(|(known, _)| *known == strip) {
             Some((_, written)) if *written == width => return,
             Some((_, written)) => *written = width,

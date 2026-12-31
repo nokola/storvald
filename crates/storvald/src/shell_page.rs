@@ -64,6 +64,12 @@ const ROOM_TO_TAKE_WINDOW_EPX: Epx = Epx(48.0);
 /// How far under the title bar the Ctrl+P box shows.
 const GO_TO_TOP_EPX: Epx = Epx(48.0);
 
+/// How large the projects' tabs show while the zoom of tabs is 100 %, against the
+/// sizes `ui/shell_page.gogo` writes. The title bar follows (`fit_title_bar`).
+///
+/// Needed apart from the zoom: the tabs of files keep their size.
+const PROJECT_TABS_SCALE: f32 = 1.08;
+
 /// The pane of an open project.
 struct ProjectPane {
     folder: PathBuf,
@@ -577,9 +583,8 @@ impl Page<AppState> for ShellPage {
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
-            host.ui.set_dock_strips_instant(NAMES.top, prop::ZOOM, level);
-        }
+        let level: f32 = self.tabs_zoom.due(&host.app.settings.zoom).unwrap_or(1.0);
+        host.ui.set_dock_strips_instant(NAMES.top, prop::ZOOM, level * PROJECT_TABS_SCALE);
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -637,7 +642,7 @@ impl Page<AppState> for ShellPage {
     /// another set is in use, and the zoom levels once the wheel rests.
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
-            host.ui.set_dock_strips(NAMES.top, prop::ZOOM, level);
+            host.ui.set_dock_strips(NAMES.top, prop::ZOOM, level * PROJECT_TABS_SCALE);
         }
         // A tab dragged away uncovers the one beside it, and says nothing of it.
         if self.panes.iter().any(|pane| host.ui.is_pane_shown(pane.pane) != pane.is_shown) || !self.is_home_made && host.ui.is_pane_shown(NAMES.home) {

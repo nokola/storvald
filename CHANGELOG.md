@@ -31,6 +31,7 @@ What changed in Storvald for the people who use it, newest first.
   shell answered Enter with an empty line.
 - **Fixed: "Folder names in tabs" shows the names as you turn it on**, not after you picked another
   project.
+- **Fixed: zoomed tabs ran under the buttons beside them**, when many were open.
 - **An update leaves no `storvald.old.exe` behind**: the version before is deleted once it has ended.
   "Go back to the version before" is gone from Settings.
 - **The mouse shows a hand over a button**, as over a tab and a link, and over the choices and

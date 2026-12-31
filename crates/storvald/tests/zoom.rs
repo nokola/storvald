@@ -141,7 +141,8 @@ fn the_tree_zooms_with_the_projects_name() {
 }
 
 /// The wheel over the window's tabs zooms the tabs of the files too, and the
-/// other way round. Their strips are as high as they need.
+/// other way round. Their strips are as high as they need: at 100 % that of the
+/// window is 108 % of the 44 its file writes, and that of the files as written.
 #[test]
 fn the_tabs_of_the_window_and_of_files_zoom_together() {
     let place: Place = Place::new("zoom_tabs", &["one.rs", "two.rs"]);
@@ -150,6 +151,7 @@ fn the_tabs_of_the_window_and_of_files_zoom_together() {
     rest(&mut program);
     let bar = |program: &Program<AppState>| program.ui().layout().expect("laid out").rect(SHELL.title_bar);
     let (title_bar, files): (f32, f32) = (bar(&program).h.0, strip(&program).h.0);
+    assert!((title_bar - 44.0 * 1.08).abs() < 1.0 && files == 36.0, "{title_bar}, {files}");
     let home: PointEpx = program.ui().layout().expect("laid out").rect(home_tab(&program)).center();
     zoom_at(&mut program, home, 3.0);
     let level: f32 = program.app().settings.zoom.of(zoom_parts::TABS);

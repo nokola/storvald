@@ -69,6 +69,7 @@ sub-line.
 | WN38: Zoom: "Reset", and a level typed in | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | an exact level takes many presses on − and +, and nothing says that a press on the number sets it back |
 | WN39: Tab styles called "Light" and "Accent" | P3 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | "Blue edge" names a color that can be another one (WN40) |
 | WN40: Accent colors to pick from | P2 | <span style='color:red'>TODO</span> asked 2026-12-31; waits for the user's yes to the design | DESIGN | Storvald is blue, whatever the person likes |
+| WN41: The projects' tabs 8 % larger | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | the tabs in the title bar look better at a zoom of 108 % |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1968,6 +1969,26 @@ sub-line.
   In Storvald then: "Accent color" in Settings, a row of round swatches (Blue,
   Purple, Pink, Red, Orange, Green, Teal, Gray), each shows at once. What a
   press and a picked row are tinted with is made from the accent.
+  - The user, 2026-12-31: "wait - doesn't gogo already have `accent`?" It does,
+    and turns the word into its color as a page is built. PROPOSED in place of
+    the two additions (Claude): gogo keeps `accent` as a name in the page that
+    runs, as it does with `$brand`, and code writes it:
+    `host.nav.set_accent(color)`. No `.gogo` file changes. Each use of `accent`
+    is then looked up as a `$value` is: to be measured. Waits for the user's yes.
+
+- P3 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN41: The projects' tabs 8 % larger.**
+  The user, 2026-12-31: "I'd like the top tabs at default size 108% of current -
+  they look better that way".
+  - BUILT 2026-12-31: the strip in the title bar shows at 108 % of what its file
+    writes while the zoom of tabs is 100 %, and the title bar is as high (47.5 in
+    place of 44). The tabs of files are as they were.
+    FOUND on the way and fixed: with zoomed tabs a strip was as much too wide,
+    so with many projects open the last tab lay under "Auto-build" and the
+    window's buttons, and with the tree hidden a file's first tab lay under the
+    button that brings the tree back.
+    Checks: `the_tabs_of_the_window_and_of_files_zoom_together`;
+    `the_title_bars_free_room_moves_the_window` and
+    `a_button_hides_the_tree_and_shows_it_again`, both seen red.
 
 - P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN33: A project's tab does not say that Claude works in it.**
   The user, 2026-12-31: "please make top-level projects show the claude

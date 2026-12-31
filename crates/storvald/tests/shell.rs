@@ -867,6 +867,16 @@ fn a_button_hides_the_tree_and_shows_it_again() {
     press(&mut program, 6.0);
     assert!(!is_lit(&program) && content(&program).is_pane_hidden(PROJECT.side_pane));
     assert_eq!((rect(&program, file(&program)).w, strip_of(&program, file(&program)).x), (WINDOW_SIZE_EPX.w, room.right()), "the file has the width, and its tab starts beside the button");
+    program.app_mut().set_zoom(storvald::zoom_parts::TABS, 1.5);
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let larger: RectEpx = rect(&program, PROJECT.tree_button_room);
+    assert!(larger.h > room.h && (strip_of(&program, file(&program)).x - larger.right()).0.abs() < 0.1, "with larger tabs too: {:?}, {larger:?}", strip_of(&program, file(&program)));
+    program.app_mut().set_zoom(storvald::zoom_parts::TABS, 1.0);
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
     assert_eq!(rect(&program, PROJECT.tree_button_room), room, "in the same place");
     program.quitting();
 
