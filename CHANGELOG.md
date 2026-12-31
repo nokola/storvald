@@ -32,16 +32,23 @@ What changed in Storvald for the people who use it, newest first.
 - **The line under a chat says how long each step has taken**: "Bash: cargo test 1m 23s",
   "Thinking 2s", "Compacting… 23s". While Claude compacts, one animation plays until Claude is
   done.
-- **What a command said stands under the command**, moved in and in smaller letters.
+- **What a command said stands under the command**, moved in and in smaller letters. **Press it to
+  see the rest**: up to 20 lines unfold in the chat, more open in a tab beside it, where you can
+  search them. The same for the lines an edit changed.
 - **In a gogo page of your own, what belongs to an item of a list moves in with it** in a
   `Document`: a block of code, a second paragraph. And `code_block font_size=` in a `text_theme`
   says how large the letters of a block of code are.
+- **In a gogo page of your own, a block of code can be one link** in a `Document`: write the link
+  after the block's language, `` ```diff [48 more lines](all.diff) ``. And
+  `host.ui.runtime.keep_view_still(…)` keeps what shows in its place as code writes a longer
+  text.
 - **Fixed, in a gogo page of your own: a `Document` left out lines that lay in its padding.**
 - **A chat's tab shows what Claude does**: a ring turns in the place of Claude's icon while
   Claude is at work, and a hand waves while Claude waits for your answer.
 - **"Show in Explorer" in the menu of a file or a folder**, in Finder on a Mac, in the file
   manager on Linux. "Copy path" is beside it, over "New file".
-- **An animation knocks beside what Claude asks** until you answer.
+- **An animation knocks beside what Claude asks** until you answer, in line with the words and
+  buttons under it.
 - **Esc in a chat no longer stops Claude at once.** The first Esc shows "Press Esc again to
   stop, any other key to dismiss", and the second one stops Claude. The "Stop" button stops at
   one press, as before.

@@ -6053,6 +6053,12 @@ Handler::LinkPressed(link) => {
   and the OS would run it. A handler that knows the address is safe opens
   it with `host.platform.open_url(address)`.
 - The same works on a Label that shows Markdown.
+- A block of code can be one link: put it on the line that opens the block,
+  `` ```diff [48 more lines](tour:changes) ``. The words show as the block's
+  last line, and a press anywhere on the block goes to the handler. To unfold
+  the block in its place, write the longer text and call
+  `host.ui.runtime.keep_view_still(NAMES.sample)`: what the reader pressed stays
+  where it is.
 
 ---
 

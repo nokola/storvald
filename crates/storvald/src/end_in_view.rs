@@ -32,6 +32,13 @@ impl EndInView {
         !self.is_in_view
     }
 
+    /// Leaves the text where it is as it grows, until its end shows again: the
+    /// person looks at something further up. Call it once a layout has the
+    /// text's new length: until then its old end shows.
+    pub(crate) fn let_go(&mut self) {
+        self.is_in_view = false;
+    }
+
     /// Keeps the end of the Document `text` in view, unless the person scrolled
     /// back in it. Call it in each frame; `has_news`: the text grows in this
     /// one, or what is under it does.

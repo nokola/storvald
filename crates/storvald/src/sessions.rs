@@ -132,6 +132,16 @@ pub fn chat_path(session: &str) -> String {
     format!("{SESSIONS_FOLDER}/{session}/{}", crate::chat::FILE_NAME)
 }
 
+/// The folder in a session's folder with the long texts its chat shows cut
+/// (`cut_text`).
+pub const SAID: &str = "said";
+
+/// That folder of the session in the folder `session`, from the project's
+/// folder.
+pub fn said_folder(session: &str) -> String {
+    format!("{SESSIONS_FOLDER}/{session}/{SAID}")
+}
+
 /// The folder's name of the session whose chat the file at `path`, from the
 /// project's folder, is; `None` for any other file.
 pub fn session_of_chat(path: &str) -> Option<&str> {

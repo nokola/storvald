@@ -6133,6 +6133,12 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   adds green, the ones it takes away red. `formats.code_colors` holds the
   colors, made from the text's color for a light page or a dark one. A
   block tagged otherwise, or with no tag, is in code's look alone.
+- **A block of code that leads somewhere** has a link on the line that opens
+  it, after its language: `` ```diff [48 more lines](all.diff) ``. The link's
+  words are the block's last line, in the text's own font. In a Document the
+  whole block is that link: the mouse shows a hand over it, and a press
+  anywhere on it goes to `on:run_activate=`. A drag of the mouse still
+  selects its lines, and presses nothing.
 - **A part's format goes on top of its block's**: a bold word in a
   heading is the heading's size, and bold.
 - **`Blocks::write_rich`** writes one rich text: an empty line between
@@ -6567,6 +6573,9 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   Markdown text only what a reader sees is found, not a link's address.
   `None` for one written since the last frame: ask again in
   `Page::after_layout`. In TurboDot: `host.ui.find_words(NAMES.readme, words)`.
+- **`keep_view_still(node)`**, called as code writes a new text, leaves what
+  shows where it is. Without it a Document that is at its end stays at its
+  end: a part that unfolds under a press would move up, out of view.
 - **`place_at_top(&page, node)`** says which place in the text shows at the
   top of the view, and **`set_place_at_top(node, place)`** scrolls there at
   the next frame: the same part of a file as it reads and as it is written,

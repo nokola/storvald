@@ -3,7 +3,7 @@
 //! needs to make a name in code lead to where it is written while Ctrl is held.
 
 use super::{DocumentView, ViewPlace};
-use crate::blocks::SourceByte;
+use crate::blocks::{BlockKind, SourceByte};
 use crate::layout::{ShownRich, TextMeasure};
 use crate::draw::TextAlign;
 use crate::rich::{LinkId, RichText, Tap};
@@ -42,6 +42,13 @@ impl DocumentView {
         let node = self.node;
         self.taps.splice(0..0, rects.into_iter().map(|rect| TapPlace { tap: Some(Tap::Link(link)), label: node, rect }));
         true
+    }
+
+    /// Whether a block of code shows at `point`, in the Document's own space, on
+    /// its lines or its plate.
+    pub(crate) fn is_code_at(&self, point: PointEpx) -> bool {
+        let point: PointEpx = self.text_point(point);
+        self.shown.iter().any(|shown| shown.kind == BlockKind::Code && shown.plate.contains(point))
     }
 
     /// The letter that shows at `point`, in the Document's own space, by the

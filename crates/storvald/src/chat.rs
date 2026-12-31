@@ -23,6 +23,7 @@ use crate::chat_pictures::in_markdown;
 use crate::chat_text::{doing, in_item, plain, said_by_the_agent, said_by_the_person, short_number, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
+use crate::cut_text::WholeText;
 use crate::known_models::{KnownModels, Picked};
 use crate::programs::Programs;
 use crate::remote_control;
@@ -63,6 +64,10 @@ pub struct Piece {
     /// The pictures the person sent with them: paths in the session's folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<String>,
+    /// All of a long text that the words show cut, until it is written into a
+    /// file of its own.
+    #[serde(skip)]
+    pub whole: Option<WholeText>,
 }
 
 /// What the person says at once: words, pictures, or both.
@@ -755,7 +760,7 @@ impl Chat {
         if is_up_to_date {
             return;
         }
-        let talk: Option<Talk> = talk_in(file, &self.project);
+        let talk: Option<Talk> = talk_in(file, &self.project, &self.session);
         match newest {
             None => {
                 if talk.as_ref().is_none_or(|talk| talk.is_cut) {
@@ -988,7 +993,7 @@ impl Chat {
             return;
         }
         let said: Message = Message::joined(std::mem::take(&mut state.queued));
-        self.add(state, &Piece { at: now(), by: Author::You, text: said.words.clone(), pictures: said.pictures.clone() });
+        self.add(state, &Piece { at: now(), by: Author::You, text: said.words.clone(), pictures: said.pictures.clone(), whole: None });
         let mut pictures: Vec<Vec<u8>> = Vec::new();
         for path in &said.pictures {
             match std::fs::read(self.folder().join(path)) {
@@ -1150,8 +1155,8 @@ impl Chat {
             }
             AgentEvent::Used(id, end) => {
                 if let Some((call, _)) = state.uses.remove(&id) {
-                    let text: String = used(&call, &end, &self.project);
-                    self.keep(&mut state, Author::Tool, text);
+                    let (text, whole): (String, Option<WholeText>) = used(&call, &end, &self.project, &self.session, &id);
+                    self.add(&mut state, &Piece { at: now(), by: Author::Tool, text, pictures: Vec::new(), whole });
                 }
                 state.goes_on_after_tool(&self.project);
             }
@@ -1296,7 +1301,7 @@ impl Chat {
 
     /// Adds a finished piece to what shows and to the file.
     fn keep(&self, state: &mut State, by: Author, text: String) {
-        self.add(state, &Piece { at: now(), by, text, pictures: Vec::new() });
+        self.add(state, &Piece { at: now(), by, text, pictures: Vec::new(), whole: None });
     }
 
     /// As `keep`, with the time `piece` has.
@@ -1308,7 +1313,7 @@ impl Chat {
 
     /// Adds a finished piece that shows already to the file.
     fn write(&self, state: &mut State, by: Author, text: String) {
-        self.append(state, &Piece { at: now(), by, text, pictures: Vec::new() });
+        self.append(state, &Piece { at: now(), by, text, pictures: Vec::new(), whole: None });
     }
 
     /// Adds `piece` to the end of the file. One that cannot be written is
@@ -1325,6 +1330,9 @@ impl Chat {
             Author::Tool => {}
         }
         let write = || -> std::io::Result<()> {
+            if let Some(whole) = &piece.whole {
+                whole.write(self.folder())?;
+            }
             let mut file: std::fs::File = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&self.file)?;
             let line: String = serde_json::to_string(piece).map_err(std::io::Error::other)?;
             // A line a crash tore stays a line of its own.
@@ -1481,7 +1489,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let file: PathBuf = folder.join(FILE_NAME);
-        let kept = |by: Author, text: &str| serde_json::to_string(&Piece { at: "2026-12-20T10:00:00".to_string(), by, text: text.to_string(), pictures: Vec::new() }).unwrap();
+        let kept = |by: Author, text: &str| serde_json::to_string(&Piece { at: "2026-12-20T10:00:00".to_string(), by, text: text.to_string(), pictures: Vec::new(), whole: None }).unwrap();
         std::fs::write(&file, [kept(Author::You, "Why is the boss slow?"), kept(Author::Claude, "Looking."), kept(Author::Tool, "Read `boss.rs`")].join("\n") + "\n").unwrap();
         let ask = |id: &str| line(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "ls" } } }));
         let again: Vec<FromProgram> = [

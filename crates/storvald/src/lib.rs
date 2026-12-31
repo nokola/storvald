@@ -102,6 +102,7 @@ pub mod claude_anims;
 pub mod claude_code;
 pub mod conversations;
 pub mod crash_page;
+pub mod cut_text;
 pub mod file_names;
 pub mod file_page;
 pub mod docs_search;

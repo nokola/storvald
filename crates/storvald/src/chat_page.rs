@@ -29,6 +29,7 @@ use crate::chat::{Chat, Doing, Look, Message};
 use crate::chat_pictures::{self, Pasted, in_markdown};
 use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, time_spent, what_it_would_do};
 use crate::claude_anims::{AnimFor, ShownAnim};
+use crate::cut_text::{self, Pressed};
 use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
@@ -200,6 +201,9 @@ pub struct ChatPage {
     /// Wakes the window each second while a tool's line counts: no
     /// animation keeps the frames coming beside it.
     ticker: Option<SecondsTicker>,
+    /// A part of the chat unfolded in this frame or folded: once it is laid
+    /// out the chat's end no longer pulls the view down (`EndInView::let_go`).
+    is_unfolding: bool,
     /// The most room the Document `talk` takes, as written on it last
     /// (`after_layout`).
     talk_room: Epx,
@@ -213,7 +217,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -884,6 +888,9 @@ impl Page<AppState> for ChatPage {
         if std::mem::take(&mut self.is_keyboard_due) {
             host.focus(NAMES.prompt);
         }
+        if std::mem::take(&mut self.is_unfolding) {
+            self.end.let_go();
+        }
         // `layout.rect` is in sizes on screen, a size written on a box in
         // sizes as the file writes them: the chat's zoom is between them.
         let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.talk);
@@ -1044,6 +1051,11 @@ impl Page<AppState> for ChatPage {
                 }
                 if let Some(path) = chat_pictures::shown_large(&address) {
                     self.show_large(host, path);
+                    return;
+                }
+                let session: String = self.session.clone();
+                if let Some(pressed) = cut_text::show_rest(host, NAMES.talk, &self.folder, &session, &chat_path(&session), &address) {
+                    self.is_unfolding = pressed == Pressed::InPlace;
                     return;
                 }
                 let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());

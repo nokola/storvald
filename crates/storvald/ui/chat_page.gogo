@@ -105,7 +105,7 @@ View chatPage background=$back {
             Column question width=fill, padding=12, padding_left=16, padding_right=16, spacing=8, background=$side, visibility=gone {
                 Row width=fill, spacing=8 {
                     // It knocks again and again until the person answers.
-                    Image needsYou 72x28, source="res://assets/claude_anim/needs-you.svg", is_playing=true, color=$warn, valign=center, visibility=gone
+                    Image needsYou 50x28, source="res://assets/claude_anim/needs-you.svg", is_playing=true, color=$warn, valign=center, visibility=gone
                     Label questionTitle text="", width=fill, wrap=true, valign=center, font_size=13, font_weight=bold, font_color=$warn
                 }
                 Document questionDetail width=fill, height=hug, max_height=240, font_size=13, font_color=$ink, text_theme=ChatText

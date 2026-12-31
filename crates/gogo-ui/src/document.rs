@@ -564,6 +564,9 @@ pub(crate) struct DocumentView {
     /// The block the next lay-out puts at the view's top, and how much of it
     /// is over that edge, 0 to 1 (`Runtime::set_place_at_top`).
     pub(crate) top_block: Option<(usize, f32)>,
+    /// What shows stays where it is in the next lay-out, also at the text's
+    /// end (`Runtime::keep_view_still`).
+    pub(crate) is_still: bool,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
     pub(crate) shown: Vec<ShownBlock>,
@@ -736,6 +739,7 @@ impl DocumentView {
             view_height: Epx::ZERO,
             reveal: None,
             top_block: None,
+            is_still: false,
             looks: BlockLooks::GOGO,
             shown: Vec::new(),
             shown_before: Vec::new(),
@@ -1072,7 +1076,8 @@ impl DocumentView {
         // the last words below the view. Only for a text that scrolled:
         // one that fit its view keeps its start in view as it grows.
         let (range_before, end_before): (Epx, FarEpx) = (self.scroll_range, self.words_end);
-        let is_at_end: bool = n > 0 && end_before > FarEpx::ZERO && at.scroll.y >= end_before.to_epx() - END_SLACK;
+        let is_still: bool = std::mem::take(&mut self.is_still);
+        let is_at_end: bool = !is_still && n > 0 && end_before > FarEpx::ZERO && at.scroll.y >= end_before.to_epx() - END_SLACK;
         // Else what shows at the top of the view stays where it is: the
         // first block in view whose height was laid out, so a guess above
         // it that is corrected moves nothing the reader sees. A text that
@@ -1493,7 +1498,8 @@ impl DocumentView {
     }
 
     /// Lists where the runs of the shown blocks' words sit (`taps`), when
-    /// a shown block has a link: a press finds the link there.
+    /// a shown block has a link: a press finds the link there. A block of code
+    /// that leads somewhere is its link all over, plate and all.
     fn place_taps(&mut self, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, found: &mut Vec<(FormatId, RectEpx)>) {
         self.taps.clear();
         self.link_taps = 0;
@@ -1501,6 +1507,10 @@ impl DocumentView {
         for shown in &self.shown {
             let rich = rich_texts[shown.rich.index()].as_rich_str().zoomed(at.measure.zoom);
             if !rich.formats().iter().any(|format| format.tap.is_some()) {
+                continue;
+            }
+            if shown.kind == BlockKind::Code {
+                self.taps.push(TapPlace { tap: rich.formats().iter().find_map(|format| format.tap), label: self.node, rect: shown.plate });
                 continue;
             }
             found.clear();

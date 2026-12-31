@@ -5271,8 +5271,12 @@ impl Input {
                 let link: Option<LinkId> = if let Some(Tap::Link(link)) = tap { Some(link) } else { None };
                 // A press on a Document's words: the mouse selects, its
                 // drag moving the selection's end; a finger scrolls, and
-                // selects a word when held still (`tick_document_press`).
-                let is_selecting: bool = kind == Kind::Document && t.id == MOUSE_ID && link.is_none() && !caught;
+                // selects a word when held still (`tick_document_press`). On a
+                // link's words the mouse selects nothing, but in a block of
+                // code that is a link all over: its lines are there to be
+                // copied.
+                let is_on_code = || page.documents.iter().any(|view| view.node == node && view.is_code_at(t.at - rects[node].origin()));
+                let is_selecting: bool = kind == Kind::Document && t.id == MOUSE_ID && (link.is_none() || is_on_code()) && !caught;
                 if kind == Kind::Document && !caught {
                     self.press_document(rt, rects, node, &t, is_selecting);
                 }
@@ -5701,7 +5705,13 @@ impl Input {
                             }
                         }
                         if let Some(tap) = p.tap && crate::draw::words_tap_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(tap) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
+                            // In a block of code that is a link all over the
+                            // mouse selects too: one that moved, or that
+                            // selected a word with a second click, presses
+                            // nothing.
+                            let has_selected: bool = was_selecting && (self.clicks > 1 || (t.at - p.start).length() > rt.dead_zone(DeadZone::Pan, t.tool));
                             match tap {
+                                Tap::Link(_) if has_selected => {}
                                 Tap::Link(link) => self.push_event(page, rt, &mut events, p.node, EventKind::RunActivate(link), event_action(page, p.node, "run_activate")),
                                 // A tap on a task's words ticks it, as one
                                 // on its Check: a pointer that moved away

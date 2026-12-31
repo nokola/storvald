@@ -9,14 +9,14 @@ use serde_json::Value;
 
 use crate::agent::{Answerer, Asked, DENIED, Task, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
+use crate::cut_text::{Lines, WholeText, block, cut, first_lines, ticks_in};
 
-/// How many lines of a change a chat shows, and of what a command wrote.
-const CHANGE_LINES: usize = 60;
-const OUTPUT_LINES: usize = 12;
+/// How many lines of a change, or of a command, a person sees who is asked
+/// whether Claude may.
+const ASKED_LINES: usize = 60;
 
-/// How many letters of a line it shows: one line of a packed file can be
-/// longer than the whole chat.
-const LINE_LETTERS: usize = 400;
+/// How many letters of a command its line shows.
+const COMMAND_LETTERS: usize = 400;
 
 /// `text` with the letters Markdown takes for marks made plain.
 pub fn plain(text: &str) -> String {
@@ -28,24 +28,6 @@ pub fn plain(text: &str) -> String {
         out.push(letter);
     }
     out
-}
-
-/// The longest run of backticks in `text`.
-fn ticks_in(text: &str) -> usize {
-    let mut longest: usize = 0;
-    let mut run: usize = 0;
-    for letter in text.chars() {
-        run = if letter == '`' { run + 1 } else { 0 };
-        longest = longest.max(run);
-    }
-    longest
-}
-
-/// `lines` as a block of code tagged `tag`. Backticks inside close nothing:
-/// the block's own marks are longer.
-fn block(tag: &str, lines: &str) -> String {
-    let marks: String = "`".repeat(ticks_in(lines).max(2) + 1);
-    format!("{marks}{tag}\n{lines}\n{marks}")
 }
 
 /// `text`, what a tool did in Markdown (`used`), as an item of a list: what
@@ -75,29 +57,13 @@ pub fn in_item(text: &str) -> String {
 fn code(text: &str) -> String {
     let mut lines = text.trim().lines();
     let first: &str = lines.next().unwrap_or_default();
-    let mut shown: String = first.chars().take(LINE_LETTERS).collect();
+    let mut shown: String = first.chars().take(COMMAND_LETTERS).collect();
     if lines.next().is_some() || shown.len() < first.len() {
         shown.push_str(" …");
     }
     let marks: String = "`".repeat(ticks_in(&shown) + 1);
     let room: &str = if shown.starts_with('`') || shown.ends_with('`') { " " } else { "" };
     format!("{marks}{room}{shown}{room}{marks}")
-}
-
-/// The first `most` of `lines`, each cut to `LINE_LETTERS`, and how many more
-/// there are.
-fn first_lines<'a>(lines: impl Iterator<Item = &'a str>, most: usize) -> (String, usize) {
-    let mut shown: Vec<String> = Vec::new();
-    let mut more: usize = 0;
-    for line in lines {
-        if shown.len() < most {
-            let cut: String = line.chars().take(LINE_LETTERS).collect();
-            shown.push(if cut.len() < line.len() { format!("{cut} …") } else { cut });
-        } else {
-            more += 1;
-        }
-    }
-    (shown.join("\n"), more)
 }
 
 /// Which model answers and how hard it thinks, as a person says it:
@@ -243,9 +209,9 @@ fn change_of(patch: &Value) -> Option<(String, u64)> {
 }
 
 /// `lines` of a change as a block of code in a change's colors, cut to
-/// `CHANGE_LINES`.
+/// `ASKED_LINES`.
 fn change_block(lines: &str) -> String {
-    let (shown, more): (String, usize) = first_lines(lines.lines(), CHANGE_LINES);
+    let (shown, more, _): (String, usize, bool) = first_lines(lines, ASKED_LINES);
     let more: String = if more > 0 { format!("\n\n{more} more lines of this change.") } else { String::new() };
     format!("{}{more}", block("diff", &shown))
 }
@@ -261,7 +227,7 @@ pub fn what_it_would_do(call: &ToolCall, project: &Path) -> String {
     let input: &Value = &call.input;
     let word = |field: &str| input[field].as_str();
     if let Some(command) = word("command") {
-        return block("", &first_lines(command.lines(), CHANGE_LINES).0);
+        return block("", &first_lines(command, ASKED_LINES).0);
     }
     if input["file_path"].is_string() {
         let edits: Vec<&Value> = input["edits"].as_array().map(|edits| edits.iter().collect()).unwrap_or_else(|| vec![input]);
@@ -275,7 +241,7 @@ pub fn what_it_would_do(call: &ToolCall, project: &Path) -> String {
         return if lines.is_empty() { file } else { format!("{file}\n\n{}", change_block(&lines.join("\n"))) };
     }
     let fields: Vec<String> = input.as_object().into_iter().flatten().map(|(name, value)| format!("{name}: {}", value.as_str().map_or_else(|| value.to_string(), str::to_string))).collect();
-    block("", &first_lines(fields.join("\n").lines(), CHANGE_LINES).0)
+    block("", &first_lines(&fields.join("\n"), ASKED_LINES).0)
 }
 
 /// What `call` is doing, for the line under the chat: `Bash: cargo test`.
@@ -320,10 +286,14 @@ fn asked_and_answered(call: &ToolCall, end: &ToolEnd) -> Option<String> {
 }
 
 /// The line of a tool's use that ended, with what it changed or wrote under
-/// it: `Edit [src/boss.rs:88](…)` and the change.
-pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
+/// it: `Edit [src/boss.rs:88](…)` and the change. `session`, `id`: whose tool
+/// it was, and which use of one.
+///
+/// Returns the line, and all of a long text that shows cut in it
+/// (`cut_text::cut`).
+pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &str) -> (String, Option<WholeText>) {
     if let Some(answered) = asked_and_answered(call, end) {
-        return answered;
+        return (answered, None);
     }
     let change: Option<(String, u64)> = change_of(&end.result["structuredPatch"]);
     let is_a_file: bool = call.input["file_path"].is_string() || call.input["notebook_path"].is_string();
@@ -343,20 +313,25 @@ pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
     if end.is_error {
         if end.text.contains(DENIED) {
             out.push_str(": you said no");
-            return out;
+            return (out, None);
         }
         out.push_str(": failed");
     }
     // A file that was made: all of it is new.
     let made: Option<String> = (end.result["type"] == "create").then(|| marked('+', end.result["content"].as_str().unwrap_or_default()).join("\n")).filter(|lines| !lines.is_empty());
-    if let Some(lines) = change.map(|(lines, _)| lines).or(made) {
-        out.push_str(&format!("\n\n{}", change_block(&lines)));
+    let field = |name: &str| call.input[name].as_str().unwrap_or_default();
+    let (shown, whole): (String, Option<WholeText>) = if let Some(change) = change.map(|(lines, _)| lines).or(made) {
+        let path: &str = if field("file_path").is_empty() { field("notebook_path") } else { field("file_path") };
+        cut(Lines::Change, &change, path.rsplit(['/', '\\']).next().unwrap_or_default(), session, id)
     } else if (call.input["command"].is_string() || end.is_error) && !end.text.trim().is_empty() {
-        let (shown, more): (String, usize) = first_lines(end.text.trim_end().lines(), OUTPUT_LINES);
-        let more: String = if more > 0 { format!("\n\n{more} more lines.") } else { String::new() };
-        out.push_str(&format!("\n\n{}{more}", block("", &shown)));
-    }
-    out
+        let about: &str = if field("command").is_empty() { &call.name } else { field("command") };
+        cut(Lines::Output, &end.text, about, session, id)
+    } else {
+        return (out, None);
+    };
+    out.push_str("\n\n");
+    out.push_str(&shown);
+    (out, whole)
 }
 
 #[cfg(test)]
@@ -386,6 +361,11 @@ mod tests {
 
     fn path(inside: &str) -> String {
         project().join(inside).display().to_string()
+    }
+
+    /// The line of a tool's use, with no file for a long text.
+    fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
+        super::used(call, end, project, "s", "toolu_01abcdef").0
     }
 
     fn call(name: &str, input: Value) -> ToolCall {
@@ -436,7 +416,7 @@ mod tests {
         let bash: ToolCall = call("Bash", json!({ "command": "cargo test\necho `done`", "description": "Run the tests" }));
         let said: String = (1..=20).map(|line| format!("line {line}\n")).collect();
         let shown: String = used(&bash, &ToolEnd { text: said, ..ToolEnd::default() }, project());
-        assert!(shown.starts_with("Bash `cargo test …`\n\n```\nline 1\n") && shown.ends_with("line 12\n```\n\n8 more lines."), "{shown}");
+        assert!(shown.starts_with("Bash `cargo test …`\n\n``` [8 more lines](</.storvald/sessions/s/said/cargo-test-echo-done-abcdef.txt>)\nline 1\n") && shown.ends_with("line 12\n```"), "{shown}");
         assert_eq!(used(&bash, &ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }, project()), "Bash `cargo test …`: you said no");
         assert_eq!(used(&bash, &ToolEnd::default(), project()), "Bash `cargo test …`", "it wrote nothing");
         assert_eq!(used(&call("Grep", json!({ "pattern": "fn *x" })), &ToolEnd { text: "src/a.rs".to_string(), ..ToolEnd::default() }, project()), "Grep fn \\*x");

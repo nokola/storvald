@@ -1610,6 +1610,12 @@ pub struct Runtime {
     /// Each resolve steers their knobs (`steer_glide`), so the list keeps
     /// that off the other nodes.
     knobs: Vec<NodeId>,
+    /// Whether the page has an Image. Known from the start: a repeat's rows
+    /// are copies of boxes the page has.
+    ///
+    /// Needed so a page with none pays one compare a frame for
+    /// `is_playing=` (`play_pictures`), and no walk of its nodes.
+    has_image: bool,
     /// Arrangements flipped by `go_instant` whose changes have not yet
     /// resolved — their flip arms no tweens, glides or rule anims.
     instant_flips: Vec<ArrangementId>,
@@ -1876,6 +1882,7 @@ impl Runtime {
             radio_choice: page.nodes.iter().map(|n| if n.kind == Kind::Radio { n.choice } else { NO_CHOICE }).collect(),
             toggle: page.nodes.iter().map(|n| n.kind == Kind::Toggle).collect(),
             knobs: page.node_ids().filter(|n| draws_own_knob(page, *n)).collect(),
+            has_image: page.nodes.iter().any(|node| node.kind == Kind::Image),
             instant_flips: Vec::new(),
             pending_settle: None,
             // No allocation on a page with no such control: an empty
@@ -2162,6 +2169,7 @@ impl Runtime {
             are_drop_downs_due: _,
             toggle: _,
             knobs: _,
+            has_image: _,
             auto_rest: _,
             owned_text: _,
             owned_rich: _,
@@ -7815,6 +7823,22 @@ impl Runtime {
         Some(SourceByte(if is_whole { text[..place].rfind('\n').map_or(0, |end| end + 1) } else { place }))
     }
 
+    /// Leaves what the Document `node` shows where it is at the next frame,
+    /// though its text is another one then: write that text (`set_markdown`)
+    /// in the same frame.
+    ///
+    /// Needed for a change in the middle of a text that is scrolled to its
+    /// end, such as a part that unfolds: a Document at its end follows its end
+    /// as the text grows, and what the person pressed would go up and away.
+    ///
+    /// Gotcha: a text that is shorter now shows more above, as far as it has
+    /// to. Does nothing on a node that has no text from code.
+    pub fn keep_view_still(&mut self, node: impl NodeName) {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        kept.is_still = true;
+    }
+
     /// Scrolls the Document `node` at the next frame so that what `place` in
     /// its text shows is at the top of its view, what `place_at_top` said. A
     /// new text written before that frame (`set_text`, `set_read_text`) is
@@ -8500,6 +8524,7 @@ impl Runtime {
             if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node) {
                 view.reveal = kept.reveal.take();
                 view.top_block = kept.top.take().map(|place| view.block_with(place));
+                view.is_still = std::mem::take(&mut kept.is_still);
             }
             // The Checks of its tasks, by its text theme's template: Check
             // `i` for task `i`.
@@ -12005,6 +12030,9 @@ struct DocumentSource {
     /// A place the next frame puts at the view's top
     /// (`Runtime::set_place_at_top`).
     top: Option<SourceByte>,
+    /// What shows stays where it is as the next text comes
+    /// (`Runtime::keep_view_still`).
+    is_still: bool,
     /// The places code highlighted (`Runtime::highlight_places`), in
     /// `source`, in order.
     highlights: Vec<(SourceByte, SourceByte)>,
@@ -12062,6 +12090,7 @@ impl DocumentSource {
             asks: Vec::new(),
             reveal: None,
             top: None,
+            is_still: false,
             highlights: Vec::new(),
             are_highlights_owed: false,
             link: None,
@@ -13914,6 +13943,9 @@ fn full_rebuild_needed(rt: &Runtime, r: &Resolved, n: usize) -> bool {
 /// set has the picture's clock until it ends (the compiler refuses the two in
 /// one file).
 fn play_pictures(page: &Page, rt: &mut Runtime, r: &Resolved, nodes: impl Iterator<Item = NodeId>) {
+    if !rt.has_image {
+        return;
+    }
     let is_playing = |node: NodeId| r.bool(page, node, PropKey::IsPlaying) == Some(true);
     rt.players.retain(|player| match player.picture {
         Some(picture) if player.anim == PLAYING_PICTURE_ANIM && !is_playing(picture.node) => {

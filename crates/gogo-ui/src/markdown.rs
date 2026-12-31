@@ -217,7 +217,7 @@ pub(crate) fn task_spots(source: &str, out: &mut Vec<TaskSpot>) {
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_syntax: Syntax::None, code_state: LineState::default(), is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_link: None, code_syntax: Syntax::None, code_state: LineState::default(), is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
     for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
@@ -296,6 +296,9 @@ struct Reader<'a> {
     /// The language the block of code being read is tagged with: its words
     /// show in that language's colors (`gogo`, `rust`).
     code_syntax: Syntax,
+    /// The line that opens the block of code being read, after its marks, when
+    /// it leads somewhere (`fence_link`): `diff [48 more lines](all.diff)`.
+    code_link: Option<CowStr<'a>>,
     /// What the next line of a block of code starts inside of
     /// (`Syntax::words`).
     code_state: LineState,
@@ -326,7 +329,7 @@ impl<'a> Reader<'a> {
         }
         match event {
             Event::Start(tag) => self.start(tag, bytes),
-            Event::End(tag) => self.end(tag),
+            Event::End(tag) => self.end(tag, bytes),
             // A file's text is read for its names where its letters are
             // the source's own: an entity read into a letter holds none.
             Event::Text(text) if self.names.is_some() && !self.is_in_code_block => match self.source.get(bytes.clone()) {
@@ -395,9 +398,10 @@ impl<'a> Reader<'a> {
                 self.base = Base::Code;
                 self.is_in_code_block = true;
                 self.is_newline_owed = false;
-                self.code_syntax = match kind {
-                    CodeBlockKind::Fenced(info) => Syntax::of_tag(info.split_whitespace().next().unwrap_or("")),
-                    _ => Syntax::None,
+                (self.code_syntax, self.code_link) = match kind {
+                    // In a file's text a link's name is a `Run`'s.
+                    CodeBlockKind::Fenced(info) => (Syntax::of_tag(info.split_whitespace().next().unwrap_or("")), Some(info).filter(|info| self.names.is_none() && fence_link(info).is_some())),
+                    _ => (Syntax::None, None),
                 };
                 self.code_state = LineState::default();
             }
@@ -489,7 +493,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn end(&mut self, tag: TagEnd) {
+    fn end(&mut self, tag: TagEnd, bytes: std::ops::Range<usize>) {
         // A `<span>` nobody ended colors its own block and no more.
         if matches!(tag, TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableCell | TagEnd::Item) {
             self.spans.clear();
@@ -504,6 +508,9 @@ impl<'a> Reader<'a> {
             TagEnd::Heading(_) | TagEnd::HtmlBlock => self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain },
             TagEnd::BlockQuote(_) => self.quote_depth = self.quote_depth.saturating_sub(1),
             TagEnd::CodeBlock => {
+                if let Some(info) = self.code_link.take() {
+                    self.push_code_link(&info, bytes.end);
+                }
                 self.is_in_code_block = false;
                 self.is_newline_owed = false;
                 self.base = Base::Plain;
@@ -588,6 +595,28 @@ impl<'a> Reader<'a> {
         if let Some(sources) = &mut self.sources {
             sources.note(self.out.letters_len(), bytes.end, false);
         }
+    }
+
+    /// Adds the words of the link that `info` ends with, the line that opened
+    /// the block of code read last, as the block's last line, in the text's own
+    /// font. The whole block presses the link (`DocumentView::place_taps`).
+    ///
+    /// `ends_at`: where the block ends in the source: the words stand there
+    /// for a selection, after the code's.
+    fn push_code_link(&mut self, info: &str, ends_at: usize) {
+        let Some((words, address)) = fence_link(info) else { return };
+        let link: LinkId = LinkId(self.link_count);
+        self.link_count += 1;
+        self.out.set_link_url(link, address);
+        if let Some(sources) = &mut self.sources {
+            sources.note(self.out.letters_len(), ends_at, false);
+        }
+        if self.out.letters_start(self.out.len() - 1) < self.out.letters_len() {
+            self.out.push_with("\n", &self.formats.code);
+        }
+        let mut format: TextFormat = TextFormat::PLAIN;
+        overlay(&mut format, &self.formats.link);
+        self.out.push_link(words, link, &format);
     }
 
     /// Adds `text` to the block being read, in the format its block and
@@ -837,6 +866,18 @@ impl<'a> Reader<'a> {
         format.is_struck_through |= self.strikes > 0;
         format
     }
+}
+
+/// The words and the address of the link that `info` ends with, the line that
+/// opens a block of code, after its marks: `diff [48 more lines](all.diff)`. An
+/// address with a space is in `<>`, as in any link.
+///
+/// Returns `None` when it ends with no link: `rust`, `rust ignore`.
+fn fence_link(info: &str) -> Option<(&str, &str)> {
+    let (_, link) = info.split_once('[')?;
+    let (words, address) = link.trim_end().strip_suffix(')')?.split_once("](")?;
+    let address: &str = address.strip_prefix('<').and_then(|address| address.strip_suffix('>')).unwrap_or(address);
+    (!words.trim().is_empty() && !address.is_empty()).then_some((words, address))
 }
 
 /// The color a `<span>`'s `style` says, from what follows `<span` in its

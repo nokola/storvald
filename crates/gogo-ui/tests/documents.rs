@@ -1376,3 +1376,94 @@ fn what_belongs_to_an_item_moves_in_with_it() {
     // `code_block font_size=`: a block's letters alone.
     assert_eq!((fx.first_format("code").font_size, fx.first_format("more").font_size), (Some(Epx(10.0)), None));
 }
+
+/// A block of code whose fence has a link after its language shows the link's
+/// words as its last line, in the text's own font, and is that link all over:
+/// on its lines, and on its plate beside them. The mouse shows a hand there. A
+/// drag selects, as in any text. A block with no link takes no press.
+///
+/// Red when a press on the output of a command does nothing, when the words are
+/// in the code's font, or when nothing in the block can be selected.
+#[test]
+fn a_block_of_code_that_leads_somewhere_is_a_link_all_over() {
+    let mut fx: Fx = Fx::new("text_theme T {\n code font=\"res://assets/Mono.ttf\"\n code_block padding=10\n}\nView v { Column col valign=top { Document doc height=600, text_theme=T, on:run_activate=opened } }");
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&mut fx.page, doc, "```rust [48 more lines](</said/my run.txt>)\nfn main() {}\nend\n```\n\n```rust ignore\nplain\n```\n\n- item\n\n  ``` [Show less](a.txt)\n  in\n  ```");
+    fx.frame();
+    let words: Vec<String> = fx.texts().into_iter().map(|(words, _)| words).filter(|words| words != "•").collect();
+    assert_eq!(words, ["fn main() {}\nend\n48 more lines", "plain", "item", "in\nShow less"]);
+    let fonts: Vec<bool> = fx.draws.iter().find_map(|draw| match draw { Draw::RichText { rich, .. } if fx.page.rich(*rich).text().starts_with("fn main") => Some(fx.page.rich(*rich)), _ => None }).map(|rich| rich.runs().iter().map(|run| rich.format(run.format).font.is_some()).collect()).expect("it shows");
+    assert_eq!((fonts.first(), fonts.last()), (Some(&true), Some(&false)), "the code's font, then the text's");
+
+    let mouse = |fx: &mut Fx, phase: Phase, at: PointEpx| -> Vec<LinkId> {
+        fx.now += 1.0;
+        let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(phase, at, fx.now, Buttons::PRIMARY));
+        fx.frame();
+        events.iter().filter_map(|event| if let EventKind::RunActivate(link) = event.kind { Some(link) } else { None }).collect()
+    };
+    let click = |fx: &mut Fx, at: PointEpx| -> Option<String> {
+        mouse(fx, Phase::Down, at);
+        let link: Option<LinkId> = mouse(fx, Phase::Up, at).first().copied();
+        link.map(|link| fx.rt.link_url(&fx.page, doc, link).expect("its address").to_string())
+    };
+    let code: RectEpx = fx.rect_of("fn main").expect("the code shows");
+    for (at, place) in [(PointEpx { x: code.x + Epx(5.0), y: code.y + Epx(5.0) }, "its first line"), (PointEpx { x: code.right() - Epx(3.0), y: code.center().y }, "beside its lines"), (PointEpx { x: code.x - Epx(5.0), y: code.y - Epx(5.0) }, "its plate's corner"), (PointEpx { x: code.x + Epx(5.0), y: code.bottom() - Epx(10.0) }, "the link's words")] {
+        assert_eq!(click(&mut fx, at).as_deref(), Some("/said/my run.txt"), "{place}");
+        fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), at);
+        assert_eq!(fx.input.mouse_cursor(), gogo_ui::MouseCursor::Hand, "{place}");
+    }
+    let (plain, inner): (PointEpx, PointEpx) = (fx.letter("plain", 1), fx.letter("in\n", 0));
+    assert_eq!((click(&mut fx, plain), click(&mut fx, inner).as_deref()), (None, Some("a.txt")));
+
+    // The mouse goes over some letters with its button down: no press.
+    let (from, to): (PointEpx, PointEpx) = (fx.letter("fn main", 0), fx.letter("fn main", 7));
+    let mouse = |fx: &mut Fx, phase: Phase, at: PointEpx| fx.mouse(phase, at, 1.0, Mods::NONE);
+    mouse(&mut fx, Phase::Down, from);
+    mouse(&mut fx, Phase::Move, to);
+    fx.now += 1.0;
+    let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(Phase::Up, to, fx.now, Buttons::PRIMARY));
+    assert!(!events.iter().any(|event| matches!(event.kind, EventKind::RunActivate(_))), "a drag is no press");
+    fx.frame();
+    assert_eq!(fx.selected().as_deref(), Some("fn main"));
+
+    // Two clicks, one right after the other: the first presses, the second
+    // selects a word and presses nothing.
+    fx.now += 10.0;
+    let mut presses: usize = 0;
+    for phase in [Phase::Down, Phase::Up, Phase::Down, Phase::Up] {
+        fx.now += 0.05;
+        let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(phase, to, fx.now, Buttons::PRIMARY));
+        presses += events.iter().filter(|event| matches!(event.kind, EventKind::RunActivate(_))).count();
+        fx.frame();
+    }
+    assert_eq!((presses, fx.selected().as_deref()), (1, Some("main")));
+}
+
+/// A Document scrolled to its end, whose text changes in the middle, stays
+/// where it is when code says so (`keep_view_still`); without that word it goes
+/// on to its new end.
+///
+/// Red when a part that unfolds in a chat goes up out of view.
+#[test]
+fn a_changed_text_leaves_the_view_still() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    let before: String = paragraphs(30);
+    let after: String = before.replace("Paragraph 29", "One more.\n\nAnd one.\n\nParagraph 29");
+    for is_still in [true, false] {
+        fx.rt.set_markdown(&mut fx.page, doc, &before);
+        fx.frame();
+        for _ in 0..3 {
+            fx.scroll_to(1.0e6);
+            fx.frame();
+        }
+        let line: RectEpx = fx.rect_of("Paragraph 28").unwrap_or_else(|| panic!("it shows: {:?}", fx.texts()));
+        fx.rt.set_markdown(&mut fx.page, doc, &after);
+        if is_still {
+            fx.rt.keep_view_still(doc);
+        }
+        fx.frame();
+        let now: Option<RectEpx> = fx.rect_of("Paragraph 28");
+        assert_eq!(now.is_some_and(|now| (now.y - line.y).0.abs() < 0.01), is_still, "{line:?} {now:?}");
+    }
+}

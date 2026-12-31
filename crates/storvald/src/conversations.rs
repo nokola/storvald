@@ -21,6 +21,7 @@ use crate::agent::{Answerer, ToolCall, ToolEnd, text_in, tokens_in};
 use crate::chat::{Author, Piece};
 use crate::chat_text::used;
 use crate::claude_code::as_on_disk;
+use crate::cut_text::WholeText;
 
 /// How much of a file's end is read for its name. Claude Code writes the name
 /// again as the talk goes on, so it is there in a file of any length.
@@ -229,18 +230,18 @@ fn last_answer(lines: &str) -> Option<LastAnswer> {
 }
 
 /// Reads what was said at the end of the conversation in `file`, of the
-/// project in `project`, as a chat keeps it.
+/// project in `project`, as the chat of `session` keeps it.
 ///
 /// Returns `None` when no word of it can be read.
-pub fn talk_in(file: &Path, project: &Path) -> Option<Talk> {
+pub fn talk_in(file: &Path, project: &Path, session: &str) -> Option<Talk> {
     let (end, is_cut): (String, bool) = end_of(file, END_FOR_THE_TALK).ok()?;
-    let pieces: Vec<Piece> = pieces_of(&end, project);
+    let pieces: Vec<Piece> = pieces_of(&end, project, session);
     (!pieces.is_empty()).then_some(Talk { pieces, is_cut })
 }
 
 /// The pieces in `lines` of a conversation's file. Left out: what a helper
 /// of Claude said, and what Claude Code itself told Claude.
-fn pieces_of(lines: &str, project: &Path) -> Vec<Piece> {
+fn pieces_of(lines: &str, project: &Path, session: &str) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();
     let mut uses: HashMap<String, ToolCall> = HashMap::new();
     for line in lines.lines() {
@@ -250,16 +251,16 @@ fn pieces_of(lines: &str, project: &Path) -> Vec<Piece> {
             continue;
         }
         let at: String = line["timestamp"].as_str().and_then(|at| at.parse::<jiff::Timestamp>().ok()).map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default();
-        let mut keep = |by: Author, text: String| {
+        let mut keep = |by: Author, text: String, whole: Option<WholeText>| {
             if !text.trim().is_empty() {
-                pieces.push(Piece { at: at.clone(), by, text, pictures: Vec::new() });
+                pieces.push(Piece { at: at.clone(), by, text, pictures: Vec::new(), whole });
             }
         };
         let content: &Value = &line["message"]["content"];
         if line["type"] == "assistant" {
             for part in content.as_array().into_iter().flatten() {
                 match part["type"].as_str() {
-                    Some("text") => keep(Author::Claude, part["text"].as_str().unwrap_or_default().to_string()),
+                    Some("text") => keep(Author::Claude, part["text"].as_str().unwrap_or_default().to_string(), None),
                     Some("tool_use") => {
                         uses.insert(part["id"].as_str().unwrap_or_default().to_string(), ToolCall { name: part["name"].as_str().unwrap_or_default().to_string(), input: part["input"].clone() });
                     }
@@ -269,16 +270,18 @@ fn pieces_of(lines: &str, project: &Path) -> Vec<Piece> {
             continue;
         }
         for part in content.as_array().into_iter().flatten().filter(|part| part["type"] == "tool_result") {
-            if let Some(call) = uses.remove(part["tool_use_id"].as_str().unwrap_or_default()) {
+            let id: &str = part["tool_use_id"].as_str().unwrap_or_default();
+            if let Some(call) = uses.remove(id) {
                 let end = ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["toolUseResult"].clone() };
-                keep(Author::Tool, used(&call, &end, project));
+                let (text, whole): (String, Option<WholeText>) = used(&call, &end, project, session, id);
+                keep(Author::Tool, text, whole);
             }
         }
         let said: String = persons_words(&text_in(content));
         if said.starts_with(STOPPED) {
-            keep(Author::Storvald, "Stopped.".to_string());
+            keep(Author::Storvald, "Stopped.".to_string(), None);
         } else {
-            keep(Author::You, said);
+            keep(Author::You, said, None);
         }
     }
     pieces
@@ -405,13 +408,13 @@ mod tests {
         ];
         let folder: PathBuf = folder_of_project(&all, &project);
         write(&folder, "a", &lines);
-        let talk: Talk = talk_in(&folder.join("a.jsonl"), &project).expect("it can be read");
+        let talk: Talk = talk_in(&folder.join("a.jsonl"), &project, "s").expect("it can be read");
         assert!(!talk.is_cut);
         let told: Vec<(Author, &str)> = talk.pieces.iter().map(|piece| (piece.by, piece.text.as_str())).collect();
         assert_eq!(told, [(Author::You, "Make it <b>fire</b>"), (Author::Tool, "Bash `cargo test`\n\n```\nok\n```"), (Author::Claude, "It fires."), (Author::You, "/compact keep names"), (Author::Storvald, "Stopped.")]);
         assert!(talk.pieces[2].at.starts_with("2026-12-15T") || talk.pieces[2].at.starts_with("2026-12-14T"), "by this clock: {}", talk.pieces[2].at);
         write(&folder, "b", &[json!({ "type": "of-a-later-version", "words": "hi" })]);
-        assert_eq!(talk_in(&folder.join("b.jsonl"), &project), None);
+        assert_eq!(talk_in(&folder.join("b.jsonl"), &project, "s"), None);
         let _ = std::fs::remove_dir_all(&all);
     }
 
