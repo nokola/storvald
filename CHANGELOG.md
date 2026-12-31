@@ -10,6 +10,7 @@ What changed in Storvald for the people who use it, newest first.
   last. Storvald starts with the projects as you left them.
 - **Two buttons after the last tab open a new chat and a new terminal**, in the group of tabs you
   are in. They stay in view, at the right end, when the tabs do not fit.
+- **The mouse shows a hand over a button**, as over a tab and a link.
 - **A button in a project's upper left corner hides its tree**, and shows it again: more room for
   files when two projects share a window. It is lit while the tree shows.
 - **The build says when a box does not fit** where a gogo page puts it: "the Image is 16 wide,

@@ -125,7 +125,8 @@ pub enum MouseCursor {
     #[default]
     Arrow,
     /// The system's hand: over a link's words (a `Run` with `url=` or
-    /// `on:activate=`, a link code wrote, a Markdown link), and over a `Tab`.
+    /// `on:activate=`, a link code wrote, a Markdown link), over a `Tab` and
+    /// over a `Button`.
     Hand,
     /// The system's arrows to the left and the right: over a Splitter of a
     /// Row.
@@ -138,17 +139,16 @@ pub enum MouseCursor {
 }
 
 /// The cursor the mouse shows over `node` at `at`, as drawn on the frame
-/// `f`: the hand on the words of a link a click there would open and on a
-/// `Tab`, the text cursor over an `Input` and a `Document`, whose words a
-/// drag selects, else the arrow.
+/// `f`: the hand on the words of a link a click there would open, on a `Tab`
+/// and on a `Button`, the text cursor over an `Input` and a `Document`, whose
+/// words a drag selects, else the arrow.
 ///
-/// A `Tab`'s close button has the hand too: an arrow there would flicker as
-/// the mouse goes along a strip.
+/// A `WindowButton` keeps the arrow: the system's own have it.
 ///
 /// A `Run` the hit names is one that takes a press (`draw::hit`); a link
 /// code wrote is found on its Label or its Document, on its letters
 /// alone, with no finger's reach around them. A disabled box, a scroll
-/// bar and the nodes written in a Document (a title over its text) keep
+/// bar and the words written in a Document (a title over its text) keep
 /// the arrow.
 fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at: PointEpx) -> MouseCursor {
     let Some(node) = node else { return MouseCursor::Arrow };
@@ -174,6 +174,7 @@ fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at
     match page.nodes[node].kind {
         _ if is_link => MouseCursor::Hand,
         _ if rt.scroll_bars.under_mouse.is_some() => MouseCursor::Arrow,
+        Kind::Button => MouseCursor::Hand,
         Kind::Input => MouseCursor::Text,
         Kind::Document if is_over_text() => MouseCursor::Text,
         _ if tab_above(page, node).is_some() => MouseCursor::Hand,

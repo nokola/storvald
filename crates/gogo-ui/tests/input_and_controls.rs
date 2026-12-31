@@ -284,6 +284,34 @@ fn a_button_still_loses_held_when_the_finger_slides_off() {
     assert!(!fx.rt.has(b, HELD));
 }
 
+/// The hand over a Button, over what it holds too, and the arrow beside it. The
+/// arrow over a Button that is disabled, and over a WindowButton, as over the
+/// system's own.
+///
+/// Red when nothing but its plate says that a Button can be pressed.
+#[test]
+fn the_mouse_shows_a_hand_over_a_button() {
+    let mut fx = Fx::new("View v { Column c halign=left, valign=top, spacing=20 {
+        Button words text=\"go\", width=80, height=30
+        Button holds width=80, height=30 { Rectangle mark color=#FFFFFF, width=10, height=10 }
+        Button off text=\"go\", width=80, height=30, disabled=true
+        TitleBar bar show_under_system_title_bar_macos_linux=true { WindowButton close action=close, text=\"x\", width=40, height=30 }
+    } }");
+    let mut cursor_at = |(x, y): (Epx, Epx)| -> gogo_ui::MouseCursor {
+        fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), PointEpx { x, y });
+        fx.input.mouse_cursor()
+    };
+    let [words, mark, off, close] = ["words", "mark", "off", "close"].map(|name| {
+        let rect: RectEpx = fx.kept.rects()[fx.page.find(name).expect("it is in the file").index()];
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    });
+    assert_eq!(cursor_at(words), gogo_ui::MouseCursor::Hand);
+    assert_eq!(cursor_at(mark), gogo_ui::MouseCursor::Hand, "what the button holds");
+    assert_eq!(cursor_at((words.0 + Epx(200.0), words.1)), gogo_ui::MouseCursor::Arrow, "beside it");
+    assert_eq!(cursor_at(off), gogo_ui::MouseCursor::Arrow, "disabled");
+    assert_eq!(cursor_at(close), gogo_ui::MouseCursor::Arrow, "a window's own button");
+}
+
 // ----- Tab follows the file --------------------------------------------------
 
 /// Tab steps through the controls top to bottom as the file has them: a

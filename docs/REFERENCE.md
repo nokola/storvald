@@ -5866,8 +5866,8 @@ View saved {
   `Arrow` there; with no TurboDot, `input.mouse_cursor()`). Over the
   rest of a Document's text and over an `Input`, whose words a drag
   selects, it shows the system's text cursor (`MouseCursor::Text`); over
-  a disabled one, a scroll bar and the nodes written in a Document, the
-  arrow. Not built yet: Tab
+  a `Button` and a `Tab`, the hand; over a disabled one, a scroll bar and
+  the words written in a Document, the arrow. Not built yet: Tab
   and Enter on a `Run`, and a press on a run code makes.
 - `{name}` lays the Label's child `name` into the line: a picture, a
   Button or a widget between the words, as one letter that never

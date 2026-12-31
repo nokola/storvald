@@ -73,6 +73,7 @@ Row spacing=10 {
 - **`toggle=true`** makes a button that stays on until the next press. `when selected` is how it looks then, and `on:change=` hears on and off.
 - **Its size** is that of its words or of what is in it, at least `min_width=` and `min_height=`.
 - **What it holds is in its middle**, as its `text=` is: a picture with a size, a Label, a Row of both. `halign=left` puts it at the left, as in a row of a list that is a button. What fills (`width=fill`, a `Rectangle` or a picture with no size) takes the whole button.
+- **The mouse shows a hand** over it, and the arrow while it is disabled.
 - **`wrap=true`** lets its words go on in the next line. The button grows with them.
 
 <!-- line Check -->
@@ -10924,10 +10925,11 @@ Three things to know:
 A host with its own window also shows the cursor's shape: it reads
 `Program::mouse_cursor()` after each move of the mouse and each frame,
 and shows the system's hand for `MouseCursor::Hand` (the mouse is over a
-link's words or a `Tab`), its text cursor for `MouseCursor::Text` (over the words of
-an `Input` or a `Document`, which a drag selects), its two resize cursors
-for `MouseCursor::ResizeColumn` and `MouseCursor::ResizeRow` (over a
-`Splitter`), and its arrow for `MouseCursor::Arrow`.
+link's words, a `Tab` or a `Button`), its text cursor for
+`MouseCursor::Text` (over the words of an `Input` or a `Document`, which a
+drag selects), its two resize cursors for `MouseCursor::ResizeColumn` and
+`MouseCursor::ResizeRow` (over a `Splitter`), and its arrow for
+`MouseCursor::Arrow`.
 
 A host with its own window reads `Program::is_mouse_captured()` after
 each frame: on true it hides and holds the cursor and hands the device's
