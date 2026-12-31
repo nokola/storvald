@@ -1,19 +1,19 @@
-# `text_change` at commit 2c27b5eb971acf16f5b45f9b11c2a435370d30a1: instructions by function, 68459 in all.
+# `text_change` at commit 42d7fba34543e9d0f1867472799028f9c8c5669c: instructions by function, 68521 in all.
 # A function's own code only: what it calls is counted at the called function.
-14572 gogo_ui::draw::walk'2
+14601 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
 6425 <gogo_ui::runtime::Resolved>::override_of_by_id
 5701 <gogo_ui::page::Page>::prop_by_id
 5575 <gogo_ui::runtime::Resolved>::prop_as_written
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3119 __memcpy_avx_unaligned_erms
-2237 gogo_ui::runtime::resolve_into
+2244 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
 1083 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 766 <gogo_ui::draw::DrawCache>::patch
-749 gogo_ui::draw::walk
+748 gogo_ui::draw::walk
 598 <gogo_ui::layout::LookCopy>::diff
 529 <gogo_ui::layout::LayoutCache>::patch
 466 gogo_ui::runtime::settle_seats
@@ -26,7 +26,7 @@
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 270 gogo_text::parley_parts::layout_key
 264 <gogo_ui::runtime::Resolved>::gone_by_id
-251 <gogo_ui::runtime::Runtime>::frame_retained
+257 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
@@ -46,13 +46,13 @@
 142 gogo_ui::runtime::resolve_into::{closure#47}
 140 <gogo_text::TextEngine>::measured_keyed
 138 <gogo_ui::layout::Lay>::inner_inset
+126 gogo_ui::runtime::shown_for_key
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
-120 gogo_ui::runtime::deref
 120 roundf
-118 gogo_ui::runtime::shown_for_key
+118 gogo_ui::runtime::deref
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 95 <gogo_ui::runtime::Runtime>::root_pose
@@ -119,6 +119,7 @@
 19 <gogo_ui::runtime::Runtime>::show_windows
 18 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 15 <gogo_ui::runtime::Resolved>::letter_spacing
+15 <gogo_ui::runtime::Runtime>::set_prop_by_id
 15 alloc_perturb
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout

@@ -1,18 +1,18 @@
-# `slider_drag_step` at commit 2c27b5eb971acf16f5b45f9b11c2a435370d30a1: instructions by function, 62593 in all.
+# `slider_drag_step` at commit 42d7fba34543e9d0f1867472799028f9c8c5669c: instructions by function, 62631 in all.
 # A function's own code only: what it calls is counted at the called function.
-14587 gogo_ui::draw::walk'2
+14619 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5755 <gogo_ui::runtime::Resolved>::prop_as_written
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4599 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3339 __memcpy_avx_unaligned_erms
-2447 gogo_ui::runtime::resolve_into
+3327 __memcpy_avx_unaligned_erms
+2455 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1104 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 759 <gogo_ui::draw::DrawCache>::patch
-749 gogo_ui::draw::walk
+748 gogo_ui::draw::walk
 736 gogo_ui::input::event_action
 466 gogo_ui::runtime::settle_seats
 454 <gogo_ui::runtime::Runtime>::tick
@@ -21,10 +21,10 @@
 313 <gogo_ui::runtime::Resolved>::follow
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-251 <gogo_ui::runtime::Runtime>::frame_retained
+257 <gogo_ui::runtime::Runtime>::frame_retained
 240 <gogo_ui::runtime::Resolved>::snap_slider
 231 <gogo_ui::runtime::Resolved>::color_by_id
-230 __memcmp_avx2_movbe
+223 __memcmp_avx2_movbe
 213 gogo_ui::runtime::resolve_into::{closure#47}
 211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
@@ -35,9 +35,9 @@
 180 gogo_ui::draw::shows_a_part
 180 roundf
 177 gogo_ui::runtime::compose_anim
+171 gogo_ui::runtime::shown_for_key
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-158 gogo_ui::runtime::shown_for_key
 157 <gogo_ui::input::Input>::touch
 153 <gogo_ui::layout::LayoutCache>::run
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
@@ -77,7 +77,7 @@
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
-55 gogo_ui::runtime::deref
+54 gogo_ui::runtime::deref
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures

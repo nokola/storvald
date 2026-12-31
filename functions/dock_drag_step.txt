@@ -1,10 +1,10 @@
-# `dock_drag_step` at commit 2c27b5eb971acf16f5b45f9b11c2a435370d30a1: instructions by function, 562474 in all.
+# `dock_drag_step` at commit 42d7fba34543e9d0f1867472799028f9c8c5669c: instructions by function, 562489 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
 59209 <gogo_ui::runtime::Resolved>::override_of_by_id
 55706 <gogo_ui::runtime::Resolved>::prop_as_written
-49835 gogo_ui::runtime::resolve_into
+49842 gogo_ui::runtime::resolve_into
 45811 <gogo_ui::page::Page>::prop_by_id
 32206 gogo_ui::runtime::resolve_into::{closure#47}
 26770 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
@@ -32,7 +32,7 @@
 305 <gogo_ui::input::Input>::drag_tab
 288 gogo_ui::input::is_out_of_sight
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-272 <gogo_ui::runtime::Runtime>::frame_retained
+278 <gogo_ui::runtime::Runtime>::frame_retained
 225 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_of::{closure#0}>'2
 205 <gogo_ui::layout::LayoutCache>::patch
 204 <gogo_ui::input::Input>::tick
@@ -91,11 +91,11 @@
 26 <gogo_ui::dock::Part>::is_folded'2
 25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
+24 gogo_ui::runtime::shown_for_key
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-22 gogo_ui::runtime::shown_for_key
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
 20 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>

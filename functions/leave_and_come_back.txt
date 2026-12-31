@@ -1,21 +1,21 @@
-# `leave_and_come_back` at commit 2c27b5eb971acf16f5b45f9b11c2a435370d30a1: instructions by function, 113631 in all.
+# `leave_and_come_back` at commit 42d7fba34543e9d0f1867472799028f9c8c5669c: instructions by function, 113371 in all.
 # A function's own code only: what it calls is counted at the called function.
-10721 _int_free_merge_chunk
+10600 _int_free_merge_chunk
 9123 <gogo_ui::runtime::Runtime>::tick
-7829 free
-5013 gogo_ui::runtime::resolve_into
+7823 free
+5034 gogo_ui::runtime::resolve_into
 4703 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 3388 <gogo_ui::anim::Player>::apply_at
-3264 _int_free_maybe_trim
+3216 _int_free_maybe_trim
 3104 __memcpy_avx_unaligned_erms
 3069 <gogo_ui::input::Input>::tell_kept
 2856 <gogo_ui::input::Input>::tick
 2380 <turbodot::pages::PageUi>::frame
-2312 _int_free_chunk
+2278 _int_free_chunk
 2123 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-2006 unlink_chunk.isra.0
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+1916 unlink_chunk.isra.0
 1894 <gogo_ui::runtime::Runtime>::is_page_slot_playing
 1883 <gogo_ui::runtime::Runtime>::root_pose
 1695 <gogo_ui::page::Page>::prop_by_id
@@ -37,7 +37,7 @@
 858 gogo_ui::anim::ease_in
 857 <turbodot::pages::PageStack>::next_settled_arrangements
 810 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-753 <gogo_ui::runtime::Runtime>::frame_retained
+771 <gogo_ui::runtime::Runtime>::frame_retained
 744 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 726 <turbodot::pages::PageStack>::one_and_other_slots
 708 <gogo_ui::runtime::Runtime>::is_moving
