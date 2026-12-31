@@ -158,7 +158,7 @@ pub enum Draw {
     Arc { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: Epx, dash: (f32, f32, f32) },
     /// A disc that fills `rect`, edged `border` wide inside it. The fill
     /// ends where the edge starts: an edge of a clear color leaves a
-    /// smaller disc with the same middle (a picked Radio's dot).
+    /// smaller disc with the same middle.
     Circle { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// A mark across `rect` in `color`, its strokes `thickness` wide: two
     /// strokes through the points of `mark`. A checked `Check` draws a check
@@ -911,11 +911,30 @@ fn snapped(near: Epx, size: Epx, px_per_epx: f32) -> (f32, f32) {
 ///
 /// WARNING: never for a line, nor for a border's thickness: a 1-epx line
 /// placed with it is 1 pixel or 2 by where it sits. A line is a
-/// `Draw::Line` (`line_px_box`); a thickness goes through `stroke_px`.
+/// `Draw::Line` (`line_px_box`); a thickness goes through `stroke_px`. Nor for
+/// a circle (`curve_px_box`).
 pub fn area_px_box(rect: &RectEpx, px_per_epx: f32) -> [f32; 4] {
     let (x, w): (f32, f32) = snapped(rect.x, rect.w, px_per_epx);
     let (y, h): (f32, f32) = snapped(rect.y, rect.h, px_per_epx);
     [x, y, w, h]
+}
+
+/// Where a round shape (`Draw::Circle`, `Draw::Arc`) lands at `px_per_epx`,
+/// in pixels, `[x, y, w, h]`: just where layout put it, its place and its size
+/// with their fractions. Both renderers place each one with it.
+///
+/// Needed so a disc in the middle of a ring is there on the screen too: at 1.5
+/// a disc of 20 epx in a ring of 30 starts 7.5 pixels in, and rounded to 8 it
+/// had 8 pixels on one side and 7 on the other. Its edge is smoothed anyway, so
+/// it gains nothing from a whole pixel.
+///
+/// Gotcha: one that starts between two pixels has softer sides, a thin ring
+/// most.
+///
+/// WARNING: its smoothed edge reaches up to half a pixel past the box. A
+/// renderer that draws the box alone cuts it off.
+pub fn curve_px_box(rect: &RectEpx, px_per_epx: f32) -> [f32; 4] {
+    [rect.x.0 * px_per_epx, rect.y.0 * px_per_epx, rect.w.0 * px_per_epx, rect.h.0 * px_per_epx]
 }
 
 /// How thick a stroke of `thickness` is at `px_per_epx`, in whole
@@ -1593,15 +1612,8 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
                         push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: own(MARK_BORDER_EPX), border_color: edge });
                         if selected {
-                            // The dot is a circle of the ring's own rect,
-                            // its clear edge as wide as the room around
-                            // the dot. Needed because a renderer rounds
-                            // each circle's corner to a whole pixel by
-                            // itself: a circle of the dot's own rect lands
-                            // up to a pixel off the ring's middle on a
-                            // screen of 1.25 or 1.5 pixels an epx.
-                            let inset = own(CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
-                            push_shown(out, Draw::Circle { rect: mark, color: accent, border: inset, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                            let inset: Epx = own(CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
+                            push_shown(out, Draw::Circle { rect: mark.inset(EdgesEpx::all(inset)), color: accent, border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                         }
                     }
                     _ => {

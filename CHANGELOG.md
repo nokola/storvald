@@ -44,6 +44,8 @@ What changed in Storvald for the people who use it, newest first.
   drop-downs over a preview.
 - **Fixed: a thin dark line in a tab, before its icon**, at sizes such as 160 %. The same in a gogo
   page of your own: a picture that fills its box now reaches the box beside it at every size.
+- **Fixed: a circle in the middle of another was a pixel off** at sizes such as 125 % and 150 %, in
+  every gogo page. One that moves glides now, where it went from pixel to pixel.
 - **"23 more lines" in a chat opens at the right of the chat**, never under it.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a
   `Tab` in a gogo page of your own, where `when held` still gives a press a look.

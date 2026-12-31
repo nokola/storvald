@@ -23,7 +23,7 @@
 //! frame.
 
 use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx};
-use gogo_ui::draw::{ClipText, Draw, Mark, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
+use gogo_ui::draw::{ClipText, Draw, Mark, TextAlign, area_px_box, curve_px_box, cut_path, line_px_box, stroke_px};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
 use gogo_ui::{Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
@@ -264,8 +264,9 @@ impl CpuRenderer {
             match d {
                 // Placed by gogo's rules from epx to pixels, as the GPU
                 // places them (`gogo_ui::draw`): a box as an area, its
-                // border as a stroke, a line by `line_px_box`. WARNING: a
-                // new draw uses them too, never rounding of its own.
+                // border as a stroke, a line by `line_px_box`, a circle by
+                // `curve_px_box`. WARNING: a new draw uses them too, never
+                // rounding of its own.
                 Draw::Quad { rect, color, corner, border, border_color } => {
                     let radius: f32 = corner.0 * scale;
                     self.fill_box(area_px_box(rect, scale), [radius; 4], color.0, stroke_px(*border, scale), border_color.0, text);
@@ -277,7 +278,7 @@ impl CpuRenderer {
                     self.fill_box(line_px_box(rect, *side, scale), [0.0; 4], color.0, 0.0, [0; 4], text);
                 }
                 Draw::Circle { rect, color, border, border_color } => {
-                    let r: [f32; 4] = px(rect, scale);
+                    let r: [f32; 4] = curve_px_box(rect, scale);
                     self.before_box(r, text);
                     let radius: f32 = r[2].min(r[3]) / 2.0;
                     let center: (f64, f64) = ((r[0] + r[2] / 2.0) as f64, (r[1] + r[3] / 2.0) as f64);
@@ -286,8 +287,7 @@ impl CpuRenderer {
                         // Under an edge that shows, the fill goes to the
                         // circle's rim: no seam between the two. An edge
                         // of a clear color leaves the fill inside it, as
-                        // the GPU's renderer draws it (a picked Radio's
-                        // dot).
+                        // the GPU's renderer draws it.
                         let fill_radius: f32 = if border_color.0[3] == 0 { (radius - border.max(0.0)).max(0.0) } else { radius };
                         self.ctx().set_paint(vello_color(color.0));
                         self.ctx().fill_path(&Circle::new(center, fill_radius as f64).to_path(0.1));

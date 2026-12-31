@@ -20,7 +20,7 @@ use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
 use std::time::Instant;
 
-use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Mark, Sampling, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
+use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Mark, Sampling, TextAlign, area_px_box, curve_px_box, cut_path, line_px_box, stroke_px};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, TaskMark, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
@@ -1675,15 +1675,14 @@ impl UiRenderer {
         // position. Rounding node by node down the tree would add the
         // errors up.
         //
-        // `px` keeps the size's fraction: for what shares no edge with a
-        // neighbour and must keep its shape or its measure (text, a
-        // circle, an arc).
+        // `px` keeps the size's fraction: for text, which must keep its
+        // measure.
         let px = |r: &RectEpx| [(to_px(r.x)).round(), (to_px(r.y)).round(), to_px(r.w), to_px(r.h)];
         // `px_box` snaps a box's far edges too, each from its true
         // place (`gogo_ui::draw::area_px_box`); a border's thickness is a
         // stroke's, whole pixels (`stroke_px`); a `Draw::Line` goes where
-        // `line_px_box` says. TurboDot's CPU first frame calls the same
-        // three.
+        // `line_px_box` says, a circle and an arc where `curve_px_box` does.
+        // TurboDot's CPU first frame calls the same four.
         //
         // WARNING: a new draw places itself with one of them, never with
         // rounding of its own, or this renderer and the CPU's draw it a
@@ -1772,10 +1771,10 @@ impl UiRenderer {
                     // uv: the dash mask (offset, dash, period) in radians —
                     // period 0 = solid. One quad per dash/gap pair.
                     let (offset, dash_len, period) = dash;
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), from.to_radians(), KIND_ARC, sweep.to_radians()], uv: [offset.to_radians(), dash_len.to_radians(), period.to_radians(), 0.0], rot, wedge, turn, eye });
+                    self.push_quad(current, Quad { rect: curve_px_box(rect, px_per_epx.0), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), from.to_radians(), KIND_ARC, sweep.to_radians()], uv: [offset.to_radians(), dash_len.to_radians(), period.to_radians(), 0.0], rot, wedge, turn, eye });
                 }
                 Draw::Circle { rect, color, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, turn, eye });
+                    self.push_quad(current, Quad { rect: curve_px_box(rect, px_per_epx.0), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
                 Draw::Mark { rect, mark, color, thickness } => {
                     self.push_quad(current, Quad { rot, wedge, turn, eye, ..mark_quad(px_box(rect), *mark, color.to_f32(), to_px(*thickness)) });

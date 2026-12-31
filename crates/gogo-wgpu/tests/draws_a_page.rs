@@ -1519,13 +1519,11 @@ View card background=#FFFFFF {
 "#;
 
 /// A picked Radio's dot is drawn at the middle of its ring on a screen
-/// of 1.25 and of 1.5 pixels an epx, wherever the Radio sits: the
-/// picture of its mark is the same read from the left and from the
-/// right, and from the top and from the bottom.
+/// of 1.25 and of 1.5 pixels an epx, wherever the Radio sits: the middle of
+/// what the dot covers is the ring's.
 ///
-/// Red when the dot is a circle placed by its own corner: that corner
-/// rounds to a whole pixel apart from the ring's, and the dot lands up to
-/// three quarters of a pixel right of and below the ring's middle.
+/// Red when the dot is placed apart from the ring, by a rounding of its own: it
+/// lands up to three quarters of a pixel right of and below the ring's middle.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_picked_radios_dot_is_at_its_rings_middle_on_a_scaled_screen() {
@@ -1552,23 +1550,85 @@ fn a_picked_radios_dot_is_at_its_rings_middle_on_a_scaled_screen() {
             let i: usize = ((y * tile_px.w + x) * 4) as usize;
             [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
         };
-        let is_near = |a: [u8; 4], b: [u8; 4]| -> bool { a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 24) };
         for ring in rings {
-            // Where the renderer puts the ring: its corner on a whole
-            // pixel, its size kept.
-            let (left, top): (u32, u32) = ((ring.x.0 * scale).round() as u32, (ring.y.0 * scale).round() as u32);
-            let side: u32 = (ring.w.0 * scale) as u32;
-            let mut dot: u32 = 0;
-            for row in 0..side {
-                for column in 0..side {
-                    let here: [u8; 4] = at(left + column, top + row);
-                    assert!(is_near(here, at(left + side - 1 - column, top + row)), "scale {scale}, the ring at {ring:?}: the pixel {column}, {row} of its mark and the one across differ");
-                    assert!(is_near(here, at(left + column, top + side - 1 - row)), "scale {scale}, the ring at {ring:?}: the pixel {column}, {row} of its mark and the one below differ");
-                    // The dot's blue on the white plate.
-                    dot += u32::from(here[2] > 200 && here[0] < 160);
+            let middle: (f32, f32) = ((ring.x + ring.w / 2.0).0 * scale, (ring.y + ring.h / 2.0).0 * scale);
+            // The dot is 5 epx from its middle to its edge, and the ring's inner
+            // edge is 8.5 from there.
+            let reach: f32 = 7.0 * scale;
+            let (mut x_sum, mut y_sum, mut sum): (f32, f32, f32) = (0.0, 0.0, 0.0);
+            for y in (middle.1 - reach) as u32..=(middle.1 + reach) as u32 {
+                for x in (middle.0 - reach) as u32..=(middle.0 + reach) as u32 {
+                    let (across, down): (f32, f32) = (x as f32 + 0.5, y as f32 + 0.5);
+                    if (across - middle.0).hypot(down - middle.1) < reach {
+                        // The dot's blue has less red than the white plate.
+                        let ink: f32 = f32::from(255 - at(x, y)[0]);
+                        (x_sum, y_sum, sum) = (x_sum + across * ink, y_sum + down * ink, sum + ink);
+                    }
                 }
             }
-            assert!(dot > 40, "scale {scale}: the dot is drawn, {dot} pixels of it");
+            assert!(sum > 40.0 * 100.0, "scale {scale}: the dot is drawn, {sum} of its ink");
+            let dot: (f32, f32) = (x_sum / sum, y_sum / sum);
+            assert!((dot.0 - middle.0).abs() < 0.1 && (dot.1 - middle.1).abs() < 0.1, "scale {scale}, the ring at {ring:?}: the dot is about {dot:?}, the ring about {middle:?}");
+        }
+    }
+}
+
+/// Three shapes about one middle, each in a color channel of its own on black, in
+/// a box that starts between two pixels at most scales.
+const ROUND_SHAPES: &str = r#"
+View card background=#000000 {
+    Layers shapes halign=left, valign=top, margin_left=7.3, margin_top=5.7, width=30, height=30 {
+        Circle ring width=30, height=30, border_color=#FF0000, border_thickness=2
+        Circle disc width=9, height=9, halign=center, valign=center, color=#00FF00
+        Arc round width=21, height=21, halign=center, valign=center, color=#0000FF, thickness=2, from=0, sweep=360
+    }
+}
+"#;
+
+/// A disc in the middle of a ring in the file is there on the screen too, and so
+/// is an Arc, at every scale: each is drawn where layout put it, whole, with no
+/// rounding to a pixel. Measured as the middle of what each covers, and how much
+/// that is.
+///
+/// Red when a circle's corner rounds to a whole pixel by itself (at 1.5 a disc of
+/// 20 in a ring of 30 has 8 pixels on one side and 7 on the other), and when the
+/// smoothed edge that reaches past a circle's box is cut off.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn round_shapes_about_one_middle_are_drawn_about_it_at_every_scale() {
+    const TILE_EPX: u32 = 44;
+    let compiled: Compiled = compile(ROUND_SHAPES, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let (device, queue) = device();
+    for scale in [1.0_f32, 1.25, 1.5, 1.6, 1.75, 2.0, 2.625, 3.0] {
+        let text: RefCell<TextEngine> = engine();
+        let runtime: Runtime = Runtime::new(&page);
+        let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE_EPX as f32, TILE_EPX as f32);
+        let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(scale), font: None, images: &[] };
+        let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+        let draws: Vec<Draw> = draw(&page, kept.frame());
+        let side: u32 = (TILE_EPX as f32 * scale) as u32;
+        let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(scale), PointEpx::ZERO, WholeSizePx::new(side, side));
+        let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+        // Where the middle of what a channel covers is, and how many pixels that
+        // is.
+        let covered = |channel: usize| -> (f32, f32, f32) {
+            let (mut x_sum, mut y_sum, mut sum): (f32, f32, f32) = (0.0, 0.0, 0.0);
+            for (at, pixel) in pixels.chunks(4).enumerate() {
+                let cover: f32 = f32::from(pixel[channel]) / 255.0;
+                let (x, y): (f32, f32) = ((at as u32 % side) as f32 + 0.5, (at as u32 / side) as f32 + 0.5);
+                (x_sum, y_sum, sum) = (x_sum + x * cover, y_sum + y * cover, sum + cover);
+            }
+            (x_sum / sum, y_sum / sum, sum)
+        };
+        let middle: (f32, f32) = ((7.3 + 15.0) * scale, (5.7 + 15.0) * scale);
+        let band = |outer: f32, thick: f32| std::f32::consts::PI * ((outer * scale).powi(2) - ((outer - thick) * scale).powi(2));
+        for (name, channel, area) in [("ring", 0, band(15.0, 2.0)), ("disc", 1, band(4.5, 4.5)), ("arc", 2, band(10.5, 2.0))] {
+            let (x, y, covers): (f32, f32, f32) = covered(channel);
+            assert!((x - middle.0).abs() < 0.06 && (y - middle.1).abs() < 0.06, "at {scale} the {name} is about {x}, {y}, not {middle:?}");
+            assert!((covers - area).abs() < area * 0.03, "at {scale} the {name} covers {covers} pixels, not {area}");
         }
     }
 }

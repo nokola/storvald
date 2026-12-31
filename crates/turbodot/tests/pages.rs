@@ -720,6 +720,44 @@ View page background=#FFFFFF {
     assert_eq!([top, right, bottom, left], [2, 2, 2, 2], "each side's thickness in pixels: top, right, bottom, left");
 }
 
+/// The CPU draws a disc in the middle of its ring at 1.5 pixels an epx, as
+/// the GPU does: both where layout put them (`gogo_ui::draw::curve_px_box`).
+/// Measured as the middle of what each covers.
+///
+/// Red when the CPU rounds a circle's corner to a whole pixel: the disc jumps
+/// by half a pixel as the GPU's first frame takes the place of the CPU's.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_disc_in_the_middle_of_its_ring() {
+    let px_per_epx: PxPerEpx = PxPerEpx(1.5);
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    stack.add(PageUi::new(page(r#"
+View page background=#000000 {
+    Layers shapes 30x30, margin_left=11, margin_top=17, halign=left, valign=top {
+        Circle ring 30x30, border_color=#FF0000, border_thickness=2
+        Circle disc 20x20, halign=center, valign=center, color=#00FF00
+    }
+}
+"#)));
+    stack.frame(0.0, SIZE, px_per_epx, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, px_per_epx, SIZE);
+    let middle_of = |channel: usize| -> (f32, f32) {
+        let mut sums: (f32, f32, f32) = (0.0, 0.0, 0.0);
+        for (x, y) in (0..80).flat_map(|y| (0..80).map(move |x| (x, y))) {
+            let cover: f32 = f32::from(picture.at(x, y)[channel]);
+            sums = (sums.0 + (x as f32 + 0.5) * cover, sums.1 + (y as f32 + 0.5) * cover, sums.2 + cover);
+        }
+        (sums.0 / sums.2, sums.1 / sums.2)
+    };
+    // (11 + 15, 17 + 15) epx.
+    for (name, channel) in [("ring", 0), ("disc", 1)] {
+        let (x, y): (f32, f32) = middle_of(channel);
+        assert!((x - 39.0).abs() < 0.06 && (y - 48.0).abs() < 0.06, "the {name} is about {x}, {y}");
+    }
+}
+
 /// The CPU draws a box's solid border at 1.5 pixels an epx as the GPU
 /// does: each of its four sides 2 pixels thick, each pixel all black
 /// (`gogo_ui::draw::stroke_px`).

@@ -1678,10 +1678,13 @@ fn the_window_is_drawn_with_its_tabs() {
     // The picked tab has the color of the strips right under it, and the
     // others are darker.
     let picked_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
-    assert_eq!(picture.at(picked_tab.center().x.0 as u32, picked_tab.bottom().0 as u32 - 1), [0x26, 0x28, 0x2E, 0xFF], "the picked tab ends in the color of a page");
-    assert_eq!(picture.at(picked_tab.center().x.0 as u32 + 300, picked_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip's line beside it");
+    // One step off: the sheet's color runs to the page's in the middle of the last
+    // row.
+    let foot: [u8; 4] = picture.at(picked_tab.center().x.0 as u32, picked_tab.bottom().0.round() as u32 - 1);
+    assert!(foot.iter().zip([0x26, 0x28, 0x2E, 0xFF]).all(|(foot, page)| foot.abs_diff(page) <= 1), "the picked tab ends in the color of a page, not {foot:?}");
+    assert_eq!(picture.at(picked_tab.center().x.0 as u32 + 300, picked_tab.bottom().0.round() as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip's line beside it");
     let other_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
-    assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the line goes on under a tab that is not picked");
+    assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0.round() as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the line goes on under a tab that is not picked");
     tap_home(&mut program, 5.0);
     for _ in 0..90 {
         frame(&mut program, 1.0 / 60.0);
@@ -1692,7 +1695,7 @@ fn the_window_is_drawn_with_its_tabs() {
     press_in_page(&mut program, HOME.settings, 7.0);
     let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("shell_settings.png")).expect("the picture is saved");
-    assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0 as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip shows");
+    assert_eq!(picture.at(other_tab.center().x.0 as u32, other_tab.bottom().0.round() as u32 - 1), [0x3A, 0x3E, 0x48, 0xFF], "the strip shows");
     // The start after a crash.
     std::fs::write(folder.join("crash.txt"), format!("2026-12-22 18:00:00, thread 'main'\n{}", std::backtrace::Backtrace::force_capture())).expect("the note can be written");
     let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder), ..Start::default() }).expect("the pages can be shown");

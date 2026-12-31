@@ -7078,11 +7078,13 @@ each `repeat` from its first frame (`Runtime::show_sample_rows`, Repeat);
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws
 nothing itself and measures no text: the host passes a `TextMeasure` and
 paints the list with its own renderer. A renderer places what it paints
-by the three rules of `gogo_ui::draw`, as `gogo-wgpu` and TurboDot's CPU
+by the rules of `gogo_ui::draw`, as `gogo-wgpu` and TurboDot's CPU
 first frame do: a box's edges snap to whole pixels (`area_px_box`), a
 border's thickness is whole pixels (`stroke_px`), a `Draw::Line` goes
-where `line_px_box` says, and a circle, an arc and a letter keep their
-fractions. A `TextMeasure` answers two
+where `line_px_box` says, and a circle and an arc are drawn just where
+layout put them (`curve_px_box`), so a disc in the middle of a ring is
+there at every scale. A letter keeps its size's fraction. A `TextMeasure`
+answers two
 questions about a text: its size at a wrap width (`measure`), and the
 narrowest it folds to, which is the width of its longest word
 (`narrowest_wrap`; a wrapping `fill` label never gets less where its room

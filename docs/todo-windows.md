@@ -1995,8 +1995,9 @@ sub-line.
     SHIPPED (2026-12-31): at 150 % the ring is 45 pixels wide and the disc was 30:
     5 pixels of room on one side, 4 on the other. The disc is now a circle as
     large as the ring with a clear edge, as the dot of gogo's own Radio is, so
-    both lie on the same pixels at every scaling. Check:
-    `each_accent_disc_is_in_the_middle_of_its_ring`.
+    both lie on the same pixels at every scaling.
+    Then fixed in gogo itself (docs/todo-gogo-tools.md GT109), and the disc is a
+    plain one of 20 in the middle again.
 
 - P3 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN41: The projects' tabs 8 % larger.**
   The user, 2026-12-31: "I'd like the top tabs at default size 108% of current -

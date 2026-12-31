@@ -77,7 +77,13 @@ fn vs_main(@builtin(vertex_index) vi: u32, q: Quad) -> VsOut {
         vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
         vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0));
     let c = corners[vi];
-    var px = q.rect.xy + c * q.rect.zw;
+    // A circle (kind 1) and an arc (7) start between two pixels
+    // (`curve_px_box`), and their smoothed edge reaches up to half a pixel past
+    // the rect: a pixel more on each side is drawn. Without it a disc is
+    // flattened on its right and below.
+    let more = select(0.0, 1.0, q.params.z == 1.0 || q.params.z == 7.0);
+    let local = c * (q.rect.zw + 2.0 * more) - more;
+    var px = q.rect.xy + local;
     // Turned about the rotation center (clockwise on screen, y down).
     let rel = px - q.rot.zw;
     px = q.rot.zw + vec2<f32>(rel.x * q.rot.y - rel.y * q.rot.x, rel.x * q.rot.x + rel.y * q.rot.y);
@@ -109,7 +115,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, q: Quad) -> VsOut {
     let ndc = vec2<f32>(px.x / screen.size.x * 2.0 - 1.0, 1.0 - px.y / screen.size.y * 2.0);
     var out: VsOut;
     out.pos = vec4<f32>(ndc * w, 0.0, w);
-    out.local = c * q.rect.zw;
+    out.local = local;
     out.color = q.color;
     out.border_color = q.border_color;
     out.params = q.params;
