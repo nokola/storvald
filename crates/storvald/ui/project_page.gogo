@@ -14,6 +14,10 @@ uses "window_buttons.gogo"
 // project lie here too; the code writes it (`ProjectPage::show_open_files`).
 $projectName = ""
 
+// The person is in another project, which shows beside this one, or in Home
+// (`src/project_page/new_tab_buttons.rs`).
+arrangement in_other_project
+
 View projectPage background=$back {
     Dock panes can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept, on:pane_from_outside=PanesArrived {
         // In italic: a file that was looked at. The next one opened in its
@@ -63,7 +67,24 @@ View projectPage background=$back {
         // One height for every strip: a tab with a close button needs more
         // than one without. The room over the tabs moves the window where a
         // strip is in a title bar.
-        template Tabs background=$strip, height=36, padding_top=8, padding_left=10, spacing=-8, on:zoom=TabsZoomed
+        template TabBar background=$strip, height=36, padding_top=8, padding_left=10, spacing=-8, on:zoom=TabsZoomed {
+            // After the last tab: a new chat and a new terminal, in this group.
+            // Only the group in use shows them, of the project in use. They are
+            // narrow: the tree in a window of its own, 300 wide, has its tab,
+            // both of them and the window's buttons in one bar.
+            Row newTabsRoom height=fill {
+                Row newTabs height=fill, padding_left=3, padding_right=2, spacing=2, visibility=gone {
+                    Button newChat .ToolPick padding_left=4, padding_right=4, valign=center, accessibility_name="New chat", on:activate=NewChatPressed {
+                        Image source="res://assets/icons/claude.svg", width=16, height=16
+                    }
+                    Button newTerminal .ToolPick padding_left=4, padding_right=4, valign=center, accessibility_name="New terminal", on:activate=NewTerminalPressed {
+                        Image source="res://assets/icons/terminal.svg", width=16, height=16
+                    }
+                }
+            }
+            when selected newTabs.visibility = visible
+            when in_other_project newTabsRoom.visibility = gone
+        }
         template Splitter color=$rule
         // The title bar of the window a pane is dragged into: the window's
         // tabs, and the window's buttons as Storvald's other windows have

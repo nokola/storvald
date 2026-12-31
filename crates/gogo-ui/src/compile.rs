@@ -12734,6 +12734,9 @@ impl Compiler<'_> {
             // Fader answers the FADER, not some surface above it).
             let is_watchable = |me: &Self, id: NodeId| {
                 me.page.nodes[id].kind.is_press_surface()
+                    // The bar of tabs of a Dock's group: `when selected` in
+                    // `template TabBar`.
+                    || (me.page.nodes[id].kind == Kind::Tabs && dock::is_made_name(Some(me.page.str(me.page.nodes[id].name))))
                     || (me.page.nodes[id].name != NO_STR && me.widget_scopes.contains(me.page.str(me.page.nodes[id].name)))
             };
             // An ad's box stops the climb for a state of its own

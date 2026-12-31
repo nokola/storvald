@@ -8,6 +8,8 @@ What changed in Storvald for the people who use it, newest first.
   let go where the mark shows. Each project keeps its own tabs in the title bar, and both work
   on: two chats, two running apps. Ctrl+P, Ctrl+W and Ctrl+Tab go to the project you pressed
   last. Storvald starts with the projects as you left them.
+- **Two buttons after the last tab open a new chat and a new terminal**, in the group of tabs you
+  are in. They stay in view, at the right end, when the tabs do not fit.
 - **A button in a project's upper left corner hides its tree**, and shows it again: more room for
   files when two projects share a window. It is lit while the tree shows.
 - **The build says when a box does not fit** where a gogo page puts it: "the Image is 16 wide,
@@ -56,6 +58,9 @@ What changed in Storvald for the people who use it, newest first.
   one press, as before.
 - **Esc held down goes back once**, in Storvald and in every TurboDot program. Before, it
   closed one page after another for as long as you held it.
+- **In a gogo page of your own, a button can stand after the last tab** of a `Dock`: write it in the
+  block of `template TabBar`, where `when selected` is for the group of tabs in use. `template
+  TabBar` is the new name of a Dock's `template Tabs`: rename it in your pages.
 - **For a TurboDot program: a page can hear the next key, whichever it is**, before the field
   that is typed in: `host.ui.hear_every_key_first(true)`.
 - **A queued message shows its pictures small**, beside its words, where it said "(1 picture)":

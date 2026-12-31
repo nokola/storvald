@@ -4042,9 +4042,32 @@ View page {
   nothing else (G7028).
   - `template Tab` is the body of each pane's tab, with `$params` the
     `Pane` lines give (`title=`). It is required.
-  - `template Tabs` says how every strip of tabs looks (`height=30,
-    background=…, spacing=2`), `template Splitter` how every bar looks
-    (`thickness=`, `color=`, a `when hovered`). Both may be left out.
+  - `template TabBar` says how every strip of tabs looks (`height=30,
+    background=…, spacing=2`), `template Splitter` how every bar between
+    two panes looks (`thickness=`, `color=`, a `when hovered`). Both may
+    be left out.
+  - **`template TabBar` may hold boxes**, such as a button that opens one
+    more tab. Each strip has them, after its last tab:
+
+    ```gogo partial
+    template TabBar height=34, background=#24262E {
+        Row newFileRoom visibility=gone {
+            Button newFile text="+", accessibility_name="New file", valign=center, on:activate=NewFile
+        }
+        when selected newFileRoom.visibility = visible
+    }
+    ```
+
+    - With more tabs than fit, the boxes stand at the strip's right end,
+      and the tabs scroll in the room beside them.
+    - `when selected` in the block is for the strip of the group in use,
+      the one the person pressed last. The button above shows there alone.
+    - `Handler::NewFile` carries no row. A press on the button puts its
+      group in use first: `host.ui.picked_tab(NAMES.work)` is the pane that
+      shows there, and `host.ui.open_new_panes_beside(pane)` has the next
+      new pane open beside it.
+    - The tabs are those of the panes: a `Tab`, a `layout` or a `repeat` in
+      the block does not build (G7028).
   - `template TitleBar` is the title bar of each window a pane is
     dragged into (`can_drag_pane_to_new_window=true`). It may be left
     out: the Dock then draws a plain bar. In a Dock whose line does not

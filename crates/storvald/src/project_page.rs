@@ -30,6 +30,7 @@
 
 mod file_menu;
 pub mod jumps;
+mod new_tab_buttons;
 mod tree_button;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -85,6 +86,7 @@ use crate::zoom_parts;
 use crate::{AppState, ShownIn, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming, shown};
 use jumps::Jumps;
+use new_tab_buttons::NewTab;
 use tree_button::TreeButton;
 
 /// How long one frame may count todo files that were saved: the rest
@@ -328,6 +330,12 @@ pub struct ProjectPage {
     had_frame: bool,
     /// What the person did in the tree is being carried out (`handle_tree`).
     is_opening_from_tree: bool,
+    /// A new tab opens in the group of tabs in use, the tree's too
+    /// (`open_new_tab`).
+    is_opening_in_group_in_use: bool,
+    /// The person is in another project or in Home, as the page shows it now
+    /// (`follow_project_in_use`).
+    is_in_other_project: bool,
     /// Whether the files' tabs say their folders, as the setting was when the
     /// tab of this project was picked last.
     shows_folder_names: bool,
@@ -489,6 +497,8 @@ impl ProjectPage {
             open_rows_left: Vec::new(),
             had_frame: false,
             is_opening_from_tree: false,
+            is_opening_in_group_in_use: false,
+            is_in_other_project: false,
             shows_folder_names: false,
             is_set_up: false,
             run_command: None,
@@ -1172,6 +1182,11 @@ impl ProjectPage {
             self.show_session_in_tree(host, &unused);
             return None;
         }
+        self.start_new_session(host, shown_in)
+    }
+
+    /// `start_session` that makes one more, whatever is open.
+    fn start_new_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
         let id: String = new_session_id();
         let mut started_in: Option<String> = None;
         match make_session(&self.folder, &stamp_now(), "", &id) {
@@ -1224,16 +1239,7 @@ impl ProjectPage {
     fn show_unused(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
         match shown_in {
             ShownIn::Chat => {
-                let open: Vec<String> = self.open_files.iter().filter(|path| session_of_chat(path).is_some()).cloned().collect();
-                let is_unused = |host: &mut Host<AppState>, path: &str| {
-                    let mut is_unused: bool = false;
-                    if let Some((_, content)) = ProjectPage::box_of(host, path) {
-                        host.with_child_page(content, |chat: &mut ChatPage, host| is_unused = chat.is_unused(host));
-                    }
-                    is_unused
-                };
-                let at_home: Option<String> = open.into_iter().find(|path| is_unused(host, path));
-                let path: String = at_home.or_else(|| self.unused_guest_chat(host))?;
+                let path: String = self.unused_chat_here(host).or_else(|| self.unused_guest_chat(host))?;
                 let session: String = session_of_chat(&path)?.to_string();
                 self.open_chat(host, &session);
                 Some(session)
@@ -1246,6 +1252,20 @@ impl ProjectPage {
                 terminal.session.clone()
             }
         }
+    }
+
+    /// The path of a chat in this page in which nothing was said, and no message
+    /// is begun.
+    fn unused_chat_here(&self, host: &mut Host<AppState>) -> Option<String> {
+        let mut chats = self.open_files.iter().filter(|path| session_of_chat(path).is_some());
+        let unused: Option<&String> = chats.find(|path| {
+            let mut is_unused: bool = false;
+            if let Some((_, content)) = ProjectPage::box_of(host, path) {
+                host.with_child_page(content, |chat: &mut ChatPage, host| is_unused = chat.is_unused(host));
+            }
+            is_unused
+        });
+        unused.cloned()
     }
 
     /// The path of a chat of this project in which nothing was said, and no
@@ -2478,8 +2498,12 @@ impl ProjectPage {
     }
 
     /// The pane of the tree the person is in: this project's own, or that of
-    /// another project, a guest here. `None`: they are in another pane.
+    /// another project, a guest here. `None`: they are in another pane, or
+    /// asked for a new tab beside the tree's own (`open_new_tab`).
     fn tree_in_use(&self, host: &Host<AppState>) -> Option<NodeId> {
+        if self.is_opening_in_group_in_use {
+            return None;
+        }
         match ProjectPage::pane_in_use(host).filter(|_| !self.is_opening_from_tree) {
             None => Some(NAMES.side_pane),
             Some(path) if is_tree(&path) => ProjectPage::box_of(host, &path).map(|(pane, _)| pane),
@@ -3377,6 +3401,7 @@ impl Page<AppState> for ProjectPage {
     /// first layout says that its box is not drawn. Such a project reads
     /// nothing yet.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.follow_project_in_use(host);
         if self.is_in_view {
             self.had_frame = true;
             self.work_on(host);
@@ -3620,8 +3645,10 @@ impl Page<AppState> for ProjectPage {
             }
             Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::PaneKept(_) => {}
-            Handler::TabsZoomed(_) => host.app.take_zoom(zoom_parts::TABS, event.kind),
+            Handler::TabsZoomed => host.app.take_zoom(zoom_parts::TABS, event.kind),
             Handler::TreeButtonPressed(shows) => self.press_tree_button(host, shows),
+            Handler::NewChatPressed => self.open_new_tab(host, NewTab::Chat),
+            Handler::NewTerminalPressed => self.open_new_tab(host, NewTab::Terminal),
             // Another pane put in use: a tab picked by a click or a key, a
             // press in the pane or on its picked tab in another group. The
             // tree shows its file when that is another file.

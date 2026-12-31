@@ -60,7 +60,7 @@ sub-line.
 | WN29: What gogo lacks for shapes and themes | P3 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | a tab's shape takes two pictures and six boxes, and a theme cannot change it |
 | WN30: A tab says that it can be pressed, and is picked as the button goes down | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | over a tab the mouse pointer stays an arrow, and the page changes only as the button is let go |
 | WN31: A project's tab has an icon of its own | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
-| WN32: A new chat or terminal takes a way through the tree | P2 | <span style='color:red'>TODO</span> asked 2026-12-30; the gogo part is proposed, the user decides | DESIGN | a new chat or terminal starts from the project's tree alone, however far the group of tabs is that it should open in |
+| WN32: A new chat or terminal takes a way through the tree | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | a new chat or terminal starts from the project's tree alone, however far the group of tabs is that it should open in |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1813,7 +1813,7 @@ sub-line.
     `a_label_that_says_nothing_new_is_left_out`; and `a_project_keeps_its_color`.
     Looked at in the picture `shell_project.png`.
 
-- P2 · <span style='color:red'>TODO</span> · **WN32: A new chat or terminal takes a way through the tree.**
+- P2 · <span style='color:orange'>PENDING</span> · **WN32: A new chat or terminal takes a way through the tree.**
   The user, 2026-12-30, with a picture of the free room beside the last tab:
   "Add a Claude and Terminal button to each tab group except for top-levl
   project tabs, next to the last tab. If tabs are overflowing - on the right
@@ -1836,9 +1836,26 @@ sub-line.
     the strip from code, as it does with the tree's button. Every layout
     then works out their place, in each pane's window too, and no other
     gogo program gets them.
+  - DECIDED 2026-12-30 (the user, asked whether to build it with boxes allowed
+    in the bar's template: "Yes on 1 and 2"): as proposed. The template is
+    named `template TabBar` (docs/todo-gogo-tools.md, GT104).
   - In Storvald: icons `claude.svg` and `terminal.svg`, both of the project
     whose page the group is in. A chat in which nothing was said yet moves
     into the group; no second one is made, as "+ New session" does it.
+  - BUILT (2026-12-30): `src/project_page/new_tab_buttons.rs`, the buttons in
+    `template TabBar` of `ui/project_page.gogo`. In every group of a project:
+    the tree's too, and those of a window of its own. With two projects side
+    by side, the one in use alone shows them. They have a plate at rest, as
+    the tree's button has. A file that was only looked at keeps its tab as
+    one of them opens a new one.
+    24 wide each, with little room around them: the tree's own window is 300
+    wide, and its tab was cut at its start beside wider ones (found by
+    `a_projects_pane_window_has_storvalds_title_bar`).
+    Checks, each seen red: `a_new_chat_and_a_new_terminal_open_in_the_group_of_their_button`,
+    `a_chat_nobody_wrote_in_moves_to_the_buttons_group`,
+    `only_the_project_in_use_shows_the_buttons`; and
+    `a_window_of_panes_has_the_buttons`. Looked at in the picture
+    `projects_side_by_side.png`.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

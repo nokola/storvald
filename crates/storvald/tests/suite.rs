@@ -28,6 +28,7 @@ mod home;
 mod keeper;
 mod needed;
 mod new_project;
+mod new_tab_buttons;
 mod offer;
 mod page_commands;
 mod pages;

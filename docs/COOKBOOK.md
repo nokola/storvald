@@ -6776,8 +6776,20 @@ saves:
 - **Nothing to write for the drag.** A tint shows where the pane will go,
   Escape puts it back, and `save_layout` has the new place.
 - **The strips and the bars** take their looks from two more lines in the
-  Dock: `template Tabs height=34, background=#24262E` and `template
+  Dock: `template TabBar height=34, background=#24262E` and `template
   Splitter color=#3A3D46`.
+- **A button after the last tab**, as "+" in a browser, goes in the block of
+  `template TabBar`. Around it, `when selected` says that the person is in
+  that group of tabs:
+
+  ```gogo partial
+  template TabBar height=34, background=#24262E {
+      Row newNoteRoom visibility=gone {
+          Button newNote text="+", accessibility_name="New note", valign=center, on:activate=NewNote
+      }
+      when selected newNoteRoom.visibility = visible
+  }
+  ```
 - **The same panes in more than one place?** Write the Dock in a widget.
   Each copy has its own panes and layout, and a widget with code opens and
   closes them itself: the tour's `examples/tour/ui/workbench.gogo`, placed

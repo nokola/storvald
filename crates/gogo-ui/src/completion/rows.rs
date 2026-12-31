@@ -417,6 +417,7 @@ impl<'a> Rows<'a> {
             }
             "template" => {
                 self.push_kinds();
+                self.push_lines(&["when", "transition"]);
                 // Where the tabs of a pane's window sit in its bar.
                 if self.is_in_docks_title_bar() {
                     self.push_lines(&["PaneTabs"]);

@@ -3473,12 +3473,14 @@ Row width=fill, height=fill {
 
 A `Dock` holds panes a person arranges. Its body says three things: what
 a pane's tab shows (`template Tab`), how the strips and the bars look
-(`template Tabs`, `template Splitter`, both may be left out), and where
+(`template TabBar`, `template Splitter`, both may be left out), and where
 the panes are at the start (`layout Row { … }` or `layout Column { … }`).
 A fourth may be added: the title bar of a window a pane is dragged into
 (`template TitleBar`, which says `show_under_system_title_bar_macos_linux=`).
 A `PaneTabs` line says where that window's tabs sit in the bar: once, with
 no name and no block, and in that template alone.
+`template TabBar` may hold what stands after the last tab, such as a Button;
+the tabs are those of the panes, so no `Tab`, `layout` or `repeat` goes there.
 What a pane shows goes inside its `Pane`. The message says which line
 breaks this, and what to write there.
 

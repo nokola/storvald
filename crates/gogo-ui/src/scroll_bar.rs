@@ -113,7 +113,7 @@ pub(crate) fn is_at_left(page: &Page, res: &Resolved, id: NodeId) -> bool {
 /// One answer for the draw and for the mouse, so the mouse takes the bar
 /// where it is drawn.
 pub(crate) fn bars_of(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_thin: bool, is_always: bool) -> [Option<Bar>; 2] {
-    let rect: RectEpx = rects[id];
+    let rect: RectEpx = crate::layout::viewport_of(page, rects, id);
     let scrolls: (bool, bool) = scroll_axes_of(page, res, id);
     let range: [Epx; 2] = crate::input::scroll_range(page, res, rects, id);
     let mut offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);

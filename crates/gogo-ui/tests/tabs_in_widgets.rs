@@ -15,7 +15,7 @@ const FRAME: &str = "widget Frame $list_width=200 {
         Dock work width=fill, height=fill, on:close=emit(closed) {
             template Tab $title=\"\" { Row { Label text=$title
                 Button shut text=\"x\", on:activate=emit(closed) } }
-            template Tabs height=30
+            template TabBar height=30
             layout Row {
                 Pane files title=\"Files\", width=$list_width { Label list text=\"the list\" }
                 Tabs editors {

@@ -12,7 +12,7 @@ View hallTestPage {
             template Tab $title="" {
                 Label title text=$title, padding=6
             }
-            template Tabs height=30
+            template TabBar height=30
             layout Row {
                 Tabs rooms {
                     repeat desks by $item.name {

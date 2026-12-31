@@ -2315,8 +2315,10 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   the person changes it: a `Row` or a `Column` splits the room, a `Tabs`
   is a place many panes share, behind tabs, and a `Pane` holds what is
   shown. The tabs are made from the Dock's `template Tab`; the strips and
-  the bars are the Dock's own, with the looks of `template Tabs` and
-  `template Splitter`. A window a pane is dragged into
+  the bars are the Dock's own, with the looks of `template TabBar` and
+  `template Splitter`. What `template TabBar` holds stands after the last
+  tab of each strip, and at its right end when the tabs do not fit; its
+  `when selected` is for the strip of the group in use. A window a pane is dragged into
   (`can_drag_pane_to_new_window=true`) has the title bar the Dock's
   `template TitleBar` writes, or a plain one; a `PaneTabs` line in that
   template is where the window's tabs sit in the bar. A pane is the Dock's child at all times: the

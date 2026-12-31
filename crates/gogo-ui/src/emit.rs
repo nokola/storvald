@@ -192,14 +192,30 @@ const PAGE_ARRANGEMENTS: (&str, &str) = ("Arrangement", "gogo_ui::ArrangementNam
 /// Whether `node` sits in a row of a `repeat` below `stop` (a widget's
 /// root, or `NO_NODE` for the page): it is a repeat's template, or a node
 /// under one.
+fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
+    is_in_row_of(page, node, stop, |_| true)
+}
+
+/// Whether a handler on `node` carries the row it is in, of a `repeat` below
+/// `stop`.
 ///
 /// Needed so every handler written in a row carries the row first
 /// (`Handler::CellPicked(row)`): the page reads which row was tapped from
 /// the handler, not from the event's node.
-fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
+///
+/// False in the bar of tabs and the title bar that a Dock's file writes
+/// (`template TabBar`, `template TitleBar`): the build makes them rows of its
+/// own, and their number says nothing to the page.
+fn carries_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
+    is_in_row_of(page, node, stop, |repeat| !page.docks.iter().any(|dock| dock.pools().contains(&repeat)))
+}
+
+/// Whether `node` sits in a row of a `repeat` below `stop` that `counts` says
+/// yes to.
+fn is_in_row_of(page: &Page, node: NodeId, stop: NodeId, counts: impl Fn(NodeId) -> bool) -> bool {
     let mut at: NodeId = node;
     while at != NO_NODE && at != stop {
-        if page.repeats.iter().any(|r| r.template == at) {
+        if page.repeats.iter().any(|r| r.template == at && counts(r.node)) {
             return true;
         }
         at = page.written_in(at);
@@ -450,7 +466,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             if index == 0 && backdrop.as_ref().is_some_and(|(_, wires)| wires.iter().any(|(decl, _)| decl.name == page.str(h.event))) {
                 continue;
             }
-            if let Some(v) = node_variant(page, h, in_repeat_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
+            if let Some(v) = node_variant(page, h, carries_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
                 let tabs: Option<NodeId> = tabs_of_handler(page, NodeId::from_index(index), page.str(h.event));
                 let takes_key: bool = takes_row_key(page, NodeId::from_index(index), page.str(h.event));
                 add_variant(&mut list, with_key(with_tab(page, v, tabs), takes_key), "the page")?;
@@ -464,7 +480,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         if choice_radio(page, index).is_some_and(|radio| inside[radio.index()]) {
             continue;
         }
-        let in_row: bool = choice_radio(page, index).is_some_and(|radio| in_repeat_row(page, radio, NO_NODE));
+        let in_row: bool = choice_radio(page, index).is_some_and(|radio| carries_row(page, radio, NO_NODE));
         // A change that raises a widget's signal carries what the signal
         // line says (`ChoiceGroup::reports_pick`).
         let pick: Option<String> = if c.reports_pick { pick_type(page, index) } else { None };
@@ -2978,7 +2994,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
             if id == root && is_wiring(page, id, h, code) {
                 continue;
             }
-            if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::WidgetArrangementName"))) {
+            if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, carries_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::WidgetArrangementName"))) {
                 // A Tabs or a Dock in the widget's body: a handler of its
                 // tab carries the tab, and one of a Tree's row the row's
                 // key, as on a page. Not one around the widget: a copy in

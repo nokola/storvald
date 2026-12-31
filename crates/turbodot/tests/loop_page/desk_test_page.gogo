@@ -11,7 +11,7 @@ View deskTestPage {
         template Tab $title="" {
             Label title text=$title, padding=6
         }
-        template Tabs height=30
+        template TabBar height=30
         layout Row {
             Pane side title="Side", width=200 {
                 Label inSide text="The side"

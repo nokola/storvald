@@ -1973,7 +1973,10 @@ impl<'a> Lay<'a> {
             }
             Kind::Column | Kind::Choice => self.stack_min(id, Axis::Y, inner_w),
             Kind::List | Kind::Tabs | Kind::Tree => {
-                let full = self.stack_min(id, Axis::Y, inner_w);
+                let full = match crate::dock::bar_end(self.page, id) {
+                    Some(end) => self.bar_of_tabs_min(id, end),
+                    None => self.stack_min(id, Axis::Y, inner_w),
+                };
                 let p = self.placement(id);
                 let horizontal = list_is_row(self.page, self.res, id);
                 let scroll_hug = if horizontal { matches!(p.width, Len::Hug(_)) } else { matches!(p.height, Len::Hug(_)) };
@@ -3178,6 +3181,9 @@ impl<'a> Lay<'a> {
         // bars= (D138): the words a Scroll takes.
         let lane: Epx = if holds_lane(self.res, self.page, id) { self.own(id, SCROLL_BAR_EPX) } else { Epx::ZERO };
         let inner: RectEpx = if horizontal { beside_lanes(self.page, self.res, id, inner, lane, Epx::ZERO) } else { beside_lanes(self.page, self.res, id, inner, Epx::ZERO, lane) };
+        if let Some(end) = crate::dock::bar_end(self.page, id) {
+            return self.place_bar_of_tabs(id, end, inner);
+        }
         let frame = if horizontal {
             let w = self.stack_min(id, Axis::Y, None).0;
             RectEpx { x: inner.x, y: inner.y, w: w.max(inner.w), h: inner.h }
@@ -3186,6 +3192,36 @@ impl<'a> Lay<'a> {
             RectEpx { x: inner.x, y: inner.y, w: inner.w, h: h.max(inner.h) }
         };
         self.place_stack(id, frame, Axis::Y);
+    }
+
+    /// Places the tabs of a Dock's bar `strip`, and `end`, the box that stands
+    /// after the last one (`dock::bar_end`).
+    ///
+    /// Needed so what a bar holds beside its tabs is always in view: with more
+    /// tabs than fit, `end` is at the bar's end, and the tabs scroll in the
+    /// room it leaves. The box of the tabs is as large as that room, and the
+    /// bar's scroll offset moves what is in it (`pan_of`).
+    fn place_bar_of_tabs(&mut self, strip: NodeId, end: NodeId, inner: RectEpx) {
+        let Some(rows) = rows_box(self.page, strip) else { return };
+        let end_width: Epx = if self.gone(end) { Epx::ZERO } else { self.child_extent(end, None).0 };
+        let tabs_width: Epx = self.child_extent(rows, None).0;
+        let room: RectEpx = RectEpx { w: tabs_width.min((inner.w - end_width).max(Epx::ZERO)), ..inner };
+        self.put(rows, room);
+        self.place_children(rows, RectEpx { w: tabs_width, ..room });
+        if !self.gone(end) {
+            self.place(end, RectEpx { x: room.right(), w: end_width, ..inner }, [false; 2]);
+        }
+    }
+
+    /// The least size of a Dock's bar of tabs with the box `end` after them:
+    /// side by side, as high as the higher one.
+    fn bar_of_tabs_min(&self, strip: NodeId, end: NodeId) -> (Epx, Epx) {
+        let mut least: (Epx, Epx) = (Epx::ZERO, Epx::ZERO);
+        for child in rows_box(self.page, strip).into_iter().chain([end]).filter(|child| !self.gone(*child)) {
+            let (w, h): (Epx, Epx) = self.child_extent(child, None);
+            least = (least.0 + w, least.1.max(h));
+        }
+        least
     }
 
     /// A Document is its own viewport, as a List is (D121): its statics
@@ -3675,15 +3711,35 @@ fn beside_lanes(page: &Page, res: &Resolved, id: NodeId, inner: RectEpx, across:
 /// offset (`Resolved::scroll`) on each axis it pans, zero on the other.
 /// Zero for a box of any other kind.
 ///
+/// In a Dock's bar with a box after its tabs, the box of the tabs moves what
+/// it holds by the bar's offset, and the bar moves nothing: the box after the
+/// tabs stays (`Lay::place_bar_of_tabs`).
+///
 /// A Document's lines go left by themselves (`DocumentView::sideways`): the
 /// nodes written in it stay in view.
 fn pan_of(page: &Page, res: &Resolved, id: NodeId) -> PointEpx {
     if !page.nodes[id].kind.is_scroller() {
+        let offset = |strip: NodeId| res.scroll.get(strip.index()).copied().unwrap_or(PointEpx::ZERO);
+        return crate::dock::strip_scrolling_in(page, id).map_or(PointEpx::ZERO, |strip| PointEpx { x: offset(strip).x, y: Epx::ZERO });
+    }
+    if crate::dock::bar_end(page, id).is_some() {
         return PointEpx::ZERO;
     }
     let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
     let (pans_x, pans_y): (bool, bool) = scroll_axes_of(page, res, id);
     PointEpx { x: if pans_x && page.nodes[id].kind != Kind::Document { offset.x } else { Epx::ZERO }, y: if pans_y { offset.y } else { Epx::ZERO } }
+}
+
+/// The part of the box `scroller` that what it scrolls shows in: all of it, but
+/// in a Dock's bar with a box after its tabs the room that box leaves.
+///
+/// `rects`: the last layout's.
+pub(crate) fn viewport_of(page: &Page, rects: &[RectEpx], scroller: NodeId) -> RectEpx {
+    let whole: RectEpx = rects[scroller];
+    match crate::dock::bar_end(page, scroller).and_then(|_| rows_box(page, scroller)) {
+        Some(rows) => RectEpx { x: rects[rows].x, w: rects[rows].w, ..whole },
+        None => whole,
+    }
 }
 
 fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {

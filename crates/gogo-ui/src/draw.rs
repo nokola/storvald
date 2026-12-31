@@ -1190,7 +1190,8 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 /// rectangle that does not turn with a turned box: it cut a turned speech
 /// bubble where its unturned rectangle ends. A box that shows only a part
 /// of itself (`reveal_x`/`reveal_y` under 1) cuts what it holds at that
-/// part (`shows_a_part`).
+/// part (`shows_a_part`). The box of the tabs in a Dock's bar with a box after
+/// them cuts them while they do not fit (`dock::strip_scrolling_in`).
 ///
 /// One answer for two consumers, so the picture and the finger never
 /// disagree (GPAR37): draw pushes the clip and `hit` rejects a point a
@@ -1241,7 +1242,7 @@ fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_
                 px || py
             })
         });
-    node.kind.is_scroller() || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && clip_text() != ClipText::NoClip) || written_overflow || shows_a_part(page, res, id)
+    node.kind.is_scroller() || crate::dock::strip_scrolling_in(page, id).is_some_and(|_| res.children(page, id).any(|tab| rects[tab].x < rects[id].x - Epx(0.01) || rects[tab].right() > rects[id].right() + Epx(0.01))) || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && clip_text() != ClipText::NoClip) || written_overflow || shows_a_part(page, res, id)
 }
 
 /// Does anything inside the slot region `region` (rect `own`) reach past
@@ -3505,7 +3506,7 @@ impl DrawCache {
             }
             // A Scroll's or List's bar is as long as its children's
             // rects say (a List's rows sit under a `repeat`).
-            let bar_owner: NodeId = if page.nodes[p].kind == Kind::Repeat { res.placed_parent(page, p) } else { p };
+            let bar_owner: NodeId = if page.nodes[p].kind == Kind::Repeat { res.placed_parent(page, p) } else { crate::dock::strip_scrolling_in(page, p).unwrap_or(p) };
             if bar_owner != NO_NODE && bar_owner.index() < n && page.nodes[bar_owner].kind.is_scroller() && self.rect_changed.binary_search(&c).is_ok() {
                 self.dirty[bar_owner.index()] = true;
                 self.marked.push(bar_owner);

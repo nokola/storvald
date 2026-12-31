@@ -5997,7 +5997,7 @@ impl Runtime {
             if let Some(row) = self.picked_tab_row(page, tabs) {
                 // Along the way the tabs lie only: sideways for a strip.
                 let pans: (bool, bool) = crate::layout::scroll_axes_of(page, self.resolved(), tabs);
-                is_panned |= self.scroll_into_view_along(tabs, row, rects, Epx::ZERO, pans);
+                is_panned |= self.scroll_into_view_along(tabs, crate::layout::viewport_of(page, rects, tabs), row, rects, Epx::ZERO, pans);
             }
         }
         self.tab_reveal = owed;
@@ -9732,17 +9732,18 @@ impl Runtime {
 
     /// What `scroll_into_view` does, by the id of the node.
     fn scroll_into_view_by_id(&mut self, scroll: NodeId, item: NodeId, rects: &[RectEpx], margin: Epx) -> bool {
-        self.scroll_into_view_along(scroll, item, rects, margin, (true, true))
+        let Some(view) = rects.get(scroll.index()).copied() else { return false };
+        self.scroll_into_view_along(scroll, view, item, rects, margin, (true, true))
     }
 
     /// `scroll_into_view` along the ways `pans` names only: sideways,
-    /// down.
+    /// down. `v`: the part of `scroll` that its content shows in.
     ///
     /// Needed for a strip of tabs: a tab taller than its strip moved the
     /// strip down by what did not fit, on a box that pans sideways only,
     /// and nothing moved it back.
-    fn scroll_into_view_along(&mut self, scroll: NodeId, item: NodeId, rects: &[RectEpx], margin: Epx, pans: (bool, bool)) -> bool {
-        let (Some(v), Some(r)) = (rects.get(scroll.index()).copied(), rects.get(item.index()).copied()) else { return false };
+    fn scroll_into_view_along(&mut self, scroll: NodeId, v: RectEpx, item: NodeId, rects: &[RectEpx], margin: Epx, pans: (bool, bool)) -> bool {
+        let Some(r) = rects.get(item.index()).copied() else { return false };
         if v.w <= Epx(0.0) || v.h <= Epx(0.0) || r.w <= Epx(0.0) || r.h <= Epx(0.0) {
             return false; // no box yet (hidden, not laid out)
         }

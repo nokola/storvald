@@ -202,7 +202,11 @@ View page {
   `height=` in a `Column`. `min_width=` says how small a pane goes; 40
   with none.
 - The bars are there by themselves. `template Splitter color=…` and
-  `template Tabs height=…` say how the bars and the strips look.
+  `template TabBar height=…` say how the bars and the strips of tabs look.
+- `template TabBar height=34 { Button newFile text="+", on:activate=NewFile }`
+  puts a button after the last tab of each strip, and at its right end when
+  the tabs do not fit. `when selected` in that block is for the strip of the
+  group in use.
 - A pane dropped on a strip goes between two tabs, in the middle of a
   place behind a tab there, near its side into half of it, at the Dock's
   edge beside everything. Escape puts it back.
@@ -621,7 +625,7 @@ View page {
             Label title text=$title, padding=8
             when selected background=#2C2F38
         }
-        template Tabs height=34
+        template TabBar height=34
         template TitleBar height=34, background=#20232B, show_under_system_title_bar_macos_linux=false {
             PaneTabs
             WindowButton close action=close, text="×", width=46, height=fill
@@ -642,7 +646,7 @@ View page {
 - A window split into several groups keeps each group's tabs over its panes. The room in the bar is empty then, and moves the window.
 - Without the line the tabs stay under the bar, and the bar names the pane as its block writes it (`Label text=$title`).
 - It fills what the bar's other boxes leave. `width=` and `height=` on its line say otherwise.
-- It takes no name and no block: the Dock's `template Tab` and `template Tabs` write the tabs. A bar has one `PaneTabs`, and the line builds in a Dock's `template TitleBar` alone (G7028).
+- It takes no name and no block: the Dock's `template Tab` and `template TabBar` write the tabs. A bar has one `PaneTabs`, and the line builds in a Dock's `template TitleBar` alone (G7028).
 - The plain bar a Dock draws with no `template TitleBar` holds the tabs the same way.
 - Where the system draws the window's title bar and the Dock's bar is gone (`show_under_system_title_bar_macos_linux=false`), the tabs are over their panes.
 
@@ -12103,8 +12107,20 @@ saves:
 - **Nothing to write for the drag.** A tint shows where the pane will go,
   Escape puts it back, and `save_layout` has the new place.
 - **The strips and the bars** take their looks from two more lines in the
-  Dock: `template Tabs height=34, background=#24262E` and `template
+  Dock: `template TabBar height=34, background=#24262E` and `template
   Splitter color=#3A3D46`.
+- **A button after the last tab**, as "+" in a browser, goes in the block of
+  `template TabBar`. Around it, `when selected` says that the person is in
+  that group of tabs:
+
+  ```gogo partial
+  template TabBar height=34, background=#24262E {
+      Row newNoteRoom visibility=gone {
+          Button newNote text="+", accessibility_name="New note", valign=center, on:activate=NewNote
+      }
+      when selected newNoteRoom.visibility = visible
+  }
+  ```
 - **The same panes in more than one place?** Write the Dock in a widget.
   Each copy has its own panes and layout, and a widget with code opens and
   closes them itself: the tour's `examples/tour/ui/workbench.gogo`, placed

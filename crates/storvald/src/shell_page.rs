@@ -706,7 +706,7 @@ impl Page<AppState> for ShellPage {
                 self.is_update_asked = true;
                 host.platform.ask_to_close_window();
             }
-            Handler::TabsZoomed(_) => host.app.take_zoom(zoom_parts::TABS, event.kind),
+            Handler::TabsZoomed => host.app.take_zoom(zoom_parts::TABS, event.kind),
             Handler::BuildErrorOpened => self.open_build_error(host),
             Handler::BuildPressed => {
                 if let Some(build) = &host.app.own_build {

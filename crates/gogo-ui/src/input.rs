@@ -2038,7 +2038,9 @@ fn scroll_range_grown(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: No
     if page.nodes[scroll].kind == Kind::Document {
         return page.documents.iter().find(|view| view.node == scroll).map_or([Epx::ZERO; 2], |view| [view.sideways_range, view.scroll_range]);
     }
-    let viewport = rects[scroll];
+    let viewport = crate::layout::viewport_of(page, rects, scroll);
+    // What moves in a Dock's bar with a box after its tabs: the tabs.
+    let scroll: NodeId = crate::dock::bar_end(page, scroll).and_then(|_| crate::layout::rows_box(page, scroll)).unwrap_or(scroll);
     let (mut lo, mut hi): ([Epx; 2], [Epx; 2]) = ([Epx(f32::MAX); 2], [Epx(f32::MIN); 2]);
     let mut any = false;
     let mut fold = |c: NodeId| {

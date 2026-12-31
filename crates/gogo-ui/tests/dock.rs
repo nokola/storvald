@@ -22,7 +22,7 @@ const WORK: &str = "View v {
             }
             when selected title.font_weight=bold
         }
-        template Tabs height=30, spacing=2
+        template TabBar height=30, spacing=2
         layout Row {
             Pane files title=\"Files\", width=200, min_width=100 {
                 Panel tree width=fill, height=fill { Button add halign=left, valign=top, width=50, height=20, text=\"add\" }
@@ -224,7 +224,7 @@ fn the_first_layout_is_the_files() {
     // The tabs of a group lie side by side in its strip.
     let (tab_a, tab_b): (RectEpx, RectEpx) = (fx.rect_of(fx.tab(a)), fx.rect_of(fx.tab(b)));
     assert_eq!((tab_a.x.0, tab_a.y.0, tab_a.h.0), (201.0, 0.0, 30.0), "as tall as the strip");
-    assert_eq!(tab_b.x, tab_a.right() + gogo_ui::Epx(2.0), "template Tabs' spacing");
+    assert_eq!(tab_b.x, tab_a.right() + gogo_ui::Epx(2.0), "template TabBar's spacing");
     assert_eq!(fx.rect_of(fx.tab(fx.id("files"))).x.0, 0.0);
     // One file shows, and the other's tab.
     assert!(fx.rt.has(fx.tab(a), SELECTED) && !fx.rt.has(fx.tab(b), SELECTED));
@@ -1219,12 +1219,17 @@ fn the_build_refuses_what_a_dock_cannot_be() {
         (dock("layout Row { Pane a name=\"x\" { } }"), "no word of a Pane"),
         (dock("layout Row { Pane a visibility=space_only { } }"), "keeps no room"),
         (dock("layout Row { Tabs t { repeat r by $item.id { Pane a visibility=gone { } } } }"), "hide every one"),
-        (dock("layout Row { Tabs t background=#FFFFFF { Pane a { } } }"), "template Tabs"),
+        (dock("layout Row { Tabs t background=#FFFFFF { Pane a { } } }"), "template TabBar"),
         (dock("layout Row { Tabs { Pane a { } } }"), "needs a name"),
         (dock("layout Row { Tabs t { Tab a } }"), "write a `Pane`"),
         (dock("layout Row { repeat r by $item.id { Pane a { } } }"), "in a `Tabs`"),
         (dock("layout Row { Tabs t { repeat r { Pane a { } } } }"), "needs `by`"),
         (dock("layout Row { Label text=\"x\" }"), "inside a `Pane`"),
+        (dock("template Tabs height=30 layout Row { Pane a { } }"), "`template TabBar`"),
+        (dock("template TabBar { Tab a } layout Row { Pane a { } }"), "stands after the last tab"),
+        (dock("template TabBar { repeat r { Button b text=\"x\" } } layout Row { Pane a { } }"), "stands after the last tab"),
+        (dock("template TabBar $a=\"\" { } layout Row { Pane a { } }"), "takes no parameters"),
+        (dock("template Splitter { Button b text=\"x\" } layout Row { Pane a { } }"), "holds nothing"),
         ("View v { Pane a { } }".to_string(), "of a `Dock`"),
     ];
     // A `when` has no say in it: the Dock keeps what is hidden.
@@ -1410,7 +1415,7 @@ fn a_list_opened_in_a_pane_window_stays_in_it() {
         "View v {
     Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
         template Tab $title=\"\" { Label title text=$title }
-        template Tabs height=30
+        template TabBar height=30
         layout Row {
             Pane files title=\"Files\", width=200 { Label inFiles text=\"files\" }
             Pane sizes title=\"Sizes\" {
@@ -1812,7 +1817,7 @@ const WRITTEN_BAR: &str = "View v {
             Label where text=$path, valign=center
             WindowButton close action=close, text=\"x\", width=30, height=fill
         }
-        template Tabs height=30
+        template TabBar height=30
         layout Row {
             Pane files title=\"Files\", width=200 { }
             Tabs editors {
@@ -1955,7 +1960,7 @@ fn the_build_refuses_a_title_bar_template_that_cannot_work() {
     };
     refused(", show_under_system_title_bar_macos_linux=false", "", "says whether the bar shows on macOS and Linux");
     refused("$path=\"none\"", "$width=\"none\"", "a word a `Pane` takes itself");
-    refused("template Tabs height=30", "template Tabs height=30\n        template TitleBar show_under_system_title_bar_macos_linux=true { }", "a second `template TitleBar`");
+    refused("template TabBar height=30", "template TabBar height=30\n        template TitleBar show_under_system_title_bar_macos_linux=true { }", "a second `template TitleBar`");
     // `PaneTabs`: once, with no name and no block, and in no other place.
     refused("Label where text=$path, valign=center", "PaneTabs\n            PaneTabs", "a second `PaneTabs`");
     refused("Label where text=$path, valign=center", "PaneTabs tabs", "takes no name and holds nothing");
@@ -2096,7 +2101,7 @@ fn a_pane_that_cannot_be_dragged_keeps_its_place() {
     const HOME: &str = "View v {
     Dock work can_drag_pane_to_new_window=true, width=fill, height=fill {
         template Tab $title=\"\" { Label title text=$title, width=60 }
-        template Tabs height=30
+        template TabBar height=30
         layout Row {
             Tabs all {
                 Pane home title=\"Home\", can_drag=false { Label one text=\"home\" }
@@ -2286,4 +2291,143 @@ fn a_when_in_a_tabs_template_changes_its_own_tabs_box() {
         let lit: Vec<bool> = sheets.iter().map(|sheet| fx.kept.look().get(&fx.page, *sheet, gogo_ui::prop::BACKGROUND).expect("it has one").0[2] == 0xFF).collect();
         assert_eq!(lit, picked, "{src}");
     }
+}
+
+/// `WORK` whose bars of tabs hold a button after the last tab, in the group in
+/// use alone.
+fn work_with_buttons(paths: &[&str]) -> Fx {
+    const BAR: &str = "template TabBar height=30, spacing=2, padding_left=10, on:zoom=Zoomed {
+            Row more visibility=gone { Button plus text=\"+\", width=20, height=20, valign=center, on:activate=Plus }
+            when selected {
+                background = #2222FF
+                more.visibility = visible
+            }
+        }";
+    let mut fx = Fx::new(&WORK.replace("template TabBar height=30, spacing=2", BAR));
+    fx.open(paths);
+    fx.frame();
+    fx
+}
+
+impl Fx {
+    fn press_at(&mut self, at: PointEpx) -> EventList {
+        self.tap(at.x.0, at.y.0)
+    }
+
+    /// The bar of the group whose tab `tab` is, its button, and the button's
+    /// rectangle when it shows.
+    fn bar_of(&self, tab: NodeId) -> (NodeId, NodeId, Option<RectEpx>) {
+        let bar: NodeId = self.rt.strip_of_pane(&self.page, self.page.nodes[tab].parent).expect("the bar its tab is in");
+        let plus: NodeId = self.page.descendants(bar).find(|node| self.page.str(self.page.nodes[*node].name).ends_with("plus")).expect("each bar has its button");
+        let rect: RectEpx = self.kept.rects()[plus.index()];
+        (bar, plus, (rect.w > Epx::ZERO).then_some(rect))
+    }
+}
+
+/// What a `template TabBar` holds stands after the last tab of each bar, and
+/// `when selected` there follows the group in use: the bar pressed last shows its
+/// button and its color, the others neither. A press on the button is heard.
+///
+/// Red when the button lies elsewhere, shows in two bars at once, stays in the
+/// bar left, or cannot be pressed.
+#[test]
+fn a_bar_of_tabs_holds_boxes_after_its_last_tab() {
+    let mut fx = work_with_buttons(&["a.rs", "b.rs"]);
+    let (files, b): (NodeId, NodeId) = (fx.tab(fx.id("files")), fx.tab(fx.pane_of("b.rs")));
+    let is_lit = |fx: &Fx, tab: NodeId| fx.kept.look().get(&fx.page, fx.bar_of(tab).0, gogo_ui::prop::BACKGROUND).is_some();
+    // At the start the first group is in use.
+    let after = |fx: &Fx, tab: NodeId| { let tab: RectEpx = fx.rect_of(tab); RectEpx { x: tab.right(), y: Epx(5.0), w: Epx(20.0), h: Epx(20.0) } };
+    assert_eq!((fx.bar_of(files).2, fx.bar_of(b).2), (Some(after(&fx, files)), None));
+    assert_eq!((is_lit(&fx, files), is_lit(&fx, b)), (true, false));
+
+    // A press in another group's pane puts that group in use.
+    let body: RectEpx = fx.rect_of(fx.pane_of("a.rs"));
+    fx.press_at(body.center());
+    fx.frame();
+    assert_eq!((fx.bar_of(files).2, fx.bar_of(b).2), (None, Some(after(&fx, b))));
+    assert_eq!((is_lit(&fx, files), is_lit(&fx, b)), (false, true));
+
+    let events: EventList = fx.press_at(fx.bar_of(b).2.expect("it shows").center());
+    let heard: Vec<NodeId> = events.iter().filter(|event| event.kind == EventKind::Activate).map(|event| event.node).collect();
+    assert_eq!(heard, [fx.bar_of(b).1]);
+
+    // So does a press on the tab a group shows already.
+    fx.tap_tab(fx.id("files"));
+    fx.frame();
+    assert_eq!((fx.bar_of(files).2, fx.bar_of(b).2), (Some(after(&fx, files)), None));
+    fx.press_at(body.center());
+
+    // Another tab opens before the button, and one that goes takes it back.
+    fx.open(&["a.rs", "b.rs", "c.rs"]);
+    fx.frame();
+    let c: NodeId = fx.tab(fx.pane_of("c.rs"));
+    assert_eq!(fx.bar_of(c).2, Some(after(&fx, c)));
+    fx.open(&["a.rs"]);
+    fx.frame();
+    let a: NodeId = fx.tab(fx.pane_of("a.rs"));
+    assert_eq!(fx.bar_of(a).2, Some(after(&fx, a)));
+}
+
+/// A button that every bar shows puts its own group in use as it is pressed: the
+/// code that hears the press asks for the pane in use, and opens the new one
+/// there.
+///
+/// Red when the tab the button opens lands in the group used before.
+#[test]
+fn a_press_on_a_bars_button_puts_its_group_in_use() {
+    let mut fx = Fx::new(&WORK.replace("template TabBar height=30, spacing=2", "template TabBar height=30, spacing=2 { Button plus text=\"+\", width=20, height=20, on:activate=Plus }"));
+    fx.open(&["a.rs"]);
+    fx.frame();
+    let (files, a): (NodeId, NodeId) = (fx.tab(fx.id("files")), fx.tab(fx.pane_of("a.rs")));
+    let in_use = |fx: &Fx| fx.rt.picked_tab(&fx.page, fx.dock());
+    for (tab, pane) in [(a, file("a.rs")), (files, WorkPane::Files), (a, file("a.rs"))] {
+        let at: RectEpx = fx.bar_of(tab).2.expect("each bar shows it");
+        let events: EventList = fx.press_at(at.center());
+        assert!(events.iter().any(|event| event.kind == EventKind::Activate && event.node == fx.bar_of(tab).1));
+        assert_eq!(in_use(&fx), Some(pane));
+    }
+}
+
+/// With more tabs than fit, the button is at the right end of the bar, and the
+/// tabs scroll in the room it leaves: none shows under it or takes its press, the
+/// picked one is in view, and the last one can be scrolled to. The button stays
+/// while they move.
+///
+/// Red when the button scrolls away with the tabs, when a tab lies under it, or
+/// when the last tab cannot be reached.
+#[test]
+fn a_bars_button_stays_in_view_with_more_tabs_than_fit() {
+    let paths: Vec<String> = (0..20).map(|at| format!("file_{at}.rs")).collect();
+    let mut fx = work_with_buttons(&paths.iter().map(String::as_str).collect::<Vec<&str>>());
+    let first: NodeId = fx.tab(fx.pane_of("file_0.rs"));
+    fx.tap_tab(fx.pane_of("file_0.rs"));
+    fx.frame();
+    let (bar, plus, at): (NodeId, NodeId, Option<RectEpx>) = fx.bar_of(first);
+    let (whole, at): (RectEpx, RectEpx) = (fx.rect_of(bar), at.expect("it shows"));
+    assert_eq!(at.right(), whole.right(), "at the bar's end");
+    let node_at = |fx: &Fx, at: PointEpx| gogo_ui::hit(&fx.page, fx.kept.frame(), at, false);
+    let is_cut = |fx: &Fx| fx.draws.iter().any(|draw| matches!(draw, Draw::ClipPush(rect) if (rect.right() - at.x).0.abs() < 0.01));
+    assert!(is_cut(&fx), "the tabs are cut where the button starts");
+
+    let last: NodeId = fx.tab(fx.pane_of("file_19.rs"));
+    let dock: TabsName<WorkPane> = fx.dock();
+    fx.rt.pick_tab(&fx.page, dock, &file("file_19.rs"));
+    fx.frame();
+    fx.frame();
+    assert_eq!(fx.bar_of(first).2, Some(at), "it stays");
+    let shown: RectEpx = fx.rect_of(last);
+    assert!((shown.right() - at.x).0.abs() < 0.01 && fx.rect_of(first).right() < whole.x, "the picked one is in view, whole, beside the button: {shown:?} {at:?}");
+    assert_eq!(fx.kept.scroll_range(&fx.page, bar).x, fx.rt.scroll_of(bar).x, "and nothing more to scroll");
+    // Back a little: the tab that lies there now is not pressed through it.
+    let offset: PointEpx = fx.rt.scroll_of(bar);
+    fx.rt.set_scroll(bar, PointEpx { x: offset.x - Epx(30.0), y: Epx::ZERO });
+    fx.frame();
+    assert_eq!((fx.bar_of(first).2, node_at(&fx, at.center())), (Some(at), Some(plus)));
+    assert!(fx.rect_of(last).right() > at.x && node_at(&fx, PointEpx { x: at.x + Epx(1.0), y: whole.y + Epx(2.0) }) != Some(last), "a tab is cut at the button, over and under it too");
+
+    // The group no longer in use gives the tabs the room again.
+    let tree: RectEpx = fx.rect("files");
+    fx.press_at(tree.center());
+    fx.frame();
+    assert_eq!(fx.bar_of(first).2, None);
 }

@@ -72,7 +72,7 @@ View shellPage background=$space {
                 // moves the window, however many there are. Their scroll bar is
                 // at the bottom: at the top the window's own edge takes the
                 // mouse, to resize the window.
-                template Tabs height=44, padding_top=12, padding_left=12, spacing=-10, scrollbar_side=bottom, on:zoom=TabsZoomed
+                template TabBar height=44, padding_top=12, padding_left=12, spacing=-10, scrollbar_side=bottom, on:zoom=TabsZoomed
                 template Splitter color=$stripLine
                 // The title bar of a project's own window. Its close button
                 // puts the project back.

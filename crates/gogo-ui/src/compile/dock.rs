@@ -28,6 +28,10 @@ pub(super) struct DockDraft {
     is_bar_shown_under_system: bool,
     /// That bar has room for a window's tabs (`PaneTabs`).
     has_tabs_in_bar: bool,
+    /// `template TabBar` holds boxes (`DockPlan::has_bar_end`).
+    has_bar_end: bool,
+    /// `template TabBar` has a block (`DockPlan::is_bar_lit`).
+    is_bar_lit: bool,
 }
 
 /// A Dock's `template TitleBar`, read (`Compiler::dock_title_bar`).
@@ -193,11 +197,15 @@ impl Compiler<'_> {
             let of: Option<&str> = child.name.as_deref();
             let slot: &mut Option<&AstNode> = match (child.type_word.as_str(), of) {
                 ("template", Some("Tab")) => &mut tab,
-                ("template", Some("Tabs")) => &mut tabs,
+                ("template", Some("TabBar")) => &mut tabs,
+                ("template", Some("Tabs")) => {
+                    self.error_in(child.origin, "G7028", child.line, "`template Tabs` in a Dock — each bar of tabs is written as `template TabBar`, and one tab in it as `template Tab`");
+                    continue;
+                }
                 ("template", Some("Splitter")) => &mut bar,
                 ("template", Some("TitleBar")) => &mut title_bar,
                 ("template", _) => {
-                    self.error_in(child.origin, "G7028", child.line, format!("`template {}` in a Dock — a Dock has four: `template Tab` (the body of each pane's tab), `template Tabs` (the look of each strip of tabs), `template Splitter` (the look of each bar) and `template TitleBar` (the title bar of each window a pane is dragged into)", of.unwrap_or_default()));
+                    self.error_in(child.origin, "G7028", child.line, format!("`template {}` in a Dock — a Dock has four: `template Tab` (the body of each pane's tab), `template TabBar` (each bar of tabs, with what stands after the last one), `template Splitter` (the look of each bar) and `template TitleBar` (the title bar of each window a pane is dragged into)", of.unwrap_or_default()));
                     continue;
                 }
                 ("layout", _) => &mut layout,
@@ -248,7 +256,7 @@ impl Compiler<'_> {
         // The plain bar has the room for a window's tabs; a written one
         // where its block says `PaneTabs`.
         let has_tabs_in_bar: bool = has_pane_windows && written_bar.as_ref().is_none_or(|bar| bar.has_tabs);
-        let mut draft = DockDraft { name: name.clone(), scope: self.prefix.join("/"), parts: Vec::new(), is_bar_written: written_bar.is_some(), is_bar_shown_under_system: written_bar.as_ref().is_some_and(|bar| bar.is_shown_under_system), has_tabs_in_bar };
+        let mut draft = DockDraft { name: name.clone(), scope: self.prefix.join("/"), parts: Vec::new(), is_bar_written: written_bar.is_some(), is_bar_shown_under_system: written_bar.as_ref().is_some_and(|bar| bar.is_shown_under_system), has_tabs_in_bar, has_bar_end: false, is_bar_lit: false };
         let mut panes: Vec<AstNode> = Vec::new();
         self.dock_stack(layout, layout.name.as_deref() == Some("Row"), (NO_PART, Len::Fill(1.0)), &params, &mut draft, &mut panes);
         if draft.parts.iter().all(|part| part.panes.is_empty()) {
@@ -259,7 +267,7 @@ impl Compiler<'_> {
         // The tabs are as tall as their strip.
         let (mut strip, mut lying): (Vec<AstProp>, Vec<AstProp>) = (Vec::new(), vec![filling(n, "height")]);
         if let Some(tabs) = tabs {
-            self.check_dock_look(tabs, "Tabs");
+            self.check_dock_look(tabs, "TabBar");
             for p in &tabs.props {
                 if p.key == "spacing" { lying.push(p.clone()) } else { strip.push(p.clone()) }
             }
@@ -267,6 +275,16 @@ impl Compiler<'_> {
         let from: &AstNode = tabs.unwrap_or(n);
         let mut strip: AstNode = made(from, "Tabs", Some("#strip".to_string()), strip, vec![made(from, "layout", Some("Row".to_string()), lying, Vec::new())]);
         strip.styles = tabs.map(|tabs| tabs.styles.clone()).unwrap_or_default();
+        // What its block holds: a `when` is the bar's own, and the boxes stand
+        // in one Row after the tabs (`dock::bar_end`).
+        let (looks, boxes): (Vec<&AstNode>, Vec<&AstNode>) = tabs.into_iter().flat_map(inside).partition(|child| matches!(child.type_word.as_str(), "when" | "transition"));
+        strip.children.extend(looks.iter().map(|look| AstItem::Node((*look).clone())));
+        let has_bar_end: bool = !boxes.is_empty();
+        if has_bar_end {
+            strip.children.push(AstItem::Node(made(from, "Row", Some("#end".to_string()), vec![filling(n, "height")], boxes.into_iter().cloned().collect())));
+        }
+        draft.has_bar_end = has_bar_end;
+        draft.is_bar_lit = has_bar_end || !looks.is_empty();
         let mut splitter: AstNode = made(bar.unwrap_or(n), "Splitter", None, bar.map(|bar| bar.props.clone()).unwrap_or_default(), Vec::new());
         if let Some(bar) = bar {
             self.check_dock_look(bar, "Splitter");
@@ -382,7 +400,7 @@ impl Compiler<'_> {
                 self.error_in(child.origin, "G7028", child.line, "a second `PaneTabs` in one `template TitleBar` — a window's tabs sit in one place of its bar");
             }
             if child.name.is_some() || !child.children.is_empty() {
-                self.error_in(child.origin, "G7028", child.line, "`PaneTabs` takes no name and holds nothing — it is the room for the window's tabs, which the Dock's `template Tab` and `template Tabs` write: `PaneTabs` or `PaneTabs width=fill`");
+                self.error_in(child.origin, "G7028", child.line, "`PaneTabs` takes no name and holds nothing — it is the room for the window's tabs, which the Dock's `template Tab` and `template TabBar` write: `PaneTabs` or `PaneTabs width=fill`");
             }
             let mut room: AstNode = made(child, "Row", Some(TABS_ROOM.to_string()), child.props.clone(), Vec::new());
             for key in ["width", "height"] {
@@ -394,14 +412,18 @@ impl Compiler<'_> {
         }
     }
 
-    /// Refuses what a `template Tabs` or a `template Splitter` line has no
+    /// Refuses what a `template TabBar` or a `template Splitter` line has no
     /// use for.
     fn check_dock_look(&mut self, template: &AstNode, of: &str) {
         if let Some(param) = template.params.first() {
             self.error_in(param.origin, "G7028", param.line, format!("`${}` on `template {of}` — it takes no parameters: it says how every one of them looks", param.key));
         }
-        if let Some(child) = inside(template).find(|child| of == "Tabs" || !matches!(child.type_word.as_str(), "when" | "transition")) {
-            self.error_in(child.origin, "G7028", child.line, format!("`{}` in `template {of}` — its line says how it looks (`template {of} {}`), and it holds nothing", child.type_word, if of == "Tabs" { "height=35, background=surface" } else { "thickness=1, color=border" }));
+        if of == "Splitter" && let Some(child) = inside(template).find(|child| !matches!(child.type_word.as_str(), "when" | "transition")) {
+            self.error_in(child.origin, "G7028", child.line, format!("`{}` in `template Splitter` — its line says how it looks (`template Splitter thickness=1, color=border`), and it holds nothing", child.type_word));
+        }
+        // The tabs of a bar are the Dock's: they are in its `layout` block.
+        if of == "TabBar" && let Some(child) = inside(template).find(|child| matches!(child.type_word.as_str(), "Tab" | "layout" | "repeat" | "template")) {
+            self.error_in(child.origin, "G7028", child.line, format!("`{}` in `template TabBar` — its block holds what stands after the last tab, such as a Button; the tabs are those of the panes in the Dock's `layout` block", child.type_word));
         }
     }
 
@@ -458,7 +480,7 @@ impl Compiler<'_> {
     /// Refuses every word of a Row, a Column or a Tabs of a `layout` block
     /// but its size: those lines are places, and no boxes with a look.
     fn refuse_dock_words(&mut self, n: &AstNode, what: &str) {
-        let hint: &str = if what == "Tabs" { "the look of the strips is `template Tabs`'s" } else { "a look goes on the Dock, or on a Pane" };
+        let hint: &str = if what == "Tabs" { "the look of the bars of tabs is `template TabBar`'s" } else { "a look goes on the Dock, or on a Pane" };
         if let Some(p) = n.props.iter().find(|p| !matches!(p.key.as_str(), "width" | "height")) {
             self.error_in(p.origin, "G7028", p.line, format!("`{}=` on a {what} of a Dock's `layout` block — the line says where panes are, and takes a size alone; {hint}", p.key));
         }
@@ -683,7 +705,7 @@ impl Compiler<'_> {
                 let parent: u32 = if part.parent == NO_PART { NO_PART } else { first + part.parent };
                 self.page.dock_parts.push(DockPart { parent, kind: part.kind, size: part.size, name, empty, panes });
             }
-            self.page.docks.push(DockPlan { dock, groups, rows, columns, bars, windows, parts: (first, draft.parts.len() as u32), is_bar_written: draft.is_bar_written, is_bar_shown_under_system: draft.is_bar_shown_under_system, has_tabs_in_bar: draft.has_tabs_in_bar });
+            self.page.docks.push(DockPlan { dock, groups, rows, columns, bars, windows, parts: (first, draft.parts.len() as u32), is_bar_written: draft.is_bar_written, is_bar_shown_under_system: draft.is_bar_shown_under_system, has_tabs_in_bar: draft.has_tabs_in_bar, has_bar_end: draft.has_bar_end, is_bar_lit: draft.is_bar_lit });
         }
         // A Pane anywhere else has no Dock to show it.
         for at in 0..self.page.nodes.len() {

@@ -323,6 +323,14 @@ pub struct DockPlan {
     /// of a window with one group of tabs sits there, and that window has
     /// one row on top. False also for a Dock with no pane windows.
     pub has_tabs_in_bar: bool,
+    /// Its `template TabBar` holds boxes: they stand in each bar of tabs
+    /// after the last tab (`bar_end`).
+    pub has_bar_end: bool,
+    /// Its `template TabBar` has a block: the bar of the group in use holds
+    /// the state `selected`, and what the block shows can follow it.
+    ///
+    /// Needed so a Dock whose template has no block pays nothing for it.
+    pub is_bar_lit: bool,
     /// Its boxes in `Page::dock_parts` (first, count). The first is the one
     /// after the word `layout`.
     pub parts: (u32, u32),
@@ -460,6 +468,9 @@ pub(crate) struct Dock {
     wanted: Option<(u16, ItemKey)>,
     /// The boxes are to be placed again before the next look.
     pub(crate) is_stale: bool,
+    /// The group whose bar holds `selected` now (`Runtime::light_bars_in_use`).
+    /// `NO_PART`: none yet.
+    lit: u32,
     /// A person moved, sized or picked something, or a saved layout was put
     /// back: it is worth saving.
     pub(crate) is_changed: bool,
@@ -757,10 +768,38 @@ pub fn is_strip(page: &Page, node: NodeId) -> bool {
     }
 }
 
+/// The box in the strip `strip` that stands after its last tab: it holds the
+/// boxes of the Dock's `template TabBar`.
+///
+/// Needed for what the tabs do beside it: when they do not fit, that box stays
+/// at the strip's end, and the tabs scroll in the room it leaves
+/// (`layout::Lay::place_bar_of_tabs`).
+///
+/// Returns `None` for any other box, and for a strip with no such box.
+pub(crate) fn bar_end(page: &Page, strip: NodeId) -> Option<NodeId> {
+    if page.nodes[strip].kind != Kind::Tabs || !page.docks.iter().any(|plan| plan.has_bar_end) || !is_strip(page, strip) {
+        return None;
+    }
+    let rows: NodeId = crate::layout::rows_box(page, strip)?;
+    page.children(strip).find(|child| *child != rows)
+}
+
+/// The strip whose tabs are in `rows` and scroll there: a strip with a box
+/// after its tabs (`bar_end`). `None` for any other box.
+pub(crate) fn strip_scrolling_in(page: &Page, rows: NodeId) -> Option<NodeId> {
+    // Asked of every box of every layout: a page with no such Dock pays one
+    // compare.
+    if page.docks.is_empty() || page.nodes[rows].kind != Kind::Row {
+        return None;
+    }
+    let strip: NodeId = page.nodes[rows].parent;
+    (strip != NO_NODE && bar_end(page, strip).is_some_and(|end| end != rows)).then_some(strip)
+}
+
 impl Dock {
     /// The Dock at `plan` of `Page::docks`, as its file writes it.
     pub(crate) fn from_file(page: &Page, plan: usize) -> Dock {
-        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), recent: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
+        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), recent: Vec::new(), wanted: None, is_stale: true, lit: NO_PART, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
         dock.root = dock.part_from_file(page, page.docks[plan].parts.0);
         dock.active = dock.first_group(page);
         dock
@@ -1713,6 +1752,9 @@ impl Runtime {
             dock.list_seats(page, &own, &mut seats, &mut bars);
         }
         (self.docks, self.dock_seats, self.dock_bars) = (docks, seats, bars);
+        // Each box may have another node now.
+        self.docks.iter_mut().for_each(|dock| dock.lit = NO_PART);
+        self.light_bars_in_use(page);
         for at in 0..self.docks.len() {
             if !self.docks[at].on_strips.is_empty() {
                 for strip in self.strips_of(page, at) {
@@ -1726,6 +1768,33 @@ impl Runtime {
         true
     }
 
+    /// Gives the bar of tabs of each Dock's group in use the state `selected`,
+    /// and takes it from the one before (`DockPlan::is_bar_lit`).
+    ///
+    /// The bar's picked tab is brought into view again: what a `when selected`
+    /// shows after the tabs takes room from them.
+    fn light_bars_in_use(&mut self, page: &Page) {
+        for at in 0..self.docks.len() {
+            let dock: &Dock = &self.docks[at];
+            if !page.docks[dock.plan].is_bar_lit || dock.lit == dock.active {
+                continue;
+            }
+            let mut bars: Vec<(NodeId, bool)> = Vec::new();
+            dock.each(&mut |part| {
+                if part.group().is_some() && part.node != NO_NODE {
+                    bars.push((strip_in(page, part.node), part.id == dock.active));
+                }
+            });
+            self.docks[at].lit = self.docks[at].active;
+            for (strip, is_in_use) in bars {
+                self.set_state(strip, SELECTED, is_in_use);
+                if is_in_use {
+                    self.reveal_tab_of(strip);
+                }
+            }
+        }
+    }
+
     /// Picks the pane whose tab is `tab`, as a tap does or code, and puts
     /// its group in use.
     ///
@@ -1734,6 +1803,7 @@ impl Runtime {
     pub(crate) fn pick_dock_tab(&mut self, page: &Page, dock: NodeId, tab: NodeId) -> bool {
         let Some(at) = self.dock_at(page, dock) else { return false };
         let (is_shown_now, is_in_use_now): (bool, bool) = self.docks[at].pick(tab);
+        self.light_bars_in_use(page);
         if !is_shown_now {
             return is_in_use_now;
         }
@@ -1946,7 +2016,9 @@ impl Runtime {
                 if let Some(id) = found {
                     let was: Option<NodeId> = dock.tab_in_use();
                     dock.note_use(id);
-                    return dock.tab_in_use().filter(|now| was != Some(*now));
+                    let now: Option<NodeId> = dock.tab_in_use().filter(|now| was != Some(*now));
+                    self.light_bars_in_use(page);
+                    return now;
                 }
             }
             at = self.resolved().placed_parent(page, at);
