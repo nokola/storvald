@@ -1,4 +1,4 @@
-# `mouse_move` at commit 863fbcbed56b72daa7f26b5ef6cf9142e9acd4dd: instructions by function, 119680 in all.
+# `mouse_move` at commit edb449340e636b4544b34c4a78d77027d9240dbc: instructions by function, 119679 in all.
 # A function's own code only: what it calls is counted at the called function.
 16986 gogo_ui::runtime::resolve_into
 16277 gogo_ui::draw::walk'2
@@ -33,7 +33,6 @@
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::follow
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-258 gogo_ui::input::cursor_over
 251 <gogo_ui::runtime::Runtime>::frame_retained
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
@@ -52,6 +51,7 @@
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
 162 <turbodot::pages::PageStack>::hover
+161 gogo_ui::input::cursor_over
 160 <gogo_ui::runtime::Resolved>::snap_slider
 156 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 153 <gogo_ui::layout::LayoutCache>::run
@@ -68,6 +68,7 @@
 104 <gogo_ui::layout::LookCopy>::follow
 102 <gogo_ui::input::Input>::hover_sample
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
+96 gogo_ui::input::tab_above
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
