@@ -776,7 +776,17 @@ pub fn is_strip(page: &Page, node: NodeId) -> bool {
 /// (`layout::Lay::place_bar_of_tabs`).
 ///
 /// Returns `None` for any other box, and for a strip with no such box.
+#[inline]
 pub(crate) fn bar_end(page: &Page, strip: NodeId) -> Option<NodeId> {
+    if page.docks.is_empty() { None } else { bar_end_in_dock(page, strip) }
+}
+
+/// `bar_end` on a page with a Dock.
+///
+/// Needed apart from it, as `strip_scrolling_in_dock` is from
+/// `strip_scrolling_in`: both are asked of every box of every layout and draw,
+/// and a page with no Dock then pays one compare, with no call.
+fn bar_end_in_dock(page: &Page, strip: NodeId) -> Option<NodeId> {
     if page.nodes[strip].kind != Kind::Tabs || !page.docks.iter().any(|plan| plan.has_bar_end) || !is_strip(page, strip) {
         return None;
     }
@@ -786,10 +796,14 @@ pub(crate) fn bar_end(page: &Page, strip: NodeId) -> Option<NodeId> {
 
 /// The strip whose tabs are in `rows` and scroll there: a strip with a box
 /// after its tabs (`bar_end`). `None` for any other box.
+#[inline]
 pub(crate) fn strip_scrolling_in(page: &Page, rows: NodeId) -> Option<NodeId> {
-    // Asked of every box of every layout: a page with no such Dock pays one
-    // compare.
-    if page.docks.is_empty() || page.nodes[rows].kind != Kind::Row {
+    if page.docks.is_empty() { None } else { strip_scrolling_in_dock(page, rows) }
+}
+
+/// `strip_scrolling_in` on a page with a Dock (`bar_end_in_dock`).
+fn strip_scrolling_in_dock(page: &Page, rows: NodeId) -> Option<NodeId> {
+    if page.nodes[rows].kind != Kind::Row {
         return None;
     }
     let strip: NodeId = page.nodes[rows].parent;
