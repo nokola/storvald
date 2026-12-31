@@ -45,10 +45,11 @@ use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_mark;
 use crate::project_page::ProjectPage;
+use crate::settings::TabStyle;
 use crate::settings_page::SettingsPage;
 use crate::strip_widths::StripWidths;
 use crate::system_set::{SETS, write_rules_again};
-use crate::ui::shell_page::{Handler, NAMES, PAGE, TopPane};
+use crate::ui::shell_page::{Arrangement, Handler, NAMES, PAGE, TopPane};
 use crate::what_changed_page::WhatChangedPage;
 use crate::zoom_parts;
 
@@ -203,6 +204,14 @@ impl ShellPage {
             let left: OpenProject = host.app.tabs.project(&new.folder).cloned().unwrap_or_else(|| OpenProject::new(new.folder.clone()));
             host.nav.show_child_page(NAMES.projects.at(new.pane).content, key_of(&new.folder), move || ProjectPage::new(left));
         }
+    }
+
+    /// Shows the background and the projects' tabs as the settings say, in every
+    /// window. Each project's page does so for its own tabs
+    /// (`ProjectPage::show_tab_style`).
+    pub fn show_look(host: &mut Host<AppState>) {
+        host.nav.set_theme_variant(host.app.settings.background.theme_variant());
+        host.ui.runtime.go(if host.app.settings.project_tabs == TabStyle::BlueEdge { Arrangement::BlueEdge } else { Arrangement::Base });
     }
 
     /// Hands the Dock what each open project's tab says.
@@ -574,6 +583,7 @@ impl Page<AppState> for ShellPage {
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
+        ShellPage::show_look(host);
         host.ui.set_visible(NAMES.crashed, host.app.crash_note.is_some());
         host.ui.restore_layout(&host.app.tabs.layout);
         let picked: Option<&PathBuf> = host.app.tabs.picked.as_ref().filter(|folder| host.app.tabs.project(folder).is_some());

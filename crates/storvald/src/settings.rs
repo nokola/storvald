@@ -52,6 +52,12 @@ pub struct Settings {
     /// Whether the tab of an open file says the folder it lies in, beside its
     /// name.
     pub shows_folder_names_in_tabs: bool,
+    /// What lies behind text ("Background" in Settings).
+    pub background: Background,
+    /// How the picked tab of a project looks ("Project tabs").
+    pub project_tabs: TabStyle,
+    /// How the picked tab of a file, a chat or a terminal looks ("File tabs").
+    pub file_tabs: TabStyle,
     /// Whether a file's lines fold at the width of its pane ("Wrap"), in every
     /// file; else a long one goes on past its edge.
     pub wraps_lines: bool,
@@ -79,6 +85,35 @@ pub struct Settings {
     pub zoom: ZoomLevels,
     /// How much larger a notch of the wheel with Ctrl makes one of them.
     pub zoom_wheel_step: WheelStep,
+}
+
+/// The color behind text, chats and terminals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Background {
+    #[default]
+    DarkGray,
+    Darker,
+}
+
+impl Background {
+    /// The theme variant of `ui/look.gogo` that has it.
+    pub fn theme_variant(self) -> &'static str {
+        match self {
+            Background::DarkGray => "",
+            Background::Darker => "storvald_darker",
+        }
+    }
+}
+
+/// The upper edge of a picked tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabStyle {
+    /// A light along it.
+    LightEdge,
+    /// A blue bar.
+    BlueEdge,
 }
 
 /// The program of a project that its person picked to run live.
@@ -120,7 +155,7 @@ impl UpdatesFrom {
 /// each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), projects_without_hot_reload: Vec::new(), programs_picked: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), gogo_preview: GogoPreview::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
+        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), projects_without_hot_reload: Vec::new(), programs_picked: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, background: Background::default(), project_tabs: TabStyle::LightEdge, file_tabs: TabStyle::BlueEdge, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), gogo_preview: GogoPreview::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
     }
 }
 
@@ -369,7 +404,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(zoom_parts::TEXT, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], projects_without_hot_reload: vec![PathBuf::from("D:/apps/notes")], programs_picked: vec![ProgramPicked { project: PathBuf::from("D:/apps/notes"), program: LiveProgram { folder: PathBuf::from("D:/apps/notes/rust"), name: "notes".to_string() } }], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, gogo_preview: GogoPreview::Off, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true, has_debug_keys: false, runs_in_own_window: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], projects_without_hot_reload: vec![PathBuf::from("D:/apps/notes")], programs_picked: vec![ProgramPicked { project: PathBuf::from("D:/apps/notes"), program: LiveProgram { folder: PathBuf::from("D:/apps/notes/rust"), name: "notes".to_string() } }], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, background: Background::Darker, project_tabs: TabStyle::BlueEdge, file_tabs: TabStyle::LightEdge, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, gogo_preview: GogoPreview::Off, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true, has_debug_keys: false, runs_in_own_window: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

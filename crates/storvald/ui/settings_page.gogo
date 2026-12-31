@@ -27,6 +27,37 @@ View settingsPage background=$back {
                             }
                             OnOffSwitch folderNames valign=center, on:changed=FolderNamesChanged
                         }
+                        // How Storvald looks: a pick shows in every window at once.
+                        Row width=fill, spacing=24 {
+                            Column width=fill, spacing=2, valign=center {
+                                Label backgroundTitle text="Background", font_size=15, font_color=$ink
+                                Label backgroundAbout text="Color behind text, chats and terminals", width=fill, wrap=true, font_size=13, font_color=$dim
+                            }
+                            DropDown background .QuietButton, value=darkGray, valign=center, on:change=BackgroundPicked {
+                                Radio darkGray text="Dark gray"
+                                Radio darker text="Darker"
+                            }
+                        }
+                        Row width=fill, spacing=24 {
+                            Column width=fill, spacing=2, valign=center {
+                                Label projectTabsTitle text="Project tabs", font_size=15, font_color=$ink
+                                Label projectTabsAbout text="Tabs in the title bar", width=fill, wrap=true, font_size=13, font_color=$dim
+                            }
+                            DropDown projectTabs .QuietButton, value=projectTabsLight, valign=center, on:change=ProjectTabsPicked {
+                                Radio projectTabsLight text="Light edge"
+                                Radio projectTabsBlue text="Blue edge"
+                            }
+                        }
+                        Row width=fill, spacing=24 {
+                            Column width=fill, spacing=2, valign=center {
+                                Label fileTabsTitle text="File tabs", font_size=15, font_color=$ink
+                                Label fileTabsAbout text="Tabs of files, chats and terminals", width=fill, wrap=true, font_size=13, font_color=$dim
+                            }
+                            DropDown fileTabs .QuietButton, value=fileTabsBlue, valign=center, on:change=FileTabsPicked {
+                                Radio fileTabsLight text="Light edge"
+                                Radio fileTabsBlue text="Blue edge"
+                            }
+                        }
                         // Whether a `.gogo` file that opens shows its page beside its text.
                         // What the picked one does stands under the title
                         // (`src/settings_page.rs`). "Preview" over an open file turns it

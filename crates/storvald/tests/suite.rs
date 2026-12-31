@@ -26,6 +26,7 @@ mod go_to;
 mod guests;
 mod home;
 mod keeper;
+mod look;
 mod needed;
 mod new_project;
 mod new_tab_buttons;

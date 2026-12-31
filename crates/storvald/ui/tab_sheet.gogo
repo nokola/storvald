@@ -1,6 +1,8 @@
 // The shape of a tab: a sheet whose two sides lean and run out into the strip.
 // It has three looks: as it lies, under the mouse, and picked. It takes the
-// state of the Tab it is written in, and lies under the tab's words.
+// state of the Tab it is written in, and lies under the tab's words. The picked
+// one's upper edge is the Tab's own line (`pickedEdge`): the person picks its
+// style in Settings.
 //
 // The two ends are pictures, each with the three looks as parts (`off`,
 // `hover`, `on`), and the shadow of the picked one. Between them the colors
@@ -10,7 +12,7 @@
 // room.
 uses "look.gogo"
 
-widget TabSheet $left="res://assets/tabs/top-left.svg", $right="res://assets/tabs/top-right.svg", $slant=16, $end_width=30, $light=#FFFFFF1A, $light_height=1, $light_top=1 {
+widget TabSheet $left=$topTabLeft, $right=$topTabRight, $slant=16, $end_width=30 {
     Layers {
         Image leftEnd source=$left, width=$end_width, height=fill, halign=left, margin_left=-14, part.hover.opacity=0, part.on.opacity=0
         Image rightEnd source=$right, width=$end_width, height=fill, halign=right, margin_right=-14, part.hover.opacity=0, part.on.opacity=0
@@ -19,8 +21,6 @@ widget TabSheet $left="res://assets/tabs/top-left.svg", $right="res://assets/tab
         // The strip's line goes on under each tab but the picked one, which
         // runs into its page.
         Rectangle foot color=$stripLine, height=1, valign=bottom
-        // The light on the picked one's upper edge.
-        Rectangle lightEdge color=$light, height=$light_height, valign=top, margin_top=$light_top, margin_left=$slant, margin_right=$slant, visibility=gone
         when hovered {
             leftEnd.part.hover.opacity = 1
             rightEnd.part.hover.opacity = 1
@@ -34,7 +34,6 @@ widget TabSheet $left="res://assets/tabs/top-left.svg", $right="res://assets/tab
             fill.stop_2_color = $back
             edge.color = $stripLine
             foot.visibility = gone
-            lightEdge.visibility = visible
         }
     }
 }

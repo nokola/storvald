@@ -17,6 +17,11 @@ $projectName = ""
 // The person is in another project, which shows beside this one, or in Home
 // (`src/project_page/new_tab_buttons.rs`).
 arrangement in_other_project
+// The picked tab has the light edge of a project's tab ("File tabs" in
+// Settings). With the one before it is `light_edge_in_other_project`: a page is
+// in one arrangement at a time.
+arrangement light_edge
+arrangement light_edge_in_other_project
 
 View projectPage background=$back {
     Dock panes can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept, on:pane_from_outside=PanesArrived {
@@ -29,8 +34,9 @@ View projectPage background=$back {
         // the mouse is on the tab.
         template Tab $title="", $folder="", $folder_shows=gone, $icon="", $icon_shows=visible, $busy_shows=gone, $asks_shows=gone, $close_button=visible, $saved=visible, $not_saved=gone, $is_temporary=false {
             Layers height=fill {
-                // Blue on its upper edge while picked.
-                TabSheet left="res://assets/tabs/file-left.svg", right="res://assets/tabs/file-right.svg", slant=13, end_width=27, light=$accent, light_height=2, light_top=0
+                TabSheet left=$fileTabLeft, right=$fileTabRight, slant=13, end_width=27
+                // Blue on the picked one's upper edge.
+                Rectangle pickedEdge color=$accent, height=2, valign=top, margin_left=13, margin_right=13, visibility=gone
                 Row spacing=7, height=fill, padding_left=18, padding_right=10 {
                     TabIcon icon=$icon, icon_shows=$icon_shows, busy_shows=$busy_shows, asks_shows=$asks_shows
                     Row spacing=6, valign=center {
@@ -52,6 +58,16 @@ View projectPage background=$back {
                     }
                 }
             }
+            when light_edge {
+                pickedEdge.color = #FFFFFF1A
+                pickedEdge.height = 1
+                pickedEdge.margin_top = 1
+            }
+            when light_edge_in_other_project {
+                pickedEdge.color = #FFFFFF1A
+                pickedEdge.height = 1
+                pickedEdge.margin_top = 1
+            }
             when hovered {
                 title.font_color = $tabInkHover
                 close.visibility = visible
@@ -59,6 +75,7 @@ View projectPage background=$back {
                 closeNotSaved.visibility = visible
             }
             when selected {
+                pickedEdge.visibility = visible
                 title.font_color = $tabInkPicked
                 title.font_weight = semibold
                 close.visibility = visible
@@ -85,6 +102,7 @@ View projectPage background=$back {
             }
             when selected newTabs.visibility = visible
             when in_other_project newTabsRoom.visibility = gone
+            when light_edge_in_other_project newTabsRoom.visibility = gone
         }
         template Splitter color=$rule
         // The title bar of the window a pane is dragged into: the window's

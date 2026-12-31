@@ -13,9 +13,11 @@ use crate::cannot::cannot;
 use crate::home_page::project_name;
 use crate::key_folder;
 use crate::needed::{self, Needed};
-use crate::settings::{GogoPreview, UpdatesFrom};
+use crate::project_page::ProjectPage;
+use crate::settings::{Background, GogoPreview, Settings, TabStyle, UpdatesFrom};
 use crate::settings_window_page::SettingsWindowPage;
-use crate::ui::settings_page::{GogoPreview as PreviewPick, Handler, NAMES, PAGE, Updates};
+use crate::shell_page::ShellPage;
+use crate::ui::settings_page::{Background as BackgroundPick, FileTabs, GogoPreview as PreviewPick, Handler, NAMES, PAGE, ProjectTabs, Updates};
 use crate::zoom_parts;
 
 /// Title of the folder dialog "Signing keys" opens.
@@ -51,6 +53,14 @@ impl SettingsPage {
     fn say(host: &mut Host<AppState>, kept: Result<(), String>) {
         let note: String = kept.err().map(|why| cannot("save this setting", why)).unwrap_or_default();
         host.ui.set_text(NAMES.note, &note);
+    }
+
+    /// Changes how Storvald looks with `change`, and shows it in every window.
+    fn set_look(host: &mut Host<AppState>, change: impl FnOnce(&mut Settings)) {
+        let kept: Result<(), String> = host.app.set_look(change);
+        host.with_page(|_: &mut ShellPage, host| ShellPage::show_look(host));
+        host.with_every_page(|project: &mut ProjectPage, host| project.show_tab_style(host));
+        SettingsPage::say(host, kept);
     }
 
     /// Says under "Gogo UI preview" what the picked one does.
@@ -165,6 +175,19 @@ impl Page<AppState> for SettingsPage {
         };
         host.ui.runtime.pick(NAMES.gogo_preview, preview);
         SettingsPage::show_gogo_preview(host);
+        let settings: &Settings = &host.app.settings;
+        host.ui.runtime.pick(NAMES.background, match settings.background {
+            Background::DarkGray => BackgroundPick::DarkGray,
+            Background::Darker => BackgroundPick::Darker,
+        });
+        host.ui.runtime.pick(NAMES.project_tabs, match settings.project_tabs {
+            TabStyle::LightEdge => ProjectTabs::ProjectTabsLight,
+            TabStyle::BlueEdge => ProjectTabs::ProjectTabsBlue,
+        });
+        host.ui.runtime.pick(NAMES.file_tabs, match settings.file_tabs {
+            TabStyle::LightEdge => FileTabs::FileTabsLight,
+            TabStyle::BlueEdge => FileTabs::FileTabsBlue,
+        });
         let picked: Updates = match host.app.updates_from() {
             UpdatesFrom::Stable => Updates::Stable,
             UpdatesFrom::PreRelease => Updates::PreRelease,
@@ -199,6 +222,24 @@ impl Page<AppState> for SettingsPage {
                 let kept: Result<(), String> = host.app.set_folder_names_in_tabs(is_on);
                 SettingsPage::say(host, kept);
             }
+            Handler::BackgroundPicked(picked) => SettingsPage::set_look(host, |settings| {
+                settings.background = match picked {
+                    BackgroundPick::DarkGray => Background::DarkGray,
+                    BackgroundPick::Darker => Background::Darker,
+                }
+            }),
+            Handler::ProjectTabsPicked(picked) => SettingsPage::set_look(host, |settings| {
+                settings.project_tabs = match picked {
+                    ProjectTabs::ProjectTabsLight => TabStyle::LightEdge,
+                    ProjectTabs::ProjectTabsBlue => TabStyle::BlueEdge,
+                }
+            }),
+            Handler::FileTabsPicked(picked) => SettingsPage::set_look(host, |settings| {
+                settings.file_tabs = match picked {
+                    FileTabs::FileTabsLight => TabStyle::LightEdge,
+                    FileTabs::FileTabsBlue => TabStyle::BlueEdge,
+                }
+            }),
             Handler::GogoPreviewPicked(picked) => {
                 let preview: GogoPreview = match picked {
                     PreviewPick::PreviewOnForFileOpen => GogoPreview::OnForFileOpen,

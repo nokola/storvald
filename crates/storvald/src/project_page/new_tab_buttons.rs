@@ -5,6 +5,7 @@ use turbodot::prelude::*;
 
 use super::ProjectPage;
 use crate::sessions::session_of_chat;
+use crate::settings::TabStyle;
 use crate::ui::project_page::{Arrangement, NAMES};
 use crate::AppState;
 
@@ -51,7 +52,18 @@ impl ProjectPage {
         let is_in_other: bool = host.app.tabs.picked.as_ref() != Some(&self.folder);
         if is_in_other != self.is_in_other_project {
             self.is_in_other_project = is_in_other;
-            host.ui.runtime.go(if is_in_other { Arrangement::InOtherProject } else { Arrangement::Base });
+            self.show_tab_style(host);
         }
+    }
+
+    /// Shows the tabs as the settings say ("File tabs"), and the buttons while
+    /// the person is in this project.
+    pub fn show_tab_style(&self, host: &mut Host<AppState>) {
+        host.ui.runtime.go(match (host.app.settings.file_tabs, self.is_in_other_project) {
+            (TabStyle::BlueEdge, false) => Arrangement::Base,
+            (TabStyle::BlueEdge, true) => Arrangement::InOtherProject,
+            (TabStyle::LightEdge, false) => Arrangement::LightEdge,
+            (TabStyle::LightEdge, true) => Arrangement::LightEdgeInOtherProject,
+        });
     }
 }

@@ -14,7 +14,9 @@ theme {
     MenuItem .MenuItemLook
 }
 
-$back = surface
+// Behind text, chats and terminals. The person picks it in Settings
+// ("Background"): this one, or the one of `theme storvald_darker` below.
+$back = #26282E
 $side = panel
 $ink = text
 $dim = text_muted
@@ -28,6 +30,12 @@ $strip = #18191D
 $titleTop = #14161A
 $titleFoot = #0E0F12
 $stripLine = #3A3E48
+// The two ends of a tab in the title bar, and of one over a file. A picked one
+// ends in `$back` at its foot, so each background has pictures of its own.
+$topTabLeft = "res://assets/tabs/top-left.svg"
+$topTabRight = "res://assets/tabs/top-right.svg"
+$fileTabLeft = "res://assets/tabs/file-left.svg"
+$fileTabRight = "res://assets/tabs/file-right.svg"
 // The words of a tab: as it lies, under the mouse, and picked.
 $tabInk = #868C9A
 $tabInkHover = #D0D5DF
@@ -43,6 +51,17 @@ $caretLine = #FFFFFF0D
 $warn = #F2B35A
 // Why something can't be done at all.
 $wrong = #FF7B72
+
+// The darker background (`Background` in `src/settings.rs`). Its name says whose
+// it is: a page of the person's own, in a preview, may have a `darker` too.
+theme storvald_darker {
+    $back = #17181C
+    $strip = #101114
+    $topTabLeft = "res://assets/tabs/top-left-darker.svg"
+    $topTabRight = "res://assets/tabs/top-right-darker.svg"
+    $fileTabLeft = "res://assets/tabs/file-left-darker.svg"
+    $fileTabRight = "res://assets/tabs/file-right-darker.svg"
+}
 
 // What a right click opens, as the boxes over a page look. The line that Enter
 // takes, which the mouse picks too, looks as a picked row does.

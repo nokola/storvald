@@ -21,6 +21,10 @@ uses "look.gogo"
 uses "tab_sheet.gogo"
 uses "window_buttons.gogo"
 
+// The picked project's tab has the blue edge of a file's tab ("Project tabs" in
+// Settings).
+arrangement blue_edge
+
 View shellPage background=$space {
     Column width=fill, height=fill {
         Layers width=fill, height=fill {
@@ -38,6 +42,8 @@ View shellPage background=$space {
                 template Tab $title="", $mark=gone, $letter="", $letter_color=$rule, $letter_shows=gone, $busy_shows=gone, $close_button=visible, $end_room=12, $is_home=false {
                     Layers height=fill {
                         TabSheet
+                        // A light along the picked one's upper edge.
+                        Rectangle pickedEdge color=#FFFFFF1A, height=1, valign=top, margin_top=1, margin_left=16, margin_right=16, visibility=gone
                         Row spacing=7, height=fill, padding_left=22, padding_right=$end_room {
                             Image mark source="res://icon/storvald.svg", width=14, height=14, valign=center, opacity=0.6, visibility=$mark
                             Layers letterPlate 16x16, valign=center, background=$letter_color, corner_radius=4, opacity=0.75, visibility=$letter_shows {
@@ -64,7 +70,13 @@ View shellPage background=$space {
                         title.font_color = $tabInkHover
                         close.visibility = visible
                     }
+                    when blue_edge {
+                        pickedEdge.color = $accent
+                        pickedEdge.height = 2
+                        pickedEdge.margin_top = 0
+                    }
                     when selected {
+                        pickedEdge.visibility = visible
                         mark.opacity = 1
                         letterPlate.opacity = 1
                         title.font_color = $tabInkPicked

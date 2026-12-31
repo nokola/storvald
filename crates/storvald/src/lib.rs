@@ -872,6 +872,15 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Changes how Storvald looks with `change` (its background, its tabs), and
+    /// writes the settings. `ShellPage::show_look` shows it.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_look(&mut self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        change(&mut self.settings);
+        self.write_settings()
+    }
+
     /// Keeps whether the tabs of open files say their folders, and writes the
     /// settings. A project's page takes it up when its tab is picked next.
     ///

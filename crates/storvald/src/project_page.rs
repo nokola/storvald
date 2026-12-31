@@ -3340,6 +3340,7 @@ impl Page<AppState> for ProjectPage {
     /// file that is gone is left out, unless typing in it was kept.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = host.app.tabs.is_shown(&self.folder);
+        self.show_tab_style(host);
         self.shows_folder_names = host.app.settings.shows_folder_names_in_tabs;
         self.is_wrap_lit = host.app.settings.wraps_lines;
         self.ai_folders.system = host.app.claude_folder.clone();

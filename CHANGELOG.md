@@ -19,6 +19,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Auto-build builds only while no session works in Storvald's sources**: a build that runs ends
   when one starts to work, and a chat that asks you something counts as working. A press on Build
   builds at any time.
+- **Pick how Storvald looks, in Settings**: "Background" has a darker color behind text, chats and
+  terminals, and "Project tabs" and "File tabs" have a light or a blue edge each.
 - **The mouse shows a hand over a button**, as over a tab and a link, and over the choices and
   drop-downs over a preview.
 - **Fixed: a thin dark line in a tab, before its icon**, at sizes such as 160 %. The same in a gogo
