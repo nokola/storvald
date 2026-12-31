@@ -73,9 +73,7 @@ fn with_own_files(name: &str, rule: &str) -> (Place, Program<AppState>) {
     let mut program: Program<AppState> = place.start();
     // Closed, so the rows below stay in view however many rules Storvald
     // carries.
-    for list in [List::WorkingOn, List::Terminals] {
-        tap(&mut program, &RowKey::List(list));
-    }
+    tap(&mut program, &RowKey::List(List::WorkingOn));
     // The project has none, so "System" opens with the list, and "Public" with
     // "Memory", where it is alone.
     tap(&mut program, &RowKey::List(List::SkillsAndRules));

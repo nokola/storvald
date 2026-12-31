@@ -532,7 +532,7 @@ impl StandIn {
                 RunsIn::Terminal
             }
         };
-        *self.live.lock().unwrap() = live.iter().map(|(pid, id, name, status, folder)| LiveSession { pid: *pid, folder: folder.to_path_buf(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0, runs_in: runs_in(pid) }).collect();
+        *self.live.lock().unwrap() = live.iter().map(|(pid, id, name, status, folder)| LiveSession { pid: *pid, folder: folder.to_path_buf(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0, runs_in: runs_in(pid), over: Vec::new() }).collect();
     }
 }
 
@@ -600,6 +600,15 @@ impl Place {
         let folder: PathBuf = folder_of_project(&self.claude, &self.folder);
         std::fs::create_dir_all(&folder).expect("the folder can be made");
         std::fs::write(folder.join(format!("{id}.jsonl")), lines.iter().map(|line| format!("{line}\n")).collect::<String>()).expect("the file can be written");
+    }
+
+    /// Makes a session as an earlier Storvald began one in a terminal: it has
+    /// no chat's file, so it goes on in a terminal (`go_on_in_terminal`).
+    /// Nothing was said in it. For before the start.
+    pub fn begin_in_terminal(&self) {
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let id: String = format!("begun-{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        storvald::sessions::make_session(&self.folder, &storvald::sessions::stamp_now(), "", &id).expect("the folder can be made");
     }
 
     /// The folders of the sessions Storvald started, in their order.
@@ -683,11 +692,11 @@ pub fn side_pane(program: &Program<AppState>) -> Vec<String> {
     page(program).side_rows().iter().take_while(|row| row.key != RowKey::List(List::Todos)).map(|row| format!("{}{}{}", "  ".repeat(usize::from(row.level)), row.title, if row.status.is_empty() { String::new() } else { format!(" [{}]", row.status) })).collect()
 }
 
-/// The sessions and what "Earlier" has: the rows under "+ New session in a
+/// The sessions, the terminals and what "Earlier" has: the rows under "+ New
 /// terminal", "(no name)" for one that says when it started. An "Earlier" with
 /// no session is left out.
 pub fn working_on(program: &Program<AppState>) -> Vec<String> {
-    let mut rows: Vec<String> = side_pane(program).into_iter().skip(3).take_while(|row| row != "Terminals").collect();
+    let mut rows: Vec<String> = side_pane(program).into_iter().skip(3).collect();
     if rows.ends_with(&["  Earlier".to_string(), "    No earlier sessions yet".to_string()]) {
         rows.truncate(rows.len() - 2);
     }
@@ -742,9 +751,11 @@ pub fn session_key(program: &Program<AppState>, at: usize) -> RowKey {
     page(program).side_rows().iter().filter(|row| matches!(row.key, RowKey::Session(_))).nth(at).expect("a session's row").key.clone()
 }
 
-/// Presses "+ New session in a terminal".
-pub fn start_session(program: &mut Program<AppState>) {
-    start_session_by(program, &RowKey::NewSessionInTerminal);
+/// Presses the row in "Earlier" of the session begun in a terminal at `at`
+/// (`Place::begin_in_terminal`), which goes on in one.
+pub fn go_on_in_terminal(place: &Place, program: &mut Program<AppState>, at: usize) {
+    open_earlier(program);
+    start_session_by(program, &RowKey::EarlierSession(place.sessions()[at].clone()));
 }
 
 /// Presses the row `row`, which starts a session.

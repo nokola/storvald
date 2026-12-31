@@ -235,6 +235,9 @@ pub struct Terminal {
     /// The folder's name of the session it was opened for (`Session`).
     /// `None`: a terminal of the person's own.
     pub session: Option<String>,
+    /// The person typed `claude` into its shell, and that still ran when Claude
+    /// Code's sessions were last looked at (`SessionWatch`).
+    has_typed_claude: AtomicBool,
     state: Mutex<State>,
     /// What it shows changed since `take_news`.
     has_news: AtomicBool,
@@ -248,7 +251,7 @@ impl Terminal {
         let (to_us, asks) = mpsc::channel();
         let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, grid: LetterGrid::new(PxPerEpx(1.0), 1.0), grid_changed_at: None, run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, writing: Writing::default(), has_pane_size: false, is_reading_again: false };
         let OpenTerminal { id, title, opened, session } = open;
-        Arc::new(Terminal { project, id, title, opened, session, state: Mutex::new(state), has_news: AtomicBool::new(false) })
+        Arc::new(Terminal { project, id, title, opened, session, has_typed_claude: AtomicBool::new(false), state: Mutex::new(state), has_news: AtomicBool::new(false) })
     }
 
     /// What its program is known by in a keeper (`Programs::attach_console`).
@@ -293,7 +296,21 @@ impl Terminal {
         self.state().wrote_at.is_some_and(|at| at.elapsed() <= time)
     }
 
-    /// Whether it is a session's and Claude works in it: its program writes by
+    /// Whether Claude Code runs in it: it is a session's, or the person typed
+    /// `claude` into its shell.
+    ///
+    /// Gotcha: Storvald hears of a typed one, and of its end, at the next look
+    /// at the sessions, while the project's page follows them.
+    pub fn has_claude(&self) -> bool {
+        self.session.is_some() || self.has_typed_claude.load(Ordering::Relaxed)
+    }
+
+    /// Notes whether the person typed `claude` into its shell and that runs.
+    pub fn note_typed_claude(&self, does_run: bool) {
+        self.has_typed_claude.store(does_run, Ordering::Relaxed);
+    }
+
+    /// Whether Claude works in it: Claude Code runs there, and writes by
     /// itself.
     ///
     /// Needed for the ring on a project's tab (`ShellPage`), in each frame
@@ -305,7 +322,7 @@ impl Terminal {
     /// rest, it turns false.
     pub fn is_claude_at_work(&self) -> bool {
         let state = self.state();
-        self.session.is_some() && state.run == Run::Runs && state.writing.is_work(Instant::now())
+        self.has_claude() && state.run == Run::Runs && state.writing.is_work(Instant::now())
     }
 
     /// The program's id, once it has started. It stays after the end, when

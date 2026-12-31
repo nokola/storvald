@@ -17,22 +17,23 @@ use turbodot::prelude::ItemKey;
 use turbodot::gogo::{Kind, PointEpx, RectEpx, TextMeasure};
 use turbodot::prelude::{Epx, PageUi, PxPerEpx};
 
-/// A session is started at a press, in a folder of its own, with Storvald's
+/// A session begun in a terminal goes on in one at a press, with Storvald's
 /// rules, skills and notes; its row says that it starts, then what it does,
 /// then sits in "Earlier", where a press goes on with it.
 ///
 /// Red when a press starts nothing or a second one, the session's row comes twice or jumps to
 /// "Earlier" while it starts, or going on starts a new conversation.
 #[test]
-fn a_session_is_started_followed_and_gone_on_with() {
+fn a_session_in_a_terminal_is_followed_and_gone_on_with() {
     let place: Place = Place::new("started", &["main.rs"]);
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
-    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New session in a terminal", "  Earlier", "    No earlier sessions yet", "Terminals", "  + New terminal"]);
 
-    start_session(&mut program);
-    start_session(&mut program);
-    assert_eq!(place.programs.started.lock().unwrap().len(), 1, "nothing was said in it: no second one");
-    let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
+    go_on_in_terminal(&place, &mut program, 0);
+    let row: RowKey = session_key(&program, 0);
+    tap(&mut program, &row);
+    assert_eq!(place.programs.started.lock().unwrap().len(), 1, "it runs: no second one");
+    let id: String = place.programs.arg_after(0, "--session-id").expect("nothing was said in it");
     assert_eq!(place.programs.arg_after(0, "--name"), None, "Claude names it");
     assert_eq!(place.programs.console(0).start.folder.file_name(), place.folder.file_name(), "in the project's folder");
     let [folder] = place.sessions().try_into().expect("one session's folder");
@@ -43,7 +44,6 @@ fn a_session_is_started_followed_and_gone_on_with() {
     assert!(PathBuf::from(place.programs.arg_after(0, "--plugin-dir").expect("Storvald's skills")).join("skills/doc/SKILL.md").is_file());
 
     assert_eq!(working_on(&program), ["  New session [starting]"]);
-    let row: RowKey = session_key(&program, 0);
     place.programs.set_live(&[(100, &id, Some("Boss fight"), "busy", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
     assert_eq!(session_key(&program, 0), row, "the same row");
@@ -73,8 +73,9 @@ fn a_session_is_started_followed_and_gone_on_with() {
 #[test]
 fn what_claude_code_says_of_a_session_is_kept() {
     let place: Place = Place::new("kept", &["main.rs"]);
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     place.programs.set_live(&[(100, &id, None, "idle", &place.folder)]);
     until(&mut program, |program| working_on(program).first().is_some_and(|row| row.ends_with("[idle]")));
@@ -129,16 +130,23 @@ fn the_last_look_shows_at_the_next_start_before_claude_code_answers() {
 #[test]
 fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let place: Place = Place::new("unused", &["main.rs"]);
-    let mut program: Program<AppState> = place.start_and_look();
+    let program: Program<AppState> = place.start_and_look();
     let is_earlier_open = |program: &Program<AppState>| tree_ui(program).is_opened(TREE.lists, &ItemKey::from(&RowKey::earlier()));
-    let rows: Vec<String> = side_pane(&program);
-    assert!(rows.windows(2).any(|rows| rows == ["  Earlier", "    No earlier sessions yet"]) && is_earlier_open(&program), "{rows:#?}");
-    start_session(&mut program);
+    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New terminal", "  Earlier", "    No earlier sessions yet"]);
+    assert!(is_earlier_open(&program));
+    let start_with_one = |program: Program<AppState>| -> Program<AppState> {
+        drop(program);
+        place.begin_in_terminal();
+        let mut program: Program<AppState> = place.start_and_look();
+        go_on_in_terminal(&place, &mut program, 0);
+        program
+    };
+    let mut program: Program<AppState> = start_with_one(program);
     place.programs.console(0).end("");
     until(&mut program, |program| working_on(program).is_empty());
-    assert!(place.sessions().is_empty());
+    assert!(place.sessions().is_empty() && is_earlier_open(&program));
 
-    start_session(&mut program);
+    let mut program: Program<AppState> = start_with_one(program);
     let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
     let [folder] = place.sessions().try_into().expect("one session's folder");
     std::fs::write(place.folder.join(".storvald/sessions").join(&folder).join("notes-ai.md"), "The boss has three arms.").expect("Claude wrote a note");
@@ -289,10 +297,8 @@ fn without_claude_code_a_press_says_what_is_missing() {
     let mut place: Place = Place::new("none", &["main.rs"]);
     place.programs = Arc::new(StandIn::default());
     let mut program: Program<AppState> = place.start();
-    for row in [RowKey::NewSession, RowKey::NewSessionInTerminal] {
-        start_session_by(&mut program, &row);
-        assert!(tree_ui(&program).text_of(TREE.notice).is_some_and(|words| words.contains("not installed")));
-    }
+    start_session_by(&mut program, &RowKey::NewSession);
+    assert!(tree_ui(&program).text_of(TREE.notice).is_some_and(|words| words.contains("not installed")));
     assert!(page(&program).open_files().is_empty() && working_on(&program).is_empty() && place.sessions().is_empty() && !place.folder.join(".gitignore").exists());
 }
 
@@ -328,8 +334,9 @@ fn the_words_of_a_row_stand_on_one_line() {
         std::fs::write(path, text).expect("the file can be written");
     }
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder)]);
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     tap(&mut program, &RowKey::List(List::Todos));
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
     tap(&mut program, &RowKey::Group("project".to_string()));
@@ -377,6 +384,7 @@ fn the_words_of_a_row_stand_on_one_line() {
 fn the_sessions_are_drawn() {
     let place: Place = Place::new("drawn", &["main.rs", "todo-levels.md"]);
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder), (8, "b", Some("Save files in the cloud, and a menu for them"), "idle", &place.folder)]);
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let draw = |program: &mut Program<AppState>, name: &str| {
@@ -385,8 +393,7 @@ fn the_sessions_are_drawn() {
         }
         gpu.draw_program(program).expect("the window is drawn").save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(name)).expect("the picture is saved");
     };
-    start_session(&mut program);
-    tap(&mut program, &RowKey::List(List::Terminals));
+    go_on_in_terminal(&place, &mut program, 0);
     tap(&mut program, &RowKey::NewTerminal);
     draw(&mut program, "side_pane_sessions.png");
 }

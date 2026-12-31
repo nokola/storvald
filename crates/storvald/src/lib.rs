@@ -218,7 +218,7 @@ const ZOOM_KEPT_AFTER_SEC: f32 = 0.3;
 
 /// Where a session of Claude Code shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShownIn {
+enum ShownIn {
     /// A chat.
     Chat,
     /// A terminal, with Claude Code's own screens.
@@ -261,7 +261,7 @@ pub struct AppState {
     /// The models Claude Code offers, for every chat.
     pub models: Arc<KnownModels>,
     /// The programs beside Storvald's window. `None`: there are none, as in
-    /// a test; a project's page then has no "Working on" and no Terminals.
+    /// a test; a project's page then has no "Working on".
     pub programs: Option<Arc<dyn Programs>>,
     /// `Start::longest_wait`.
     pub longest_wait: Option<Duration>,
@@ -490,7 +490,7 @@ impl AppState {
                 let begin: Begin = match open.session.clone() {
                     Some(session) => {
                         let starter: ClaudeStarter = self.claude_starter();
-                        Begin::finding(move || starter.start_in_terminal(&folder, &session, false))
+                        Begin::finding(move || starter.start_in_terminal(&folder, &session))
                     }
                     None => Begin::finding(move || Ok(shell_in(&folder))),
                 };
@@ -794,15 +794,14 @@ impl AppState {
     }
 
     /// Makes a terminal with `claude` for `session` of the project in
-    /// `project`: on its last conversation, or on its first when `is_new`. The
-    /// terminal finds that program itself, on its thread, and says why when it
-    /// cannot start.
+    /// `project`, on its last conversation. The terminal finds that program
+    /// itself, on its thread, and says why when it cannot start.
     ///
     /// Returns that there is no Claude Code, in words for the person.
-    pub fn open_session(&mut self, project: &Path, session: &Session, is_new: bool) -> Result<Arc<Terminal>, String> {
+    pub fn open_session(&mut self, project: &Path, session: &Session) -> Result<Arc<Terminal>, String> {
         self.programs_with_claude()?;
         let (starter, folder, name): (ClaudeStarter, PathBuf, String) = (self.claude_starter(), project.to_path_buf(), session.folder.clone());
-        let begin: Begin = Begin::finding(move || starter.start_in_terminal(&folder, &name, is_new));
+        let begin: Begin = Begin::finding(move || starter.start_in_terminal(&folder, &name));
         Ok(self.open_terminal(project, begin, "claude", Some(session.folder.clone())))
     }
 
@@ -1199,16 +1198,12 @@ impl ClaudeStarter {
     }
 
     /// The start of `claude` in a terminal for the session in the folder
-    /// `session` of the project in `project`: on its last conversation, or on
-    /// its first when `is_new`.
+    /// `session` of the project in `project`, on its last conversation.
     ///
     /// Returns why it cannot start, in words for the person.
-    fn start_in_terminal(&self, project: &Path, session: &str, is_new: bool) -> Result<ProgramStart, String> {
+    fn start_in_terminal(&self, project: &Path, session: &str) -> Result<ProgramStart, String> {
         let session: Session = session_in(project, session)?;
-        let conversation: Conversation<'_> = match session.conversation() {
-            Some(id) if is_new => Conversation::New(id),
-            _ => session.to_go_on(project, self.claude_folder.as_deref())?,
-        };
+        let conversation: Conversation<'_> = session.to_go_on(project, self.claude_folder.as_deref())?;
         self.start(project, &session, conversation, ShownIn::Terminal)
     }
 

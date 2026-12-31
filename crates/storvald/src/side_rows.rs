@@ -28,11 +28,9 @@ const PRIVATE_NOT_IGNORED_NOTE: &str = "Git does not ignore this project's priva
 /// One of the side pane's lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum List {
-    /// The pieces of work an AI is on: the sessions that run, and those that
-    /// have ended.
+    /// The pieces of work an AI is on and the terminals Storvald opened: the
+    /// sessions that run, and those that have ended.
     WorkingOn,
-    /// The terminals Storvald opened.
-    Terminals,
     Todos,
     SkillsAndRules,
     Files,
@@ -41,13 +39,12 @@ pub enum List {
 impl List {
     /// Every list, top to bottom. Files is last: opened deep it is the
     /// longest, and would push the others out of view.
-    pub const ALL: [List; 5] = [List::WorkingOn, List::Terminals, List::Todos, List::SkillsAndRules, List::Files];
+    pub const ALL: [List; 4] = [List::WorkingOn, List::Todos, List::SkillsAndRules, List::Files];
 
     /// What its row says.
     pub const fn title(self) -> &'static str {
         match self {
             List::WorkingOn => "Working on",
-            List::Terminals => "Terminals",
             List::Todos => "Todos",
             List::SkillsAndRules => "Skills & rules",
             List::Files => "Files",
@@ -58,7 +55,6 @@ impl List {
     const fn word(self) -> &'static str {
         match self {
             List::WorkingOn => "working",
-            List::Terminals => "terminals",
             List::Todos => "todos",
             List::SkillsAndRules => "rules",
             List::Files => "files",
@@ -89,8 +85,6 @@ pub enum RowKey {
     Group(String),
     /// "+ New session", which starts one in Storvald.
     NewSession,
-    /// "+ New session in a terminal".
-    NewSessionInTerminal,
     /// "Run live": the project's program (`live_run`).
     LiveRun,
     /// A session that runs, by its conversation's id (`session/<id>`).
@@ -124,7 +118,6 @@ impl RowKey {
             RowKey::Elsewhere(path) => format!("elsewhere/{path}"),
             RowKey::Group(name) => format!("group/{name}"),
             RowKey::NewSession => "new/session".to_string(),
-            RowKey::NewSessionInTerminal => "new/session-in-terminal".to_string(),
             RowKey::LiveRun => "live/run".to_string(),
             RowKey::Session(id) => format!("session/{id}"),
             RowKey::EarlierSession(folder) => format!("earlier/{folder}"),
@@ -148,7 +141,7 @@ impl RowKey {
             "rules" => Some(RowKey::AiFile(rest_text())),
             "elsewhere" => Some(RowKey::Elsewhere(rest_text())),
             "group" => Some(RowKey::Group(rest_text())),
-            "new" => [RowKey::NewSession, RowKey::NewSessionInTerminal, RowKey::NewTerminal, RowKey::NewName].into_iter().find(|key| key.text() == text),
+            "new" => [RowKey::NewSession, RowKey::NewTerminal, RowKey::NewName].into_iter().find(|key| key.text() == text),
             "live" => (rest == "run").then_some(RowKey::LiveRun),
             "session" => Some(RowKey::Session(rest_text())),
             "earlier" => Some(RowKey::EarlierSession(rest_text())),
@@ -269,18 +262,23 @@ pub struct Sessions<'a> {
     pub looks: &'a [String],
 }
 
-/// The rows of "Working on": "+ New session", "+ New session in a terminal",
-/// "Run live" when the project has a program for it (`live_run`), the sessions that run, and those that have ended in a row "Earlier", the
-/// last used first. With none, "Earlier" holds a line that says so.
+/// The rows of "Working on": "+ New session", "+ New terminal", "Run live" when
+/// the project has a program for it (`live_run`), the sessions that run,
+/// `terminals` (each by its number, what it says, and when it was opened), and
+/// the sessions that have ended in a row "Earlier", the last used first. With
+/// none, "Earlier" holds a line that says so.
 ///
 /// A session that is starting has its row where it stays once it is listed.
-pub fn work_rows(sessions: Sessions<'_>, live_run: Option<&LiveLine>) -> Vec<SideRow> {
+///
+/// Gotcha: a terminal in which a session runs is not for `terminals`. The
+/// session's row leads there: with both, one terminal has two.
+pub fn work_rows(sessions: Sessions<'_>, terminals: &[(u32, &str, &str)], live_run: Option<&LiveLine>) -> Vec<SideRow> {
     let Sessions { live, saved, kept, running, chats, looks } = sessions;
     let saved: Vec<&Session> = saved.iter().filter(|session| !looks.contains(&session.folder)).collect();
     let mut out: Vec<SideRow> = vec![
         SideRow::holder(RowKey::List(List::WorkingOn), 0, List::WorkingOn.title(), None),
         SideRow::leaf(RowKey::NewSession, 1, "+ New session"),
-        SideRow::leaf(RowKey::NewSessionInTerminal, 1, "+ New session in a terminal"),
+        SideRow::leaf(RowKey::NewTerminal, 1, "+ New terminal"),
     ];
     if let Some(line) = live_run {
         let mut row: SideRow = SideRow::leaf(RowKey::LiveRun, 1, RUN_LIVE);
@@ -311,6 +309,7 @@ pub fn work_rows(sessions: Sessions<'_>, live_run: Option<&LiveLine>) -> Vec<Sid
         };
         out.push(SideRow::leaf(RowKey::Session(session.id.clone()), 1, &title).with_status(&status));
     }
+    out.extend(terminals.iter().map(|(id, title, opened)| SideRow::leaf(RowKey::Terminal(*id), 1, title).with_status(opened)));
     let of_storvald = saved.iter().filter(|session| status_of(session).is_none() && !running.contains(&session.folder.as_str()) && !session.conversations.iter().any(|id| live.iter().any(|live| live.id == *id))).map(|session| {
         let last_used: Option<i64> = kept.iter().filter(|kept| session.conversations.contains(&kept.id)).map(|kept| kept.last_used).max();
         (last_used.or_else(|| session.started()).unwrap_or_default(), SideRow::leaf(RowKey::EarlierSession(session.folder.clone()), 2, &session.title()))
@@ -323,14 +322,6 @@ pub fn work_rows(sessions: Sessions<'_>, live_run: Option<&LiveLine>) -> Vec<Sid
         out.push(SideRow::leaf(RowKey::Words(List::WorkingOn), 2, NO_EARLIER_NOTE));
     }
     out.extend(earlier.into_iter().map(|(_, row)| row));
-    out
-}
-
-/// The rows of Terminals: "+ New terminal", then each that is open, by its
-/// number, what it says, and when it was opened.
-pub fn terminal_rows<'a>(terminals: impl Iterator<Item = (u32, &'a str, &'a str)>) -> Vec<SideRow> {
-    let mut out: Vec<SideRow> = vec![SideRow::holder(RowKey::List(List::Terminals), 0, List::Terminals.title(), None), SideRow::leaf(RowKey::NewTerminal, 1, "+ New terminal")];
-    out.extend(terminals.map(|(id, title, opened)| SideRow::leaf(RowKey::Terminal(id), 1, title).with_status(opened)));
     out
 }
 
@@ -454,10 +445,10 @@ mod tests {
     #[test]
     fn a_key_comes_back_from_its_text() {
         let path = || "src/files/a.rs".to_string();
-        for key in [RowKey::List(List::Todos), RowKey::List(List::Files), RowKey::File(path()), RowKey::Todo(path()), RowKey::AiFile("C:/Users/me/.claude/CLAUDE.md".to_string()), RowKey::Group("project/rules".to_string()), RowKey::PrivateNote, RowKey::Words(List::SkillsAndRules), RowKey::NewSession, RowKey::NewSessionInTerminal, RowKey::NewTerminal, RowKey::NewName, RowKey::LiveRun, RowKey::Elsewhere("C:/crates/serde/lib.rs".to_string()), RowKey::Session("39c9b67a-6942".to_string()), RowKey::EarlierSession("2026-12-18-2214-boss".to_string()), RowKey::Conversation("39c9b67a-6942".to_string()), RowKey::Terminal(5120)] {
+        for key in [RowKey::List(List::Todos), RowKey::List(List::Files), RowKey::File(path()), RowKey::Todo(path()), RowKey::AiFile("C:/Users/me/.claude/CLAUDE.md".to_string()), RowKey::Group("project/rules".to_string()), RowKey::PrivateNote, RowKey::Words(List::SkillsAndRules), RowKey::NewSession, RowKey::NewTerminal, RowKey::NewName, RowKey::LiveRun, RowKey::Elsewhere("C:/crates/serde/lib.rs".to_string()), RowKey::Session("39c9b67a-6942".to_string()), RowKey::EarlierSession("2026-12-18-2214-boss".to_string()), RowKey::Conversation("39c9b67a-6942".to_string()), RowKey::Terminal(5120)] {
             assert_eq!(RowKey::of_text(&key.text()), Some(key));
         }
-        for text in ["", "src", "src/main.rs", "note/other", "words/other", "new/other", "live/other", "terminal/x"] {
+        for text in ["", "src", "src/main.rs", "note/other", "words/other", "new/other", "new/session-in-terminal", "terminals", "live/other", "terminal/x"] {
             assert_eq!(RowKey::of_text(text), None, "{text}");
         }
     }
@@ -468,32 +459,31 @@ mod tests {
     /// last use.
     #[test]
     fn a_session_has_one_row() {
-        let live = |id: &str, name: Option<&str>, status: &str| LiveSession { pid: 1, folder: "g".into(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0, runs_in: if id == "x" { RunsIn::Editor("VS Code".to_string()) } else { RunsIn::Terminal } };
+        let live = |id: &str, name: Option<&str>, status: &str| LiveSession { pid: 1, folder: "g".into(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0, runs_in: if id == "x" { RunsIn::Editor("VS Code".to_string()) } else { RunsIn::Terminal }, over: Vec::new() };
         let saved = |folder: &str, name: Option<&str>, ids: &[&str]| Session { folder: folder.to_string(), name: name.map(str::to_string), conversations: ids.iter().map(|id| id.to_string()).collect() };
         let kept: [Session; 4] = [saved("2026-12-18-2300", None, &["d"]), saved("2026-12-18-2214-boss", Some("boss"), &["a", "b"]), saved("2026-12-18-2100", None, &["c"]), saved("2026-12-17-0900-menu", Some("menu"), &["e"])];
         let listed: [LiveSession; 3] = [live("x", Some("In an editor"), "idle"), live("b", None, "busy"), live("y", None, "")];
         let running: [&str; 2] = ["2026-12-18-2300", "2026-12-18-2214-boss"];
         let all = Sessions { live: &listed, saved: &kept, running: &running, ..Sessions::default() };
-        let of_those_that_run: [&str; 7] = ["> Working on", "  + New session", "  + New session in a terminal", "  New session [starting]", "  In an editor [VS Code, idle]", "  boss [busy]", "  A session with no name yet"];
-        assert_eq!(lines(&work_rows(all, None)), [&of_those_that_run[..], &["  > Earlier 2", "    2026-12-18 21:00", "    menu"]].concat());
-        assert_eq!(lines(&work_rows(Sessions::default(), Some(&LiveLine { words: "running".into(), is_warning: false }))), ["> Working on", "  + New session", "  + New session in a terminal", "  Run live [running]", "  > Earlier", "    No earlier sessions yet"]);
+        let of_those_that_run: [&str; 7] = ["> Working on", "  + New session", "  + New terminal", "  New session [starting]", "  In an editor [VS Code, idle]", "  boss [busy]", "  A session with no name yet"];
+        assert_eq!(lines(&work_rows(all, &[], None)), [&of_those_that_run[..], &["  > Earlier 2", "    2026-12-18 21:00", "    menu"]].concat());
+        assert_eq!(lines(&work_rows(Sessions::default(), &[(7, "pwsh", "22:14")], Some(&LiveLine { words: "running".into(), is_warning: false }))), ["> Working on", "  + New session", "  + New terminal", "  Run live [running]", "  pwsh [22:14]", "  > Earlier", "    No earlier sessions yet"]);
         // What was held elsewhere is listed too, but a script's.
         let held = |id: &str, name: Option<&str>, last_used: i64, is_a_programs: bool| Kept { id: id.to_string(), name: name.map(str::to_string), last_used, is_a_programs };
         let elsewhere: [Kept; 4] = [held("e", None, i64::from(u32::MAX), true), held("z", Some("In an editor once"), 1_700_000_000, false), held("s", Some("A script"), 1_600_000_000, true), held("w", None, 1_500_000_000, false)];
-        let rows: Vec<String> = lines(&work_rows(Sessions { kept: &elsewhere, ..all }, None));
+        let rows: Vec<String> = lines(&work_rows(Sessions { kept: &elsewhere, ..all }, &[], None));
         assert_eq!(rows[..7], of_those_that_run);
         assert_eq!(rows[7..11], ["  > Earlier 4", "    menu", "    2026-12-18 21:00", "    In an editor once"], "`menu` was used last");
         assert!(rows[11].starts_with("    2017-07-1") && rows.len() == 12, "by its last use: {rows:?}");
         // A chat inside Storvald says itself what it does, and has no second
         // row when Claude Code lists it.
         let chats = [("2026-12-18-2214-boss".to_string(), "asks")];
-        assert_eq!(lines(&work_rows(Sessions { live: &listed[1..], saved: &kept[..2], chats: &chats, ..Sessions::default() }, None))[3..], ["  boss [asks]", "  A session with no name yet", "  > Earlier 1", "    2026-12-18 23:00"]);
+        assert_eq!(lines(&work_rows(Sessions { live: &listed[1..], saved: &kept[..2], chats: &chats, ..Sessions::default() }, &[], None))[3..], ["  boss [asks]", "  A session with no name yet", "  > Earlier 1", "    2026-12-18 23:00"]);
         // One made to look at what was held elsewhere has no row of its own.
         let of_w: [Session; 1] = [Session { conversations: vec!["w".to_string()], ..kept[0].clone() }];
         let looks: [String; 1] = [of_w[0].folder.clone()];
-        let last_row = |looks: &[String]| work_rows(Sessions { saved: &of_w, kept: &elsewhere[3..], looks, ..Sessions::default() }, None).pop().map(|row| row.key);
+        let last_row = |looks: &[String]| work_rows(Sessions { saved: &of_w, kept: &elsewhere[3..], looks, ..Sessions::default() }, &[], None).pop().map(|row| row.key);
         assert_eq!((last_row(&looks), last_row(&[])), (Some(RowKey::Conversation("w".to_string())), Some(RowKey::EarlierSession(of_w[0].folder.clone()))));
-        assert_eq!(lines(&terminal_rows([(7, "pwsh", "22:14")].into_iter())), ["> Terminals", "  + New terminal", "  pwsh [22:14]"]);
     }
 
     #[test]

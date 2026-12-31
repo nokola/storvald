@@ -39,7 +39,6 @@ const PAD: f32 = 8.0;
 /// has started.
 fn with_terminal(place: &Place) -> (Program<AppState>, ConsoleProgram) {
     let mut program: Program<AppState> = place.start_and_look();
-    tap(&mut program, &RowKey::List(List::Terminals));
     tap(&mut program, &RowKey::NewTerminal);
     until_runs(&mut program, 0);
     let shell: ConsoleProgram = place.programs.console(0);
@@ -56,9 +55,9 @@ fn until_runs(program: &mut Program<AppState>, id: u32) {
     until(program, |program| program.app().terminals.iter().any(|terminal| terminal.id == id && terminal.run() == Run::Runs));
 }
 
-/// The rows of Terminals under "+ New terminal".
+/// The rows of the terminals in "Working on", with when each was opened.
 fn of_terminals(program: &Program<AppState>) -> Vec<String> {
-    side_pane(program).into_iter().skip_while(|row| row != "Terminals").skip(2).collect()
+    page(program).side_rows().iter().filter(|row| matches!(row.key, RowKey::Terminal(_))).map(|row| format!("  {} [{}]", row.title, row.status)).collect()
 }
 
 fn terminal(program: &Program<AppState>, id: u32) -> Arc<Terminal> {
@@ -136,7 +135,7 @@ fn a_terminal_is_a_pane_that_hears_every_key() {
     let (mut program, shell) = with_terminal(&place);
     assert_eq!(shell.start.folder.file_name(), place.folder.file_name());
     let [row] = of_terminals(&program).try_into().expect("one terminal");
-    assert!(row.contains(':') && working_on(&program).is_empty(), "with the time it was opened, and no session: {row}");
+    assert!(row.contains(':') && working_on(&program) == [row.clone()], "with the time it was opened, and no session: {row}");
     assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&RowKey::Terminal(0))], "its row is picked");
 
     write(&mut program, &shell, "\x1b[1mready\x1b[0m> ", "ready>");
@@ -374,8 +373,9 @@ fn a_closed_tab_ends_a_shell_at_rest() {
 #[test]
 fn a_closed_tab_leaves_a_session_at_work() {
     let place: Place = Place::new("terminal_session", &["main.rs"]);
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     assert_eq!(tree_ui(&program).selected_keys(TREE.lists), [ItemKey::from(&session_key(&program, 0))], "its row is picked");
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
@@ -400,9 +400,13 @@ fn a_closed_tab_leaves_a_session_at_work() {
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
 
     // Opened and closed, before Claude Code lists it.
-    start_session(&mut program);
+    drop(program);
+    place.begin_in_terminal();
+    let mut program: Program<AppState> = place.start_and_look();
+    go_on_in_terminal(&place, &mut program, 1);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
-    program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(1)));
+    let opened: u32 = program.app().terminals[0].id;
+    program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(opened)));
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
     assert!(!place.programs.console(1).is_running() && place.sessions().len() == 1, "{:?}", place.sessions());
 }
@@ -418,12 +422,12 @@ fn a_projects_tab_says_that_claude_works_in_a_terminal() {
     let place: Place = Place::new("terminal_ring", &["main.rs"]);
     let rover: PathBuf = place.folder.with_file_name("Rover");
     std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
     show_project(&mut program, &rover);
     show_project(&mut program, &place.folder);
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     until_runs(&mut program, 0);
-    tap(&mut program, &RowKey::List(List::Terminals));
     tap(&mut program, &RowKey::NewTerminal);
     until_runs(&mut program, 1);
     let (claude, shell): (ConsoleProgram, ConsoleProgram) = (place.programs.console(0), place.programs.console(1));
@@ -547,8 +551,11 @@ fn esc_answers_the_question_before_it_leaves_settings() {
 #[test]
 fn the_window_asks_before_it_closes_over_claude() {
     let place: Place = Place::new("closing_claude", &["main.rs"]);
+    for _ in 0..2 {
+        place.begin_in_terminal();
+    }
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     let claude: ConsoleProgram = place.programs.console(0);
     write(&mut program, &claude, "thinking", "thinking");
@@ -562,7 +569,7 @@ fn the_window_asks_before_it_closes_over_claude() {
     claude.end("");
     until(&mut program, |program| program.app().terminals.is_empty());
 
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 1);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
     let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
@@ -583,16 +590,17 @@ fn the_window_asks_before_it_closes_over_claude() {
 #[test]
 fn a_closed_project_ends_its_terminals_at_rest() {
     let place: Place = Place::new("terminal_project", &["main.rs"]);
+    place.begin_in_terminal();
     let (mut program, at_rest) = with_terminal(&place);
     tap(&mut program, &RowKey::NewTerminal);
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 3);
     let (at_work, session): (ConsoleProgram, ConsoleProgram) = (place.programs.console(1), place.programs.console(2));
     place.programs.at_work.lock().unwrap().push(101);
     let id: String = place.programs.arg_after(2, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     place.programs.set_live(&[(102, &id, Some("Waits for me"), "idle", &place.folder)]);
-    until(&mut program, |program| working_on(program) == ["  Waits for me [idle]"]);
+    until(&mut program, |program| working_on(program).first().is_some_and(|row| row == "  Waits for me [idle]"));
 
     let shell: &PageUi = program.ui();
     let tab: RectEpx = (0..shell.page.nodes.len()).map(NodeId::from_index).find(|node| shell.text_of(*node) == Some("Moon Lander")).map(|node| shell.layout().expect("laid out").rect(node)).expect("the project's tab");
@@ -607,7 +615,6 @@ fn a_closed_project_ends_its_terminals_at_rest() {
         window.show_project(host, &place.folder);
     });
     until(&mut program, |program| program.child_page::<ProjectPage>(shown_box(program)).is_some_and(|page| !page.is_reading()) && of_terminals(program).len() == 1);
-    // "Terminals" is open, as the project was left.
     tap(&mut program, &RowKey::Terminal(1));
     assert_eq!(shown_terminal(&program), Some(1));
 }
@@ -729,7 +736,6 @@ fn a_terminal_comes_back_after_storvald_was_killed() {
 fn a_terminal_closed_as_it_starts_leaves_no_program() {
     let place: Place = Place::new("terminal_closed_early", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    tap(&mut program, &RowKey::List(List::Terminals));
     let holds = place.programs.started.lock().unwrap();
     tap(&mut program, &RowKey::NewTerminal);
     assert_eq!(terminal(&program, 0).run(), Run::Starts);
@@ -770,8 +776,9 @@ fn a_terminal_nobody_used_comes_back_as_it_was() {
 #[test]
 fn a_sessions_terminal_comes_back_on_its_conversation() {
     let place: Place = Place::new("terminal_session_back", &["main.rs"]);
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     program.key(Key::Char('h'), Mods::NONE);
@@ -792,20 +799,52 @@ fn a_sessions_terminal_comes_back_on_its_conversation() {
     assert!(!place.data.join("terminals/0.txt").exists(), "Claude Code shows its talk again itself");
 }
 
-/// A session the person started by typing `claude` in a terminal here is
-/// found in it.
+/// A session the person started by typing `claude` in a terminal here is that
+/// terminal's row while it runs, picked as the terminal's was, and leads there.
+/// The ring on the project's tab turns while Claude works in it. While it waits
+/// for the next message, the window closes with no question, and a closed tab
+/// ends it.
+///
+/// Red when one terminal has two rows, or when Storvald takes a `claude` that
+/// waits for a command at work.
 #[test]
 fn a_session_typed_into_a_shell_is_found_there() {
     let place: Place = Place::new("terminal_typed", &["main.rs"]);
-    let (mut program, _shell) = with_terminal(&place);
+    let (mut program, shell) = with_terminal(&place);
+    let picked = |program: &Program<AppState>| tree_ui(program).selected_keys(TREE.lists);
+    let before: Vec<String> = working_on(&program);
+    assert_eq!((before.len(), picked(&program)), (1, vec![ItemKey::from(&RowKey::Terminal(0))]));
+    // The shell has started a program that runs: `claude`.
+    place.programs.at_work.lock().unwrap().push(100);
     place.programs.over.lock().unwrap().push((150, 100));
     place.programs.set_live(&[(150, "typed", Some("Typed by hand"), "idle", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Typed by hand [idle]"]);
+    assert_eq!(picked(&program), [ItemKey::from(&RowKey::Session("typed".to_string()))]);
+    assert!(close_window(&mut program), "it waits for a message");
     tap(&mut program, &RowKey::File("main.rs".to_string()));
     assert_eq!(shown_terminal(&program), None);
     tap(&mut program, &RowKey::Session("typed".to_string()));
     assert_eq!(shown_terminal(&program), Some(0));
     assert!(place.programs.shown.lock().unwrap().is_empty() && !is_shown_in_tree(&program, TREE.notice), "no window is looked for");
+    // The pane that shows again gives it its size: for 300 ms it answers that.
+    for _ in 0..17 {
+        shell.write("a");
+        std::thread::sleep(Duration::from_millis(100));
+        frame(&mut program);
+    }
+    frame(&mut program);
+    assert_eq!(claude_works_by_tabs(&program), [true]);
+    assert!(!close_window(&mut program));
+    assert_eq!(question(&program).as_deref(), Some("Claude is still working. Close Storvald anyway? You can continue the conversation later."));
+    assert!(program.back());
+
+    place.programs.set_live(&[]);
+    until(&mut program, |program| working_on(program) == before);
+    assert_eq!(picked(&program), [ItemKey::from(&RowKey::Terminal(0))]);
+    place.programs.set_live(&[(150, "typed", Some("Typed by hand"), "idle", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Typed by hand [idle]"]);
+    close_last_tab(&mut program);
+    assert!(!shell.is_running());
 }
 
 /// A real shell on a console of this PC: it starts in the folder it is given,

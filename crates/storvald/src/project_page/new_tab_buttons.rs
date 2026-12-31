@@ -6,7 +6,7 @@ use turbodot::prelude::*;
 use super::ProjectPage;
 use crate::sessions::session_of_chat;
 use crate::ui::project_page::{Arrangement, NAMES};
-use crate::{AppState, ShownIn};
+use crate::AppState;
 
 /// What a button after the tabs opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ impl ProjectPage {
                     }
                     self.open_chat(host, session_of_chat(&path).unwrap_or_default());
                 }
-                None => drop(self.start_new_session(host, ShownIn::Chat)),
+                None => drop(self.start_new_session(host)),
             },
         }
         self.is_opening_in_group_in_use = false;

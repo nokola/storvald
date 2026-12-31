@@ -32,7 +32,7 @@ impl AtWork {
     /// closed.
     pub fn of(app: &AppState) -> AtWork {
         let in_chats: usize = app.chats.iter().filter(|chat| chat.status().is_some_and(|status| status != "idle")).count();
-        let (in_terminals, commands): (Vec<&Terminal>, Vec<&Terminal>) = app.terminals.iter().map(|terminal| &**terminal).filter(|terminal| is_at_work(app, terminal)).partition(|terminal| terminal.session.is_some());
+        let (in_terminals, commands): (Vec<&Terminal>, Vec<&Terminal>) = app.terminals.iter().map(|terminal| &**terminal).filter(|terminal| is_at_work(app, terminal)).partition(|terminal| terminal.has_claude());
         AtWork { claudes: in_chats + in_terminals.len(), commands: commands.len() }
     }
 
@@ -70,10 +70,15 @@ pub fn unsaved_in_words(names: &[&str]) -> String {
 }
 
 /// Whether the program in `terminal` is at work: a shell with a command in it,
-/// or a `claude` the person said something to that writes.
+/// or a `claude` the person said something to that writes. A `claude` typed into
+/// the shell is no command: one that waits for the next message has nothing to
+/// lose.
 fn is_at_work(app: &AppState, terminal: &Terminal) -> bool {
     let Some(pid) = terminal.pid().filter(|_| !terminal.has_ended()) else { return false };
     let Some(session) = &terminal.session else {
+        if terminal.has_claude() {
+            return terminal.wrote_within(WROTE_WITHIN);
+        }
         return app.programs.as_ref().is_some_and(|programs| programs.has_started_any(pid));
     };
     let was_used = || app.claude_folder.as_ref().is_none_or(|claude_folder| sessions_of(&terminal.project).iter().any(|kept| kept.folder == *session && kept.was_used(&terminal.project, claude_folder)));

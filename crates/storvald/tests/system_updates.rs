@@ -55,9 +55,7 @@ fn rules_taken_from_github_say_what_changed_and_can_be_taken_back() {
 
     let mut program: Program<AppState> = place.start();
     // Closed, so the rows below stay in view.
-    for list in [List::WorkingOn, List::Terminals] {
-        tap(&mut program, &RowKey::List(list));
-    }
+    tap(&mut program, &RowKey::List(List::WorkingOn));
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
     assert!(has_row(&program, "1 rule updated"));
     tap(&mut program, &RowKey::AiFile(UPDATES_PATH.to_string()));

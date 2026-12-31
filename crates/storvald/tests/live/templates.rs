@@ -670,6 +670,7 @@ impl OwnStorvald {
         for new in [&data, &project.join(".git"), &claude, &programs] {
             std::fs::create_dir_all(new).expect("the folder can be made");
         }
+        storvald::sessions::make_session(&project, "2026-12-18-2214", "Moon base", "begun-in-a-terminal").expect("the folder can be made");
         let project_as_json: String = format!("{:?}", project.display().to_string());
         std::fs::write(data.join("tabs.json"), format!(r#"{{"picked":null,"projects":[{{"folder":{project_as_json}}}]}}"#)).expect("the file can be written");
         std::fs::copy(built("fake_claude"), programs.join(format!("claude{}", std::env::consts::EXE_SUFFIX))).expect("the file can be copied");
@@ -789,7 +790,7 @@ fn storvald_itself_runs_a_chat_and_a_terminal() {
     println!("storvald: and answers after {} ms", pressed.elapsed().as_millis());
 
     let pressed: Instant = Instant::now();
-    live.tell("press + New session in a terminal");
+    live.tell("press Earlier, press Moon base");
     live.ask_until("page grid", "has the keyboard");
     println!("storvald: a terminal shows after {} ms", pressed.elapsed().as_millis());
     let heard: PathBuf = own.programs.join("heard.txt");
@@ -808,7 +809,7 @@ fn storvald_itself_runs_a_chat_and_a_terminal() {
     live.ask_until("page talk", "2: I heard Again live.");
     live.tell("press prompt, type More, press send");
     live.ask_until("page talk", "3: I heard More live.");
-    live.tell(r#"press "New session, starting""#);
+    live.tell(r#"press "Moon base, starting""#);
     live.ask_until("page grid", "has the keyboard");
     live.tell("type Once more, key Enter");
     live.wait(TIME_TO_CHANGE, |_| has_heard("Once more"));

@@ -83,8 +83,7 @@ View projectTree background=$back {
                 when selected background=$pick
                 when held background=$pick
             }
-            // "+ New session" (in a chat here, or in a terminal), "+
-            // New terminal": a press starts one.
+            // "+ New session", "+ New terminal": a press starts one.
             template TreeItem for_type=action, $title="" {
                 Row width=fill, padding=4, padding_left=30, padding_right=14 {
                     Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$accent

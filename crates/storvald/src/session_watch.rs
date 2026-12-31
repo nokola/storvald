@@ -1,7 +1,7 @@
 //! Follows the sessions of Claude Code that run in a project, on a thread,
 //! for "Working on" in the side pane.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use turbodot::Waker;
 
-use crate::claude_code::{LiveSession, is_in_project};
+use crate::claude_code::{LiveSession, RunsIn, is_in_project};
 use crate::conversations::{Conversations, Kept};
 use crate::programs::Programs;
 
@@ -58,11 +58,17 @@ impl SessionWatch {
         let _ = std::thread::Builder::new().name("storvald-sessions".to_string()).spawn(move || {
             let mut last: Option<Look> = None;
             let mut conversations: Conversations = Conversations::default();
+            // Asked once a session: the answer takes a list of every program
+            // on the PC, and stays true.
+            let mut over: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
             loop {
                 // No list: `claude` is not installed, or did not answer. What
                 // was known stays.
                 if let Ok(mut live) = programs.sessions() {
                     live.retain(|session| is_in_project(&session.folder, &project));
+                    for session in live.iter_mut().filter(|session| session.runs_in == RunsIn::Storvald) {
+                        session.over = over.entry((session.pid, session.started_ms)).or_insert_with(|| programs.programs_over(session.pid)).clone();
+                    }
                     let running: HashSet<&str> = live.iter().map(|session| session.id.as_str()).collect();
                     let kept: Vec<Kept> = claude_folder.as_deref().map(|folder| conversations.of_project(folder, &project, &running)).unwrap_or_default();
                     let look: Look = Look { live, kept };

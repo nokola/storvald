@@ -115,7 +115,6 @@ fn a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there() {
 
     // "+ New terminal" in it: the terminal opens in Rover, a guest. It takes
     // the place of the file, which was looked at.
-    tap_in_guest_tree(&mut program, &guest, &RowKey::List(List::Terminals));
     frames(&mut program);
     tap_in_guest_tree(&mut program, &guest, &RowKey::NewTerminal);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
@@ -143,8 +142,8 @@ fn a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there() {
     show_project(&mut program, &place.folder);
     frames(&mut program);
     assert!(rect(&program, PROJECT.side_pane).w > Epx::ZERO && tree_rect(&program, TREE.rows).h > Epx::ZERO, "the pane \"Project\" shows its tree");
-    assert!(side_pane(&program).iter().any(|row| row == "Terminals"), "with its rows: {:?}", side_pane(&program));
-    assert!(tree_ui(&program).is_opened(TREE.lists, &ItemKey::from(&RowKey::List(List::Terminals))), "as open as it was in Rover");
+    assert!(side_pane(&program).iter().any(|row| row == "  + New terminal"), "with its rows: {:?}", side_pane(&program));
+    assert!(tree_ui(&program).is_opened(TREE.lists, &ItemKey::from(&RowKey::List(List::WorkingOn))), "as open as it was in Rover");
 }
 
 /// A tree that is a guest in another project's panes, let go in its pane's
@@ -170,7 +169,7 @@ fn a_guest_tree_let_go_over_its_own_projects_panes_is_its_pane_again() {
     let_go_pane_over(&mut program, |ui| ui.row_for_key(PROJECT.panes, &key).expect("the guest's pane"), &place.folder);
     assert!(rect(&program, PROJECT.side_pane).w > Epx::ZERO, "the pane \"Project\" shows in Moon Lander");
     assert_eq!(std::ptr::from_ref(tree_ui(&program)), before, "with the page that showed the tree all the while");
-    assert!(tree_rect(&program, TREE.rows).h > Epx::ZERO && side_pane(&program).iter().any(|row| row == "Terminals"));
+    assert!(tree_rect(&program, TREE.rows).h > Epx::ZERO && side_pane(&program).iter().any(|row| row == "Working on"));
     tap(&mut program, &RowKey::File("main.rs".to_string()));
     frames(&mut program);
     assert_eq!(page(&program).open_files(), ["main.rs".to_string()], "a press in it opens in Moon Lander again");
@@ -555,7 +554,6 @@ fn panes_lie_among_another_projects_after_a_start() {
     show_project(&mut program, &rover);
     open_and_keep(&mut program, "notes.txt");
     show_project(&mut program, &place.folder);
-    tap(&mut program, &RowKey::List(List::Terminals));
     tap(&mut program, &RowKey::NewTerminal);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     frames(&mut program);
@@ -600,7 +598,6 @@ fn panes_lie_among_another_projects_after_a_start() {
 #[test]
 fn a_files_window_is_there_after_a_start_on_another_tab() {
     let (place, rover, mut program) = two_projects("window_start", &[("main.rs", "one\n")]);
-    tap(&mut program, &RowKey::List(List::Terminals));
     tap(&mut program, &RowKey::NewTerminal);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     open_and_keep(&mut program, "main.rs");

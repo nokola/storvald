@@ -3,12 +3,12 @@
 //!
 //! At its left, the side pane: one tree with a row for each of its lists
 //! (`side_rows`). "Working on" has the sessions of Claude Code at work in
-//! the project (`session_watch`), and those that have ended: what Storvald
-//! started (`sessions`), and what was held elsewhere (`conversations`);
-//! Terminals those Storvald opened (`terminal`); Todos every todo file of
-//! the project; "Skills & rules" what an AI agent reads there (`ai_files`);
-//! and Files the project's folders and files. A folder is read from the disk when it
-//! opens, so a project of many thousand files costs the folders that are
+//! the project (`session_watch`), the terminals Storvald opened (`terminal`),
+//! and the sessions that have ended: what Storvald started (`sessions`), and
+//! what was held elsewhere (`conversations`); Todos every todo file of the
+//! project; "Skills & rules" what an AI agent reads there (`ai_files`); and
+//! Files the project's folders and files. A folder is read from the disk when
+//! it opens, so a project of many thousand files costs the folders that are
 //! open and no more.
 //!
 //! The tree follows the disk: a file that is made, renamed or deleted
@@ -74,7 +74,7 @@ use crate::sessions::{Session, chat_path, make_session, session_of_chat, session
 use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
 use crate::shell_page::ShellPage;
-use crate::side_rows::{ASKS, BUSY, List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::side_rows::{ASKS, BUSY, List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
@@ -83,7 +83,7 @@ use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane, Theme};
 use crate::ui::project_tree_page::{Handler as TreeHandler, NAMES as TREE};
 use crate::zoom_parts;
-use crate::{AppState, ShownIn, UnsavedFile};
+use crate::{AppState, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming, shown};
 use jumps::Jumps;
 use new_tab_buttons::NewTab;
@@ -164,7 +164,7 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
             "group"
         }
         // The last one has no row but with a field in it (`Naming::item`).
-        RowKey::NewSession | RowKey::NewSessionInTerminal | RowKey::NewTerminal | RowKey::NewName => "action",
+        RowKey::NewSession | RowKey::NewTerminal | RowKey::NewName => "action",
         RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) | RowKey::LiveRun => {
             let icon: ImageKey = match row.key {
                 RowKey::Terminal(_) => icons::TERMINAL,
@@ -846,8 +846,8 @@ impl ProjectPage {
         let mut rows: Vec<SideRow> = Vec::new();
         if host.app.programs.is_some() {
             let running: Vec<&str> = self.terminals.iter().filter(|terminal| !terminal.is_asleep()).filter_map(|terminal| terminal.session.as_deref()).collect();
-            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats, looks: &self.made_for_a_look }, self.live_line.as_ref()));
-            rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.id, terminal.title.as_str(), terminal.opened.as_str()))));
+            let terminals: Vec<(u32, &str, &str)> = self.terminals.iter().filter(|terminal| !terminal.has_claude()).map(|terminal| (terminal.id, terminal.title.as_str(), terminal.opened.as_str())).collect();
+            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats, looks: &self.made_for_a_look }, &terminals, self.live_line.as_ref()));
         }
         self.are_todo_rows_stale = false;
         rows.append(&mut todo_rows(self.todo_paths().into_iter(), &self.done_todos, if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
@@ -1125,8 +1125,18 @@ impl ProjectPage {
                 why_not = Some(why);
             }
         }
+        let in_use: Option<u32> = self.file_in_use.as_deref().and_then(terminal_of_path);
+        let row_before: Option<RowKey> = in_use.and_then(|id| self.row_of_typed_claude(id));
         (self.live, self.kept) = (live, kept);
+        for terminal in self.terminals.iter().filter(|terminal| terminal.session.is_none()) {
+            terminal.note_typed_claude(self.row_of_typed_claude(terminal.id).is_some());
+        }
         self.show_rows(host);
+        // The person typed `claude` in the terminal in use, or that ended: its
+        // row is another one now.
+        if let Some(id) = in_use.filter(|id| self.row_of_typed_claude(*id) != row_before) {
+            self.show_in_tree(host, &terminal_path(id));
+        }
         if !self.is_set_up {
             self.is_set_up = true;
             self.set_up_for_claude(host, self.rows.is_empty());
@@ -1169,34 +1179,29 @@ impl ProjectPage {
         }
     }
 
-    /// Starts a session in `shown_in`. Claude Code names it after the first
-    /// message.
+    /// Starts a session in a chat. Claude Code names it after the first message.
     ///
     /// One in which nothing was said yet shows in its place: a second press on
     /// "+ New session" makes no second one.
     ///
     /// Returns the folder's name of the new one.
-    fn start_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
-        if let Some(unused) = self.show_unused(host, shown_in) {
+    fn start_session(&mut self, host: &mut Host<AppState>) -> Option<String> {
+        if let Some(unused) = self.show_unused(host) {
             // Not "+ New session", which was pressed.
             self.show_session_in_tree(host, &unused);
             return None;
         }
-        self.start_new_session(host, shown_in)
+        self.start_new_session(host)
     }
 
     /// `start_session` that makes one more, whatever is open.
-    fn start_new_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
+    fn start_new_session(&mut self, host: &mut Host<AppState>) -> Option<String> {
         let id: String = new_session_id();
         let mut started_in: Option<String> = None;
         match make_session(&self.folder, &stamp_now(), "", &id) {
             Ok(session) => {
                 self.sessions.insert(0, session.clone());
-                let started: Result<(), String> = match shown_in {
-                    ShownIn::Chat => self.start_in_chat(host, &session),
-                    ShownIn::Terminal => self.open_session(host, &session, true),
-                };
-                match started {
+                match self.start_in_chat(host, &session) {
                     Ok(()) => started_in = Some(session.folder),
                     Err(why) => {
                         // Nothing ran in it.
@@ -1224,34 +1229,21 @@ impl ProjectPage {
         if !std::mem::replace(&mut self.is_set_up, true) {
             self.set_up_for_claude(host, true);
         }
-        if let Some(session) = self.start_session(host, ShownIn::Chat) {
+        if let Some(session) = self.start_session(host) {
             host.app.chat(&self.folder, &session).say(message.as_str());
             self.run_live_beside(host, &chat_path(&session));
         }
     }
 
-    /// Shows the open session in `shown_in` in which nothing was said, and no
-    /// message is begun, and gives it the keyboard.
-    ///
-    /// Gotcha: letters typed in a terminal and not sent yet are not seen.
+    /// Shows the open chat in which nothing was said, and no message is begun,
+    /// and gives it the keyboard.
     ///
     /// Returns its folder's name; `None` when there is none.
-    fn show_unused(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
-        match shown_in {
-            ShownIn::Chat => {
-                let path: String = self.unused_chat_here(host).or_else(|| self.unused_guest_chat(host))?;
-                let session: String = session_of_chat(&path)?.to_string();
-                self.open_chat(host, &session);
-                Some(session)
-            }
-            ShownIn::Terminal => {
-                let claude_folder: PathBuf = host.app.claude_folder.clone()?;
-                let is_unused = |terminal: &Terminal| terminal.session.as_ref().is_some_and(|session| self.sessions.iter().any(|kept| kept.folder == *session && !kept.was_used(&self.folder, &claude_folder)));
-                let terminal: Arc<Terminal> = self.terminals.iter().find(|terminal| is_unused(terminal))?.clone();
-                self.show_terminal(host, terminal.id);
-                terminal.session.clone()
-            }
-        }
+    fn show_unused(&mut self, host: &mut Host<AppState>) -> Option<String> {
+        let path: String = self.unused_chat_here(host).or_else(|| self.unused_guest_chat(host))?;
+        let session: String = session_of_chat(&path)?.to_string();
+        self.open_chat(host, &session);
+        Some(session)
     }
 
     /// The path of a chat in this page in which nothing was said, and no message
@@ -1319,8 +1311,8 @@ impl ProjectPage {
     /// Opens a terminal with `claude` for `session` (`AppState::open_session`).
     ///
     /// Returns why there is none, in words for the person.
-    fn open_session(&mut self, host: &mut Host<AppState>, session: &Session, is_new: bool) -> Result<(), String> {
-        let terminal: Arc<Terminal> = host.app.open_session(&self.folder, session, is_new)?;
+    fn open_session(&mut self, host: &mut Host<AppState>, session: &Session) -> Result<(), String> {
+        let terminal: Arc<Terminal> = host.app.open_session(&self.folder, session)?;
         self.show_terminal(host, terminal.id);
         Ok(())
     }
@@ -1502,11 +1494,12 @@ impl ProjectPage {
     /// sessions (`follow_sessions`), a `claude` counts as at work.
     fn is_at_rest(&self, host: &Host<AppState>, terminal: &Terminal) -> bool {
         let Some(pid) = terminal.pid() else { return true };
+        let waits: bool = self.watch.is_some() && self.live.iter().any(|live| live.is_in(pid) && live.status == "idle");
         let Some(session) = &terminal.session else {
-            return host.app.programs.as_ref().is_none_or(|programs| !programs.has_started_any(pid));
+            return waits || host.app.programs.as_ref().is_none_or(|programs| !programs.has_started_any(pid));
         };
         let was_used: bool = host.app.claude_folder.as_ref().is_none_or(|claude_folder| self.sessions.iter().any(|kept| kept.folder == *session && kept.was_used(&self.folder, claude_folder)));
-        !was_used || (self.watch.is_some() && self.live.iter().any(|live| live.pid == pid && live.status == "idle"))
+        !was_used || waits
     }
 
     /// The terminal that was opened for the session in the folder `session`.
@@ -1517,9 +1510,16 @@ impl ProjectPage {
     /// The terminal here that the session of Claude Code `live` runs in: one
     /// that was opened for it, or one whose shell the person typed `claude`
     /// into.
-    fn terminal_of(&self, host: &Host<AppState>, live: &LiveSession) -> Option<u32> {
-        let over: Vec<u32> = host.app.programs.as_ref().map(|programs| programs.programs_over(live.pid)).unwrap_or_default();
-        self.terminals.iter().find(|terminal| terminal.pid().is_some_and(|pid| pid == live.pid || over.contains(&pid))).map(|terminal| terminal.id)
+    fn terminal_of(&self, live: &LiveSession) -> Option<u32> {
+        self.terminals.iter().find(|terminal| terminal.pid().is_some_and(|pid| live.is_in(pid))).map(|terminal| terminal.id)
+    }
+
+    /// The row of the session that runs in the terminal with the number `id`
+    /// because the person typed `claude` into its shell.
+    fn row_of_typed_claude(&self, id: u32) -> Option<RowKey> {
+        let terminal: &Arc<Terminal> = self.terminals.iter().find(|terminal| terminal.id == id && terminal.session.is_none())?;
+        let pid: u32 = terminal.pid().filter(|_| !terminal.has_ended())?;
+        self.live.iter().find(|live| live.is_in(pid)).map(|live| RowKey::Session(live.id.clone()))
     }
 
     /// Brings the window of the program with the id `pid` to the front, or
@@ -1588,7 +1588,7 @@ impl ProjectPage {
                 let live: Option<LiveSession> = self.live.iter().find(|live| live.id == *id).cloned();
                 // Claude Code may not list it yet.
                 let started_for_it: Option<u32> = session.and_then(|session| self.terminal_for(&session.folder));
-                if let Some(terminal) = started_for_it.or_else(|| self.terminal_of(host, live.as_ref()?)) {
+                if let Some(terminal) = started_for_it.or_else(|| self.terminal_of(live.as_ref()?)) {
                     self.show_terminal(host, terminal);
                 } else if let Some(live) = live {
                     self.show_program(host, live.pid, &title, live.runs_in.name());
@@ -1601,7 +1601,7 @@ impl ProjectPage {
                     self.show_terminal(host, terminal);
                     return;
                 }
-                if let Err(why) = self.open_session(host, &session, false) {
+                if let Err(why) = self.open_session(host, &session) {
                     self.say(host, &why);
                 }
             }
@@ -2849,8 +2849,9 @@ impl ProjectPage {
             self.show_session_in_tree(host, session);
             return;
         }
-        if let Some(terminal) = terminal.filter(|_| ProjectPage::is_open(host, &RowKey::List(List::Terminals))) {
-            self.pick_row(host, &RowKey::Terminal(terminal.id));
+        if let Some(terminal) = terminal.filter(|_| ProjectPage::is_open(host, &RowKey::List(List::WorkingOn))) {
+            let key: RowKey = self.row_of_typed_claude(terminal.id).unwrap_or(RowKey::Terminal(terminal.id));
+            self.pick_row(host, &key);
             return;
         }
         let picked: Vec<ItemKey> = ProjectPage::in_tree(host, |_, host| host.ui.selected_keys(TREE.lists)).unwrap_or_default();
@@ -3754,8 +3755,7 @@ impl ProjectPage {
                 self.say(host, "");
                 match RowKey::of(&key) {
                     Some(RowKey::PrivateNote) => self.show_private_files(host),
-                    Some(RowKey::NewSession) => drop(self.start_session(host, ShownIn::Chat)),
-                    Some(RowKey::NewSessionInTerminal) => drop(self.start_session(host, ShownIn::Terminal)),
+                    Some(RowKey::NewSession) => drop(self.start_session(host)),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
                     Some(RowKey::LiveRun) => self.open_live(host),

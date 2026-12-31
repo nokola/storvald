@@ -13,7 +13,7 @@ use storvald::sessions::chat_path;
 use storvald::shell_page::ShellPage;
 use storvald::terminal::terminal_path;
 use turbodot::Program;
-use turbodot::gogo::{Key, Mods, NodeId, Side};
+use turbodot::gogo::{Key, Mods, NodeId, PointEpx, Side};
 use turbodot::prelude::{Epx, ItemKey, PageUi, RectEpx, SizeEpx};
 
 /// Names of the two buttons in `ui/project_page.gogo`.
@@ -217,7 +217,10 @@ fn a_window_of_panes_has_the_buttons() {
     let as_a_pane: RectEpx = rect(&program, PROJECT.side_pane);
     assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_to_window(PROJECT.side_pane, SizeEpx::new(as_a_pane.w.0, 480.0)).is_some())));
     frames(&mut program);
-    press_in(&mut program, PROJECT.side_pane);
+    // On the project's name: a row under it would open something.
+    let pane: RectEpx = rect(&program, PROJECT.side_pane);
+    tap_at(&mut program, PointEpx { x: pane.x + Epx(40.0), y: pane.y + Epx(20.0) });
+    frames(&mut program);
     let strip: RectEpx = rect(&program, content(&program).strip_of_pane(PROJECT.side_pane).expect("its strip"));
     let (tab, terminal): (RectEpx, Vec<RectEpx>) = (tab_of(&program, PROJECT.side_pane), buttons(content(&program), NEW_TERMINAL));
     assert!(as_a_pane.w == Epx(300.0) && tab.x == strip.x + Epx(10.0), "the tab is whole: {tab:?} in {strip:?}");

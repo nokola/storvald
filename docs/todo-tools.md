@@ -40,6 +40,7 @@ loads that a tool wrote from another one (`theme.ogg` from `theme.song`).
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | TL1: A person starts a thing, never a tool | P1 | <span style='color:red'>TODO</span> - the user's call | DESIGN | nobody knows that Storvald can make a map, or where to begin |
+| TL16: "+ Create" in the tree, and its tab | P1 | <span style='color:red'>TODO</span> asked 2026-12-31 - the user's go on the design | DESIGN | the tree offers a chat and a terminal, and says nothing of what else a person can make |
 | TL2: A file opens in its tool, in a tab | P1 | <span style='color:red'>TODO</span> - the user's call | DESIGN | a map in the tree opens as text, or not at all |
 | TL3: A picture opens to look at, or to paint | P1 | <span style='color:red'>TODO</span> - the user's pick | DESIGN | a press meant to look starts to paint, or painting takes a press more each time |
 | TL4: When a tool saves | P1 | <span style='color:red'>TODO</span> - the user's pick | DESIGN | work is lost, or a try the person did not want is in the file |
@@ -84,6 +85,17 @@ same files.
   Not settled: whether a third button at the tabs is noticed; what the list
   shows first in a project that is no game.
   Check: from an empty project, a map is on the screen after two presses.
+
+- P1 · <span style='color:red'>TODO</span> · **TL16: "+ Create" in the tree, and its tab.**
+  The user, 2026-12-31: "Add "+ Create" under new session that will open new
+  Create tab with some pre-filled things e.g. some idea from the screenshot,
+  but not really the same UI - it's just for example. thoughts?" The picture: a
+  page "Create something" with a field "Describe what you want to create" and
+  "Start with AI"; under it "Start with" and nine things (Main menu, Level,
+  Character, Texture, Sound, Music, Animation, Interface, Code), each with an
+  icon and two words; at the foot "Explore tools" with Map Maker, Texture Lab,
+  Sound Studio and "Browse all".
+  It is TL1's "New" list as a page of its own.
 
 - P1 · <span style='color:red'>TODO</span> · **TL2: A file opens in its tool, in a tab.**
   A press on a file always does the same, whatever is installed. The tab is one

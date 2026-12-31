@@ -2247,9 +2247,10 @@ fn every_control_has_a_name() {
     };
     let place: Place = Place::new("access", &["main.rs", "README.md"]);
     std::fs::write(place.folder.join("look.gogo"), "View look {\n    Label text=\"Hi\"\n}\n").expect("the file can be written");
+    place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
     named(&program, "a project");
-    start_session(&mut program);
+    go_on_in_terminal(&place, &mut program, 0);
     named(&program, "a terminal");
     let rows: Vec<String> = program.access_nodes().into_iter().filter(|(_, node)| node.role == AccessRole::TreeRow).map(|(_, node)| node.name).collect();
     let at = |start: &str| rows.iter().position(|row| row.starts_with(start)).unwrap_or_else(|| panic!("{start}: {rows:?}"));

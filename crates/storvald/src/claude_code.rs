@@ -27,6 +27,20 @@ pub struct LiveSession {
     /// When it started, in milliseconds since 1970.
     pub started_ms: u64,
     pub runs_in: RunsIn,
+    /// The programs over it while it runs in Storvald: the one that started it,
+    /// the one that started that, and so on (`SessionWatch`).
+    ///
+    /// Needed to find the terminal whose shell the person typed `claude` into.
+    #[serde(default)]
+    pub over: Vec<u32>,
+}
+
+impl LiveSession {
+    /// Whether it runs in the terminal whose program is `pid`: as that program,
+    /// or started from it.
+    pub fn is_in(&self, pid: u32) -> bool {
+        self.pid == pid || self.over.contains(&pid)
+    }
 }
 
 /// The program a session runs in.
@@ -104,7 +118,7 @@ pub fn parse_sessions(json: &str) -> Result<Vec<LiveSession>, String> {
         .filter_map(|line| serde_json::from_value::<AgentLine>(line).ok())
         .map(|line| {
             let name: Option<String> = line.name.filter(|name| !name.trim().is_empty() && !is_made_up(name, &line.cwd));
-            LiveSession { pid: line.pid, folder: line.cwd, id: line.session_id, name, status: line.status.unwrap_or_default(), started_ms: line.started_at, runs_in: RunsIn::default() }
+            LiveSession { pid: line.pid, folder: line.cwd, id: line.session_id, name, status: line.status.unwrap_or_default(), started_ms: line.started_at, runs_in: RunsIn::default(), over: Vec::new() }
         })
         .collect();
     sessions.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| a.id.cmp(&b.id)));
