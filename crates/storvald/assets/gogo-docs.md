@@ -8420,14 +8420,12 @@ fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
     let new_version = host.updates.ready();
     host.ui.set_visible(NAMES.update, new_version.is_some());
     host.ui.set_visible(NAMES.what_changed, new_version.is_some_and(|new| new.changes.is_some()));
-    host.ui.set_visible(NAMES.go_back, host.updates.has_version_before());
     host.ui.set_text(NAMES.problem, host.updates.problem().unwrap_or_default());
 }
 ```
 
 ```rust
 Handler::Update => host.updates.install(),
-Handler::GoBack => host.updates.go_back(),
 Handler::WhatChanged(is_open) => {
     let changes = host.updates.ready().and_then(|new| new.changes.as_deref()).unwrap_or_default();
     host.ui.set_markdown(NAMES.changes, changes);

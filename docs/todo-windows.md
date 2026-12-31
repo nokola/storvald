@@ -64,6 +64,11 @@ sub-line.
 | WN33: A project's tab does not say that Claude works in it | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | with Claude at work in a project whose tab is not picked, nothing in the title bar says so |
 | WN34: Colors and tab styles in Settings | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | the background under text is lighter than before, and nothing sets it back; both kinds of tabs have one look each |
 | WN35: Where "Publish", a project's settings and the keys go | P2 | <span style='color:red'>TODO</span> asked 2026-12-31 - a question; the user decides | DESIGN | nobody knows where to look for them |
+| WN36: A terminal's cursor goes a line down each time its tab is picked again | P1 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | SILENT-DROP | pick a file's tab and the terminal's again: the cursor stands one line under the prompt, and Enter adds an empty line |
+| WN37: "Folder names in tabs" shows only after another project was picked | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | SILENT-DROP | the switch in Settings seems to do nothing |
+| WN38: Zoom: "Reset", and a level typed in | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | an exact level takes many presses on − and +, and nothing says that a press on the number sets it back |
+| WN39: Tab styles called "Light" and "Accent" | P3 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | "Blue edge" names a color that can be another one (WN40) |
+| WN40: Accent colors to pick from | P2 | <span style='color:red'>TODO</span> asked 2026-12-31; waits for the user's yes to the design | DESIGN | Storvald is blue, whatever the person likes |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1906,6 +1911,63 @@ sub-line.
     change it. The keys of a game somebody makes are the game's own, in its
     files.
   Order: Publish first, then Keys, then Project settings.
+
+- P1 · <span style='color:orange'>PENDING</span> - the user's try · **WN36: A terminal's cursor goes a line down each time its tab is picked again.**
+  The user, 2026-12-31, with three pictures: "bug in terminal to fix: repro -
+  open terminal and a file, click on the file then back on terminal. expected;
+  all OK; actual: terminal cursor moves a line down. pressing Enter adds empty
+  line."
+  - BUILT 2026-12-31: behind another tab a pane has no room, and the terminal
+    told its shell so: 2 letters wide and 1 line high, then its full size once
+    the tab was picked again. The shell folded its prompt for the first and
+    left the cursor a line lower after the second. A terminal with no room now
+    keeps the size it has.
+    Check: `a_terminal_behind_another_tab_keeps_its_size`, seen red. Not tried:
+    a real PowerShell.
+
+- P2 · <span style='color:orange'>PENDING</span> - the user's try · **WN37: "Folder names in tabs" shows only after another project was picked.**
+  The user, 2026-12-31: "folder names in tabs doesn't seem to take effect
+  immediately - fix".
+  - BUILT 2026-12-31: every open project shows it as the switch turns.
+    Check: `folder_names_show_as_the_switch_turns`, seen red.
+
+- P2 · <span style='color:orange'>PENDING</span> - the user's try · **WN38: Zoom: "Reset", and a level typed in.**
+  The user, 2026-12-31, with a picture of the rows of "Zoom" in Settings: "for
+  zoom levels, add a "reset" and clicking on the number allows typing any level".
+  - BUILT 2026-12-31: a click on a percent opens a field in its place with the
+    percent selected. Enter or a press elsewhere takes what was typed, whole
+    percents, no further than the part goes (50 % to 300 % for text). "Reset"
+    stands beside "+", greyed out at 100 %. "Wheel step" has both too: its
+    percent was a reset before, as the others were.
+    Checks: `settings_sets_each_level`, seen red;
+    `settings_sets_how_far_a_notch_goes`.
+
+- P3 · <span style='color:orange'>PENDING</span> - the user's try · **WN39: Tab styles called "Light" and "Accent".**
+  The user, 2026-12-31: "File Tabs - don't call it "Blue edge" just call them
+  "Light" and "Accent"."
+  - BUILT 2026-12-31, for "Project tabs" too. A settings file with the names of
+    before is read as it was.
+
+- P2 · <span style='color:red'>TODO</span> · **WN40: Accent colors to pick from.**
+  The user, 2026-12-31: "Have a list of accent colors to select from in
+  settings".
+  What stands in the way: Storvald's files say `$accent = accent`, and gogo's
+  own word `accent`, which its switches and progress bars take, is fixed when a
+  page is built (G6004 refuses `accent = $accent`). A page shows one theme at a
+  time, and "Background" takes that: 2 backgrounds and 8 accents would be 16
+  `theme` blocks, and the switches would stay blue.
+  PROPOSED (Claude), not built; two additions to gogo and TurboDot, both for any
+  app:
+  1. Code writes a color of the theme for the whole program:
+     `host.nav.set_theme_color("accent", color)`. Every page shows it, those
+     made later too, over what the file and its `theme` blocks say. So an app
+     has a dark switch and an accent each by itself, and the color can come from
+     a list, a color picker or the OS. The sibling of `set_theme_text`.
+  2. `theme { accent = $brand }` builds: gogo's own word follows a `$value`, so
+     its switches, progress bars and marks follow too.
+  In Storvald then: "Accent color" in Settings, a row of round swatches (Blue,
+  Purple, Pink, Red, Orange, Green, Teal, Gray), each shows at once. What a
+  press and a picked row are tinted with is made from the accent.
 
 - P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN33: A project's tab does not say that Claude works in it.**
   The user, 2026-12-31: "please make top-level projects show the claude

@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use turbodot::gogo::Key;
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -17,7 +18,7 @@ use crate::project_page::ProjectPage;
 use crate::settings::{Background, GogoPreview, Settings, TabStyle, UpdatesFrom};
 use crate::settings_window_page::SettingsWindowPage;
 use crate::shell_page::ShellPage;
-use crate::ui::settings_page::{Background as BackgroundPick, FileTabs, GogoPreview as PreviewPick, Handler, NAMES, PAGE, ProjectTabs, Updates};
+use crate::ui::settings_page::{Background as BackgroundPick, FileTabs, GogoPreview as PreviewPick, Handler, NAMES, PAGE, ProjectTabs, Updates, ZoomsSlot};
 use crate::zoom_parts;
 
 /// Title of the folder dialog "Signing keys" opens.
@@ -36,6 +37,31 @@ pub struct SettingsPage {
     zoom_shown: Option<ZoomLevels>,
     /// The wheel's step as the page says it. `None` before it does.
     wheel_step_shown: Option<WheelStep>,
+    /// The percent the person types now, in place of the one its button says.
+    typing: Option<PercentOf>,
+    /// The box that gets the keyboard at the next layout: it shows from then on.
+    keyboard_due: Option<NodeId>,
+}
+
+/// Whose percent it is.
+#[derive(Clone, Copy, Debug)]
+enum PercentOf {
+    /// The part of Storvald in this row of the zoom levels.
+    Part(usize),
+    WheelStep,
+}
+
+impl PercentOf {
+    /// The button that says it, and the field to type another.
+    fn boxes(self, host: &Host<AppState>) -> (NodeId, NodeId) {
+        match self {
+            PercentOf::Part(row) => {
+                let row: ZoomsSlot = NAMES.zooms.at(host.ui.rows(NAMES.zooms)[row]);
+                (row.percent, row.typed_percent)
+            }
+            PercentOf::WheelStep => (NAMES.wheel_step, NAMES.typed_step),
+        }
+    }
 }
 
 impl SettingsPage {
@@ -98,7 +124,7 @@ impl SettingsPage {
         }
         let rows: Vec<Item> = zoom_parts::ALL.into_iter().enumerate().map(|(at, (part, title))| {
             let (level, (least, most)): (f32, (f32, f32)) = (levels.of(part), part.ends());
-            Item::Record(vec![("at".to_string(), ItemValue::Int(at as i64)), ("title".to_string(), ItemValue::Str(title.to_string())), ("percent".to_string(), ItemValue::Str(format!("{:.0}%", level * 100.0))), ("is_smallest".to_string(), ItemValue::Bool(level <= least)), ("is_largest".to_string(), ItemValue::Bool(level >= most))])
+            Item::Record(vec![("at".to_string(), ItemValue::Int(at as i64)), ("title".to_string(), ItemValue::Str(title.to_string())), ("percent".to_string(), ItemValue::Str(percent_of(level))), ("is_as_designed".to_string(), ItemValue::Bool(level == 1.0)), ("is_smallest".to_string(), ItemValue::Bool(level <= least)), ("is_largest".to_string(), ItemValue::Bool(level >= most))])
         }).collect();
         self.zoom_shown = Some(levels.clone());
         host.ui.set_items(NAMES.zooms, &rows).expect("each part once");
@@ -115,6 +141,41 @@ impl SettingsPage {
         SettingsPage::say(host, kept);
     }
 
+    /// Puts the field for the percent of `of` in the place of its button, with the
+    /// percent selected: the next key typed takes its place.
+    fn begin_typing(&mut self, host: &mut Host<AppState>, of: PercentOf) {
+        self.end_typing(host);
+        let (button, field): (NodeId, NodeId) = of.boxes(host);
+        let percent: String = host.ui.text_of(button).unwrap_or_default().to_string();
+        host.ui.set_text(field, &percent);
+        host.ui.set_visible(field, true);
+        host.ui.set_visible(button, false);
+        (self.typing, self.keyboard_due) = (Some(of), Some(field));
+    }
+
+    /// Takes the percent that was typed, or one as near to it as there is, and
+    /// puts the button back, with the keyboard when the field still had it.
+    /// Letters that say no percent change nothing.
+    fn end_typing(&mut self, host: &mut Host<AppState>) {
+        let Some(of) = self.typing.take() else { return };
+        let (button, field): (NodeId, NodeId) = of.boxes(host);
+        let percent: Option<f32> = host.ui.text_of(field).and_then(percent_typed);
+        host.ui.set_visible(button, true);
+        host.ui.set_visible(field, false);
+        if host.ui.input.focused() == Some(field) {
+            self.keyboard_due = Some(button);
+        }
+        let Some(percent) = percent else { return };
+        match of {
+            PercentOf::Part(row) => self.zoom(host, row, |part, _| {
+                let (least, most): (f32, f32) = part.ends();
+                (percent / 100.0).clamp(least, most)
+            }),
+            // Below 0 is 0 as a `u32`, and `of_percent` takes that for the least.
+            PercentOf::WheelStep => self.set_wheel_step(host, Some(WheelStep::of_percent(percent as u32))),
+        }
+    }
+
     /// Says how much a notch of the wheel zooms, when it is another than the
     /// page says.
     fn show_wheel_step(&mut self, host: &mut Host<AppState>) {
@@ -125,6 +186,7 @@ impl SettingsPage {
         host.ui.set_text(NAMES.wheel_step, &format!("{}%", step.percent()));
         host.ui.runtime.set_state(NAMES.smaller_step, turbodot::gogo::runtime::DISABLED, step.smaller().is_none());
         host.ui.runtime.set_state(NAMES.larger_step, turbodot::gogo::runtime::DISABLED, step.larger().is_none());
+        host.ui.runtime.set_state(NAMES.reset_step, turbodot::gogo::runtime::DISABLED, step == WheelStep::default());
     }
 
     /// Keeps `step` as the wheel's. `None`: there is none further that way.
@@ -154,6 +216,18 @@ impl SettingsPage {
     }
 }
 
+/// `108%`, for the level 1.0816.
+fn percent_of(level: f32) -> String {
+    format!("{:.0}%", level * 100.0)
+}
+
+/// The percent that `typed` says, whole: 130 for `130`, `130 %` and `129.8%`.
+/// `None`: it says none.
+fn percent_typed(typed: &str) -> Option<f32> {
+    let number: f32 = typed.trim().trim_end_matches('%').trim_end().replace(',', ".").parse().ok()?;
+    number.is_finite().then(|| number.round())
+}
+
 /// What updates from `from` need on the PC.
 fn needed_for(from: UpdatesFrom) -> &'static [Needed] {
     if from == UpdatesFrom::LocalBuild { &[Needed::RustForStorvald] } else { &[] }
@@ -163,8 +237,7 @@ impl Page<AppState> for SettingsPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Shows each setting as it is kept, and "Go back" while there is a
-    /// version to go back to.
+    /// Shows each setting as it is kept.
     fn show(&mut self, host: &mut Host<AppState>) {
         let shows_folder_names: bool = host.app.settings.shows_folder_names_in_tabs;
         host.ui.set_checked(NAMES.folder_names.root, shows_folder_names);
@@ -181,12 +254,12 @@ impl Page<AppState> for SettingsPage {
             Background::Darker => BackgroundPick::Darker,
         });
         host.ui.runtime.pick(NAMES.project_tabs, match settings.project_tabs {
-            TabStyle::LightEdge => ProjectTabs::ProjectTabsLight,
-            TabStyle::BlueEdge => ProjectTabs::ProjectTabsBlue,
+            TabStyle::Light => ProjectTabs::ProjectTabsLight,
+            TabStyle::Accent => ProjectTabs::ProjectTabsAccent,
         });
         host.ui.runtime.pick(NAMES.file_tabs, match settings.file_tabs {
-            TabStyle::LightEdge => FileTabs::FileTabsLight,
-            TabStyle::BlueEdge => FileTabs::FileTabsBlue,
+            TabStyle::Light => FileTabs::FileTabsLight,
+            TabStyle::Accent => FileTabs::FileTabsAccent,
         });
         let picked: Updates = match host.app.updates_from() {
             UpdatesFrom::Stable => Updates::Stable,
@@ -196,8 +269,6 @@ impl Page<AppState> for SettingsPage {
         };
         host.ui.runtime.pick(NAMES.updates, picked);
         SettingsPage::show_updates(host);
-        let has_version_before: bool = host.app.own_program.as_ref().is_some_and(|own| own.has_version_before());
-        host.ui.set_visible(NAMES.go_back, has_version_before);
         SettingsPage::show_key_folder(host);
         self.show_zoom(host);
         self.show_wheel_step(host);
@@ -214,12 +285,27 @@ impl Page<AppState> for SettingsPage {
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         self.show_zoom(host);
+        // The person went on to something else: what they typed counts.
+        if let Some(of) = self.typing.filter(|_| self.keyboard_due.is_none())
+            && host.ui.input.focused() != Some(of.boxes(host).1)
+        {
+            self.end_typing(host);
+        }
+    }
+
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if let Some(node) = self.keyboard_due.take() {
+            host.focus(node);
+            // In a field: the percent in it. Nothing for a button.
+            host.ui.select_all();
+        }
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             Handler::FolderNamesChanged(is_on) => {
                 let kept: Result<(), String> = host.app.set_folder_names_in_tabs(is_on);
+                host.with_every_page(|project: &mut ProjectPage, host| project.show_folder_names(host));
                 SettingsPage::say(host, kept);
             }
             Handler::BackgroundPicked(picked) => SettingsPage::set_look(host, |settings| {
@@ -230,14 +316,14 @@ impl Page<AppState> for SettingsPage {
             }),
             Handler::ProjectTabsPicked(picked) => SettingsPage::set_look(host, |settings| {
                 settings.project_tabs = match picked {
-                    ProjectTabs::ProjectTabsLight => TabStyle::LightEdge,
-                    ProjectTabs::ProjectTabsBlue => TabStyle::BlueEdge,
+                    ProjectTabs::ProjectTabsLight => TabStyle::Light,
+                    ProjectTabs::ProjectTabsAccent => TabStyle::Accent,
                 }
             }),
             Handler::FileTabsPicked(picked) => SettingsPage::set_look(host, |settings| {
                 settings.file_tabs = match picked {
-                    FileTabs::FileTabsLight => TabStyle::LightEdge,
-                    FileTabs::FileTabsBlue => TabStyle::BlueEdge,
+                    FileTabs::FileTabsLight => TabStyle::Light,
+                    FileTabs::FileTabsAccent => TabStyle::Accent,
                 }
             }),
             Handler::GogoPreviewPicked(picked) => {
@@ -262,17 +348,18 @@ impl Page<AppState> for SettingsPage {
                 SettingsPage::show_updates(host);
                 SettingsPage::say(host, kept);
             }
-            // The window opens again as it was, with the version before.
-            Handler::WentBack => match host.app.own_program.as_ref().ok_or_else(String::new).and_then(|own| own.go_back()) {
-                Ok(()) => {
-                    turbodot::updates::restart_when_closed();
-                    host.platform.close_window();
-                }
-                Err(why) => host.ui.set_text(NAMES.note, &cannot("go back to the earlier version", why)),
-            },
             Handler::NeededGot => needed::get(host, needed_for(host.app.updates_from())),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::ZoomedOut(row) => self.zoom(host, row, ZoomPart::smaller),
+            Handler::PercentPressed(row) => self.begin_typing(host, PercentOf::Part(row)),
+            Handler::WheelStepPressed => self.begin_typing(host, PercentOf::WheelStep),
+            Handler::PercentTyped(_) | Handler::WheelStepTyped => self.end_typing(host),
+            // Enter on the percent as it was: no other `change` comes.
+            Handler::PercentKey(_) | Handler::WheelStepKey => {
+                if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {
+                    self.end_typing(host);
+                }
+            }
             Handler::ZoomReset(row) => self.zoom(host, row, |_, _| 1.0),
             Handler::ZoomedIn(row) => self.zoom(host, row, ZoomPart::larger),
             Handler::WheelStepLowered => self.set_wheel_step(host, host.app.settings.zoom_wheel_step.smaller()),

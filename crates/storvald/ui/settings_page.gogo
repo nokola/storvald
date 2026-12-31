@@ -4,13 +4,18 @@
 uses "look.gogo"
 uses "needed_line.gogo"
 
-// A button of a part's zoom, or of the wheel's step: smaller, its percent (a
-// press gives the one it starts with), larger.
+// A button of a part's zoom, or of the wheel's step: smaller, the percent (a
+// press puts a field in its place), larger, "Reset".
 style ZoomStep background=$rule, font_color=$ink, font_size=15, width=32, height=28, corner_radius=6 {
     when hovered background=$hover
     when held background=$pick
     when disabled opacity=0.4
 }
+
+// The field for another percent. Enter takes what is typed, and so does leaving
+// the field.
+style ZoomPercent for=Input, width=64, height=28, background=$side, border_color=$accent, border_thickness=1, corner_radius=6,
+    font_size=13, font_color=$ink, visibility=gone
 
 View settingsPage background=$back {
     Column width=fill, height=fill {
@@ -44,8 +49,8 @@ View settingsPage background=$back {
                                 Label projectTabsAbout text="Tabs in the title bar", width=fill, wrap=true, font_size=13, font_color=$dim
                             }
                             DropDown projectTabs .QuietButton, value=projectTabsLight, valign=center, on:change=ProjectTabsPicked {
-                                Radio projectTabsLight text="Light edge"
-                                Radio projectTabsBlue text="Blue edge"
+                                Radio projectTabsLight text="Light"
+                                Radio projectTabsAccent text="Accent"
                             }
                         }
                         Row width=fill, spacing=24 {
@@ -53,9 +58,9 @@ View settingsPage background=$back {
                                 Label fileTabsTitle text="File tabs", font_size=15, font_color=$ink
                                 Label fileTabsAbout text="Tabs of files, chats and terminals", width=fill, wrap=true, font_size=13, font_color=$dim
                             }
-                            DropDown fileTabs .QuietButton, value=fileTabsBlue, valign=center, on:change=FileTabsPicked {
-                                Radio fileTabsLight text="Light edge"
-                                Radio fileTabsBlue text="Blue edge"
+                            DropDown fileTabs .QuietButton, value=fileTabsAccent, valign=center, on:change=FileTabsPicked {
+                                Radio fileTabsLight text="Light"
+                                Radio fileTabsAccent text="Accent"
                             }
                         }
                         // Whether a `.gogo` file that opens shows its page beside its text.
@@ -93,8 +98,6 @@ View settingsPage background=$back {
                             width=fill, wrap=true, font_size=13, font_color=$warn, visibility=gone
                         // Local build is picked, and Rust is not on the PC.
                         NeededLine needed width=fill, visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
-                        // While the program an update replaced is kept beside this one.
-                        Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
                         // Where the person keeps the keys their programs' releases are signed
                         // with (`src/key_folder.rs`).
                         Row width=fill, spacing=24 {
@@ -115,8 +118,10 @@ View settingsPage background=$back {
                             Row zoomRow width=fill, spacing=4 {
                                 Label partTitle text=$item.title, width=fill, font_size=13, font_color=$ink, valign=center
                                 Button smaller .ZoomStep, text="−", accessibility_name="Smaller", disabled=$item.is_smallest, on:activate=ZoomedOut
-                                Button percent .ZoomStep, text=$item.percent, width=64, font_size=13, on:activate=ZoomReset
+                                Button percent .ZoomStep, text=$item.percent, width=64, font_size=13, on:activate=PercentPressed
+                                Input typedPercent .ZoomPercent, accessibility_name=$item.title, on:change=PercentTyped, on:key=PercentKey
                                 Button larger .ZoomStep, text="+", accessibility_name="Larger", disabled=$item.is_largest, on:activate=ZoomedIn
+                                Button reset .ZoomStep, text="Reset", width=60, font_size=13, disabled=$item.is_as_designed, on:activate=ZoomReset
                             }
                         }
                         gap 4
@@ -124,8 +129,10 @@ View settingsPage background=$back {
                         Row width=fill, spacing=4 {
                             Label wheelStepTitle text="Wheel step", width=fill, font_size=13, font_color=$ink, valign=center
                             Button smallerStep .ZoomStep, text="−", accessibility_name="Smaller", on:activate=WheelStepLowered
-                            Button wheelStep .ZoomStep, text="", width=64, font_size=13, on:activate=WheelStepReset
+                            Button wheelStep .ZoomStep, text="", width=64, font_size=13, on:activate=WheelStepPressed
+                            Input typedStep .ZoomPercent, accessibility_name="Wheel step", on:change=WheelStepTyped, on:key=WheelStepKey
                             Button largerStep .ZoomStep, text="+", accessibility_name="Larger", on:activate=WheelStepRaised
+                            Button resetStep .ZoomStep, text="Reset", width=60, font_size=13, on:activate=WheelStepReset
                         }
                     }
                 }

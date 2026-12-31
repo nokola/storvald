@@ -6,7 +6,7 @@ use crate::place;
 use std::path::Path;
 
 use crate::guests::{open_and_keep, pane_of};
-use place::{PROJECT, Place, content, frames, project_tab, shown_box, start_session_by, tap_at, until};
+use place::{PROJECT, Place, content, frames, project_tab, rect, shown_box, start_session_by, tap_at, until};
 use storvald::settings::{Background, TabStyle};
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::shell_page::ShellPage;
@@ -85,7 +85,7 @@ fn the_background_and_the_tabs_are_picked_in_settings() {
 
     pick(&mut program, SETTINGS.background.node(), SETTINGS.darker);
     assert_eq!((backgrounds(&program), edges(&program)), ([color(0x17181C), color(0x17181C)], [1.0, 0.0, 2.0]));
-    pick(&mut program, SETTINGS.project_tabs.node(), SETTINGS.project_tabs_blue);
+    pick(&mut program, SETTINGS.project_tabs.node(), SETTINGS.project_tabs_accent);
     assert_eq!(edges(&program), [2.0, 0.0, 2.0]);
     pick(&mut program, SETTINGS.file_tabs.node(), SETTINGS.file_tabs_light);
     assert_eq!(edges(&program), [2.0, 0.0, 1.0]);
@@ -95,12 +95,34 @@ fn the_background_and_the_tabs_are_picked_in_settings() {
     let mut again: Program<AppState> = place.start();
     frames(&mut again);
     let settings = &again.app().settings;
-    assert_eq!((settings.background, settings.project_tabs, settings.file_tabs), (Background::Darker, TabStyle::BlueEdge, TabStyle::LightEdge));
+    assert_eq!((settings.background, settings.project_tabs, settings.file_tabs), (Background::Darker, TabStyle::Accent, TabStyle::Light));
     assert_eq!((backgrounds(&again), edges(&again)), ([color(0x17181C), color(0x17181C)], [2.0, 0.0, 1.0]));
     pick(&mut again, SETTINGS.background.node(), SETTINGS.dark_gray);
     pick(&mut again, SETTINGS.project_tabs.node(), SETTINGS.project_tabs_light);
-    pick(&mut again, SETTINGS.file_tabs.node(), SETTINGS.file_tabs_blue);
+    pick(&mut again, SETTINGS.file_tabs.node(), SETTINGS.file_tabs_accent);
     assert_eq!((backgrounds(&again), edges(&again)), ([color(0x26282E), color(0x26282E)], [1.0, 0.0, 2.0]));
+}
+
+/// The switch "Folder names in tabs" shows them at once, and takes them away at
+/// once, in the project that is open behind Settings.
+///
+/// Red when the tabs change only once another project was picked.
+#[test]
+fn folder_names_show_as_the_switch_turns() {
+    let place: Place = Place::new("look_folders", &["a.txt"]);
+    std::fs::create_dir_all(place.folder.join("docs")).expect("a folder can be made");
+    std::fs::write(place.folder.join("docs/plan.txt"), "text").expect("a file can be written");
+    let mut program: Program<AppState> = place.start_and_look();
+    open_and_keep(&mut program, "docs/plan.txt");
+    let says_folder = |program: &Program<AppState>| {
+        let ui: &PageUi = content(program);
+        ui.page.descendants(pane_of(program, "docs/plan.txt")).any(|node| ui.text_of(node) == Some("docs") && rect(program, node).w > Epx::ZERO)
+    };
+    assert!(!says_folder(&program));
+    for is_on in [true, false] {
+        pick(&mut program, SETTINGS.folder_names.root, SETTINGS.folder_names_title);
+        assert_eq!((program.app().settings.shows_folder_names_in_tabs, says_folder(&program)), (is_on, is_on));
+    }
 }
 
 /// Both backgrounds with both kinds of tabs, for a look by eye:
@@ -116,7 +138,7 @@ fn the_looks_are_drawn() {
     open_and_keep(&mut program, "main.rs");
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
-    for (name, background, project_tabs, file_tabs, behind) in [("gray", Background::DarkGray, TabStyle::LightEdge, TabStyle::BlueEdge, [0x26, 0x28, 0x2E, 0xFF]), ("darker", Background::Darker, TabStyle::BlueEdge, TabStyle::LightEdge, [0x17, 0x18, 0x1C, 0xFF])] {
+    for (name, background, project_tabs, file_tabs, behind) in [("gray", Background::DarkGray, TabStyle::Light, TabStyle::Accent, [0x26, 0x28, 0x2E, 0xFF]), ("darker", Background::Darker, TabStyle::Accent, TabStyle::Light, [0x17, 0x18, 0x1C, 0xFF])] {
         assert!(program.with_page(|_: &mut ShellPage, host| {
             host.app.set_look(|settings| (settings.background, settings.project_tabs, settings.file_tabs) = (background, project_tabs, file_tabs)).expect("the settings can be written");
             ShellPage::show_look(host);

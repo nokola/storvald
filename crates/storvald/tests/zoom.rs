@@ -11,7 +11,7 @@ use storvald::zoom_parts;
 use turbodot::{WheelStep, ZoomLevels, ZoomPart};
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::Program;
-use turbodot::gogo::{Kind, Mods, NodeId, PointEpx, RectEpx, ZoomBy};
+use turbodot::gogo::{Key, Kind, Mods, NodeId, PointEpx, RectEpx, ZoomBy};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 const FILE: file_page::Names = file_page::NAMES;
@@ -167,8 +167,8 @@ fn the_tabs_of_the_window_and_of_files_zoom_together() {
     assert_eq!(program.app().settings.zoom.of(zoom_parts::TABS), 1.0);
 }
 
-/// Settings says each level and steps it by tens; a press on the percent
-/// brings 100% back. It follows a level the wheel changes meanwhile, and its
+/// Settings says each level and steps it by tens; "Reset" brings 100% back, and
+/// a click on the percent opens a field to type another. It follows a level the wheel changes meanwhile, and its
 /// page scrolls: the rows are more than a small window shows.
 #[test]
 fn settings_sets_each_level() {
@@ -190,7 +190,8 @@ fn settings_sets_each_level() {
     press(&mut program, text.larger);
     press(&mut program, text.larger);
     assert_eq!((percent(&program, zoom_parts::TEXT).as_str(), program.app().settings.zoom.of(zoom_parts::TEXT)), ("120%", 1.2));
-    press(&mut program, text.percent);
+    press(&mut program, text.reset);
+    assert!(program.ui().runtime.disabled(&program.ui().page, text.reset), "nothing to bring back");
     press(&mut program, text.smaller);
     assert_eq!((percent(&program, zoom_parts::TEXT).as_str(), percent(&program, zoom_parts::TABS).as_str()), ("90%", "100%"));
     for _ in 0..4 {
@@ -199,6 +200,28 @@ fn settings_sets_each_level() {
     assert_eq!(percent(&program, zoom_parts::TEXT), "50%");
     press(&mut program, text.smaller);
     assert_eq!(percent(&program, zoom_parts::TEXT), "50%", "the least");
+    let type_level = |program: &mut Program<AppState>, words: &str| -> (String, f32) {
+        press(program, text.percent);
+        for letter in words.chars() {
+            program.key(Key::Char(letter), Mods::NONE);
+        }
+        program.key(Key::Enter, Mods::NONE);
+        rest(program);
+        (percent(program, zoom_parts::TEXT), program.app().settings.zoom.of(zoom_parts::TEXT))
+    };
+    for (words, says, level) in [("137", "137%", 1.37), ("92 %", "92%", 0.92), ("112,6%", "113%", 1.13), ("wide", "113%", 1.13), ("9999", "300%", 3.0), ("0", "50%", 0.5)] {
+        assert_eq!(type_level(&mut program, words), (says.to_string(), level), "typed {words:?}");
+    }
+    assert_eq!(program.ui().input.focused(), Some(text.percent), "the button is back, with the keyboard");
+    // Left with a press elsewhere, what was typed counts too.
+    press(&mut program, text.percent);
+    program.key(Key::Char('7'), Mods::NONE);
+    program.key(Key::Char('5'), Mods::NONE);
+    let of_tabs: NodeId = row(&program, zoom_parts::TABS).percent;
+    press(&mut program, of_tabs);
+    assert_eq!((percent(&program, zoom_parts::TEXT).as_str(), program.app().settings.zoom.of(zoom_parts::TEXT)), ("75%", 0.75));
+    program.key(Key::Enter, Mods::NONE);
+    press(&mut program, text.reset);
     program.app_mut().set_zoom(zoom_parts::TABS, 1.331);
     rest(&mut program);
     assert_eq!(percent(&program, zoom_parts::TABS), "133%");
@@ -250,8 +273,17 @@ fn settings_sets_how_far_a_notch_goes() {
         press(&mut settings, SETTINGS.larger_step);
     }
     assert_eq!(says(&settings), "10%");
-    press(&mut settings, SETTINGS.wheel_step);
-    assert_eq!(says(&settings), "4%", "a press on the percent");
+    press(&mut settings, SETTINGS.reset_step);
+    assert_eq!(says(&settings), "4%");
+    for (words, step) in [("7", "7%"), ("90", "25%"), ("-3", "1%"), ("far", "1%"), ("4", "4%")] {
+        press(&mut settings, SETTINGS.wheel_step);
+        for letter in words.chars() {
+            settings.key(Key::Char(letter), Mods::NONE);
+        }
+        settings.key(Key::Enter, Mods::NONE);
+        rest(&mut settings);
+        assert_eq!(says(&settings), step, "typed {words:?}");
+    }
     press(&mut settings, SETTINGS.smaller_step);
     press(&mut settings, SETTINGS.smaller_step);
     drop(settings);

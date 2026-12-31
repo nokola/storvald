@@ -338,8 +338,7 @@ pub struct ProjectPage {
     /// The person is in another project or in Home, as the page shows it now
     /// (`follow_project_in_use`).
     is_in_other_project: bool,
-    /// Whether the files' tabs say their folders, as the setting was when the
-    /// tab of this project was picked last.
+    /// The files' tabs say their folders (`show_folder_names`).
     shows_folder_names: bool,
     /// The first answer of `claude` had the project set up.
     is_set_up: bool,
@@ -1625,6 +1624,15 @@ impl ProjectPage {
         let percent: String = percent_text(self.progress(""));
         ProjectPage::in_tree(host, |_, host| host.ui.set_text(TREE.project_percent, &percent));
         self.show_open_files(host);
+    }
+
+    /// Shows the folders beside the files' names on their tabs, or takes them
+    /// away, as the settings say now ("Folder names in tabs").
+    pub fn show_folder_names(&mut self, host: &mut Host<AppState>) {
+        let shows: bool = host.app.settings.shows_folder_names_in_tabs;
+        if std::mem::replace(&mut self.shows_folder_names, shows) != shows {
+            self.show_open_files(host);
+        }
     }
 
     /// The open files, by their paths, in the order they were opened.
@@ -3437,10 +3445,7 @@ impl Page<AppState> for ProjectPage {
             host.ui.set_dock_strips_instant(NAMES.panes, prop::ZOOM, level);
         }
         self.show_own_sources(host);
-        let shows: bool = host.app.settings.shows_folder_names_in_tabs;
-        if std::mem::replace(&mut self.shows_folder_names, shows) != shows {
-            self.show_open_files(host);
-        }
+        self.show_folder_names(host);
     }
 
     /// The page works on (`work_on`). The first frame waits for the first

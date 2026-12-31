@@ -3195,7 +3195,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.device_asks.hand_kept_answer(&*self.device, &mut self.ui.program);
             self.hand_shared_image();
             #[cfg(all(feature = "updates", not(target_os = "android")))]
-            self.updates.start(&mut self.ui.program);
+            self.updates.start();
         }
         // The IME pump: every IME edit arrives as a whole text
         // state (TurboDotActivity's stateChanged forward), Done commits like

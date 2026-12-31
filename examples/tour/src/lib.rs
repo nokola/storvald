@@ -639,14 +639,12 @@ pub mod update {
             let new_version = host.updates.ready();
             host.ui.set_visible(NAMES.update, new_version.is_some());
             host.ui.set_visible(NAMES.what_changed, new_version.is_some_and(|new| new.changes.is_some()));
-            host.ui.set_visible(NAMES.go_back, host.updates.has_version_before());
             host.ui.set_text(NAMES.problem, host.updates.problem().unwrap_or_default());
         }
 
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
                 Handler::Update => host.updates.install(),
-                Handler::GoBack => host.updates.go_back(),
                 Handler::WhatChanged(is_open) => {
                     let changes = host.updates.ready().and_then(|new| new.changes.as_deref()).unwrap_or_default();
                     host.ui.set_markdown(NAMES.changes, changes);
@@ -4177,10 +4175,9 @@ mod tests {
             frame(program, 0.016);
             program.ui().layout().expect("laid out").rect(node).h > Epx::ZERO
         };
-        assert!(!shows(&mut program, UPDATE.update) && !shows(&mut program, UPDATE.go_back));
+        assert!(!shows(&mut program, UPDATE.update));
         program.set_new_version(Some(NewVersion { version: "0.7.0".to_string(), build: 7, changes: Some("## 0.7.0\n\n- A moon.".to_string()) }));
-        program.set_has_version_before(true);
-        assert!(shows(&mut program, UPDATE.update) && shows(&mut program, UPDATE.what_changed) && shows(&mut program, UPDATE.go_back));
+        assert!(shows(&mut program, UPDATE.update) && shows(&mut program, UPDATE.what_changed));
         program.tap(UPDATE.what_changed, 1.0);
         assert!(shows(&mut program, UPDATE.changes));
         program.tap(UPDATE.update, 2.0);
@@ -4188,8 +4185,6 @@ mod tests {
         program.set_update_problem("the disk is full".to_string());
         frame(&mut program, 0.016);
         assert_eq!(program.ui().text_of(UPDATE.problem), Some("the disk is full"));
-        program.tap(UPDATE.go_back, 3.0);
-        assert_eq!(program.take_updates_ask(), Some(UpdatesAsk::GoBack));
     }
 
     /// The question says whether the file can be got back. The test goes no

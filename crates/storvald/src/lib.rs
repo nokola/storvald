@@ -883,7 +883,8 @@ impl AppState {
     }
 
     /// Keeps whether the tabs of open files say their folders, and writes the
-    /// settings. A project's page takes it up when its tab is picked next.
+    /// settings. Each project's page then shows it
+    /// (`ProjectPage::show_folder_names`).
     ///
     /// Returns why the settings could not be written.
     pub fn set_folder_names_in_tabs(&mut self, shows: bool) -> Result<(), String> {
@@ -1265,8 +1266,9 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
             // An error: the OS has no thread to give, and they go at a later
             // start.
             let _ = std::thread::Builder::new().name("storvald-old-programs".to_string()).spawn(move || {
-                updates::delete_old_programs();
                 data.iter().for_each(|data| live_program::delete_downloaded(data));
+                // Last: it waits for those that still run.
+                updates::delete_old_programs();
             });
         }
     }

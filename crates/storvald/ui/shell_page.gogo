@@ -21,9 +21,9 @@ uses "look.gogo"
 uses "tab_sheet.gogo"
 uses "window_buttons.gogo"
 
-// The picked project's tab has the blue edge of a file's tab ("Project tabs" in
+// The picked project's tab has the accent edge of a file's tab ("Project tabs" in
 // Settings).
-arrangement blue_edge
+arrangement accent_tabs
 
 View shellPage background=$space {
     Column width=fill, height=fill {
@@ -70,7 +70,7 @@ View shellPage background=$space {
                         title.font_color = $tabInkHover
                         close.visibility = visible
                     }
-                    when blue_edge {
+                    when accent_tabs {
                         pickedEdge.color = $accent
                         pickedEdge.height = 2
                         pickedEdge.margin_top = 0

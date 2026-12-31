@@ -211,7 +211,7 @@ impl ShellPage {
     /// (`ProjectPage::show_tab_style`).
     pub fn show_look(host: &mut Host<AppState>) {
         host.nav.set_theme_variant(host.app.settings.background.theme_variant());
-        host.ui.runtime.go(if host.app.settings.project_tabs == TabStyle::BlueEdge { Arrangement::BlueEdge } else { Arrangement::Base });
+        host.ui.runtime.go(if host.app.settings.project_tabs == TabStyle::Accent { Arrangement::AccentTabs } else { Arrangement::Base });
     }
 
     /// Hands the Dock what each open project's tab says.

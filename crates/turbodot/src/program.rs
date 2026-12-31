@@ -3831,12 +3831,6 @@ impl<A: App> Program<A> {
         self.updates.ready = new_version;
     }
 
-    /// Says whether the version before this one is still there
-    /// (`Updates::has_version_before`).
-    pub fn set_has_version_before(&mut self, has_it: bool) {
-        self.updates.has_version_before = has_it;
-    }
-
     /// Says why another version did not take this one's place
     /// (`Updates::problem`).
     pub fn set_update_problem(&mut self, why: String) {

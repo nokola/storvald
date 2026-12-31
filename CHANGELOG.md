@@ -24,7 +24,15 @@ What changed in Storvald for the people who use it, newest first.
   when one starts to work, and a chat that asks you something counts as working. A press on Build
   builds at any time.
 - **Pick how Storvald looks, in Settings**: "Background" has a darker color behind text, chats and
-  terminals, and "Project tabs" and "File tabs" have a light or a blue edge each.
+  terminals, and "Project tabs" and "File tabs" have a light edge or one in the accent color.
+- **Type a zoom level in Settings**: click its percent and type any other. "Reset" beside it brings
+  100 % back.
+- **Fixed: a terminal's cursor stood a line lower each time you came back to its tab**, and the
+  shell answered Enter with an empty line.
+- **Fixed: "Folder names in tabs" shows the names as you turn it on**, not after you picked another
+  project.
+- **An update leaves no `storvald.old.exe` behind**: the version before is deleted once it has ended.
+  "Go back to the version before" is gone from Settings.
 - **The mouse shows a hand over a button**, as over a tab and a link, and over the choices and
   drop-downs over a preview.
 - **Fixed: a thin dark line in a tab, before its icon**, at sizes such as 160 %. The same in a gogo

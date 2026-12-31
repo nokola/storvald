@@ -334,14 +334,6 @@ mod tests {
         fn swap_in(&self) -> Result<(), String> {
             Ok(())
         }
-
-        fn has_version_before(&self) -> bool {
-            false
-        }
-
-        fn go_back(&self) -> Result<(), String> {
-            Ok(())
-        }
     }
 
     /// The levels of the release, of which it has version 1.

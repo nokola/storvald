@@ -60,10 +60,10 @@ impl ProjectPage {
     /// the person is in this project.
     pub fn show_tab_style(&self, host: &mut Host<AppState>) {
         host.ui.runtime.go(match (host.app.settings.file_tabs, self.is_in_other_project) {
-            (TabStyle::BlueEdge, false) => Arrangement::Base,
-            (TabStyle::BlueEdge, true) => Arrangement::InOtherProject,
-            (TabStyle::LightEdge, false) => Arrangement::LightEdge,
-            (TabStyle::LightEdge, true) => Arrangement::LightEdgeInOtherProject,
+            (TabStyle::Accent, false) => Arrangement::Base,
+            (TabStyle::Accent, true) => Arrangement::InOtherProject,
+            (TabStyle::Light, false) => Arrangement::LightTabs,
+            (TabStyle::Light, true) => Arrangement::LightTabsInOtherProject,
         });
     }
 }

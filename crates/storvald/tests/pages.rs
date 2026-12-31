@@ -73,8 +73,6 @@ fn a_switch_keeps_its_side_for_the_next_start() {
         assert_eq!(Settings::read(&folder.join("settings.json")).shows_folder_names_in_tabs, !is_on, "kept");
         assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
     }
-    let program: Program<AppState> = shown_with(Some(&folder));
-    assert_eq!(program.ui().layout().expect("laid out").rect(SETTINGS.go_back).h, Epx::ZERO, "no version to go back to");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

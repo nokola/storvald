@@ -23,7 +23,7 @@ use storvald::ui::{file_page, settings_page, settings_window_page, what_changed_
 use storvald::update::{OwnProgram, Releases};
 use turbodot::updates::ProgramFile;
 use storvald::what_changed_page::WhatChangedPage;
-use storvald::{AppState, Start};
+use storvald::AppState;
 use turbodot::gogo::input::{Key, Mods};
 use turbodot::gogo::{NodeId, NodeName, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
@@ -55,7 +55,6 @@ struct StandInBuild {
     /// What the sources were built from before; `None`: they never were.
     sources: Mutex<Option<Vec<PathBuf>>>,
     swapped: AtomicUsize,
-    went_back: AtomicUsize,
 }
 
 impl OwnProgram for StandInBuild {
@@ -102,15 +101,6 @@ impl ProgramFile for StandInBuild {
 
     fn swap_in(&self) -> Result<(), String> {
         self.swapped.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn has_version_before(&self) -> bool {
-        true
-    }
-
-    fn go_back(&self) -> Result<(), String> {
-        self.went_back.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 }
@@ -760,22 +750,4 @@ fn another_project_builds_nothing() {
         frame(&mut program);
     }
     assert!(program.app().own_build.is_none() && build.built.lock().unwrap().is_empty());
-}
-
-/// With a version kept by the last update, Settings has "Go back to the
-/// version before": a press puts it in place and closes the window, which the
-/// version before opens again.
-#[test]
-fn settings_go_back_to_the_version_before() {
-    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
-    let start: Start = Start { own_program: Some(build.clone()), ..Start::default() };
-    let mut program: Program<AppState> = storvald::program_on(SettingsPage::default(), start).expect("the pages can be shown");
-    for _ in 0..60 {
-        frame(&mut program);
-    }
-    let at: PointEpx = program.ui().layout().expect("laid out").rect(SETTINGS.go_back).center();
-    tap_at(&mut program, at);
-    assert_eq!(build.went_back.load(Ordering::Relaxed), 1);
-    assert_eq!(asks(&mut program), [PlatformAsk::CloseWindow]);
-    assert!(turbodot::updates::is_restart_asked());
 }

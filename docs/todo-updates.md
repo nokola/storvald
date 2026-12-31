@@ -76,6 +76,7 @@ started again.
 | UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:lightgreen'>DONE</span>. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
 | UP19: Windows Defender takes `storvald.exe` for a Trojan and deletes it while it runs | P1 | <span style='color:red'>TODO</span> | - | Storvald is gone from the folder, with everything that ran in it |
 | UP20: The test that swaps a running program's file fails now and then | P3 | <span style='color:red'>TODO</span> | SUSPECT | nothing; a test run is red for no change of the code |
+| UP22: No way back to the version before, and no `.old.exe` | P1 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | after each update a second program, `storvald.old.exe`, stays beside Storvald |
 | UP21: Auto-build builds while a session works in the sources | P1 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | the user keeps Auto-build off: a build runs beside Claude's own builds and tests |
 
 ## The points
@@ -1063,6 +1064,19 @@ started again.
     `system_set::tests::a_set_kept_with_a_time_for_a_version_gives_way`; the
     script tried on a whole copy and a cut one, and the list on a release with
     a time, the same count, an older and a newer one.
+
+- P1 · <span style='color:orange'>PENDING</span> - the user's try · **UP22: No way back to the version before, and no `.old.exe`.**
+  The user, 2026-12-31: "remove ability to rollback the "Go back to the version
+  before" - I don't want .old.exe files".
+  - BUILT 2026-12-31: the button is gone, and so are TurboDot's
+    `Updates::go_back`, `has_version_before`, `UpdatesAsk::GoBack`,
+    `Program::set_has_version_before` and the two calls of `ProgramFile`.
+    Windows deletes no program that runs, so an update still renames the
+    running one to `storvald.old.exe`; the new one deletes it, and any
+    `storvald.old.1.exe` from before, once it has ended.
+    Gotcha: a terminal that an update left open is run by the version before,
+    whose file stays until that terminal's keeper ends (UP6).
+    Check: `a_program_that_runs_is_swapped_and_runs_on`, seen red.
 
 - P1 · <span style='color:orange'>PENDING</span> - the user's try · **UP21: Auto-build builds while a session works in the sources.**
   The user, 2026-12-31: "for auto-build - do it only if there are no storvald

@@ -111,9 +111,11 @@ impl Background {
 #[serde(rename_all = "snake_case")]
 pub enum TabStyle {
     /// A light along it.
-    LightEdge,
-    /// A blue bar.
-    BlueEdge,
+    #[serde(alias = "light_edge")]
+    Light,
+    /// A bar in the accent color.
+    #[serde(alias = "blue_edge")]
+    Accent,
 }
 
 /// The program of a project that its person picked to run live.
@@ -155,7 +157,7 @@ impl UpdatesFrom {
 /// each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), projects_without_hot_reload: Vec::new(), programs_picked: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, background: Background::default(), project_tabs: TabStyle::LightEdge, file_tabs: TabStyle::BlueEdge, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), gogo_preview: GogoPreview::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
+        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), projects_without_hot_reload: Vec::new(), programs_picked: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, background: Background::default(), project_tabs: TabStyle::Light, file_tabs: TabStyle::Accent, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), gogo_preview: GogoPreview::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
     }
 }
 
@@ -404,7 +406,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(zoom_parts::TEXT, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], projects_without_hot_reload: vec![PathBuf::from("D:/apps/notes")], programs_picked: vec![ProgramPicked { project: PathBuf::from("D:/apps/notes"), program: LiveProgram { folder: PathBuf::from("D:/apps/notes/rust"), name: "notes".to_string() } }], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, background: Background::Darker, project_tabs: TabStyle::BlueEdge, file_tabs: TabStyle::LightEdge, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, gogo_preview: GogoPreview::Off, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true, has_debug_keys: false, runs_in_own_window: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], projects_without_hot_reload: vec![PathBuf::from("D:/apps/notes")], programs_picked: vec![ProgramPicked { project: PathBuf::from("D:/apps/notes"), program: LiveProgram { folder: PathBuf::from("D:/apps/notes/rust"), name: "notes".to_string() } }], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, background: Background::Darker, project_tabs: TabStyle::Accent, file_tabs: TabStyle::Light, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, gogo_preview: GogoPreview::Off, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true, has_debug_keys: false, runs_in_own_window: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");
@@ -429,6 +431,9 @@ mod tests {
         // first start.
         std::fs::write(&older, "{ \"live\": { \"shows_output\": true } }").unwrap();
         assert_eq!(Settings::read(&older), Settings { live: LiveLook { shows_output: true, has_debug_keys: true, ..LiveLook::default() }, gogo_preview: GogoPreview::OnForFileOpen, ..Settings::default() });
+        // The tabs' edges by the names an older one has for them.
+        std::fs::write(&older, "{ \"project_tabs\": \"blue_edge\", \"file_tabs\": \"light_edge\" }").unwrap();
+        assert_eq!(Settings::read(&older), Settings { project_tabs: TabStyle::Accent, file_tabs: TabStyle::Light, ..Settings::default() });
         // A laptop's window picked in an older one: a tablet on its side.
         std::fs::write(&older, "{ \"recent_projects\": [\"a\"], \"preview\": { \"size\": \"window\", \"orientation\": \"landscape\" } }").unwrap();
         let on_its_side: PreviewLook = PreviewLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, ..PreviewLook::default() };

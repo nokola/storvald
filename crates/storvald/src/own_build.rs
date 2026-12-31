@@ -829,14 +829,6 @@ mod tests {
         fn swap_in(&self) -> Result<(), String> {
             Ok(())
         }
-
-        fn has_version_before(&self) -> bool {
-            false
-        }
-
-        fn go_back(&self) -> Result<(), String> {
-            Ok(())
-        }
     }
 
     /// A build of the folder of `own`, once it knows whether the running

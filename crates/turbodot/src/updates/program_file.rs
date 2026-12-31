@@ -1,12 +1,11 @@
 //! The program's own file, and the ones beside it: a new version waits as
 //! `moon-lander.new.exe` (`moon-lander.new` elsewhere), checked that it starts,
-//! takes the running one's place, and the one before stays as
-//! `moon-lander.old.exe`.
+//! and takes the running one's place.
 //!
 //! A program that cannot start never takes the place of one that can. Windows
-//! refuses to write over a program that runs, and lets it be renamed: so the
-//! running one goes on from the file it now has, and the next start is the new
-//! one.
+//! neither writes over a program that runs nor deletes it, and lets it be
+//! renamed: so the running one goes on as `moon-lander.old.exe`, the next start
+//! is the new one, and that one deletes the old one (`delete_old_programs`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -62,16 +61,6 @@ pub trait ProgramFile: Send + Sync {
     ///
     /// Returns why it stays as it was.
     fn swap_in(&self) -> Result<(), String>;
-
-    /// Whether the program an update replaced is kept beside this one.
-    fn has_version_before(&self) -> bool;
-
-    /// Puts the program an update replaced back in the running one's place,
-    /// and keeps the running one as the waiting one. The next start is the
-    /// version before.
-    ///
-    /// Returns why it stays as it was.
-    fn go_back(&self) -> Result<(), String>;
 }
 
 /// The program that runs now, and the files beside it.
@@ -87,16 +76,7 @@ impl ProgramFile for RunningProgram {
 
     fn swap_in(&self) -> Result<(), String> {
         let running: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
-        replace(&running, &beside(&running, "new"), &beside(&running, "old"))
-    }
-
-    fn has_version_before(&self) -> bool {
-        std::env::current_exe().is_ok_and(|running| beside(&running, "old").is_file())
-    }
-
-    fn go_back(&self) -> Result<(), String> {
-        let running: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
-        replace(&running, &beside(&running, "old"), &beside(&running, "new"))
+        replace(&running, &beside(&running, "new"))
     }
 }
 
@@ -135,36 +115,50 @@ fn check_starts(program: &Path) -> Result<(), String> {
     Err(if trouble.is_empty() { format!("it ended with {}", output.status) } else { trouble })
 }
 
-/// Puts `new` in the place of `running`, and keeps `running` as `old`. What
-/// was in `old` before is deleted first, or renamed aside
-/// (`moon-lander.old.1.exe`) while it runs: a second window of it may.
+/// The names a program that an update replaced goes on under:
+/// `moon-lander.old.exe`, then `moon-lander.old.1.exe` and on, for one that
+/// still runs from an update before.
+fn old_names(running: &Path) -> impl Iterator<Item = PathBuf> {
+    std::iter::once(beside(running, "old")).chain((1..100).map(|number| beside(running, &format!("old.{number}"))))
+}
+
+/// Puts `new` in the place of `running`, which goes on under the first of
+/// `old_names` that is free.
 ///
 /// Returns why it did not. `running` is then as it was.
-fn replace(running: &Path, new: &Path, old: &Path) -> Result<(), String> {
+fn replace(running: &Path, new: &Path) -> Result<(), String> {
     if !new.is_file() {
         return Err(format!("{} is not there", new.display()));
     }
-    if old.exists() && std::fs::remove_file(old).is_err() {
-        let aside: PathBuf = (1..100).map(|number| beside(running, &format!("old.{number}"))).find(|aside| !aside.exists()).ok_or_else(|| format!("{} is in use", old.display()))?;
-        std::fs::rename(old, &aside).map_err(|e| format!("{}: {e}", old.display()))?;
-    }
-    replace_with_backup(running, new, old)
+    // One that is there and does not run is deleted: it is free then.
+    let old: PathBuf = old_names(running).find(|old| !old.exists() || std::fs::remove_file(old).is_ok()).ok_or_else(|| format!("{} is in use", beside(running, "old").display()))?;
+    replace_with_backup(running, new, &old)
 }
 
-/// Deletes the programs an update renamed aside while they ran
-/// (`moon-lander.old.1.exe`); those that still run stay. The one before this
-/// version (`moon-lander.old.exe`) stays until the next update.
+/// Deletes the programs that updates replaced, each once it has ended.
 ///
-/// WARNING: looks through the program's folder: call it on a thread.
+/// Needed because Windows deletes no program that runs, and the one before may
+/// run on for hours: Storvald's goes on with the programs in its terminals.
+///
+/// WARNING: returns once none is left, which may be never: call it on a thread
+/// of its own.
 pub fn delete_old_programs() {
     let Ok(running) = std::env::current_exe() else { return };
-    for number in 1..100 {
-        let aside: PathBuf = beside(&running, &format!("old.{number}"));
-        if aside.exists() {
-            // An error: it still runs, and goes at a later start.
-            let _ = std::fs::remove_file(&aside);
-        }
+    let mut wait: Duration = Duration::from_secs(1);
+    while !delete_old(&running) {
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(LONGEST_REST);
     }
+}
+
+/// The longest rest between two tries of `delete_old_programs`.
+const LONGEST_REST: Duration = Duration::from_secs(60);
+
+/// Deletes the programs beside `running` that updates replaced and that do not
+/// run. Returns whether none is left.
+fn delete_old(running: &Path) -> bool {
+    // Each is tried: no `all`, which stops at the first that runs.
+    old_names(running).filter(|old| old.exists() && std::fs::remove_file(old).is_err()).count() == 0
 }
 
 /// `ReplaceFileW`: one call that renames the running program and puts the
@@ -309,29 +303,36 @@ mod tests {
         let running: PathBuf = folder.join(if cfg!(windows) { "moon-lander.exe" } else { "moon-lander" });
         std::fs::copy(&waits, &running).expect("a program to run");
         let mut child: Child = Command::new(&running).args(&args).stdout(Stdio::null()).spawn().expect("it starts");
-        let (new, old): (PathBuf, PathBuf) = (beside(&running, "new"), beside(&running, "old"));
+        let [new, old, second_old]: [PathBuf; 3] = ["new", "old", "old.1"].map(|part| beside(&running, part));
         std::fs::write(&new, b"the new one").expect("a new program");
         let built_at: SystemTime = SystemTime::now() - Duration::from_secs(3600);
         std::fs::File::options().write(true).open(&new).and_then(|file| file.set_modified(built_at)).expect("its time can be set");
-        std::fs::write(&old, b"the one before").expect("an old program");
+        std::fs::write(&old, b"one that has ended").expect("an old program");
         if cfg!(windows) {
             assert!(std::fs::write(&running, b"over it").is_err(), "Windows refuses to write over a program that runs");
         }
-        replace(&running, &new, &old).expect("it is swapped while it runs");
+        replace(&running, &new).expect("it is swapped while it runs");
         assert_eq!(std::fs::read(&running).expect("the new one is in its place"), b"the new one");
         assert_eq!(std::fs::metadata(&running).and_then(|file| file.modified()).expect("it has a time"), built_at, "the time it was built, which the next build's changes are counted from");
         assert!(!new.exists());
-        assert_eq!(std::fs::metadata(&old).expect("the running one is kept").len(), std::fs::metadata(&waits).expect("the OS's program").len());
+        assert_eq!(std::fs::metadata(&old).expect("the running one has a file").len(), std::fs::metadata(&waits).expect("the OS's program").len());
         assert!(child.try_wait().expect("it can be asked").is_none(), "it runs on");
         // A second update while it still runs: Windows deletes no program
-        // that runs, and it goes aside.
+        // that runs, and the next one takes another name.
         std::fs::write(&new, b"the newest").expect("a newer program");
-        replace(&running, &new, &old).expect("a second update while the first one runs");
+        replace(&running, &new).expect("a second update while the first one runs");
         assert_eq!(std::fs::read(&running).expect("the newest is in its place"), b"the newest");
-        assert_eq!(std::fs::read(&old).expect("the one before is kept"), b"the new one");
-        assert_eq!(beside(&running, "old.1").exists(), cfg!(windows));
+        assert_eq!(second_old.exists(), cfg!(windows));
+        // What does not run goes at once, the other once it has ended.
+        assert_eq!((delete_old(&running), old.exists(), second_old.exists()), (!cfg!(windows), cfg!(windows), false));
         let _ = child.kill();
         let _ = child.wait();
+        let ended: Instant = Instant::now();
+        while !delete_old(&running) {
+            assert!(ended.elapsed() < Duration::from_secs(20), "a program that has ended is deleted");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read_dir(&folder).expect("the folder").count(), 1, "the program alone is left");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -340,7 +341,7 @@ mod tests {
         let folder: PathBuf = test_folder("none");
         let running: PathBuf = folder.join("moon-lander.exe");
         std::fs::write(&running, b"the one that runs").expect("a program");
-        let why: String = replace(&running, &beside(&running, "new"), &beside(&running, "old")).expect_err("there is nothing to swap in");
+        let why: String = replace(&running, &beside(&running, "new")).expect_err("there is nothing to swap in");
         assert!(why.contains("moon-lander.new.exe"), "{why}");
         assert_eq!(std::fs::read(&running).expect("it is there"), b"the one that runs");
         let _ = std::fs::remove_dir_all(&folder);

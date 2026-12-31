@@ -1015,6 +1015,28 @@ fn a_console_gets_one_size_at_a_time() {
     }));
 }
 
+/// A terminal behind another tab keeps its size: its shell hears nothing as the
+/// person goes to a file and back.
+///
+/// Red when it gets the size of a pane with no room. The shell then folds its
+/// prompt into two letters a line, and the cursor stood a line under the prompt
+/// each time the person came back.
+#[test]
+fn a_terminal_behind_another_tab_keeps_its_size() {
+    let place: Place = Place::new("terminal_behind", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "C:\\games\\Moon Lander> ", "Lander>");
+    crate::guests::open_and_keep(&mut program, "main.rs");
+    let before: (Vec<(u16, u16)>, String) = (shell.sizes.lock().unwrap().clone(), terminal(&program, 0).text());
+    for _ in 0..3 {
+        for path in [terminal_path(0).as_str(), "main.rs"] {
+            assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.pick_tab(PROJECT.panes, &Pane::File(ItemKey::from(path))))));
+            frames(&mut program);
+        }
+    }
+    assert_eq!((shell.sizes.lock().unwrap().clone(), terminal(&program, 0).text()), before);
+}
+
 /// Letters that look the same are one text, a rule across the window is one
 /// line, and a link's underline ends with its last letter. The cursor is
 /// filled while the terminal has the keyboard.

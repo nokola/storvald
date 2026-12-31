@@ -193,15 +193,24 @@ impl Page<AppState> for TerminalPage {
         self.terminal.is_behind_its_pane()
     }
 
-    /// Fits the letters into the pane. The program starts at the first call.
+    /// Fits the letters into the pane. The program starts at the first call with
+    /// room for them.
+    ///
+    /// Gotcha: behind another tab the pane has no room, and its program keeps the
+    /// size it had. Told of one with no room, a shell folds its prompt, and the
+    /// cursor stands a line under it once the pane shows again.
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
         if std::mem::take(&mut self.is_keyboard_due) {
             self.take_keyboard(host);
         }
+        let size: SizeEpx = TerminalPage::size(host);
+        if size.w <= Epx::ZERO || size.h <= Epx::ZERO {
+            return;
+        }
         let Some(programs) = host.app.programs.clone() else { return };
         let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
         let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.terminal);
-        if self.terminal.fit(&programs, &host.waker(), TerminalPage::size(host), px_per_epx, zoom) {
+        if self.terminal.fit(&programs, &host.waker(), size, px_per_epx, zoom) {
             host.ui.surface_changed(NAMES.grid);
         }
     }

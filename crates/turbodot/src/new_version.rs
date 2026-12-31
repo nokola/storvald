@@ -51,8 +51,6 @@ pub struct NewVersion {
 pub enum UpdatesAsk {
     /// Put the version that waits in this one's place, and start it.
     Install,
-    /// The same with the version before this one.
-    GoBack,
     /// Look for a new version now, whenever the last look was.
     LookNow,
     /// Look in the release at this address from now on. `None`: nowhere.
@@ -84,17 +82,6 @@ impl Updates<'_> {
         self.ask(UpdatesAsk::Install);
     }
 
-    /// Whether the version before this one is still there: `go_back` starts it.
-    pub fn has_version_before(&self) -> bool {
-        self.state.has_version_before
-    }
-
-    /// Goes back to the version before this one, as `install` goes on. The one
-    /// that runs then waits as the new one.
-    pub fn go_back(&mut self) {
-        self.ask(UpdatesAsk::GoBack);
-    }
-
     /// Looks for a new version now. With no ask the program looks once its
     /// window shows, and every six hours.
     pub fn look_now(&mut self) {
@@ -111,7 +98,7 @@ impl Updates<'_> {
         self.ask(UpdatesAsk::LookIn(address.map(str::to_string)));
     }
 
-    /// Why the last `install` or `go_back` did nothing, for a person to read.
+    /// Why the last `install` did nothing, for a person to read.
     pub fn problem(&self) -> Option<&str> {
         self.state.problem.as_deref()
     }
@@ -126,7 +113,6 @@ impl Updates<'_> {
 #[derive(Default)]
 pub(crate) struct UpdatesState {
     pub(crate) ready: Option<NewVersion>,
-    pub(crate) has_version_before: bool,
     pub(crate) problem: Option<String>,
     /// Asks the host has not taken yet, oldest first. Grows at the first ask:
     /// a program that never asks allocates nothing.
