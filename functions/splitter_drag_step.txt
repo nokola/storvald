@@ -1,10 +1,10 @@
-# `splitter_drag_step` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 7863577 in all.
+# `splitter_drag_step` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 7859148 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
 954233 <gogo_ui::page::Page>::prop_by_id
 872565 <gogo_ui::runtime::Resolved>::prop_as_written
-734397 gogo_ui::draw::walk'2
+732869 gogo_ui::draw::walk'2
 272351 <gogo_ui::runtime::Resolved>::written_from
 197457 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 182726 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -18,13 +18,13 @@
 70987 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 69673 __memcpy_avx_unaligned_erms
 69401 <gogo_ui::runtime::Resolved>::kind_default_of
-63462 <gogo_ui::layout::Lay>::content_min'2
+63460 <gogo_ui::layout::Lay>::content_min'2
 60046 gogo_ui::layout::star_split
 58867 <gogo_ui::layout::Lay>::size_at_flag
 55931 <gogo_ui::layout::Lay>::text_extent
 54405 gogo_text::parley_parts::layout_key
-52540 <gogo_ui::layout::Lay>::show_under
-46789 <gogo_ui::layout::Lay>::place_children'2
+54175 <gogo_ui::layout::Lay>::show_under
+46784 <gogo_ui::layout::Lay>::place_children'2
 46713 <gogo_ui::layout::Lay>::main_min
 44115 gogo_ui::runtime::resolve_into
 39508 <gogo_ui::layout::Lay>::bare_image_in_column
@@ -71,7 +71,6 @@
 5670 gogo_ui::font_style::split_style
 5642 floorf
 4700 <gogo_ui::layout::Lay>::place_alone'2
-4477 gogo_ui::dock::strip_scrolling_in
 4366 <gogo_ui::layout::Lay>::placing_parent_kind
 4119 <gogo_ui::layout::LookCopy>::follow
 3636 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
@@ -81,7 +80,7 @@
 2954 <parley::layout::line_break::BreakLines<()>>::start_new_line
 2776 <gogo_ui::layout::Lay>::list_fixed_min
 1953 parley::layout::line_break::hanging_whitespace::<()>
-1745 gogo_ui::draw::walk
+1741 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1549 gogo_ui::input::event_action
 1485 gogo_ui::runtime::settle_seats
@@ -173,7 +172,6 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::runtime::own_word
 49 gogo_ui::draw::walk::{closure#2}
-48 gogo_ui::dock::bar_end
 47 <gogo_ui::layout::Lay>::place_alone
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::get

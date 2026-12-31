@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 199085766 in all.
+# `long_line_letter_typed` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 199085744 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -56,7 +56,7 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124082 __memcmp_avx2_movbe
+124090 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113018 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -117,14 +117,14 @@
 1090 gogo_ui::runtime::resolve_into
 1088 _int_free_chunk
 1018 free
-997 gogo_ui::draw::walk'2
+995 gogo_ui::draw::walk'2
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
 861 <harfrust::buffer::Buffer>::sync
 733 <gogo_ui::draw::DrawCache>::patch
 730 <fontique::collection::query::Query>::first_available_font
 729 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
-726 gogo_ui::draw::walk
+722 gogo_ui::draw::walk
 646 <parley::builder::StyleRunBuilder<u16>>::push_modified_style::<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<parley::style::StyleProperty<u16>>, 6>>>
 627 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 618 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
@@ -173,7 +173,7 @@
 321 <harfrust::shaper_font::ShaperFont>::new
 309 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 300 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
-299 gogo_ui::scroll_bar::bars_of
+298 gogo_ui::scroll_bar::bars_of
 297 <gogo_ui::layout::Lay>::size_at_flag
 285 <fontique::family_name::FamilyNameMap>::get
 280 __rustc::__rust_realloc
@@ -318,9 +318,9 @@
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
 84 parley_engine::shape::shaper::language_to_harfrust
 83 <gogo_ui::document::DocumentView>::words_size
-83 gogo_ui::draw::clips
 82 <gogo_ui::document::Measure>::of
 82 <parley::resolve::ResolvedStyle<()>>::as_layout_style
+82 gogo_ui::draw::clips
 82 gogo_ui::runtime::settle_seats
 81 <parlance::language::Language>::region
 77 <alloc::string::String>::replace_range::<core::ops::range::Range<usize>>
@@ -404,8 +404,8 @@
 48 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 48 gogo_ui::draw::seen_in_depth
 47 <gogo_ui::layout::Lay>::show_under
+47 gogo_ui::input::scroll_range_grown
 46 <gogo_ui::runtime::Runtime>::set_screen
-46 gogo_ui::input::scroll_range_grown
 45 <alloc::vec::Vec<core::option::Option<parlance::font_family::FontFamily>> as core::ops::drop::Drop>::drop
 45 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 45 <read_fonts::model::font::Font>::normalized_coords
@@ -484,10 +484,8 @@
 12 <harfrust::shaper_font::LayoutCache as core::any::Any>::type_id
 12 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 12 <parley_engine::analyzer::Analyzer>::analyze
-12 gogo_ui::dock::bar_end
 11 <read_fonts::model::font::SharedFont>::kind
 11 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
-11 gogo_ui::dock::strip_scrolling_in
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 9 <turbodot::pages::PageUi>::does_hear_first
 8 <read_fonts::model::font::SharedFont>::unicode_charmap

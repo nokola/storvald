@@ -1,7 +1,7 @@
-# `open_list_page` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 1800063 in all.
+# `open_list_page` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 1799989 in all.
 # A function's own code only: what it calls is counted at the called function.
 245029 _int_malloc
-182744 __memcpy_avx_unaligned_erms
+182676 __memcpy_avx_unaligned_erms
 159010 <gogo_ui::runtime::Watchers>::extend
 119051 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -89,7 +89,7 @@
 576 gogo_ui::draw::is_drawn_at
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
-498 gogo_ui::draw::clips
+492 gogo_ui::draw::clips
 458 <gogo_ui::input::Input>::tell_kept
 373 <gogo_ui::input::Input>::touch
 359 <gogo_ui::runtime::Runtime>::play_entrances

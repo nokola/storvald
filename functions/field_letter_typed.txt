@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 7256929 in all.
+# `field_letter_typed` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 7256898 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -184,11 +184,11 @@
 798 <fontique::collection::Collection>::family_by_name
 798 <std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>
 797 <gogo_ui::draw::DrawCache>::patch
-772 gogo_ui::draw::walk'2
+768 gogo_ui::draw::walk'2
 756 <alloc::vec::Vec<usize>>::retain::<parley::builder::build_into_layout<u16>::{closure#3}>
 756 core::ptr::drop_glue::<harfrust::buffer::Buffer>
 756 parley_engine::shape::shaper::features_to_harfrust
-740 gogo_ui::draw::walk
+736 gogo_ui::draw::walk
 714 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 714 harfrust::ot::gpos::position_finish_offsets
 709 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
@@ -292,8 +292,8 @@
 90 gogo_ui::draw::shows_a_part
 87 gogo_ui::runtime::compose_anim
 84 floorf
-83 gogo_ui::draw::clips
 82 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
+82 gogo_ui::draw::clips
 82 gogo_ui::runtime::settle_seats
 78 <gogo_ui::runtime::Runtime>::is_moving
 78 gogo_text::parley_parts::groups_of::{closure#0}
@@ -374,7 +374,6 @@
 22 <gogo_ui::input::Input>::takes_every_key
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-22 gogo_ui::dock::strip_scrolling_in
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
 19 <alloc::vec::Vec<gogo_edit::edit::ClosedPair>>::retain::<<gogo_edit::edit::TextEdit>::forget_left_pairs::{closure#0}>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>

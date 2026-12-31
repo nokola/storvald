@@ -1,4 +1,4 @@
-# `many_carets_down` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 3373604642 in all.
+# `many_carets_down` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 3373604620 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -111,7 +111,7 @@
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 29370 core::unicode::unicode_data::conversions::to_lower
-28877 __memcmp_avx2_movbe
+28885 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>
@@ -240,16 +240,16 @@
 1068 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 1068 <parley::resolve::ResolveContext>::features
 1068 <parley_engine::analyzer::Analyzer>::analyze
-997 gogo_ui::draw::walk'2
+995 gogo_ui::draw::walk'2
 823 __rustc::__rust_no_alloc_shim_is_unstable_v2
 741 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-726 gogo_ui::draw::walk
+722 gogo_ui::draw::walk
 664 <gogo_ui::draw::DrawCache>::patch
 576 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 504 <alloc::raw_vec::RawVec<usize>>::grow_one
 489 <gogo_ui::runtime::Resolved>::written_from
 370 <gogo_ui::runtime::Runtime>::tick
-299 gogo_ui::scroll_bar::bars_of
+298 gogo_ui::scroll_bar::bars_of
 267 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::caret_places
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 244 <gogo_ui::document::tops::BlockTops>::block_at
@@ -293,8 +293,8 @@
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 92 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 87 gogo_ui::runtime::compose_anim
-83 gogo_ui::draw::clips
 82 <gogo_ui::document::Measure>::of
+82 gogo_ui::draw::clips
 82 gogo_ui::runtime::settle_seats
 78 mmap
 78 sbrk
@@ -330,8 +330,8 @@
 49 gogo_ui::draw::walk::{closure#2}
 48 gogo_ui::draw::seen_in_depth
 47 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
+47 gogo_ui::input::scroll_range_grown
 46 <gogo_ui::runtime::Runtime>::set_screen
-46 gogo_ui::input::scroll_range_grown
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 42 __set_vma_name
@@ -378,9 +378,7 @@
 13 floor
 12 <gogo_edit::edit::TextEdit>::composed
 12 core::slice::sort::stable::drift::sqrt_approx
-12 gogo_ui::dock::bar_end
 11 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
-11 gogo_ui::dock::strip_scrolling_in
 9 <turbodot::pages::PageUi>::does_hear_first
 4 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial

@@ -1,6 +1,6 @@
-# `draw_list_of_list_page` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 2750355 in all.
+# `draw_list_of_list_page` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 2744162 in all.
 # A function's own code only: what it calls is counted at the called function.
-700033 gogo_ui::draw::walk'2
+698310 gogo_ui::draw::walk'2
 557093 <gogo_ui::page::Page>::kind_default::{closure#0}
 478056 <gogo_ui::runtime::Resolved>::override_of_by_id
 375643 <gogo_ui::page::Page>::prop_by_id
@@ -19,11 +19,10 @@
 8888 gogo_ui::draw::text_align
 6664 <gogo_ui::runtime::Resolved>::text_size
 6287 gogo_ui::draw::push_shown
-4466 gogo_ui::dock::strip_scrolling_in
 4080 roundf
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3015 <gogo_ui::runtime::Resolved>::letter_spacing
-1689 gogo_ui::draw::walk
+1685 gogo_ui::draw::walk
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#26}>
 438 realloc
 324 _int_realloc

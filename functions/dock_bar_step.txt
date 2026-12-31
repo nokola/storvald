@@ -1,10 +1,10 @@
-# `dock_bar_step` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 8783419 in all.
+# `dock_bar_step` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 8785053 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
 1086032 <gogo_ui::page::Page>::prop_by_id
 936376 <gogo_ui::runtime::Resolved>::prop_as_written
-819781 gogo_ui::draw::walk'2
+820729 gogo_ui::draw::walk'2
 351996 <gogo_ui::runtime::Resolved>::written_from
 202170 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 199569 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -15,17 +15,17 @@
 89176 <gogo_ui::layout::LookCopy>::diff
 80063 <gogo_ui::layout::Lay>::stack_min'2
 78936 <gogo_ui::layout::Lay>::inner_inset
-76329 __memcpy_avx_unaligned_erms
+76317 __memcpy_avx_unaligned_erms
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
-64046 <gogo_ui::layout::Lay>::content_min'2
+64050 <gogo_ui::layout::Lay>::content_min'2
 61615 <gogo_ui::layout::Lay>::size_at_flag
 61209 gogo_ui::layout::star_split
-58486 <gogo_ui::layout::Lay>::show_under
+59819 <gogo_ui::layout::Lay>::show_under
 56402 <gogo_ui::layout::Lay>::text_extent
 54945 gogo_text::parley_parts::layout_key
 50458 gogo_ui::runtime::resolve_into
-49499 <gogo_ui::layout::Lay>::place_children'2
+49506 <gogo_ui::layout::Lay>::place_children'2
 47636 <gogo_ui::layout::Lay>::main_min
 43148 <gogo_ui::layout::Lay>::bare_image_in_column
 35438 <gogo_ui::runtime::Resolved>::font
@@ -60,10 +60,10 @@
 10015 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9885 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 9810 gogo_ui::draw::shows_a_part
-9418 gogo_ui::dock::strip_scrolling_in
-9241 <gogo_ui::layout::Lay>::content_min
+9245 <gogo_ui::layout::Lay>::content_min
 9064 gogo_ui::draw::text_align
 8800 <gogo_ui::layout::Lay>::gives_way
+8766 gogo_ui::dock::strip_scrolling_in_dock
 8075 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 8018 <gogo_ui::layout::Lay>::aspect_ratio
 7174 <gogo_ui::layout::Lay>::aspect_drive
@@ -76,13 +76,13 @@
 4700 <gogo_ui::layout::Lay>::place_alone'2
 4601 <gogo_ui::layout::Lay>::placing_parent_kind
 4399 <gogo_ui::layout::LookCopy>::follow
-4161 gogo_ui::dock::bar_end
+4161 gogo_ui::dock::bar_end_in_dock
 3708 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 3090 <gogo_ui::runtime::Resolved>::letter_spacing
 2954 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1953 parley::layout::line_break::hanging_whitespace::<()>
-1835 gogo_ui::draw::walk
+1837 gogo_ui::draw::walk
 1813 gogo_ui::runtime::settle_seats
 1789 gogo_ui::input::event_action
 1720 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length

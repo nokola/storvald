@@ -1,4 +1,4 @@
-# `dock_drop` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 2120001 in all.
+# `dock_drop` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 2120019 in all.
 # A function's own code only: what it calls is counted at the called function.
 707130 <gogo_ui::runtime::Runtime>::play_action
 228814 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 157833 <gogo_ui::runtime::Resolved>::prop_as_written
 124981 __memcpy_avx_unaligned_erms
 121813 <gogo_ui::page::Page>::prop_by_id
-48911 gogo_ui::draw::walk'2
+48955 gogo_ui::draw::walk'2
 44027 <gogo_ui::tree::PlacedTree>::build
 32541 gogo_ui::runtime::resolve_into::{closure#47}
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -35,12 +35,12 @@
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 3332 <gogo_ui::layout::Lay>::stack_min'2
 3120 <gogo_ui::runtime::Resolved>::kind_default_of
-2705 <gogo_ui::layout::Lay>::place_children'2
+2709 <gogo_ui::layout::Lay>::place_children'2
 2700 gogo_text::parley_parts::layout_key
-2692 <gogo_ui::layout::Lay>::content_min'2
+2696 <gogo_ui::layout::Lay>::content_min'2
 2432 <gogo_ui::layout::Lay>::text_extent
 2277 <gogo_ui::layout::Lay>::seat
-1825 gogo_ui::draw::walk
+1827 gogo_ui::draw::walk
 1787 gogo_ui::runtime::settle_seats
 1727 <gogo_ui::layout::LayoutCache>::full
 1681 <gogo_ui::layout::Lay>::content_min
@@ -63,7 +63,7 @@
 917 <gogo_ui::runtime::Resolved>::color_by_id
 872 <gogo_ui::layout::Lay>::stack_min
 840 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
-823 <gogo_ui::runtime::Runtime>::frame_retained
+831 <gogo_ui::runtime::Runtime>::frame_retained
 740 gogo_text::parley_parts::laid_key
 726 <gogo_ui::layout::Lay>::put_fitted
 707 <gogo_ui::dock::Part>::is_folded
@@ -75,10 +75,10 @@
 624 gogo_ui::layout::written_rows_kind
 567 <gogo_ui::layout::Lay>::across_row
 535 <gogo_ui::layout::Lay>::narrow_panes
-511 gogo_ui::dock::strip_scrolling_in
 496 <gogo_ui::layout::Lay>::measure_plain
 481 <gogo_ui::dock::Dock>::line_of
 470 gogo_ui::dock::show_group
+467 gogo_ui::dock::strip_scrolling_in_dock
 429 <gogo_ui::page::Placement>::write
 419 <gogo_ui::runtime::Runtime>::write_state
 415 gogo_ui::runtime::deref
@@ -110,7 +110,7 @@
 240 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 231 free
 229 <gogo_ui::input::Input>::tick
-228 gogo_ui::dock::bar_end
+228 gogo_ui::dock::bar_end_in_dock
 219 <gogo_ui::input::Input>::tell_kept
 217 gogo_ui::draw::push_shown
 214 <gogo_ui::dock::Dock>::least

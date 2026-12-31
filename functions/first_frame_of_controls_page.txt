@@ -1,13 +1,13 @@
-# `first_frame_of_controls_page` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 4177698 in all.
+# `first_frame_of_controls_page` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 4176397 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-135234 __memcpy_avx_unaligned_erms
+135690 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
-95306 gogo_ui::draw::walk'2
+94815 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 70593 <gogo_ui::runtime::Resolved>::written_from
@@ -115,7 +115,7 @@
 5890 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 5750 <gogo_ui::layout::Lay>::reveal
-5717 __memcmp_avx2_movbe
+5709 __memcmp_avx2_movbe
 5580 <fontique::collection::query::QueryState>::clear
 5456 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
@@ -240,7 +240,6 @@
 1302 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
 1296 _int_free_maybe_trim
 1289 <gogo_ui::zoom::ZoomGlides>::find
-1254 gogo_ui::dock::strip_scrolling_in
 1240 core::ptr::drop_glue::<parlance::font_family::FontFamily>
 1178 <fontique::collection::Collection>::family_by_name
 1178 <std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>
@@ -262,8 +261,8 @@
 798 <gogo_ui::layout::Lay>::seat
 768 <gogo_ui::runtime::Resolved>::num_by_id
 743 <gogo_ui::layout::Lay>::place_stack
-739 gogo_ui::draw::walk
 735 <gogo_ui::runtime::Resolved>::letter_spacing
+735 gogo_ui::draw::walk
 671 <gogo_ui::draw::DrawCache>::emit
 572 gogo_ui::runtime::settle_seats
 558 <read_fonts::model::charmap::SfntUnicodeCharmap>::map

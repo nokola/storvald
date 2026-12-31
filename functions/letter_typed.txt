@@ -1,6 +1,6 @@
-# `letter_typed` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 654855 in all.
+# `letter_typed` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 654865 in all.
 # A function's own code only: what it calls is counted at the called function.
-59708 __memcpy_avx_unaligned_erms
+59744 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 28674 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -83,7 +83,7 @@
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
 1090 gogo_ui::runtime::resolve_into
-1080 __memcmp_avx2_movbe
+1084 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
@@ -91,7 +91,7 @@
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
 974 <gogo_text::parley_parts::ParleyParts>::is_settled
 966 <harfrust::buffer::GlyphInfo>::init_unicode_props
-945 gogo_ui::draw::walk'2
+943 gogo_ui::draw::walk'2
 918 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 917 <gogo_ui::blocks::Blocks>::push_run
 888 malloc
@@ -103,7 +103,7 @@
 774 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 738 core::slice::sort::unstable::ipnsort::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 727 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<u16>>::{closure#0}
-726 gogo_ui::draw::walk
+722 gogo_ui::draw::walk
 678 <gogo_ui::draw::DrawCache>::patch
 674 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 636 harfrust::shape::zero_mark_widths_by_gdef
@@ -180,10 +180,10 @@
 240 <alloc::raw_vec::RawVec<(u32, u8)>>::grow_one
 240 <alloc::raw_vec::RawVec<(u64, usize)>>::grow_one
 240 <gogo_ui::document::DocumentView>::range_for
-235 gogo_ui::scroll_bar::bars_of
 234 <gogo_edit::edit::TextEdit>::change
 234 <gogo_ui::runtime::Resolved>::follow
 234 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
+234 gogo_ui::scroll_bar::bars_of
 230 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 228 <read_fonts::model::font::Font>::feature_variations
 228 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
@@ -310,9 +310,9 @@
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
 84 parley_engine::shape::shaper::language_to_harfrust
 83 <gogo_ui::document::DocumentView>::words_size
-83 gogo_ui::draw::clips
 82 <gogo_ui::document::Measure>::of
 82 <parley::resolve::ResolvedStyle<()>>::as_layout_style
+82 gogo_ui::draw::clips
 82 gogo_ui::runtime::settle_seats
 81 <parlance::language::Language>::region
 81 gogo_text::parley_parts::laid_out_letters
@@ -391,8 +391,8 @@
 48 <parley::builder::StyleRunBuilder<u16>>::push_style
 48 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 48 gogo_ui::draw::seen_in_depth
+47 gogo_ui::input::scroll_range_grown
 46 <gogo_ui::runtime::Runtime>::set_screen
-46 gogo_ui::input::scroll_range_grown
 45 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 45 <read_fonts::model::font::Font>::normalized_coords
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
@@ -466,10 +466,8 @@
 12 <harfrust::shaper_font::LayoutCache as core::any::Any>::type_id
 12 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 12 <parley_engine::analyzer::Analyzer>::analyze
-12 gogo_ui::dock::bar_end
 11 <read_fonts::model::font::SharedFont>::kind
 11 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
-11 gogo_ui::dock::strip_scrolling_in
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 10 alloc_perturb
 9 <turbodot::pages::PageUi>::does_hear_first

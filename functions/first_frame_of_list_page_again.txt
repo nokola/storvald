@@ -1,10 +1,10 @@
-# `first_frame_of_list_page_again` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 8499422 in all.
+# `first_frame_of_list_page_again` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 8493198 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
 1022882 <gogo_ui::page::Page>::prop_by_id
 894504 <gogo_ui::runtime::Resolved>::prop_as_written
-726115 gogo_ui::draw::walk'2
+724392 gogo_ui::draw::walk'2
 288178 __memcpy_avx_unaligned_erms
 272673 <gogo_ui::runtime::Resolved>::written_from
 197278 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -19,11 +19,11 @@
 77004 <gogo_ui::layout::Lay>::inner_inset
 69513 <gogo_ui::runtime::Resolved>::kind_default_of
 63189 gogo_ui::runtime::declared_value
-62766 <gogo_ui::layout::Lay>::content_min'2
+62764 <gogo_ui::layout::Lay>::content_min'2
 58424 <gogo_ui::layout::Lay>::size_at_flag
 55750 <gogo_ui::layout::Lay>::text_extent
 54540 gogo_text::parley_parts::layout_key
-46836 <gogo_ui::layout::Lay>::place_children'2
+46831 <gogo_ui::layout::Lay>::place_children'2
 44384 <gogo_ui::layout::Lay>::main_min
 40292 gogo_ui::runtime::ladder_node::<false>
 39592 <gogo_ui::layout::Lay>::bare_image_in_column
@@ -81,7 +81,6 @@
 4700 <gogo_ui::layout::Lay>::place_alone'2
 4649 <gogo_ui::tree::PlacedTree>::write_paint_order
 4635 <gogo_ui::layout::Lay>::show_all
-4466 gogo_ui::dock::strip_scrolling_in
 4366 <gogo_ui::layout::Lay>::placing_parent_kind
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3538 <gogo_ui::layout::LayoutCache>::full
@@ -90,7 +89,7 @@
 2776 <gogo_ui::layout::Lay>::list_fixed_min
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2376 _int_free_maybe_trim
-1753 gogo_ui::draw::walk
+1749 gogo_ui::draw::walk
 1683 _int_free_chunk
 1634 <gogo_ui::draw::DrawCache>::emit
 1585 gogo_ui::runtime::settle_seats
@@ -191,7 +190,6 @@
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 25 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 24 <alloc::raw_vec::RawVec<gogo_ui::layout::StackLists>>::grow_one
-24 gogo_ui::dock::bar_end
 24 gogo_ui::layout::sym_diff_nodes
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
 20 <gogo_ui::page::Page>::kind_default

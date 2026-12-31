@@ -1,6 +1,6 @@
-# `slider_drag_step` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 62690 in all.
+# `slider_drag_step` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 62607 in all.
 # A function's own code only: what it calls is counted at the called function.
-14605 gogo_ui::draw::walk'2
+14587 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5755 <gogo_ui::runtime::Resolved>::prop_as_written
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -11,8 +11,8 @@
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1104 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-762 <gogo_ui::draw::DrawCache>::patch
-753 gogo_ui::draw::walk
+759 <gogo_ui::draw::DrawCache>::patch
+749 gogo_ui::draw::walk
 736 gogo_ui::input::event_action
 466 gogo_ui::runtime::settle_seats
 454 <gogo_ui::runtime::Runtime>::tick
@@ -61,8 +61,8 @@
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 91 <turbodot::pages::PageStack>::pointer_to
 89 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
-85 gogo_ui::draw::clips
 83 gogo_ui::runtime::ladder_node::<false>
+82 gogo_ui::draw::clips
 78 <gogo_ui::runtime::Runtime>::is_moving
 77 gogo_ui::input::slider_value
 76 <gogo_ui::runtime::Runtime>::compose_motion
@@ -77,7 +77,6 @@
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
-55 gogo_ui::dock::strip_scrolling_in
 55 gogo_ui::runtime::deref
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 50 <turbodot::pages::PageUi>::root_pose

@@ -1,10 +1,10 @@
-# `open_code_page` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 127232994 in all.
+# `open_code_page` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 127177094 in all.
 # A function's own code only: what it calls is counted at the called function.
 54762630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122102 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13657974 __memcmp_avx2_movbe
-5517267 __memcpy_avx_unaligned_erms
+13601944 __memcmp_avx2_movbe
+5517407 __memcpy_avx_unaligned_erms
 4622470 <gogo_ui::document::DocumentView>::guess_width
 3240414 core::slice::memchr::memchr_aligned
 1883383 gogo_ui::document::read_start_of_code_line
@@ -16,7 +16,7 @@
 231602 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 198490 <gogo_ui::blocks::Blocks>::push_words
 143664 <gogo_ui::rich::RichText>::format_id
-137254 __memset_avx2_unaligned_erms
+137261 __memset_avx2_unaligned_erms
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 106743 gogo_text::parley_parts::rich_keys
 105654 core::str::converts::from_utf8
@@ -167,7 +167,7 @@
 857 harfrust::algs::sift_down::<harfrust::ot::map::LookupMap, <harfrust::ot::map::LookupMap as core::cmp::Ord>::cmp>
 855 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 854 <parley::resolve::ResolveContext>::resolve_font_family
-846 gogo_ui::draw::walk'2
+844 gogo_ui::draw::walk'2
 828 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
 810 <gogo_text::parley_parts::ParleyParts>::build
 784 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -179,8 +179,8 @@
 754 <harfrust::planner::ShapePlanner>::compile
 740 gogo_text::parley_parts::face_and_lines
 738 <fontique::collection::Inner>::sync_shared
-726 gogo_ui::draw::walk
 724 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<u16>>::{closure#0}
+722 gogo_ui::draw::walk
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
@@ -683,7 +683,6 @@
 13 floor
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
-11 gogo_ui::dock::strip_scrolling_in
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 10 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 8 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::read_handler_names
