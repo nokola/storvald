@@ -60,6 +60,7 @@ sub-line.
 | WN29: What gogo lacks for shapes and themes | P3 | <span style='color:red'>TODO</span> proposed 2026-12-30; the user decides | DESIGN | a tab's shape takes two pictures and six boxes, and a theme cannot change it |
 | WN30: A tab says that it can be pressed, and is picked as the button goes down | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | over a tab the mouse pointer stays an arrow, and the page changes only as the button is let go |
 | WN31: A project's tab has an icon of its own | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
+| WN32: A new chat or terminal takes a way through the tree | P2 | <span style='color:red'>TODO</span> asked 2026-12-30; the gogo part is proposed, the user decides | DESIGN | a new chat or terminal starts from the project's tree alone, however far the group of tabs is that it should open in |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1811,6 +1812,33 @@ sub-line.
     Checks, each seen red: `an_opened_project_has_a_tab_and_each_tab_shows_its_page`,
     `a_label_that_says_nothing_new_is_left_out`; and `a_project_keeps_its_color`.
     Looked at in the picture `shell_project.png`.
+
+- P2 · <span style='color:red'>TODO</span> · **WN32: A new chat or terminal takes a way through the tree.**
+  The user, 2026-12-30, with a picture of the free room beside the last tab:
+  "Add a Claude and Terminal button to each tab group except for top-levl
+  project tabs, next to the last tab. If tabs are overflowing - on the right
+  side of the wnidow, offsetting tabs. Shown only when current tab group is
+  selected, similar to VS code. Clicking it adds a new AI chat or terminal
+  tab respectively".
+  USER SEES: "+ New session" and "+ New terminal" are in the tree alone.
+  Check: a press on each button opens the pane in that button's group; the
+  buttons show in one group alone, that in use; with more tabs than fit they
+  stay in view and the tabs scroll beside them.
+  DESIGN, confidence high.
+  - PROPOSED (2026-12-30), waits for a go: a Dock's `template Tabs` may hold
+    boxes (today it holds nothing, G7028). They stand in every strip after
+    its last tab, and at the strip's right end when the tabs do not fit;
+    then the tabs scroll in what is left. `when selected` in that block:
+    while the strip's group is that in use. No new word. A press on such a
+    box puts its group in use first, so code that opens a pane needs no
+    group: a new pane opens there as today.
+    The other way, with no change of gogo: Storvald lays the buttons over
+    the strip from code, as it does with the tree's button. Every layout
+    then works out their place, in each pane's window too, and no other
+    gogo program gets them.
+  - In Storvald: icons `claude.svg` and `terminal.svg`, both of the project
+    whose page the group is in. A chat in which nothing was said yet moves
+    into the group; no second one is made, as "+ New session" does it.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

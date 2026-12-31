@@ -12,7 +12,7 @@ use place::*;
 use serde_json::{Value, json};
 use storvald::chat::{Author, Piece, pieces_in};
 use storvald::chat_page::{ChatPage, DRAFT_FILE_NAME};
-use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim};
+use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim, LATE_AT_NIGHT};
 use storvald::claude_code::ProgramStart;
 use storvald::pane_kind::guest_path;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
@@ -62,7 +62,7 @@ fn shown_anim(program: &Program<AppState>, session: &str) -> Option<&'static Cla
         return None;
     }
     let picture: ImageKey = ui.kept.look().get(&ui.page, CHAT.claude_anim, prop::SOURCE)?;
-    AT_WORK.iter().chain(COMPACTING).find(|anim| anim.picture == picture)
+    AT_WORK.iter().chain(LATE_AT_NIGHT).chain(COMPACTING).find(|anim| anim.picture == picture)
 }
 
 fn is_one_of(anims: &[ClaudeAnim], anim: &ClaudeAnim) -> bool {
@@ -76,7 +76,7 @@ fn says_claude_thinks(program: &Program<AppState>, session: &str) -> bool {
 }
 
 fn says_claude_does(program: &Program<AppState>, session: &str, step: &str) -> bool {
-    label(program, session, CHAT.doing_step) == step && shown_anim(program, session).is_some_and(|anim| is_one_of(AT_WORK, anim) && label(program, session, CHAT.doing_beside_anim) == anim.caption)
+    label(program, session, CHAT.doing_step) == step && shown_anim(program, session).is_some_and(|anim| (is_one_of(AT_WORK, anim) || is_one_of(LATE_AT_NIGHT, anim)) && label(program, session, CHAT.doing_beside_anim) == anim.caption)
 }
 
 /// What moves on the chat's tab in the place of Claude's icon: "busy", "asks".
