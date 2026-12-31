@@ -12587,14 +12587,7 @@ impl Resolved {
         let mut c = match self.prop_as_written(page, node, key) {
             Some(Value::VColor(c)) => c,
             Some(Value::VStop { color, .. }) => color,
-            // A live stop key nobody wrote yet answers from the DECLARED
-            // `stops=` entry (1-based) — the anim door's `.a` lanes (GP40)
-            // and code readers see the color the gradient draws.
-            None if matches!(key, PropKey::StopColor(_)) => {
-                let PropKey::StopColor(n) = key else { return None };
-                let list = self.prop_as_written(page, node, PropKey::Stops)?;
-                self.stop(page, *page.list(list).get((n as usize).checked_sub(1)?)?)?.0
-            }
+            None if let PropKey::StopColor(n) = key => self.color_of_written_stop(page, node, n)?,
             _ => return None,
         };
         // `color.a = 0.5` in a `when`: the fill keeps its hue, alpha alone moves.
@@ -12602,6 +12595,20 @@ impl Resolved {
             c = c.with_opacity(a);
         }
         Some(c)
+    }
+
+    /// The color of entry `n`, from 1, of the `stops=` that `node`'s line writes.
+    ///
+    /// Needed for a stop that code and anims set no color on yet: an anim of its
+    /// opacity starts from the color the Gradient draws, and code reads that one.
+    ///
+    /// A function of its own, never inlined, because `color_by_id` runs for every
+    /// box in a frame and this for almost none: inlined it doubled what each of
+    /// those calls costs.
+    #[inline(never)]
+    fn color_of_written_stop(&self, page: &Page, node: NodeId, n: u8) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+        let list = self.prop_as_written(page, node, PropKey::Stops)?;
+        Some(self.stop(page, *page.list(list).get((n as usize).checked_sub(1)?)?)?.0)
     }
 
     /// The color of one entry of a Gradient's `stops=`, and where it is when
