@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit bb7a4379ebd299a82b49e738d86432e2651fa305: instructions by function, 4177066 in all.
+# `first_frame_of_controls_page` at commit ae0f7e12a43fb51b2317d390187b5d05ab4eeebd: instructions by function, 4178320 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-135164 __memcpy_avx_unaligned_erms
+135860 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 94590 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -15,16 +15,16 @@
 58920 parley_engine::shape::shaped_text::push_glyph_buffer
 56411 harfrust::ot::lookup::walk_sharing_second_glyph
 52946 <parley::layout::line_break::BreakLines<()>>::break_next
-52072 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
+52072 <icu_segmenter::line::LineBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 51736 <parley_engine::shape::shaped_text::ShapedText>::push_run
 51522 <fontique::family_name::NameKey>::from_str
 51289 gogo_ui::runtime::resolve_into
 50950 harfrust::shape::shape_with_font
 38812 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 37962 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
+37716 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 37511 harfrust::ot::layout::apply_forward
 37200 <parley_engine::shape::cluster::Mapper>::coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
-37158 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 37119 <gogo_ui::layout::Lay>::place_stack'2
 36000 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
 34456 _int_malloc
@@ -336,7 +336,7 @@
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
-80 0x000000000528c680
+80 0x0000000005230680
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims

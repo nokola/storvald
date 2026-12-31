@@ -1,4 +1,4 @@
-# `many_carets_down` at commit bb7a4379ebd299a82b49e738d86432e2651fa305: instructions by function, 3373789065 in all.
+# `many_carets_down` at commit ae0f7e12a43fb51b2317d390187b5d05ab4eeebd: instructions by function, 3373791460 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -6,7 +6,7 @@
 162460427 <parley_engine::shape::atom::Graphemes as core::iter::traits::iterator::Iterator>::next
 149640260 <read_fonts::tables::cmap::Cmap4>::find_segment
 147518562 parley_engine::shape::shaped_text::push_glyph_buffer
-145188085 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
+145188085 <icu_segmenter::line::LineBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 142999429 <parley::layout::line_break::BreakLines<()>>::break_next
 136585415 harfrust::ot::lookup::walk_sharing_second_glyph
 131471526 <parley::layout::run::Clusters<u16> as core::iter::traits::iterator::Iterator>::next
@@ -38,7 +38,7 @@
 19274706 <parley::layout::data::LayoutData<()>>::process_shaped_run
 19021072 <harfrust::buffer::Buffer>::set_glyph_flags
 17676750 <gogo_ui::document::edit::DocumentRows>::nearest
-15099929 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+15102332 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 11309761 <gogo_ui::document::DocumentView>::show_carets
 10759879 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 8582645 <gogo_text::parley_parts::ParleyParts>::is_settled
@@ -111,7 +111,7 @@
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 29370 core::unicode::unicode_data::conversions::to_lower
-28885 __memcmp_avx2_movbe
+28877 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>
@@ -213,7 +213,7 @@
 4539 harfrust::ot::gpos::position_finish_offsets
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
-3844 0x000000000528c680
+3844 0x0000000005230680
 3760 floorf
 3738 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
 3562 <gogo_ui::document::DocumentView>::mark

@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit bb7a4379ebd299a82b49e738d86432e2651fa305: instructions by function, 7256925 in all.
+# `field_letter_typed` at commit ae0f7e12a43fb51b2317d390187b5d05ab4eeebd: instructions by function, 7257303 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -7,7 +7,7 @@
 316889 <parley_engine::shape::atom::Graphemes as core::iter::traits::iterator::Iterator>::next
 294280 <read_fonts::tables::cmap::Cmap4>::find_segment
 292596 parley_engine::shape::shaped_text::push_glyph_buffer
-291898 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
+291898 <icu_segmenter::line::LineBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 286990 <parley::layout::line_break::BreakLines<()>>::break_next
 283976 harfrust::ot::layout::apply_forward
 257480 <parley::layout::run::Clusters<u16> as core::iter::traits::iterator::Iterator>::next
@@ -31,7 +31,7 @@
 55236 harfrust::normalize::normalize
 51664 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 51236 <gogo_ui::input::Input>::edit_of
-50806 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+51184 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 50512 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 50448 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 46926 <parley_engine::shape::atom::ShapedSlice>::text_byte_range

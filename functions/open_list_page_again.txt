@@ -1,7 +1,7 @@
-# `open_list_page_again` at commit bb7a4379ebd299a82b49e738d86432e2651fa305: instructions by function, 1788959 in all.
+# `open_list_page_again` at commit ae0f7e12a43fb51b2317d390187b5d05ab4eeebd: instructions by function, 1789680 in all.
 # A function's own code only: what it calls is counted at the called function.
 250546 _int_malloc
-159426 __memcpy_avx_unaligned_erms
+159458 __memcpy_avx_unaligned_erms
 159010 <gogo_ui::runtime::Watchers>::extend
 119051 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -13,9 +13,9 @@
 41300 alloc::fmt::format::format_inner
 39985 <gogo_ui::runtime::Runtime>::grow
 33600 core::fmt::write
+33210 __memcmp_avx2_movbe
 32816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
-32616 __memcmp_avx2_movbe
 32600 gogo_ui::runtime::item_refusal
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 27746 <gogo_ui::runtime::Runtime>::set_items_by_id
@@ -77,7 +77,7 @@
 1800 <gogo_ui::page::PropKey>::closed_words
 1497 <gogo_ui::page::Page>::from_static
 1236 __rustc::__rust_alloc_zeroed
-1126 core::slice::memchr::memchr_aligned
+1221 core::slice::memchr::memchr_aligned
 1000 <alloc::string::String as core::fmt::Display>::fmt
 1000 <str as core::fmt::Display>::fmt
 975 __rustc::__rust_realloc
@@ -112,7 +112,7 @@
 176 <gogo_ui::runtime::Runtime>::play_page_slot
 176 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 173 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
-158 0x000000000528c680
+158 0x0000000005230680
 154 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 154 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 152 gogo_ui::input::is_out_of_sight

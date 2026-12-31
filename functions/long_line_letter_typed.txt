@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit bb7a4379ebd299a82b49e738d86432e2651fa305: instructions by function, 199071344 in all.
+# `long_line_letter_typed` at commit ae0f7e12a43fb51b2317d390187b5d05ab4eeebd: instructions by function, 199071368 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -14,7 +14,7 @@
 1885164 gogo_ui::document::pieces::piece_end
 1680140 <read_fonts::tables::cmap::Cmap4>::find_segment
 1656180 parley_engine::shape::shaped_text::push_glyph_buffer
-1629561 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
+1629561 <icu_segmenter::line::LineBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 1532652 harfrust::ot::lookup::walk_sharing_second_glyph
 1440979 parley::shape::shape_text::<u16>
 1422591 harfrust::ot::layout::apply_forward
@@ -52,15 +52,15 @@
 210000 <harfrust::buffer::Buffer>::set_glyph_flags
 181743 <gogo_text::parley_parts::ParleyParts>::is_settled
 176066 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
+155132 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
-141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124076 __memcmp_avx2_movbe
+124068 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
-113018 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+113036 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
-98220 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
+98234 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
 96684 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 95381 <gogo_text::parley_parts::ParleyParts>::build_rich
 84000 <harfrust::buffer::GlyphInfo>::init_unicode_props
@@ -83,7 +83,6 @@
 21084 <parley::resolve::ResolveContext>::stack
 20333 <gogo_ui::blocks::Blocks>::pictures_of
 15605 <gogo_ui::document::DocumentView>::lay_out
-13443 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 13400 _int_malloc
 12008 <parley::layout::data::LineData>::style_baseline
 11660 <gogo_ui::blocks::SourceMap>::note_line
@@ -349,7 +348,7 @@
 68 gogo_ui::draw::own_opacity
 67 <gogo_ui::runtime::Runtime>::is_moving
 67 gogo_ui::layout::scroll_axes_of
-66 0x000000000528c680
+66 0x0000000005230680
 66 <alloc::vec::Vec<parley::layout::data::LineData> as core::clone::Clone>::clone
 66 <turbodot::pages::PageStack>::focused
 66 <turbodot::pages::PageStack>::one_and_other_slots
