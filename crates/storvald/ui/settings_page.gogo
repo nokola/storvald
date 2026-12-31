@@ -17,6 +17,17 @@ style ZoomStep background=$rule, font_color=$ink, font_size=15, width=32, height
 style ZoomPercent for=Input, width=64, height=28, background=$side, border_color=$accent, border_thickness=1, corner_radius=6,
     font_size=13, font_color=$ink, visibility=gone
 
+// A color of "Accent color": a disc in a ring, which is there under the mouse
+// and around the picked one.
+widget AccentLook for=Radio, $color=accent {
+    Layers width=30, height=30 {
+        Circle ring width=30, height=30, color=#00000000, border_color=$ink, border_thickness=2, opacity=0
+        Circle disc width=20, height=20, halign=center, valign=center, color=$color
+    }
+    when hovered ring.opacity=0.35
+    when selected ring.opacity=1
+}
+
 View settingsPage background=$back {
     Column width=fill, height=fill {
         Scroll width=fill, height=fill {
@@ -41,6 +52,24 @@ View settingsPage background=$back {
                             DropDown background .QuietButton, value=darkGray, valign=center, on:change=BackgroundPicked {
                                 Radio darkGray text="Dark gray"
                                 Radio darker text="Darker"
+                            }
+                        }
+                        Row width=fill, spacing=24 {
+                            Column width=fill, spacing=2, valign=center {
+                                Label accentTitle text="Accent color", font_size=15, font_color=$ink
+                                Label accentAbout text="Buttons, links and what you pick", width=fill, wrap=true, font_size=13, font_color=$dim
+                            }
+                            choice accentColor value=blue, on:change=AccentPicked {
+                                Row spacing=2, valign=center {
+                                    Radio blue accessibility_name="Blue" { AccentLook color=$accentBlue }
+                                    Radio purple accessibility_name="Purple" { AccentLook color=$accentPurple }
+                                    Radio pink accessibility_name="Pink" { AccentLook color=$accentPink }
+                                    Radio red accessibility_name="Red" { AccentLook color=$accentRed }
+                                    Radio orange accessibility_name="Orange" { AccentLook color=$accentOrange }
+                                    Radio green accessibility_name="Green" { AccentLook color=$accentGreen }
+                                    Radio teal accessibility_name="Teal" { AccentLook color=$accentTeal }
+                                    Radio gray accessibility_name="Gray" { AccentLook color=$accentGray }
+                                }
                             }
                         }
                         Row width=fill, spacing=24 {

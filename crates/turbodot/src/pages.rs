@@ -1078,6 +1078,9 @@ pub struct PageUi {
     /// (`set_theme_variant`): the program's (`Nav::set_theme_variant`)
     /// passes it by.
     pub(crate) has_own_theme_variant: bool,
+    /// True once page's code picked its own accent (`set_accent`): the
+    /// program's (`Nav::set_accent`) passes it by.
+    pub(crate) has_own_accent: bool,
     /// The `release=unused` pictures page's code wrote as an Image's
     /// `source=`, each once, as of page's last layout.
     ///
@@ -1213,6 +1216,7 @@ impl PageUi {
             layouts: 0,
             code_pictures: Vec::new(),
             has_own_theme_variant: false,
+            has_own_accent: false,
             written_releasable: Vec::new(),
             written_releasable_next: Vec::new(),
             picture_motion_ends_seen: 0,

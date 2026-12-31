@@ -14,7 +14,7 @@ View labSettings background=$stage, page_transition=feather {
                 Button accentColor .RowPlate page_item=true, width=fill {
                     Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="accent color"
-                        Label .Sub text="pick the color of the tiles", font_color=$accent
+                        Label accentAbout .Sub text="pick the color of the tiles", font_color=$accent
                     }
                 }
                 Button readMe .RowPlate page_item=true, width=fill {

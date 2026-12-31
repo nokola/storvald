@@ -311,6 +311,21 @@ impl PageUi {
         self.runtime.set_theme_variant(&self.page, variant);
     }
 
+    /// Picks this page's own accent: all that says `accent` in its file, and
+    /// gogo's own switches, sliders and marks in it. `None` is the color its
+    /// file says. Shows from the next frame.
+    ///
+    /// Needed for a page that differs from the rest of the program (each
+    /// project's page in the project's color). The whole program turns with
+    /// `Nav::set_accent`.
+    ///
+    /// WARNING: from then on the page keeps its own, also with `None`: the
+    /// program's accent passes it by.
+    pub fn set_accent(&mut self, color: impl Into<Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA>>) {
+        self.has_own_accent = true;
+        self.runtime.set_accent(&mut self.page, color);
+    }
+
     /// Shows a picture made in code in `surface`, a `Surface
     /// draw=picture` of page's file. `rgba`: `width` x `height` pixels,
     /// four bytes each (R, G, B, A; straight alpha, sRGB), row by row

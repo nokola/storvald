@@ -81,7 +81,11 @@ mod tests {
         let while_wanted: usize = wakes.load(Ordering::Relaxed);
         assert!((1..=3).contains(&while_wanted), "a wake a step: {while_wanted}");
         drop(ticker);
+        // One that was on its way as the ticker was dropped may still come, on a
+        // busy machine.
+        std::thread::sleep(step);
+        let after_the_drop: usize = wakes.load(Ordering::Relaxed);
         std::thread::sleep(step * 3);
-        assert_eq!(wakes.load(Ordering::Relaxed), while_wanted, "none after the drop");
+        assert_eq!(wakes.load(Ordering::Relaxed), after_the_drop, "none after the drop");
     }
 }

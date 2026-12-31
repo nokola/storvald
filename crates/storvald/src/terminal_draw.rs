@@ -101,10 +101,9 @@ const fn rgb(hex: u32) -> Rgb {
     Rgb { r: (hex >> 16) as u8, g: (hex >> 8) as u8, b: hex as u8 }
 }
 
-// The colors of Storvald's pages (`ui/look.gogo`): `$back`, `$ink`, `$pick`.
+// The colors of Storvald's pages (`ui/look.gogo`): `$back`, `$ink`.
 const BACK: Rgb = rgb(0x17_18_1C);
 const INK: Rgb = rgb(0xE8_E8_EC);
-const SELECTED: Rgb = rgb(0x2F_4C_7A);
 
 /// The sixteen colors a program names: eight, then their bright ones.
 const NAMED: [Rgb; 16] = [
@@ -197,6 +196,8 @@ pub fn thumb<E: EventListener>(lines: &Lines<E>, size: SizeEpx) -> Option<RectEp
 struct Paint<'a> {
     set: &'a Colors,
     selection: Option<SelectionRange>,
+    /// What lies behind a selected letter.
+    selected: Rgb,
     /// The letter a filled cursor is on.
     cursor: Option<Point>,
 }
@@ -220,7 +221,7 @@ impl Paint<'_> {
             ink = back.unwrap_or(BACK);
         }
         if self.selection.is_some_and(|selection| selection.contains(point)) {
-            back = Some(SELECTED);
+            back = Some(self.selected);
         }
         (ink, back)
     }
@@ -350,8 +351,9 @@ pub fn line_width(place: RectEpx) -> Epx {
 }
 
 /// Draws the letters of `lines` in view where `grid` says. `is_focused`: it
-/// has the keyboard, and its cursor is filled.
-pub fn draw<E: EventListener>(lines: &Lines<E>, grid: LetterGrid, is_focused: bool, out: &mut SurfaceCommands<'_>) {
+/// has the keyboard, and its cursor is filled. `selected`: the color behind
+/// selected letters.
+pub fn draw<E: EventListener>(lines: &Lines<E>, grid: LetterGrid, is_focused: bool, selected: Color_Straight_Srgb_4xU8_RGBA, out: &mut SurfaceCommands<'_>) {
     let term = lines.term();
     let content = term.renderable_content();
     let shape: CursorShape = match content.cursor.shape {
@@ -359,7 +361,7 @@ pub fn draw<E: EventListener>(lines: &Lines<E>, grid: LetterGrid, is_focused: bo
         shape if is_focused => shape,
         _ => CursorShape::HollowBlock,
     };
-    let paint: Paint<'_> = Paint { set: content.colors, selection: content.selection, cursor: (shape == CursorShape::Block).then_some(content.cursor.point) };
+    let paint: Paint<'_> = Paint { set: content.colors, selection: content.selection, selected: Rgb { r: selected.0[0], g: selected.0[1], b: selected.0[2] }, cursor: (shape == CursorShape::Block).then_some(content.cursor.point) };
     let line_in_view = |point: Point| usize::try_from(point.line.0 + content.display_offset as i32).ok().filter(|line| *line < term.screen_lines());
 
     // Every background first: a letter may reach out of its place.

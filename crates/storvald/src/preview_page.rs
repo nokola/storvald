@@ -688,7 +688,7 @@ impl PreviewPage {
                 self.variant = self.variant.take().filter(|picked| preview.variants.contains(picked));
                 // What was done in the page that shows stays, when the new
                 // one has the same boxes.
-                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).keeping_state().with_sample_rows(self.sample_rows).with_marks(self.marks());
+                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).with_accent(None).keeping_state().with_sample_rows(self.sample_rows).with_marks(self.marks());
                 if !host.app.settings.plays_preview_entrances {
                     shown = shown.without_entrances();
                 }

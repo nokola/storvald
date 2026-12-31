@@ -701,6 +701,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         // The caller compares by `is_reshaped`.
         file_nodes: _,
         // What a running page makes: none on a new compile.
+        accent: _,
         surface_lists: _,
         documents: _,
         fields: _,

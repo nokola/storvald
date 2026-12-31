@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use turbodot::gogo::{Buttons, HoverPhase, Key, Mods, Phase, PointEpx, PointerSample, RectEpx, SizeEpx, SurfaceCommands};
+use turbodot::gogo::{Buttons, Color_Straight_Srgb_4xU8_RGBA, HoverPhase, Key, Mods, Phase, PointEpx, PointerSample, RectEpx, SizeEpx, SurfaceCommands};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -16,7 +16,7 @@ use crate::go_to_page::is_go_to_key;
 use crate::project_page::ProjectPage;
 use crate::terminal::{Run, Terminal};
 use crate::terminal_keys::MouseAct;
-use crate::ui::terminal_page::{Handler, NAMES, PAGE};
+use crate::ui::terminal_page::{Handler, NAMES, PAGE, Theme};
 use crate::zoom_parts;
 
 /// Beside the scroll thumb, how much still counts as a press on it.
@@ -42,6 +42,9 @@ pub struct TerminalPage {
     /// The letter the mouse was over last.
     letter: (usize, usize),
     has_keyboard: bool,
+    /// The color behind selected letters: that of a picked row in Storvald's
+    /// pages, in the accent the person picked.
+    selected: Color_Straight_Srgb_4xU8_RGBA,
     zoom: PageZoom,
     /// It takes the keyboard once it is laid out.
     is_keyboard_due: bool,
@@ -51,7 +54,7 @@ impl TerminalPage {
     /// The page of `terminal`. `is_keyboard_due`: the person opened it, and
     /// types next.
     pub fn new(terminal: Arc<Terminal>, is_keyboard_due: bool) -> TerminalPage {
-        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, zoom: PageZoom::new(zoom_parts::TERMINAL), is_keyboard_due }
+        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, selected: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, zoom: PageZoom::new(zoom_parts::TERMINAL), is_keyboard_due }
     }
 
     /// Takes the keyboard: the terminal's pane was picked.
@@ -65,6 +68,15 @@ impl TerminalPage {
             let rect: RectEpx = layout.rect(NAMES.grid);
             SizeEpx { w: rect.w, h: rect.h }
         })
+    }
+
+    /// `$pick` of `ui/look.gogo` as it shows over `$back`: solid, as the
+    /// backgrounds of letters are.
+    fn picked_color(host: &Host<AppState>) -> Color_Straight_Srgb_4xU8_RGBA {
+        let color = |name: Theme| host.ui.runtime.theme_color(&host.ui.page, name).expect("`look.gogo` has the color");
+        let ([red, green, blue, alpha], back): ([u8; 4], [u8; 4]) = (color(Theme::Pick).0, color(Theme::Back).0);
+        let over = |color: u8, back: u8| ((u32::from(color) * u32::from(alpha) + u32::from(back) * (255 - u32::from(alpha)) + 127) / 255) as u8;
+        Color_Straight_Srgb_4xU8_RGBA([over(red, back[0]), over(green, back[1]), over(blue, back[2]), 255])
     }
 
     /// Puts what is selected on the clipboard, and selects nothing after.
@@ -174,7 +186,9 @@ impl Page<AppState> for TerminalPage {
             self.terminal.tell_focus(has_keyboard);
         }
         let is_resized: bool = self.terminal.follow_pane();
-        if !self.terminal.take_news() && !is_changed && !is_resized {
+        let selected: Color_Straight_Srgb_4xU8_RGBA = TerminalPage::picked_color(host);
+        let is_recolored: bool = std::mem::replace(&mut self.selected, selected) != selected;
+        if !self.terminal.take_news() && !is_changed && !is_resized && !is_recolored {
             return;
         }
         host.ui.surface_changed(NAMES.grid);
@@ -216,7 +230,7 @@ impl Page<AppState> for TerminalPage {
     }
 
     fn draw_surface(&self, _app: &AppState, _surface: CommandSurface, out: &mut SurfaceCommands<'_>) {
-        self.terminal.draw(self.has_keyboard, out);
+        self.terminal.draw(self.has_keyboard, self.selected, out);
     }
 
     fn text_pasted(&mut self, host: &mut Host<AppState>, text: Option<String>) {

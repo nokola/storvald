@@ -11,6 +11,7 @@ const PAGE: &str = r#"
 $accent = #2060FF
 theme dark { $accent = #8AB4F8 }
 style Link font_color=$accent, underline=true
+style Loud font_color=accent
 style Heading font_size=20, font_weight=bold
 style Title extends=Heading, italic=true, font_size=24
 style Note background=#FFF4C0, margin=4
@@ -58,10 +59,11 @@ fn code_reads_the_format_a_style_gives_text() {
 }
 
 /// A rich text whose format names a style shows the style's words, and
-/// the dark ones from the first frame after the theme turns dark.
+/// the dark ones from the first frame after the theme turns dark. One in the
+/// `accent` has the accent code picks from the next frame on.
 ///
-/// Red when the page keeps code's empty format, or a theme change leaves
-/// the old color.
+/// Red when the page keeps code's empty format, or a theme change or another
+/// accent leaves the old color.
 #[test]
 fn a_rich_text_in_a_styles_format_follows_the_theme() {
     let mut page: Page = built(PAGE);
@@ -85,6 +87,14 @@ fn a_rich_text_in_a_styles_format_follows_the_theme() {
     assert_eq!(link_color(&rt, &page), Some((Some(dark), true)), "the dark words, read again at the frame");
     rt.set_rich(&mut page, label, text.as_rich_str());
     assert_eq!(link_color(&rt, &page), Some((Some(dark), true)), "written again: the shown variant's words");
+
+    text.clear();
+    text.push_with("loud", &TextFormat::of_style(style(&page, "Loud")));
+    rt.set_rich(&mut page, label, text.as_rich_str());
+    assert_eq!(link_color(&rt, &page), Some((gogo_ui::page::palette_color("accent"), false)));
+    rt.set_accent(&mut page, dark);
+    kept.frame_retained(&mut rt, &mut page, view, &FixedAdvance, &mut draws, None);
+    assert_eq!(link_color(&rt, &page), Some((Some(dark), false)), "the accent picked");
 }
 
 /// The page keeps a format only for a style that can give one: a style for
@@ -96,7 +106,7 @@ fn a_style_with_no_text_word_gives_no_format() {
     let page: Page = built(PAGE);
     let mut names: Vec<&str> = page.style_formats.iter().map(|format| page.str(format.name)).collect();
     names.sort();
-    assert_eq!(names, ["Heading", "Link", "Note", "Title"]);
+    assert_eq!(names, ["Heading", "Link", "Loud", "Note", "Title"]);
 }
 
 /// A style whose word does not compile is reported once, where it is

@@ -15,10 +15,10 @@ use crate::home_page::project_name;
 use crate::key_folder;
 use crate::needed::{self, Needed};
 use crate::project_page::ProjectPage;
-use crate::settings::{Background, GogoPreview, Settings, TabStyle, UpdatesFrom};
+use crate::settings::{Accent, Background, GogoPreview, Settings, TabStyle, UpdatesFrom};
 use crate::settings_window_page::SettingsWindowPage;
 use crate::shell_page::ShellPage;
-use crate::ui::settings_page::{Background as BackgroundPick, FileTabs, GogoPreview as PreviewPick, Handler, NAMES, PAGE, ProjectTabs, Updates, ZoomsSlot};
+use crate::ui::settings_page::{AccentColor, Background as BackgroundPick, FileTabs, GogoPreview as PreviewPick, Handler, NAMES, PAGE, ProjectTabs, Updates, ZoomsSlot};
 use crate::zoom_parts;
 
 /// Title of the folder dialog "Signing keys" opens.
@@ -253,6 +253,16 @@ impl Page<AppState> for SettingsPage {
             Background::DarkGray => BackgroundPick::DarkGray,
             Background::Darker => BackgroundPick::Darker,
         });
+        host.ui.runtime.pick(NAMES.accent_color, match settings.accent {
+            Accent::Blue => AccentColor::Blue,
+            Accent::Purple => AccentColor::Purple,
+            Accent::Pink => AccentColor::Pink,
+            Accent::Red => AccentColor::Red,
+            Accent::Orange => AccentColor::Orange,
+            Accent::Green => AccentColor::Green,
+            Accent::Teal => AccentColor::Teal,
+            Accent::Gray => AccentColor::Gray,
+        });
         host.ui.runtime.pick(NAMES.project_tabs, match settings.project_tabs {
             TabStyle::Light => ProjectTabs::ProjectTabsLight,
             TabStyle::Accent => ProjectTabs::ProjectTabsAccent,
@@ -312,6 +322,18 @@ impl Page<AppState> for SettingsPage {
                 settings.background = match picked {
                     BackgroundPick::DarkGray => Background::DarkGray,
                     BackgroundPick::Darker => Background::Darker,
+                }
+            }),
+            Handler::AccentPicked(picked) => SettingsPage::set_look(host, |settings| {
+                settings.accent = match picked {
+                    AccentColor::Blue => Accent::Blue,
+                    AccentColor::Purple => Accent::Purple,
+                    AccentColor::Pink => Accent::Pink,
+                    AccentColor::Red => Accent::Red,
+                    AccentColor::Orange => Accent::Orange,
+                    AccentColor::Green => Accent::Green,
+                    AccentColor::Teal => Accent::Teal,
+                    AccentColor::Gray => Accent::Gray,
                 }
             }),
             Handler::ProjectTabsPicked(picked) => SettingsPage::set_look(host, |settings| {

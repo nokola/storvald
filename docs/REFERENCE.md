@@ -263,6 +263,15 @@ Semantic tokens — **aliases resolved at theme time**: `accent` = `blue`,
 literal (`theme { red = #E51400 }`) and every alias follows; or remap the
 token itself (`theme { accent = purple }`).
 
+**`accent` can change while the app runs**: `rt.set_accent(&mut page, color)`
+shows the page in it, and in TurboDot `host.nav.set_accent(color)` every page,
+alive and opened later. All that says `accent` follows, `$brand = accent`
+and `alpha(accent, 0.3)` too, and so do gogo's own controls and marks. It is
+over what the file says, under each theme variant; `None` goes back to the
+file's. Two uses keep the file's color: a gradient's stop with a place
+(`accent@0.5`), and another color name made of a faded accent
+(`theme { danger = alpha(accent, 0.5) }`).
+
 Mode tokens flip under the **well-known variant name `dark`**
 (`Runtime::set_theme_variant`); literal colors never flip:
 
@@ -6828,6 +6837,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_shows_ads(true)` | The program shows ads now: every `AdBanner` box takes its banner's room. False (what a page starts with): each is gone. |
 | `rt.set_ad_loaded(&page, ad_banner, true)` | An ad is loaded in that `AdBanner` box: its `ad_loaded` state, which `when ad_loaded` in its block reads. |
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
+| `rt.set_accent(&mut page, color)` | Shows all that says `accent`, and gogo's own controls and marks, in `color`; `None`: in the file's. In TurboDot `host.nav.set_accent(color)` for every page, `host.ui.set_accent(color)` for one that differs. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of formats (see "Rich text from code"). |
 | `rt.style_format` | The format a style of the page gives text, as it is now: a copy. A rich text that follows the theme names its style, `TextFormat::of_style` (see "Rich text from code"). |

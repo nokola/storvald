@@ -45,11 +45,11 @@ use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_mark;
 use crate::project_page::ProjectPage;
-use crate::settings::TabStyle;
+use crate::settings::{Accent, TabStyle};
 use crate::settings_page::SettingsPage;
 use crate::strip_widths::StripWidths;
 use crate::system_set::{SETS, write_rules_again};
-use crate::ui::shell_page::{Arrangement, Handler, NAMES, PAGE, TopPane};
+use crate::ui::shell_page::{Arrangement, Handler, NAMES, PAGE, Theme, TopPane};
 use crate::what_changed_page::WhatChangedPage;
 use crate::zoom_parts;
 
@@ -212,11 +212,22 @@ impl ShellPage {
         }
     }
 
-    /// Shows the background and the projects' tabs as the settings say, in every
-    /// window. Each project's page does so for its own tabs
+    /// Shows the background, the accent color and the projects' tabs as the
+    /// settings say, in every window. Each project's page does so for its own tabs
     /// (`ProjectPage::show_tab_style`).
     pub fn show_look(host: &mut Host<AppState>) {
         host.nav.set_theme_variant(host.app.settings.background.theme_variant());
+        let accent: Option<Theme> = match host.app.settings.accent {
+            Accent::Blue => None,
+            Accent::Purple => Some(Theme::AccentPurple),
+            Accent::Pink => Some(Theme::AccentPink),
+            Accent::Red => Some(Theme::AccentRed),
+            Accent::Orange => Some(Theme::AccentOrange),
+            Accent::Green => Some(Theme::AccentGreen),
+            Accent::Teal => Some(Theme::AccentTeal),
+            Accent::Gray => Some(Theme::AccentGray),
+        };
+        host.nav.set_accent(accent.and_then(|accent| host.ui.runtime.theme_color(&host.ui.page, accent)));
         host.ui.runtime.go(if host.app.settings.project_tabs == TabStyle::Accent { Arrangement::AccentTabs } else { Arrangement::Base });
     }
 

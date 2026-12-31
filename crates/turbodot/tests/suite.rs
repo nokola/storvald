@@ -13,6 +13,7 @@
 //!
 //! One file's tests: `cargo test -p turbodot --test suite build_threads::`.
 
+mod accent;
 mod build_threads;
 mod gpu_context;
 mod hooks_order;

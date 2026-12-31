@@ -4,7 +4,7 @@
 uses "look.gogo"
 
 style StartButton for=Button, background=$accent, font_color=#FFFFFF, font_size=14, padding=9, padding_left=20, padding_right=20, corner_radius=6 {
-    when hovered background=#7AA2FF
+    when hovered background=$accentHover
     when held background=$pick
     when disabled opacity=0.4
 }

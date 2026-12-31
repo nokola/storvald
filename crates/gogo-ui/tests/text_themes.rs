@@ -354,6 +354,28 @@ View v {
     assert!((a.x - left - Epx(1.0 + 15.0 * 0.35)).0.abs() < 0.01, "a line and 0.35 em of room at 15 epx: {a:?} from {left:?}");
 }
 
+/// The words of a text that are in the accent follow the one code picks
+/// (`Runtime::set_accent`), in the same frame: a link of Markdown, on a Label
+/// and in a Document, by the text theme's `link font_color=accent`.
+///
+/// Red when a link stays blue in a text that was shown before the pick.
+#[test]
+fn words_in_the_accent_follow_the_one_code_picks() {
+    const GREEN: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0x20C060);
+    let src: &str = "text_theme Reader { link font_color=accent }\ntheme {\n    text_theme = Reader\n    accent = #2060FF\n}\nView v {\n    Column c {\n        Label note\n        Document doc height=300\n    }\n}\n";
+    let mut fx: Fx = Fx::new(src);
+    fx.show("note", "[why](https://example.com/why)");
+    fx.show("doc", "[there](https://example.com/there)");
+    let colors = |fx: &Fx| [fx.label_format("note", "why"), fx.drawn_block("there").0].map(|format| format.color);
+    assert_eq!(colors(&fx), [Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)); 2]);
+    fx.rt.set_accent(&mut fx.page, GREEN);
+    fx.frame();
+    assert_eq!(colors(&fx), [Some(GREEN); 2]);
+    fx.rt.set_accent(&mut fx.page, None);
+    fx.frame();
+    assert_eq!(colors(&fx), [Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)); 2]);
+}
+
 /// A Document's own `spacing=` is the room under its statics, as a
 /// Column's is between its children; the room between its blocks is its
 /// text theme's, gogo's without one.

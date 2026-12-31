@@ -25,6 +25,12 @@ What changed in Storvald for the people who use it, newest first.
   builds at any time.
 - **Pick how Storvald looks, in Settings**: "Background" has a darker color behind text, chats and
   terminals, and "Project tabs" and "File tabs" have a light edge or one in the accent color.
+- **Pick an accent color in Settings**: eight colors for buttons, links and what you pick. A press
+  shows it in every window at once.
+- **An app of your own can change its accent color while it runs**: `host.nav.set_accent(color)`
+  colors all that says `accent` in its pages, and gogo's switches, sliders and marks.
+- **Fixed: `alpha($color, 0.3)` in a widget of your own drew the full color** when the page gave the
+  widget `surface`, `panel`, `border`, `text` or `text_muted`.
 - **Type a zoom level in Settings**: click its percent and type any other. "Reset" beside it brings
   100 % back.
 - **Fixed: a terminal's cursor stood a line lower each time you came back to its tab**, and the

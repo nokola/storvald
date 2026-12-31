@@ -14,7 +14,7 @@ $goalsHint = ""
 style FieldTitle font_size=13, font_color=$dim
 style Field for=Input, width=fill, font_size=14, background=$side, border_color=$rule, border_thickness=1, corner_radius=6
 style CreateButton background=$accent, font_color=#FFFFFF, font_size=15, padding=10, padding_left=28, padding_right=28, corner_radius=6 {
-    when hovered background=#7AA2FF
+    when hovered background=$accentHover
     when held background=$pick
     when disabled opacity=0.4
 }

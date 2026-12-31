@@ -583,7 +583,8 @@ Three kinds of names:
   them alone.
 - **Semantic tokens** — `accent on_accent danger warning success info`.
   Aliases into the literals, resolved at theme time: remap
-  `theme { accent = purple }` once and every widget follows.
+  `theme { accent = purple }` once and every widget follows. Code can change
+  `accent` while the app runs (`host.nav.set_accent(color)`).
 - **Mode tokens** — `surface panel border text text_muted`. These carry
   light *and* dark values; `Runtime::set_theme_variant(&page, "dark")` flips
   them all (the well-known variant name), no theme file needed.
@@ -5813,6 +5814,48 @@ fn show(&mut self, host: &mut Host<AppState>) {
 - **A page that differs** (a dark photo viewer in a light app) picks its
   own with `host.ui.set_theme_variant("dark")`, and keeps it when the
   program's changes.
+
+---
+
+## How do I let a person pick the accent color?
+
+Write `accent` in your files where the accent color goes, and give the
+program another with `host.nav.set_accent(color)`. Every page shows it at the
+next frame, the ones opened later too, and so do gogo's own switches, sliders
+and marks.
+
+In the tour's lab ("Transitions") the tiles, the links and the slider say
+`$accent`, which is gogo's `accent` in the color the lab starts in
+(`examples/tour/ui/lab_look.gogo`):
+
+```gogo
+theme {
+    // The color the lab starts in. The person picks another on the accent
+    // page, and all that says `accent` follows (`AccentPage` in
+    // `src/transitions.rs`).
+    accent = #1BA1E2
+}
+$accent = accent
+```
+
+A press on a square of its accent page picks that color
+(`examples/tour/src/transitions.rs`):
+
+```rust
+// All that says `accent` in the pages' files has the color from
+// the next frame on, in the pages behind this one too.
+host.nav.set_accent(ACCENTS[at].1);
+```
+
+- **A paler accent follows too**: `alpha(accent, 0.3)` for a picked row, `alpha(accent, 0.8)`
+  for a button under the mouse.
+- **Save the pick with your app's settings**, and set it at start with
+  `program.set_accent(color)`. `host.nav.accent()` says which one is set.
+- **`None` goes back** to the color each file says.
+- **Pick colors that words read on**: a button in the accent has white words, and
+  a link in the accent stands on your background.
+- **A page that differs** picks its own with `host.ui.set_accent(color)`, and
+  keeps it when the program's changes.
 
 ---
 

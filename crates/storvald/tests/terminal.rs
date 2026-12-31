@@ -16,6 +16,7 @@ use storvald::kept_terminals::{KeptText, OpenTerminal};
 use storvald::pane_kind::guest_path;
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
+use storvald::settings::Accent;
 use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
@@ -225,6 +226,32 @@ fn copy_paste_and_links() {
     write(&mut program, &shell, "\x1b]52;c;?\x07\x1b]52;c;aGVsbG8=\x07copied", "copied");
     assert_eq!(asks(&mut program), copied("hello"));
     assert_eq!(shell.take_heard(), "");
+}
+
+/// Behind selected letters lies the color of a picked row, in the accent the
+/// person picked: a pick shows at once, with the letters still selected.
+///
+/// Red when a terminal selects in blue in a red Storvald.
+#[test]
+fn selected_letters_have_the_accent_behind_them() {
+    let place: Place = Place::new("terminal_accent", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "one two three", "three");
+    let (from, to): (PointEpx, PointEpx) = (letter(&program, 4, 0), letter(&program, 7, 0));
+    drag(&mut program, Buttons::PRIMARY, from, to, Mods::NONE);
+    // The plate behind "two": the one three letters wide.
+    let behind = |program: &Program<AppState>| -> Vec<[u8; 4]> {
+        terminal_ui(program, 0).page.surface_commands(TERMINAL.grid).iter().filter_map(|draw| if let Draw::Quad { rect, color, .. } = draw { ((rect.w.0 / LETTER.0).round() == 3.0).then_some(color.0) } else { None }).collect()
+    };
+    let blue: Vec<[u8; 4]> = behind(&program);
+    assert!(matches!(blue[..], [[red, _, blue, 255]] if blue > red), "{blue:?}");
+    assert!(program.with_page(|_: &mut ShellPage, host| {
+        host.app.set_look(|settings| settings.accent = Accent::Red).expect("the settings can be written");
+        ShellPage::show_look(host);
+    }));
+    frames(&mut program);
+    let red: Vec<[u8; 4]> = behind(&program);
+    assert!(matches!(red[..], [[red, _, blue, 255]] if red > blue), "{red:?}");
 }
 
 /// On a screen of any scaling the letters stand where the terminal counts

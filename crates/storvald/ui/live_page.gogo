@@ -13,7 +13,7 @@ text_theme MistakeText spacing=4 {
 
 // What the app waits for the person to do.
 style AgainButton background=$accent, padding=8, padding_left=14, padding_right=16, corner_radius=6 {
-    when hovered background=#7AA2FF
+    when hovered background=$accentHover
     when held background=$pick
 }
 

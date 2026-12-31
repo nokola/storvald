@@ -27,7 +27,7 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
 use turbodot::Waker;
-use turbodot::gogo::{Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
+use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
 use turbodot::prelude::{Epx, PxPerEpx};
 
 use crate::claude_code::ProgramStart;
@@ -705,10 +705,10 @@ impl Terminal {
     }
 
     /// Draws its letters into `out`. `is_focused`: it has the keyboard, and
-    /// its cursor is filled.
-    pub fn draw(&self, is_focused: bool, out: &mut SurfaceCommands<'_>) {
+    /// its cursor is filled. `selected`: the color behind selected letters.
+    pub fn draw(&self, is_focused: bool, selected: Color_Straight_Srgb_4xU8_RGBA, out: &mut SurfaceCommands<'_>) {
         let state = self.state();
-        draw(&state.lines, state.grid, is_focused, out);
+        draw(&state.lines, state.grid, is_focused, selected, out);
     }
 
     /// The lines in view as text, with nothing after their last letters.

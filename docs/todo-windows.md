@@ -68,7 +68,7 @@ sub-line.
 | WN37: "Folder names in tabs" shows only after another project was picked | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | SILENT-DROP | the switch in Settings seems to do nothing |
 | WN38: Zoom: "Reset", and a level typed in | P2 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | an exact level takes many presses on − and +, and nothing says that a press on the number sets it back |
 | WN39: Tab styles called "Light" and "Accent" | P3 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | "Blue edge" names a color that can be another one (WN40) |
-| WN40: Accent colors to pick from | P2 | <span style='color:red'>TODO</span> asked 2026-12-31; waits for the user's yes to the design | DESIGN | Storvald is blue, whatever the person likes |
+| WN40: Accent colors to pick from | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | Storvald is blue, whatever the person likes |
 | WN41: The projects' tabs 8 % larger | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | the tabs in the title bar look better at a zoom of 108 % |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
@@ -1949,7 +1949,7 @@ sub-line.
   - BUILT 2026-12-31, for "Project tabs" too. A settings file with the names of
     before is read as it was.
 
-- P2 · <span style='color:red'>TODO</span> · **WN40: Accent colors to pick from.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN40: Accent colors to pick from.**
   The user, 2026-12-31: "Have a list of accent colors to select from in
   settings".
   What stands in the way: Storvald's files say `$accent = accent`, and gogo's
@@ -1975,6 +1975,20 @@ sub-line.
     runs, as it does with `$brand`, and code writes it:
     `host.nav.set_accent(color)`. No `.gogo` file changes. Each use of `accent`
     is then looked up as a `$value` is: to be measured. Waits for the user's yes.
+  - DECIDED 2026-12-31 (the user): "yes, build the `host.nav.set_accent(color);`".
+  - BUILT 2026-12-31. gogo: `Runtime::set_accent`; TurboDot: `Nav::set_accent`,
+    `Program::set_accent`, `PageUi::set_accent` for one page, `accent()` on the
+    first two, `FileOnlyPage::with_accent`. `None` is the file's color. Two uses
+    keep the file's: `accent@0.5` in a gradient, and another color name made of a
+    faded accent. Storvald: "Accent color" in Settings; `$pick` and `$accentHover`
+    are made from the accent, and a terminal's selection takes it too. A preview
+    shows the person's page in that page's own accent. The tour's lab picks its
+    accent this way. Found on the way: `alpha($color, 0.3)` in a widget lost its
+    alpha when the color given was `surface`, `panel`, `border`, `text` or
+    `text_muted`; fixed.
+    Measured (release build, 1000 boxes recolored in one frame): 0.69 ms in
+    `accent`, as in `border`; 0.66 ms in a fixed color. The perf suite's counts
+    are unchanged.
 
 - P3 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN41: The projects' tabs 8 % larger.**
   The user, 2026-12-31: "I'd like the top tabs at default size 108% of current -

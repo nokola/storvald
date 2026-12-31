@@ -1565,7 +1565,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 // directly, a Check kept the default blue under `theme {
                 // accent = purple }` while every other use of the word
                 // followed.
-                let accent = mul_alpha(res.color(page, id, PropKey::Color).or_else(|| palette_color("accent")).unwrap_or(DEFAULT_TEXT_COLOR), opacity);
+                let accent = mul_alpha(res.color(page, id, PropKey::Color).or_else(|| page.default_accent()).unwrap_or(DEFAULT_TEXT_COLOR), opacity);
                 // A Check smaller than its box draws a smaller box: a
                 // task's Check in a line of text is the line's size.
                 let check_side: Epx = own(CHECK_BOX_EPX).min(text_rect.w).min(text_rect.h).max(Epx::ZERO);
@@ -2047,9 +2047,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // What the open Menu is about has a line around it, where the file says
     // no look of its own for it (`when menu_opened`).
     if state & MENU_OPENED != 0 && node.kind != Kind::Document && !page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize].iter().any(|when| when.state == State::MenuOpened) {
-        let accent: Color_Straight_Srgb_4xU8_RGBA = match page.kind_default(Kind::Menu, PropKey::Color, NO_STR) {
+        let accent: Color_Straight_Srgb_4xU8_RGBA = match page.kind_default(Kind::Menu, PropKey::Color, NO_STR).map(|accent| crate::runtime::deref(page, res.variant, accent)) {
             Some(Value::VColor(accent)) => accent,
-            _ => palette_color("accent").unwrap_or(DEFAULT_TEXT_COLOR),
+            _ => page.default_accent().unwrap_or(DEFAULT_TEXT_COLOR),
         };
         plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, own(Epx(1.0)), mul_alpha(accent, opacity));
     }

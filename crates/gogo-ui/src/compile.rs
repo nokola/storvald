@@ -6905,6 +6905,28 @@ impl Compiler<'_> {
         None
     }
 
+    /// Whether the palette word `word` is the page's `accent`: the word itself,
+    /// or one a `theme` block links to it (`theme { danger = accent }`).
+    fn is_accent(&self, word: &str) -> bool {
+        let leads_there = |links: &[&std::collections::HashMap<String, String>]| {
+            // As many links as `palette_lookup` follows.
+            std::iter::successors(Some(word), |word| links.iter().find_map(|links| links.get(*word)).map(String::as_str)).take(16).any(|word| word == "accent")
+        };
+        leads_there(&[&self.palette_links]) && leads_there(&[&self.palette_links_dark, &self.palette_links])
+    }
+
+    /// `value`, a color, at the alpha `opacity`: `alpha($color, 0.3)` where the
+    /// value of `$color` is known.
+    fn faded(value: Value, opacity: f32) -> Value {
+        match value {
+            Value::VColor(color) => Value::VColor(color.with_opacity(opacity)),
+            Value::VColorPair { light, dark } => Value::VColorPair { light: light.with_opacity(opacity), dark: dark.with_opacity(opacity) },
+            Value::VAccent { light, dark, .. } => Value::VAccent { light: light.with_opacity(opacity), dark: dark.with_opacity(opacity), is_faded: true },
+            Value::VRef { name, .. } => Value::VRef { name, opacity: Some(opacity) },
+            other => other,
+        }
+    }
+
     /// A color from a hex, palette word or `$ref` (the ref stays live).
     fn color_value(&mut self, v: &AstValue) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         match v {
@@ -7116,11 +7138,7 @@ impl Compiler<'_> {
                     if let (Value::VNum(_), Some(o)) = (inner, opacity) {
                         self.error("G0039", line, format!("`alpha(${name}, {o})` — an alpha fades a color, and `${name}` holds a number"));
                     }
-                    let v = match (inner, opacity) {
-                        (Value::VColor(c), Some(o)) => Value::VColor(c.with_opacity(*o)),
-                        (Value::VRef { name, .. }, Some(o)) => Value::VRef { name, opacity: Some(*o) },
-                        (v, _) => v,
-                    };
+                    let v = opacity.map_or(inner, |opacity| Compiler::faded(inner, opacity));
                     return self.ref_stop(v, *pos, name, line);
                 }
                 let id = self.intern(name);
@@ -7161,9 +7179,14 @@ impl Compiler<'_> {
                                 self.error("G0040", line, format!("`@{p}` positions a gradient stop — it only goes on entries of a Gradient's `stops=` list"));
                             }
                             let (l, d) = opacity.map_or((l, d), |o| (l.with_opacity(o), d.with_opacity(o)));
-                            return Value::VColorPair { light: l, dark: d };
+                            return if self.is_accent(word) { Value::VAccent { light: l, dark: d, is_faded: opacity.is_some() } } else { Value::VColorPair { light: l, dark: d } };
                         }
                         let c = opacity.map_or(l, |o| l.with_opacity(o));
+                        // A stop with a place keeps the file's color, as it
+                        // does a `$value`'s (`ref_stop`).
+                        if pos.is_none() && self.is_accent(word) {
+                            return Value::VAccent { light: c, dark: c, is_faded: opacity.is_some() };
+                        }
                         return self.stop_value(c, *pos, key, line);
                     }
                     let mut pool: Vec<String> = self.palette.keys().cloned().collect();
@@ -12298,14 +12321,12 @@ impl Compiler<'_> {
         // box, a Radio's dot, a Toggle's pill), kept as those kinds'
         // default `color` and read back by the draw step.
         //
-        // Needed because a palette word is turned into its color while
-        // the file is compiled, so the draw step cannot ask the page for
-        // "accent": it asked the built-in palette, and the marks kept the
-        // default blue under `theme { accent = purple }`. Stored only when
-        // the page's theme changes the word, so a page that does not pays
-        // nothing.
+        // Needed because the draw step knows no word of the file: it asked
+        // the built-in palette, and the marks kept the default blue under
+        // `theme { accent = purple }`. Stored only when the page's theme
+        // changes the word, so a page that does not pays nothing.
         let accent: Value = self.value(&AstValue::Ident { word: "accent".to_string(), opacity: None, pos: None }, 0, Some(PropKey::Color));
-        if Some(accent) != crate::page::palette_color("accent").map(Value::VColor) {
+        if Some(accent) != crate::page::palette_color("accent").map(|color| Value::VAccent { light: color, dark: color, is_faded: false }) {
             // The mark of a tab that is dragged (`Runtime::drop_mark`) is
             // the `Tabs`' or the `Dock`'s, and the line around what a Menu is
             // open for is the `Menu`'s.

@@ -79,8 +79,6 @@ pub struct Lab {
     pub is_shuffled: bool,
     /// What the next shuffled effect is worked out from.
     shuffled: u32,
-    /// The color of the start page's tiles.
-    pub accent: Color,
     /// How fast the effects play, as the "Speed" slider has it: 1 as
     /// written. Kept here for when "Page transitions" is turned on again.
     speed: f32,
@@ -103,7 +101,7 @@ const SHIFT_SPEED: f32 = 0.2;
 
 impl Default for Lab {
     fn default() -> Lab {
-        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, accent: ACCENTS[0].1, speed: 1.0, depth: 1.6, play_picked_on_top: None }
+        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, speed: 1.0, depth: 1.6, play_picked_on_top: None }
     }
 }
 
@@ -312,11 +310,6 @@ impl Page<AppState> for StartPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        const TILES: lab_start_page::Names = lab_start_page::NAMES;
-        // The accent may have changed on the page that left.
-        for tile in [TILES.people, TILES.messages, TILES.calendar, TILES.accent_color] {
-            host.ui.runtime.set_prop(tile, prop::BACKGROUND, host.app.lab.accent);
-        }
         play_picked(host);
         top_of_stage_is::<StartPage>(host, false);
         host.with_parent_page::<TransitionsPage>(|_, host| {
@@ -338,7 +331,7 @@ impl Page<AppState> for StartPage {
             Tile::AccentColor => host.nav.go(AccentPage),
             Tile::Me => host.nav.go(TurnedPage { name: "me", color: ME }),
             Tile::Weather => host.nav.go(TurnedPage { name: "weather", color: WEATHER }),
-            Tile::Calendar => host.nav.go(TurnedPage { name: "calendar", color: host.app.lab.accent }),
+            Tile::Calendar => host.nav.go(TurnedPage { name: "calendar", color: host.nav.accent().unwrap_or(ACCENTS[0].1) }),
             Tile::Music => host.nav.go(TurnedPage { name: "music", color: MUSIC }),
             Tile::Store => host.nav.go(TurnedPage { name: "store", color: STORE }),
             Tile::Maps => host.nav.go(TurnedPage { name: "maps", color: MAPS }),
@@ -685,8 +678,9 @@ impl Page<AppState> for AccentPage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
         match event.handler {
             lab_accent_page::Handler::AccentPicked(at) => {
-                host.app.lab.accent = ACCENTS[at].1;
-                // The start page shows the new color when it comes back.
+                // All that says `accent` in the pages' files has the color from
+                // the next frame on, in the pages behind this one too.
+                host.nav.set_accent(ACCENTS[at].1);
                 host.nav.back();
             }
         }
@@ -748,7 +742,7 @@ impl Page<AppState> for ReadMePage {
 #[cfg(test)]
 mod tests {
     use turbodot::Program;
-    use turbodot::gogo::{Draw, NodeId};
+    use turbodot::gogo::{Draw, NodeId, NodeName, PropKey, Value};
 
     use super::*;
 
@@ -1758,8 +1752,11 @@ mod tests {
         assert!(fast.abs_diff(fast_again) <= 2, "{fast_again} frames with Shift up again, {fast} before");
     }
 
-    /// A press on a color of the accent page makes it the color the lab
-    /// keeps, and goes back to the settings page.
+    /// A press on a color of the accent page makes it the accent of the whole
+    /// program, and goes back to the settings page: its line in the accent
+    /// color, and a tile of the start page behind it, show the new one.
+    ///
+    /// Red when a page that was open before the pick keeps the old color.
     #[test]
     fn an_accent_pick_goes_back() {
         let mut program: Program<AppState> = lab();
@@ -1771,7 +1768,15 @@ mod tests {
         tap_in_stage(&mut program, red, 3.0);
         let_the_turn_end(&mut program);
         assert!(program.child_page::<SettingsPage>(NAMES.stage).is_some());
-        assert_eq!(program.app().lab.accent, ACCENTS[1].1);
+        assert_eq!(program.accent(), Some(ACCENTS[1].1));
+        let color_of = |program: &Program<AppState>, node: NodeId, key: PropKey| {
+            let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("a page is on the stage");
+            ui.runtime.resolved().prop(&ui.page, node, key)
+        };
+        assert_eq!(color_of(&program, lab_settings_page::NAMES.accent_about.node(), PropKey::FontColor), Some(Value::VColor(ACCENTS[1].1)));
+        assert!(program.back());
+        let_the_turn_end(&mut program);
+        assert_eq!(color_of(&program, lab_start_page::NAMES.people.node(), PropKey::Background), Some(Value::VColor(ACCENTS[1].1)));
     }
 
     /// The picture that flies from the people page to a person's page is

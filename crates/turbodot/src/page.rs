@@ -2627,6 +2627,9 @@ pub struct FileOnlyPage {
     /// The theme variant it starts with (`with_theme_variant`); `None`:
     /// the theme's defaults.
     variant: Option<String>,
+    /// The accent of its own (`with_accent`), its file's for `Some(None)`;
+    /// `None`: the program's.
+    accent: Option<Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA>>,
     /// It takes the state of the page it replaces (`keeping_state`).
     keeps_state: bool,
     /// Its entrances play when it shows (`without_entrances`).
@@ -2648,7 +2651,7 @@ enum FileOnly {
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
     }
 
     /// The page of a file compiled while the program runs, with the
@@ -2667,7 +2670,7 @@ impl FileOnlyPage {
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
     pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
     }
 
     /// A page with no code for a picture that is open already.
@@ -2678,7 +2681,7 @@ impl FileOnlyPage {
     /// WARNING: put it in that page's place. A page made of it panics.
     #[cfg(feature = "live")]
     pub(crate) fn with_its_file_open() -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(None), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+        FileOnlyPage { file: FileOnly::WithFiles(None), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
     }
 
     /// The page, in the arrangement `name` its file declares from its
@@ -2700,6 +2703,17 @@ impl FileOnlyPage {
     /// again when its file is saved.
     pub fn with_theme_variant(mut self, name: &str) -> FileOnlyPage {
         self.variant = Some(name.to_string());
+        self
+    }
+
+    /// The page, in the accent `color` from its first frame on
+    /// (`PageUi::set_accent`); with `None`, in the one its file says. The
+    /// program's (`Nav::set_accent`) passes it by.
+    ///
+    /// Needed by a tool that shows a page of another app: the accent the person
+    /// picked for the tool would be in that page too.
+    pub fn with_accent(mut self, color: impl Into<Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA>>) -> FileOnlyPage {
+        self.accent = Some(color.into());
         self
     }
 
@@ -2813,6 +2827,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
         if let Some(variant) = &self.variant {
             ui.runtime.set_theme_variant(&ui.page, variant);
         }
+        if let Some(accent) = self.accent {
+            ui.set_accent(accent);
+        }
         let declared: Option<usize> = self.arrangement.as_deref().and_then(|name| ui.page.arrangements.iter().position(|id| ui.page.str(*id) == name));
         if let Some(at) = declared {
             ui.runtime.go_instant_id(gogo_ui::ArrangementId::from_index(at));
@@ -2922,6 +2939,8 @@ pub(crate) enum Request<A> {
     AdsEnabled(bool),
     /// Theme variant for every page (`Nav::set_theme_variant`).
     ThemeVariant(String),
+    /// Accent for every page (`Nav::set_accent`).
+    Accent(Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA>),
     /// Which motion the program plays (`Nav::set_motion_settings`).
     MotionSettings(MotionSettings),
     /// What a tool turns on top of the blocks' numbers
@@ -2982,6 +3001,9 @@ pub struct Nav<A = ()> {
     /// Theme variant every page shows (`Program::set_theme_variant`),
     /// `""` for the files' defaults.
     pub(crate) theme_variant: String,
+    /// Accent every page shows (`Program::set_accent`), `None` for the
+    /// files' own.
+    pub(crate) accent: Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA>,
     /// Which motion the program plays (`Program::set_motion_settings`).
     pub(crate) motion_settings: MotionSettings,
     /// What a tool turns on top of the `page_transition` blocks' numbers
@@ -3003,7 +3025,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), panes_from_outside: None }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), accent: None, motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), panes_from_outside: None }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -3412,6 +3434,21 @@ impl<A: 'static> Nav<A> {
         self.requests.push(Request::ThemeVariant(variant.to_string()));
     }
 
+    /// Shows every page in the accent `color`, as `Program::set_accent` does,
+    /// once the running function returns: all that says `accent` in the pages'
+    /// files, and gogo's own switches, sliders and marks. `None` goes back to
+    /// the color each file says. Every page made later starts in it.
+    ///
+    /// Needed for an accent the person picks on a settings page: one call
+    /// colors the pages alive and the ones opened later. A page that picked its
+    /// own (`PageUi::set_accent`) keeps it.
+    ///
+    /// Gotcha: it stays while the program runs. Save the pick with the app's
+    /// settings, and set it again at start.
+    pub fn set_accent(&mut self, color: impl Into<Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA>>) {
+        self.requests.push(Request::Accent(color.into()));
+    }
+
     /// Says which motion the program plays, as
     /// `Program::set_motion_settings` does, once the running function
     /// returns: page transitions, every other anim, each on, off or as
@@ -3462,6 +3499,14 @@ impl<A: 'static> Nav<A> {
     /// control of its own (a dark switch's side).
     pub fn theme_variant(&self) -> &str {
         &self.theme_variant
+    }
+
+    /// Accent every page shows, `None` for the files' own: the last one
+    /// carried out, not one asked for in the running function.
+    ///
+    /// Needed by a settings page that shows which color is picked.
+    pub fn accent(&self) -> Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA> {
+        self.accent
     }
 
     /// Turns ads on or off for the whole program, as
@@ -3516,7 +3561,7 @@ mod tests {
         use crate::same_layout::assert_same_layout;
         assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
         assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
-        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, motion_settings, page_transition_tuning, panes_from_outside });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, accent, motion_settings, page_transition_tuning, panes_from_outside });
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]

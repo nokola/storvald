@@ -1680,6 +1680,8 @@ pub struct Runtime {
     /// The theme variant the formats of code's rich texts that name a
     /// style were last read in (`TextFormat::of_style`).
     styled_variant: StrId,
+    /// The accent they were last read in (`Page::accent`).
+    styled_accent: Option<Color_Straight_Srgb_4xU8_RGBA>,
     /// The format of each `Run` of the sentence being built
     /// (`build_sentences`), by the name its sentence gives it. Kept so
     /// a build allocates nothing.
@@ -1972,6 +1974,7 @@ impl Runtime {
             sentences_checked: u64::MAX,
             run_formats: Vec::new(),
             styled_variant: NO_STR,
+            styled_accent: None,
             run_fonts: Vec::new(),
             tap_scratch: Vec::new(),
             tap_key: None,
@@ -2182,6 +2185,7 @@ impl Runtime {
             sentences_built: _,
             sentences_checked: _,
             styled_variant: _,
+            styled_accent: _,
             run_formats: _,
             run_fonts: _,
             tap_scratch: _,
@@ -2366,6 +2370,7 @@ impl Runtime {
         // After the states: an item may set one (`selected=$item.done`).
         rt.refill_rows(new_page, &carried_pools)?;
         rt.variant = reintern(old_page, new_page, *variant);
+        rt.set_accent(new_page, old_page.accent);
         rt.screen = screen.iter().map(|s| reintern(old_page, new_page, *s)).collect();
         rt.customs = customs.iter().filter_map(|(node, state)| Some((numbers.of(*node)?, reintern(old_page, new_page, *state)))).collect();
         rt.forced_states = forced_states.clone();
@@ -9123,7 +9128,7 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     fn read_styles_again(&mut self, page: &mut Page) {
-        self.styled_variant = self.variant;
+        (self.styled_variant, self.styled_accent) = (self.variant, page.accent);
         for node in 0..self.owned_rich.len() {
             let id: RichId = self.owned_rich[node];
             if id != NO_RICH && self.read_styles(page, id) {
@@ -9914,6 +9919,31 @@ impl Runtime {
         let v = if variant.is_empty() { NO_STR } else { page.intern_lookup(variant) };
         if self.variant != v {
             self.variant = v;
+            self.sentence_words += 1;
+            self.dirty = true;
+        }
+    }
+
+    /// Shows the page in the accent `color`: all that says `accent` in its file,
+    /// gogo's own widgets and marks, and each `$value` that is `accent`. Over
+    /// what the file says, under every theme variant. `None`: the file's own.
+    ///
+    /// Needed for an accent the person picks: from a list, a color picker or
+    /// the OS. An app that has two or three of its own can write a `theme
+    /// <name> { }` for each.
+    ///
+    /// Gotcha: a use with an alpha of its own (`alpha(accent, 0.3)`) keeps it. A
+    /// gradient's stop with a place (`accent@0.5`) keeps the file's color, and so
+    /// does an override made of a faded accent (`theme { danger = alpha(accent,
+    /// 0.5) }`).
+    ///
+    /// Costs one whole resolve and draw, as another theme variant does. The same
+    /// color written again changes nothing.
+    pub fn set_accent(&mut self, page: &mut Page, color: impl Into<Option<Color_Straight_Srgb_4xU8_RGBA>>) {
+        let color: Option<Color_Straight_Srgb_4xU8_RGBA> = color.into();
+        if page.accent != color {
+            page.accent = color;
+            self.theme_writes += 1;
             self.sentence_words += 1;
             self.dirty = true;
         }
@@ -10797,7 +10827,7 @@ impl Runtime {
     pub fn frame_retained(&mut self, page: &mut Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
         // Before the resolve, so the Labels it marks are laid out this
         // frame.
-        if self.styled_variant != self.variant {
+        if self.styled_variant != self.variant || self.styled_accent != page.accent {
             self.read_styles_again(page);
         }
         #[cfg(feature = "markdown")]
@@ -11173,7 +11203,7 @@ impl Runtime {
     /// `color=$ink` means, so the table is keyed by the variant it was
     /// derived under and rebuilt on a mismatch, or when rows were added.
     fn refresh_static_look(&mut self, page: &Page) {
-        if self.static_look.variant == self.variant && self.static_look.opacity.len() == page.nodes.len() {
+        if self.static_look.variant == self.variant && self.static_look.accent == page.accent && self.static_look.opacity.len() == page.nodes.len() {
             return;
         }
         self.static_look = DeclaredLook::build(page, self.variant);
@@ -11306,6 +11336,8 @@ fn declared_value(page: &Page, variant: StrId, node: NodeId, key: PropKey) -> Op
 #[derive(Clone, Debug, Default)]
 struct DeclaredLook {
     variant: StrId,
+    /// The accent code picked, whose alpha `color_a` may hold.
+    accent: Option<Color_Straight_Srgb_4xU8_RGBA>,
     /// Per node: the node's own word shows it (not `gone`/`space_only`)
     /// — the `own` half of the visibility fold.
     own_visible: Vec<bool>,
@@ -11323,7 +11355,7 @@ struct DeclaredLook {
 impl DeclaredLook {
     fn build(page: &Page, variant: StrId) -> DeclaredLook {
         let n = page.nodes.len();
-        let mut look = DeclaredLook { variant, own_visible: Vec::with_capacity(n), opacity: Vec::with_capacity(n), brightness: Vec::new(), color_a: Vec::with_capacity(n) };
+        let mut look = DeclaredLook { variant, accent: page.accent, own_visible: Vec::with_capacity(n), opacity: Vec::with_capacity(n), brightness: Vec::new(), color_a: Vec::with_capacity(n) };
         // Asked once, not for each node: almost no page writes it.
         let writes_brightness: bool = page.props.iter().any(|prop| prop.key == PropKey::Brightness);
         for i in 0..n {
@@ -13060,6 +13092,16 @@ pub fn deref(page: &Page, variant: StrId, v: Value) -> Value {
     if let Value::VColorPair { light, dark } = v {
         v = Value::VColor(if page.str(variant) == "dark" { dark } else { light });
     }
+    // The accent: the one code picked, at the alpha of this use, else the
+    // file's.
+    if let Value::VAccent { light, dark, is_faded } = v {
+        v = Value::VColor(match page.accent {
+            Some(picked) if is_faded => picked.with_opacity(f32::from(light.0[3]) / 255.0),
+            Some(picked) => picked,
+            None if page.str(variant) == "dark" => dark,
+            None => light,
+        });
+    }
     match (v, opacity) {
         (Value::VColor(c), Some(o)) => Value::VColor(c.with_opacity(o)),
         _ => v,
@@ -13080,7 +13122,7 @@ pub fn deref(page: &Page, variant: StrId, v: Value) -> Value {
 pub(crate) fn shown_for_key(page: &Page, variant: StrId, raw: Value, key: PropKey) -> Value {
     match raw {
         Value::VRef { .. } => deref(page, variant, raw).for_key(key),
-        Value::VColorPair { .. } => deref(page, variant, raw),
+        Value::VColorPair { .. } | Value::VAccent { .. } => deref(page, variant, raw),
         _ => raw,
     }
 }

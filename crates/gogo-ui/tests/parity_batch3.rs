@@ -209,7 +209,7 @@ fn theme_values_and_font_color_are_color_positions() {
     let Value::VColor(s) = scrim.value else { panic!("{:?}", scrim.value) };
     assert!(s.0[3] > 0 && s.0[3] < 255, "the /0.5 alpha rides the theme value: {s:?}");
     let l = c.page.find("l").expect("l");
-    assert!(matches!(c.page.prop(l, PropKey::FontColor), Some(Value::VColor(_))));
+    assert!(matches!(c.page.prop(l, PropKey::FontColor), Some(Value::VAccent { .. })));
     assert!(messages("View v { Label l text=\"x\", font_color=nope }").contains("is not a color"));
     assert!(messages("$bad = nope\nView v { Label l text=\"x\" }").contains("is not a color"));
 }

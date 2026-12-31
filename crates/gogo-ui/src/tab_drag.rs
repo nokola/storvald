@@ -9,7 +9,7 @@ use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow,
 use crate::draw::{Draw, Side, mul_alpha};
 use crate::input::{Event, EventKind, event_action};
 use crate::layout::{RectEpx, laying_kind, rows_box};
-use crate::page::{Kind, Len, NO_NODE, NodeId, NodeName, Page, PropKey, palette_color};
+use crate::page::{Kind, Len, NO_NODE, NodeId, NodeName, Page, PropKey};
 use crate::runtime::{Resolved, Runtime};
 use crate::units::{Epx, PointEpx};
 
@@ -266,7 +266,7 @@ impl Runtime {
     /// Returns `None` while no tab is dragged, or where a drop does nothing.
     pub fn drop_mark(&self, page: &Page) -> Option<Draw> {
         let mark: DropMark = self.drop_mark?;
-        let accent = self.resolved().color(page, mark.holder, PropKey::Color).or_else(|| palette_color("accent"))?;
+        let accent = self.resolved().color(page, mark.holder, PropKey::Color).or_else(|| page.default_accent())?;
         Some(match mark.line {
             Some(side) => Draw::Line { rect: mark.rect, color: accent, side },
             None => Draw::Quad { rect: mark.rect, color: mul_alpha(accent, TINT_OPACITY), corner: Epx::ZERO, border: Epx(1.0), border_color: accent },

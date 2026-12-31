@@ -40,8 +40,21 @@ $fileTabRight = "res://assets/tabs/file-right.svg"
 $tabInk = #868C9A
 $tabInkHover = #D0D5DF
 $tabInkPicked = #F4F6FA
-$pick = #2F4C7A
 $accent = accent
+// An accent-colored button under the mouse, and what is picked or pressed.
+$accentHover = alpha(accent, 0.8)
+$pick = alpha(accent, 0.36)
+// The accents to pick from ("Accent color" in Settings): `accent` above, and
+// seven more as bright as that one, so white words read on each, and each reads
+// as a link's color.
+$accentBlue = #4D8DFF
+$accentPurple = #A274FF
+$accentPink = #EC5A9A
+$accentRed = #F45B60
+$accentOrange = #E8731A
+$accentGreen = #2FA35A
+$accentTeal = #1FA0A8
+$accentGray = #8A92A3
 // Claude's own color, its logo's (`assets/icons/claude.svg`).
 $claude = #D97757
 $space = #05060B
@@ -120,7 +133,7 @@ style TitleButton background=$rule, font_color=$ink, font_size=12, padding=4, pa
 // The ones that build a new version and put it in place, in the accent
 // color: the person sees them among the tabs.
 style UpdateButton background=$accent, font_color=#FFFFFF, font_size=12, padding=4, padding_left=12, padding_right=12, corner_radius=6 {
-    when hovered background=#7AA2FF
+    when hovered background=$accentHover
     when held background=$pick
 }
 

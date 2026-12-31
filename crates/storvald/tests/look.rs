@@ -1,5 +1,5 @@
 //! How Storvald looks as the person picks it in Settings: the background behind
-//! text, and the edge of a picked tab.
+//! text, the accent color, and the edge of a picked tab.
 
 use crate::place;
 
@@ -7,11 +7,11 @@ use std::path::Path;
 
 use crate::guests::{open_and_keep, pane_of};
 use place::{PROJECT, Place, content, frames, project_tab, rect, shown_box, start_session_by, tap_at, until};
-use storvald::settings::{Background, TabStyle};
+use storvald::settings::{Accent, Background, TabStyle};
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::RowKey;
-use storvald::ui::{settings_page, settings_window_page};
+use storvald::ui::{file_page, preview_page, settings_page, settings_window_page};
 use storvald::AppState;
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, NodeName, PointEpx, PropKey, Value};
 use turbodot::prelude::{Epx, PageUi};
@@ -104,6 +104,91 @@ fn the_background_and_the_tabs_are_picked_in_settings() {
     assert_eq!((backgrounds(&again), edges(&again)), ([color(0x26282E), color(0x26282E)], [1.0, 0.0, 2.0]));
 }
 
+/// The colors of the discs of "Accent color", as the Settings window shows them.
+fn discs(program: &mut Program<AppState>) -> Vec<Color_Straight_Srgb_4xU8_RGBA> {
+    let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("Settings is open");
+    let mut colors: Vec<Color_Straight_Srgb_4xU8_RGBA> = Vec::new();
+    program.in_window(settings, |program| {
+        let ui: &PageUi = program.child_page_ui(settings_window_page::NAMES.content).expect("the settings");
+        let is_disc = |node: &NodeId| ui.page.str(ui.page.nodes[node.index()].name).ends_with("disc");
+        colors = ui.page.descendants(NodeId::from_index(0)).filter(is_disc).map(|disc| color_of(ui, disc, PropKey::Color)).collect();
+    });
+    colors
+}
+
+fn color_of(ui: &PageUi, node: NodeId, key: PropKey) -> Color_Straight_Srgb_4xU8_RGBA {
+    match ui.runtime.resolved().prop(&ui.page, node, key) {
+        Some(Value::VColor(color)) => color,
+        other => panic!("no color, but {other:?}"),
+    }
+}
+
+/// How bright `color` is to the eye, 0 for black and 1 for white (WCAG's
+/// "relative luminance").
+fn brightness(color: Color_Straight_Srgb_4xU8_RGBA) -> f32 {
+    let linear = |part: u8| {
+        let part: f32 = f32::from(part) / 255.0;
+        if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * linear(color.0[0]) + 0.7152 * linear(color.0[1]) + 0.0722 * linear(color.0[2])
+}
+
+/// A press on a disc of "Accent color" colors every window at once with that
+/// disc's color, and the next start has it. Blue is the color Storvald's pages
+/// are written in. A page of the person's own, in its preview, keeps the accent
+/// its file says.
+///
+/// Red when a pick shows only after a restart, a disc shows another color than
+/// it gives, or the preview shows the person's page in Storvald's color.
+#[test]
+fn the_accent_color_is_picked_in_settings() {
+    let place: Place = Place::new("look_accent", &["a.txt"]);
+    std::fs::write(place.folder.join("menu.gogo"), "theme { accent = #102030 }\nView menu background=accent { Label hello text=\"Hello\" }\n").expect("a file can be written");
+    let mut program: Program<AppState> = place.start_and_look();
+    open_and_keep(&mut program, "a.txt");
+    // The line along the picked tab of a file, in the accent color.
+    let edge = |program: &Program<AppState>| {
+        let ui: &PageUi = content(program);
+        let edge: NodeId = ui.page.descendants(pane_of(program, "a.txt")).find(|node| ui.page.str(ui.page.nodes[node.index()].name).ends_with("pickedEdge")).expect("each tab has the line");
+        color_of(ui, edge, PropKey::Color)
+    };
+    let picks: [(NodeId, Accent); 8] = [(SETTINGS.purple, Accent::Purple), (SETTINGS.pink, Accent::Pink), (SETTINGS.red, Accent::Red), (SETTINGS.orange, Accent::Orange), (SETTINGS.green, Accent::Green), (SETTINGS.teal, Accent::Teal), (SETTINGS.gray, Accent::Gray), (SETTINGS.blue, Accent::Blue)];
+    let first: Color_Straight_Srgb_4xU8_RGBA = edge(&program);
+    let mut shown: Vec<Color_Straight_Srgb_4xU8_RGBA> = Vec::new();
+    for (disc, accent) in picks {
+        pick(&mut program, disc, disc);
+        assert_eq!(program.app().settings.accent, accent);
+        shown.push(edge(&program));
+    }
+    assert_eq!(shown[7], first, "Blue is the one a first start has");
+    shown.rotate_right(1);
+    assert_eq!(shown, discs(&mut program), "each disc has the color it gives");
+    // White words on a button of it, and a link of it over the lighter background.
+    for color in &shown {
+        let (on_it, on_page): (f32, f32) = (1.05 / (brightness(*color) + 0.05), (brightness(*color) + 0.05) / (brightness(Color_Straight_Srgb_4xU8_RGBA([0x26, 0x28, 0x2E, 0xFF])) + 0.05));
+        assert!(on_it >= 3.0 && on_page >= 4.5, "{color:?} is hard to read: {on_it} under white, {on_page} on the page");
+    }
+
+    pick(&mut program, SETTINGS.pink, SETTINGS.pink);
+    open_and_keep(&mut program, "menu.gogo");
+    let own = |program: &Program<AppState>| {
+        let pane: NodeId = PROJECT.open_files.at(pane_of(program, "menu.gogo")).content;
+        let ui: &PageUi = program.child_page_ui_in(&[shown_box(program), pane, file_page::NAMES.preview.node(), preview_page::NAMES.page.node()])?;
+        Some(color_of(ui, NodeId::from_index(0), PropKey::Background))
+    };
+    until(&mut program, |program| own(program).is_some());
+    let its_file_says: Option<Color_Straight_Srgb_4xU8_RGBA> = Some(Color_Straight_Srgb_4xU8_RGBA([0x10, 0x20, 0x30, 0xFF]));
+    assert_eq!(own(&program), its_file_says);
+    pick(&mut program, SETTINGS.green, SETTINGS.green);
+    assert_eq!(own(&program), its_file_says, "after another pick too");
+    program.quitting();
+    drop(program);
+
+    let mut again: Program<AppState> = place.start();
+    frames(&mut again);
+    assert_eq!((again.app().settings.accent, again.accent()), (Accent::Green, Some(shown[5])));
+}
+
 /// The switch "Folder names in tabs" shows them at once, and takes them away at
 /// once, in the project that is open behind Settings.
 ///
@@ -126,7 +211,8 @@ fn folder_names_show_as_the_switch_turns() {
     }
 }
 
-/// Both backgrounds with both kinds of tabs, for a look by eye:
+/// Both backgrounds with both kinds of tabs, each in another accent, and Settings,
+/// for a look by eye:
 /// `target/pictures/look_*.png`. A picked tab ends in its page's color.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
@@ -139,9 +225,9 @@ fn the_looks_are_drawn() {
     open_and_keep(&mut program, "main.rs");
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
-    for (name, background, project_tabs, file_tabs, behind) in [("gray", Background::DarkGray, TabStyle::Light, TabStyle::Accent, [0x26, 0x28, 0x2E, 0xFF]), ("darker", Background::Darker, TabStyle::Accent, TabStyle::Light, [0x17, 0x18, 0x1C, 0xFF])] {
+    for (name, background, accent, project_tabs, file_tabs, behind) in [("gray", Background::DarkGray, Accent::Blue, TabStyle::Light, TabStyle::Accent, [0x26, 0x28, 0x2E, 0xFF]), ("darker", Background::Darker, Accent::Purple, TabStyle::Accent, TabStyle::Light, [0x17, 0x18, 0x1C, 0xFF])] {
         assert!(program.with_page(|_: &mut ShellPage, host| {
-            host.app.set_look(|settings| (settings.background, settings.project_tabs, settings.file_tabs) = (background, project_tabs, file_tabs)).expect("the settings can be written");
+            host.app.set_look(|settings| (settings.background, settings.accent, settings.project_tabs, settings.file_tabs) = (background, accent, project_tabs, file_tabs)).expect("the settings can be written");
             ShellPage::show_look(host);
             host.with_every_page(|project: &mut storvald::project_page::ProjectPage, host| project.show_tab_style(host));
         }));
@@ -158,4 +244,11 @@ fn the_looks_are_drawn() {
             assert!(foot.iter().zip(behind).all(|(foot, behind)| foot.abs_diff(behind) <= 1), "{name}, at {x:?}: {foot:?}, not {behind:?}");
         }
     }
+    // Settings, in the accent picked last.
+    pick(&mut program, SETTINGS.purple, SETTINGS.purple);
+    let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("Settings is open");
+    program.in_window(settings, |program| {
+        let picture: turbodot::Picture = gpu.draw_program(program).expect("the window is drawn");
+        picture.save_png(&pictures.join("look_settings.png")).expect("the picture is saved");
+    });
 }

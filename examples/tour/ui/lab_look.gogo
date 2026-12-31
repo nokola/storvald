@@ -11,7 +11,13 @@
 // `crates/gogo-ui/src/own_page_transitions/`.
 uses "look.gogo"
 
-$accent = #1BA1E2
+theme {
+    // The color the lab starts in. The person picks another on the accent
+    // page, and all that says `accent` follows (`AccentPage` in
+    // `src/transitions.rs`).
+    accent = #1BA1E2
+}
+$accent = accent
 // Behind a page of the stage, and behind the lab's bar beside it.
 $stage = #000000
 $panel = #0D0D0D

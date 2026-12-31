@@ -338,7 +338,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     `on_accent`=`white`, `danger`=`red`, `warning`=`yellow`,
     `success`=`green`, `info`=`teal`, `text_muted`=`gray` — remap the literal
     and the alias follows, or remap the alias itself
-    (`theme { accent = purple }`).
+    (`theme { accent = purple }`). `accent` alone is looked up while the page
+    runs: code can give it another color (`Runtime::set_accent`), over the
+    file's, under every variant.
   - Mode tokens `surface` `panel` `border` `text` `text_muted` carry a light
     and a dark value; the dark column applies while the active variant is the
     **well-known name `dark`** (any other variant reads light). Overriding

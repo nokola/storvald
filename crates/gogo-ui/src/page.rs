@@ -2269,6 +2269,14 @@ pub enum Value {
     /// … — `page::MODE_COLORS`): compile keeps the pair, `runtime::deref`
     /// picks the half the active variant reads.
     VColorPair { light: Color_Straight_Srgb_4xU8_RGBA, dark: Color_Straight_Srgb_4xU8_RGBA },
+    /// The page's `accent`, as its file says it with the `dark` variant off
+    /// and on. `is_faded`: written with an alpha of its own (`alpha(accent,
+    /// 0.3)`), which is the alpha of both.
+    ///
+    /// Needed apart from `VColorPair` because code can pick another accent
+    /// while the page runs (`Runtime::set_accent`): `runtime::deref` then
+    /// gives that one, and a use that is faded keeps its alpha.
+    VAccent { light: Color_Straight_Srgb_4xU8_RGBA, dark: Color_Straight_Srgb_4xU8_RGBA, is_faded: bool },
     /// A displayed string: `text` is the literal as the file wrote it (the
     /// English), `key` its translation key or `NO_KEY`. With a key, what
     /// shows is `Locale::text(key)` when the runtime has a locale, else the
@@ -4078,6 +4086,9 @@ pub struct Page {
     /// are numbered in the file's order.
     #[cfg(feature = "hot-reload")]
     pub(crate) reshaped: Option<Box<crate::reshape::Reshaped>>,
+    /// The accent code picked (`Runtime::set_accent`), in place of the file's.
+    /// `None` on a page as built.
+    pub(crate) accent: Option<Color_Straight_Srgb_4xU8_RGBA>,
     /// The draw commands code wrote for the page's `Surface
     /// draw=commands` nodes, one list per Surface that has some
     /// (`Page::surface_commands`). Empty on a page as built.
@@ -4476,6 +4487,7 @@ impl Page {
             follows: crate::reload::Follows::of_built(s),
             #[cfg(feature = "hot-reload")]
             reshaped: s.reshaped.map(|built| Box::new(crate::reshape::Reshaped::from_static(built))),
+            accent: None,
             surface_lists: Vec::new(),
             documents: Vec::new(),
             fields: Vec::new(),
@@ -5603,6 +5615,15 @@ impl Page {
     /// What `prop` does, by the id of the node.
     fn prop_by_id(&self, id: NodeId, key: PropKey) -> Option<Value> {
         self.node_props(id).iter().rev().find(|p| p.key == key).map(|p| p.value)
+    }
+
+    /// The `accent` of a page whose file does not change it: the one code
+    /// picked (`Runtime::set_accent`), else gogo's.
+    ///
+    /// Needed by the marks gogo draws itself (a Check's box, a dragged tab's
+    /// mark). A page that changes it has its own as those kinds' `color`.
+    pub(crate) fn default_accent(&self) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+        self.accent.or_else(|| palette_color("accent"))
     }
 
     /// A theme value for the active variant, else the default.

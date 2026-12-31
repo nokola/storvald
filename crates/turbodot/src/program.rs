@@ -12,7 +12,6 @@ use std::time::Duration;
 use gogo_text::TextEngine;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
-#[cfg(feature = "window")]
 use gogo_ui::Color_Straight_Srgb_4xU8_RGBA;
 use gogo_ui::page::PageSlot;
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
@@ -767,6 +766,36 @@ impl<A: App> Program<A> {
     /// files' defaults.
     pub fn theme_variant(&self) -> &str {
         &self.nav.theme_variant
+    }
+
+    /// Shows every page in the accent `color`, now: all that says `accent` in
+    /// the pages' files, and gogo's own switches, sliders and marks. `None`
+    /// goes back to the color each file says. Every page made later starts in
+    /// it. As `Nav::set_accent`, from outside a page.
+    ///
+    /// Needed at start for an app that saved the person's pick with its
+    /// settings, or follows the OS's. A page that picked its own
+    /// (`PageUi::set_accent`) keeps it.
+    pub fn set_accent(&mut self, color: impl Into<Option<Color_Straight_Srgb_4xU8_RGBA>>) {
+        let color: Option<Color_Straight_Srgb_4xU8_RGBA> = color.into();
+        door!(self.set_accent_body(color: Option<Color_Straight_Srgb_4xU8_RGBA>))
+    }
+
+    fn set_accent_body(&mut self, color: Option<Color_Straight_Srgb_4xU8_RGBA>) {
+        if self.nav.accent == color {
+            return;
+        }
+        self.nav.accent = color;
+        for (_, page_ui) in self.stack.iter_mut() {
+            if !page_ui.has_own_accent {
+                page_ui.runtime.set_accent(&mut page_ui.page, color);
+            }
+        }
+    }
+
+    /// Accent every page shows (`set_accent`), `None` for the files' own.
+    pub fn accent(&self) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+        self.nav.accent
     }
 
     /// Language last asked for (`Language::set`, `set_language`).
@@ -5200,6 +5229,7 @@ impl<A: App> Program<A> {
             #[cfg(feature = "ads")]
             Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
             Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
+            Request::Accent(color) => self.set_accent(color),
             Request::MotionSettings(settings) => self.set_motion_settings(settings),
             Request::PageTransitionTuning(tuning) => self.set_page_transition_tuning(tuning),
             Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
@@ -5375,6 +5405,9 @@ impl<A: App> Program<A> {
         // style's format code reads there is in its colors.
         if !self.nav.theme_variant.is_empty() {
             page_ui.runtime.set_theme_variant(&page_ui.page, &self.nav.theme_variant);
+        }
+        if self.nav.accent.is_some() {
+            page_ui.runtime.set_accent(&mut page_ui.page, self.nav.accent);
         }
         page_ui
     }
