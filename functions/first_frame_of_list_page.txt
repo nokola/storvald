@@ -1,11 +1,11 @@
-# `first_frame_of_list_page` at commit df0aaff839e0548714fdc31c03944a1f29a209ac: instructions by function, 17299619 in all.
+# `first_frame_of_list_page` at commit 1adea418d95f9bb9c92f1fefa8e27f0d87da8001: instructions by function, 17282914 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
 1022789 <gogo_ui::page::Page>::prop_by_id
 894444 <gogo_ui::runtime::Resolved>::prop_as_written
+721368 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
-719945 gogo_ui::draw::walk'2
 579190 parley_engine::analysis::analyze_text
 574477 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -23,7 +23,7 @@
 183258 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 178920 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
-173341 gogo_ui::runtime::resolve_into
+168297 gogo_ui::runtime::resolve_into
 167862 <fontique::family_name::NameKey>::from_str
 166243 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 159511 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
@@ -94,7 +94,6 @@
 26634 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 26260 <parlance::generic_family::GenericFamily>::parse
 26260 <parley::resolve::ResolvedStyle<()> as core::cmp::PartialEq>::eq
-26062 <gogo_ui::runtime::Resolved>::color_by_id
 25452 <fontique::collection::Inner>::sync_shared
 24644 parley::analysis::analyze_text::<()>
 23230 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
@@ -144,6 +143,7 @@
 13398 <gogo_ui::layout::Lay>::put_fitted
 13332 <gogo_text::parley_parts::ParleyParts>::lay_out_places
 13287 <gogo_ui::runtime::Resolved>::push_override
+13038 <gogo_ui::runtime::Resolved>::color_by_id
 13005 gogo_ui::runtime::deref
 12928 <parlance::script::Script as core::str::traits::FromStr>::from_str
 12900 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
@@ -265,7 +265,7 @@
 2715 __rustc::__rust_alloc
 2600 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 2088 _int_free_maybe_trim
-1745 gogo_ui::draw::walk
+1749 gogo_ui::draw::walk
 1636 __rustc::__rust_dealloc
 1634 <gogo_ui::draw::DrawCache>::emit
 1616 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
@@ -324,7 +324,7 @@
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-140 0x000000000528a680
+140 0x0000000005289680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -355,8 +355,7 @@
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
-56 <alloc::vec::Vec<gogo_ui::anim::Player>>::retain::<gogo_ui::runtime::play_pictures<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>>::{closure#1}>
+50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
