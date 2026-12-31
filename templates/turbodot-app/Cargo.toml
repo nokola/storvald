@@ -7,9 +7,9 @@ publish = false
 # `hot-reload`: `cargo run` shows a page's file as it is saved.
 # `updates`: the program finds its new versions (`src/updates.rs`).
 [dependencies]
-log = "0.4"
+log = "0.4.35"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.158"
 turbodot = { version = "0.7", features = ["hot-reload", "updates"] }
 
 # Compiles the pages in `ui/`. `import` reads SVG icons.

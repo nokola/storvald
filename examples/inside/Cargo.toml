@@ -21,4 +21,4 @@ turbodot = { path = "../../crates/turbodot", default-features = false }
 # The test presses the notes program's buttons, and draws it by itself.
 turbodot-example-notes = { path = "../notes" }
 # Waits for the graphics card the tests ask for.
-pollster = "1.0.1"
+pollster = "1.0.3"

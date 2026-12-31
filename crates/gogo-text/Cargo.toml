@@ -19,7 +19,7 @@ gogo-ui = { path = "../gogo-ui", version = "0.7.3" }
 # The line layout and the font lookup.
 parley = "0.14.0"
 # Draws the letters.
-swash = "0.2.10"
+swash = "0.2.11"
 # A fallback font file is mapped, not copied into memory.
 memmap2 = "0.9.12"
 # parley's font lookup, named here only for its Linux switch: fontconfig

@@ -1,0 +1,156 @@
+# Drawing — paint only what changed, in every window (2026-12-31)
+
+**Why this file exists.** A small ring that turns on a tab made Storvald
+repaint its whole window 60 times a second: 23 to 24 % of the user's
+graphics card at its low clock. The user, 2026-12-31: "still full screen
+repaint in 24% vs VS code's 5-ish% is a bit". Then: "build the dirty
+rects. Let's first merge wgpu from latest official source, bump other
+crates as well to latest accross teh whole ecosystem - storvald, turbodot,
+gogo, fanrust, etc etc. start todo-draw-perf". This file holds that work,
+its measures and the points the user has to rule on.
+
+**How it was produced.** From the user's messages of 2026-12-31 and from
+measures of the same day: a copy of Storvald in a real window of
+3840x2088 (RTX 4070), and FanRust on a OnePlus A0001. NOT done: no
+measure on a laptop's graphics chip, on a Mac or on Linux.
+
+**Sources of truth.**
+- What came before: GT110 (hidden backgrounds, the clear of a window) and
+  GT111 (the talk that led here) in
+  [todo-gogo-tools.md](todo-gogo-tools.md).
+- The renderer: `crates/gogo-wgpu/src/ui.rs`, `hidden.rs`. The windows:
+  `crates/turbodot/src/start.rs`, `start/more_windows.rs`.
+- A program's start: [todo-perf.md](todo-perf.md).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Words
+
+- **Dirty rectangle**: a part of the window where this frame differs from
+  the one before.
+- **The window's pictures**: the two or three full-size pictures in the
+  graphics card's memory that take turns. The GPU draws into one while the
+  screen shows another.
+- **What gogo cannot see**: what a `Surface draw=gpu` draws, since code
+  talks to the GPU itself, and a texture of the app that a `Surface
+  draw=picture` shows, since code paints into it.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| DP1: Merge the latest official wgpu into our fork | P1 | <span style='color:red'>TODO</span> | ASKED | fixes for NVIDIA windows on Vulkan and for phones are missing |
+| DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust | P1 | <span style='color:red'>TODO</span> | ASKED | older versions, their bugs with them |
+| DP3: The numbers before: OnePlus and PC | P1 | <span style='color:lightgreen'>DONE</span> | MEASURE | nobody can say what the change gained or cost |
+| DP4: Windows paints only the dirty rectangles | P1 | <span style='color:red'>TODO</span> | ASKED | a turning ring costs as much as a window full of changes |
+| DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:red'>TODO</span> PENDING - the user's pick of the words | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
+| DP6: gogo warns where the file does not say who tells of a change | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of the words | DESIGN | a page is slow and nothing says why |
+| DP7: `debug_` start option: always repaint everything | P2 | <span style='color:red'>TODO</span> | ASKED | no quick way to tell whether a wrong pixel is a dirty rectangle's fault |
+| DP8: A view that flashes what is repainted | P2 | <span style='color:red'>TODO</span> | ASKED | nobody sees that a page repaints too much |
+| DP9: F12 turns on a debug mode in Storvald | P2 | <span style='color:red'>TODO</span> | ASKED | the view of DP8 is out of reach in Storvald |
+| DP10: Frames that are the same as the one before are not painted | P2 | <span style='color:red'>TODO</span> | DESIGN | a page that asks for frames and shows nothing new costs a repaint |
+| DP11: Phones, macOS and Linux | P3 | <span style='color:orange'>LATER</span> | DESIGN | they repaint the whole window, as today |
+
+## P1 — first
+
+- P1 · <span style='color:red'>TODO</span> · **DP1: Merge the latest official wgpu into our fork.**
+  The user, 2026-12-31: "Let's first merge wgpu from latest official
+  source".
+  - Looked at 2026-12-31: 31.0.1 (2026-12-05), which ours is built on, is
+    still the newest release. Its trunk has 98 commits since. They merge with
+    no conflict, but the result needs types of an unreleased `wgpu-types` and
+    `naga`: it could be published only with five more crates under our name,
+    13 for 8.
+  - DECIDED 2026-12-31 (Claude): the nine fixes that matter here and build on
+    the released crates go into our fork instead: a Vulkan window on NVIDIA
+    whose size is off is made again (#11337, #11338), a slow Vulkan wait no
+    longer loses the device (#11000), a lock order in `write_staging_buffer`
+    (#11500), Direct3D 12 debug messages (#11225), and for OpenGL ES the
+    screen format (#10981), immediates after a pipeline switch (#11567),
+    MSAA resolve (#11205) and depth textures (#11231). They ship with DP4's
+    change in one version. The rest comes with wgpu 32.
+
+- P1 · <span style='color:red'>TODO</span> · **DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust.**
+  The user, 2026-12-31: "bump other crates as well to latest accross teh
+  whole ecosystem - storvald, turbodot,  gogo, fanrust, etc etc."
+  - Landed 2026-12-31: Storvald, TurboDot and gogo. Remaining: FanRust, with
+    its next pin. Held on purpose: `windows` 0.62 and `windows-sys` 0.52 (the
+    versions wgpu and winit build with), winit 0.31 (a beta), and Rinko's
+    compiler crates (they move with our rust-analyzer fork).
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP3: The numbers before: OnePlus and PC.**
+  The user, 2026-12-31: "measure on oneplus first - start time and potential
+  affected measures. e.g. brush list scroll time would be good to know
+  before and after."
+  PC (the user's Storvald, two projects side by side, 3840x2088, the card's
+  memory at 405 MHz): 0 % at rest, 23 to 24 % while a ring turns, 13 % of a
+  CPU core.
+  - DONE 2026-12-31. FanRust on a OnePlus A0001, the build before GT110
+    against Storvald `bb7a4379`, in turns; medians, lowest to highest:
+
+    | | Before GT110 | `bb7a4379` |
+    |---|---|---|
+    | Start: app up, 12 starts each | 739 ms (691 to 795) | 740 ms (710 to 783) |
+    | Start: first GPU frame | 1039 ms (979 to 1131) | 1058 ms (1002 to 1088) |
+    | Brush list scroll: a frame every | 16.1 ms | 16.1 ms |
+    | Brush list scroll: the app's work a frame | 7.2 ms (6.7 to 8.1) | 7.4 ms (6.8 to 8.0) |
+    | Brush list scroll: GPU a frame | 12.5 ms (10.8 to 12.9) | 12.8 ms (11.2 to 13.2) |
+    | Language list scroll: GPU a frame | 9.8 ms (9.6 to 9.9) | 9.6 ms (9.6 to 9.9) |
+    | Page slides: the app's work a frame | 4.3 ms (4.0 to 4.5) | 4.2 ms (3.9 to 4.5) |
+
+    A warm phone starts slower by up to 300 ms: measure starts in short
+    turns, never one build after the other.
+
+- P1 · <span style='color:red'>TODO</span> · **DP4: Windows paints only the dirty rectangles.**
+  gogo compares a frame's quads with those of the frame before, and paints
+  inside the few rectangles that differ. Agreed with the user on
+  2026-12-31:
+  - what gogo cannot see counts as changed in every frame;
+  - a frame whose changes cover most of the window is painted whole, by
+    itself: a game needs no flag;
+  - the window's pictures take turns, so each gets the changes of every
+    frame since it was last drawn into. Our wgpu fork has to keep their
+    pixels between frames.
+  USER SEES: the same window, at about 1 % of the card for a turning ring.
+  Check: random changes painted by rectangles give the same pixels as a full
+  repaint.
+
+- P1 · <span style='color:red'>TODO</span> PENDING - the user's pick of the words · **DP5: Code says when a Surface gogo cannot see into has changed.**
+  The user, 2026-12-31: "we'd have to somehow inform gogo when things change
+  for cases where gogo wouldn't know itself. e.g. for screen drawings or gpu
+  surfaces." On "changed every frame unless told": "+1".
+
+## P2 — with it
+
+- P2 · <span style='color:red'>TODO</span> PENDING - the user's pick of the words · **DP6: gogo warns where the file does not say who tells of a change.**
+  The user, 2026-12-31: "Even more so - if we can somehow show a warning or
+  error "Gogo file contains <explain> but code did not tell whether frame
+  changed. Use <explain how to do in code or refer to some gogo function
+  etc>"".
+
+- P2 · <span style='color:red'>TODO</span> · **DP7: `debug_` start option: always repaint everything.**
+  The user, 2026-12-31: "I agree - let's name it debug_something_something so
+  that it's clear itos for debugging only."
+
+- P2 · <span style='color:red'>TODO</span> · **DP8: A view that flashes what is repainted.**
+  The user, 2026-12-31: "I like the flash view when repainted."
+
+- P2 · <span style='color:red'>TODO</span> · **DP9: F12 turns on a debug mode in Storvald.**
+  The user, 2026-12-31: "Add a debug mode in Storvald, enabled with F12 once
+  we have the flag".
+
+- P2 · <span style='color:red'>TODO</span> · **DP10: Frames that are the same as the one before are not painted.**
+  Falls out of DP4: a frame with no dirty rectangle.
+
+## P3 — later
+
+- P3 · <span style='color:orange'>LATER</span> · **DP11: Phones, macOS and Linux.**
+  A phone's GPU draws in tiles in its own memory and has to load the old
+  picture first, so painting less may gain nothing there. To be measured
+  against DP3's numbers.
