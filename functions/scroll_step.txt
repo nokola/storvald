@@ -1,4 +1,4 @@
-# `scroll_step` at commit 9610929d69de508eec3a731869b98a3f14628a14: instructions by function, 3425840 in all.
+# `scroll_step` at commit df0aaff839e0548714fdc31c03944a1f29a209ac: instructions by function, 3435143 in all.
 # A function's own code only: what it calls is counted at the called function.
 720042 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,8 +7,8 @@
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 82592 <gogo_ui::layout::LookCopy>::diff
-68812 __memcpy_avx_unaligned_erms
-43713 gogo_ui::runtime::resolve_into
+68782 __memcpy_avx_unaligned_erms
+53023 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
 26062 <gogo_ui::runtime::Resolved>::color_by_id
@@ -51,7 +51,7 @@
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 457 <gogo_ui::layout::LayoutCache>::patch
 389 <gogo_ui::input::Input>::tell_kept
-366 <gogo_ui::runtime::Runtime>::tick
+370 <gogo_ui::runtime::Runtime>::tick
 304 <gogo_ui::input::Input>::touch_press
 290 <gogo_ui::runtime::Runtime>::frame_retained
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
@@ -69,8 +69,8 @@
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 140 __memcmp_avx2_movbe
-124 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 116 gogo_ui::layout::scroll_axes_of
 110 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
@@ -119,6 +119,7 @@
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
+20 <alloc::vec::Vec<gogo_ui::anim::Player>>::retain::<gogo_ui::runtime::play_pictures<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>>::{closure#1}>
 20 <gogo_ui::page::Page>::kind_default
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 20 <turbodot::program::Program<storvald_perf::AppState>>::hand_events

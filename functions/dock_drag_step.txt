@@ -1,10 +1,10 @@
-# `dock_drag_step` at commit 9610929d69de508eec3a731869b98a3f14628a14: instructions by function, 562649 in all.
+# `dock_drag_step` at commit df0aaff839e0548714fdc31c03944a1f29a209ac: instructions by function, 573224 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
+60380 gogo_ui::runtime::resolve_into
 59219 <gogo_ui::runtime::Resolved>::override_of_by_id
 55706 <gogo_ui::runtime::Resolved>::prop_as_written
-49828 gogo_ui::runtime::resolve_into
 45811 <gogo_ui::page::Page>::prop_by_id
 32206 gogo_ui::runtime::resolve_into::{closure#47}
 19130 <gogo_ui::draw::DrawCache>::patch
@@ -28,7 +28,7 @@
 559 <gogo_ui::runtime::Resolved>::gone_by_id
 434 <gogo_ui::dock::Dock>::landing_of
 429 <gogo_ui::page::Placement>::write
-366 <gogo_ui::runtime::Runtime>::tick
+370 <gogo_ui::runtime::Runtime>::tick
 336 <gogo_ui::input::Input>::tell_kept
 305 <gogo_ui::input::Input>::drag_tab
 288 gogo_ui::input::is_out_of_sight
@@ -46,8 +46,8 @@
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 134 gogo_ui::placement::size_of
 132 <gogo_ui::dock::Dock>::landing_at
-124 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 113 <gogo_ui::input::Input>::follow_runtime
 105 <gogo_ui::dock::Part>::is_folded
@@ -98,6 +98,7 @@
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 22 gogo_ui::runtime::shown_for_key
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
+20 <alloc::vec::Vec<gogo_ui::anim::Player>>::retain::<gogo_ui::runtime::play_pictures<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>>::{closure#1}>
 20 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 <gogo_ui::runtime::Runtime>::follow_layouts

@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 9610929d69de508eec3a731869b98a3f14628a14: instructions by function, 7256484 in all.
+# `field_letter_typed` at commit df0aaff839e0548714fdc31c03944a1f29a209ac: instructions by function, 7256620 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -96,7 +96,7 @@
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
-3599 __memcmp_avx2_movbe
+3602 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -149,6 +149,7 @@
 1568 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 1512 <std::sys::pal::unix::time::Timespec>::sub_timespec
 1470 harfrust::shape::shape
+1452 gogo_ui::runtime::resolve_into
 1428 <fontique::collection::query::Query>::set_attributes
 1428 <parley::resolve::ResolvedDecoration<()> as core::cmp::PartialEq>::eq
 1428 <std::time::Instant>::now
@@ -162,7 +163,6 @@
 1344 <parley::resolve::ResolveContext>::resolve_variations
 1344 <read_fonts::model::font::Font>::style_metrics
 1344 core::ptr::drop_glue::<parley::style::TextStyle<()>>
-1342 gogo_ui::runtime::resolve_into
 1302 <harfrust::buffer::Buffer>::new
 1260 <parley_engine::analysis::Analysis>::itemize
 1260 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
@@ -209,7 +209,7 @@
 400 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 380 <gogo_ui::runtime::Runtime>::frame_retained
 379 _int_realloc
-366 <gogo_ui::runtime::Runtime>::tick
+370 <gogo_ui::runtime::Runtime>::tick
 365 realloc
 336 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
 336 <parley::layout::data::LineData>::style_baseline
@@ -265,8 +265,8 @@
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 132 gogo_ui::runtime::resolve_into::{closure#47}
-124 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 core::slice::memchr::memrchr_aligned
 120 <alloc::raw_vec::RawVec<(u64, usize)>>::grow_one
 113 <alloc::vec::Vec<gogo_edit::edit::Replace> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_edit::edit::Replace, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_edit::edit::TextEdit>::type_text::{closure#0}>>>::from_iter
@@ -375,6 +375,7 @@
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
+20 <alloc::vec::Vec<gogo_ui::anim::Player>>::retain::<gogo_ui::runtime::play_pictures<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>>::{closure#1}>
 19 <alloc::vec::Vec<gogo_edit::edit::ClosedPair>>::retain::<<gogo_edit::edit::TextEdit>::forget_left_pairs::{closure#0}>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 <gogo_ui::runtime::Runtime>::follow_layouts
