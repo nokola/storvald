@@ -125,8 +125,8 @@ pub enum MouseCursor {
     #[default]
     Arrow,
     /// The system's hand: over a link's words (a `Run` with `url=` or
-    /// `on:activate=`, a link code wrote, a Markdown link), over a `Tab` and
-    /// over a `Button`.
+    /// `on:activate=`, a link code wrote, a Markdown link), and over a `Tab`,
+    /// a `Button`, a `Radio` and a `DropDown`.
     Hand,
     /// The system's arrows to the left and the right: over a Splitter of a
     /// Row.
@@ -139,9 +139,9 @@ pub enum MouseCursor {
 }
 
 /// The cursor the mouse shows over `node` at `at`, as drawn on the frame
-/// `f`: the hand on the words of a link a click there would open, on a `Tab`
-/// and on a `Button`, the text cursor over an `Input` and a `Document`, whose
-/// words a drag selects, else the arrow.
+/// `f`: the hand on the words of a link a click there would open, on a `Tab`, a
+/// `Button`, a `Radio` and a `DropDown`, the text cursor over an `Input` and a
+/// `Document`, whose words a drag selects, else the arrow.
 ///
 /// A `WindowButton` keeps the arrow: the system's own have it.
 ///
@@ -174,7 +174,7 @@ fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at
     match page.nodes[node].kind {
         _ if is_link => MouseCursor::Hand,
         _ if rt.scroll_bars.under_mouse.is_some() => MouseCursor::Arrow,
-        Kind::Button => MouseCursor::Hand,
+        Kind::Button | Kind::Radio | Kind::DropDown => MouseCursor::Hand,
         Kind::Input => MouseCursor::Text,
         Kind::Document if is_over_text() => MouseCursor::Text,
         _ if tab_above(page, node).is_some() => MouseCursor::Hand,

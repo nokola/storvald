@@ -415,9 +415,8 @@ impl CpuRenderer {
                 Draw::Image { rect, image, tint, fit, .. } if text.has_outlines(*image) => {
                     // As the GPU renderer draws it: the whole picture's
                     // pixels at the size shown, the part its fit shows.
-                    let r: [f32; 4] = area_px_box(rect, scale);
                     let Some(size) = text.outlines_size(*image) else { continue };
-                    let (whole, shown) = fit.place(r, size);
+                    let (whole, shown) = fit.place_px(rect, size, scale);
                     // At rest: a picture at a time has pixels of its
                     // own, as a big letter has, and this frame draws
                     // none of those. A picture that plays shows its

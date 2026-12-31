@@ -10925,9 +10925,9 @@ Three things to know:
 A host with its own window also shows the cursor's shape: it reads
 `Program::mouse_cursor()` after each move of the mouse and each frame,
 and shows the system's hand for `MouseCursor::Hand` (the mouse is over a
-link's words, a `Tab` or a `Button`), its text cursor for
-`MouseCursor::Text` (over the words of an `Input` or a `Document`, which a
-drag selects), its two resize cursors for `MouseCursor::ResizeColumn` and
+link's words, a `Tab`, a `Button`, a `Radio` or a `DropDown`), its text
+cursor for `MouseCursor::Text` (over the words of an `Input` or a `Document`,
+which a drag selects), its two resize cursors for `MouseCursor::ResizeColumn` and
 `MouseCursor::ResizeRow` (over a `Splitter`), and its arrow for
 `MouseCursor::Arrow`.
 

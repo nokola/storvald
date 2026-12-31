@@ -77,6 +77,24 @@ impl Fit {
             Fit::Distort => (rect, [0.0, 0.0, 1.0, 1.0]),
         }
     }
+
+    /// Where a picture of `size` (its own pixels) goes in a box at `rect`, in
+    /// pixels at `px_per_epx`: as `place` says, on whole pixels.
+    ///
+    /// Needed so a picture that fills its box in epx fills it in pixels too:
+    /// fitted into the box's snapped rectangle, whose shape is a little another,
+    /// it ends up to a pixel short of an edge, and what lies under shows there
+    /// as a thin line.
+    ///
+    /// Gotcha: a picture's width and height each round by where it sits, as an
+    /// area's do (`area_px_box`): its shape can be off by a pixel.
+    pub fn place_px(self, rect: &RectEpx, size: [f32; 2], px_per_epx: f32) -> ([f32; 4], [f32; 4]) {
+        if self != Fit::Contain {
+            return self.place(area_px_box(rect, px_per_epx), size);
+        }
+        let ([x, y, w, h], shown) = self.place([rect.x.0, rect.y.0, rect.w.0, rect.h.0], size);
+        (area_px_box(&RectEpx::new(x, y, w, h), px_per_epx), shown)
+    }
 }
 
 /// `sampling=` on an Image: `Smooth` blends between texels, `Pixel`
@@ -3744,6 +3762,31 @@ mod tests {
     ///
     /// Red when a cut path loses its file name, drops more folders than
     /// its room needs, or a path that fits is shortened.
+    /// A picture as large as its box ends on the box's own pixels, wherever the
+    /// box is and at every scaling: it leaves no gap to the box beside it. One of
+    /// another shape stays inside its box, in its middle, on whole pixels.
+    ///
+    /// Red when a picture is fitted into its box's rounded rectangle: at 1.6 a
+    /// box of 27 by 28 is 44 by 45 pixels, and the picture 43 wide.
+    #[test]
+    fn a_picture_that_fills_its_box_reaches_the_boxs_pixels() {
+        for px_per_epx in [1.0f32, 1.1, 1.25, 1.375, 1.5, 1.6, 1.7, 1.75, 1.8, 2.0, 2.625] {
+            for at in 0..200 {
+                let (x, y): (f32, f32) = (at as f32 * 1.37, at as f32 * 0.61);
+                let rect = RectEpx::new(x, y, 27.0, 28.0);
+                let pixels: [f32; 4] = area_px_box(&rect, px_per_epx);
+                for fit in [Fit::Contain, Fit::Distort] {
+                    assert_eq!(fit.place_px(&rect, [27.0, 28.0], px_per_epx).0, pixels, "{fit:?} at {x}, {y}, {px_per_epx}");
+                }
+                assert_eq!(Fit::Contain.place_px(&rect, [54.0, 56.0], px_per_epx).0, pixels, "a picture twice as large");
+                let [px, py, pw, ph] = Fit::Contain.place_px(&rect, [10.0, 28.0], px_per_epx).0;
+                assert!(px.fract() == 0.0 && pw.fract() == 0.0 && (py, ph) == (pixels[1], pixels[3]));
+                let (before, after): (f32, f32) = (px - pixels[0], pixels[0] + pixels[2] - px - pw);
+                assert!(before > 0.0 && after > 0.0 && (before - after).abs() <= 2.0, "in the middle: {before} {after}");
+            }
+        }
+    }
+
     #[test]
     fn a_cut_path_keeps_its_file_name() {
         let width = |text: &str| text.chars().count() as f32;

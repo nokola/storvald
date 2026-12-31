@@ -2093,7 +2093,7 @@ impl UiRenderer {
                         continue;
                     }
                     let Some(size) = text.outlines_size(*image) else { continue };
-                    let (whole, shown) = fit.place(r, size);
+                    let (whole, shown) = fit.place_px(rect, size, px_per_epx.0);
                     // The command right before an Image may say more of
                     // its picture (`Draw::PictureLook`).
                     let look: gogo_ui::PictureLook = match i.checked_sub(2).map(|before| &draws[before]) {
@@ -2158,7 +2158,7 @@ impl UiRenderer {
                     // Contain letterboxes the bitmap into the rect; cover
                     // fills the rect and crops the bitmap's overflow
                     // (centered); distort stretches it to the rect.
-                    let (whole, uv) = fit.place(r, [ww, wh]);
+                    let (whole, uv) = fit.place_px(rect, [ww, wh], px_per_epx.0);
                     let fitted: [f32; 4] = if *fit == Fit::Cover { r } else { whole };
                     let uv = [(wx + uv[0] * ww) / tw, (wy + uv[1] * wh) / th, (wx + uv[2] * ww) / tw, (wy + uv[3] * wh) / th];
                     let multiplied: f32 = if t.is_premultiplied { IMAGE_IS_PREMULTIPLIED } else { 0.0 };

@@ -756,6 +756,46 @@ View page background=#FFFFFF {
     assert_eq!([top, right, bottom, left], [(2, true); 4], "each side's pixels and whether all are black: top, right, bottom, left");
 }
 
+/// The CPU draws a picture that fills its box up to the box beside it, at
+/// scalings where the box is no whole number of pixels large
+/// (`gogo_ui::draw::Fit::place_px`).
+///
+/// Red when a column of the page's color shows between the two: a dark line
+/// through a sheet that is made of both.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_leaves_no_gap_between_a_picture_and_the_box_beside_it() {
+    use gogo_ui::outlines::{Command, Fill, Outlines, Paint, Path, Shape, Verb};
+    const BLACK: [u8; 4] = [0, 0, 0, 0xFF];
+    // A black picture, all of it.
+    let all = Path { verbs: vec![Verb::Move, Verb::Line, Verb::Line, Verb::Line, Verb::Close], points: vec![[0.0, 0.0], [27.0, 0.0], [27.0, 28.0], [0.0, 28.0]] };
+    let fill = Fill { shape: Shape { path: all, even_odd: false, crisp: false }, paint: Paint::Current { opacity: 1.0 } };
+    let outlines: Vec<u8> = Outlines::still([27.0, 28.0], vec![Command::Fill(fill)]).to_bytes();
+    for px_per_epx in [1.25, 1.6, 1.7].map(PxPerEpx) {
+        for left in 0..12 {
+            let assets: UiAssets = assets();
+            let mut stack: PageStack = PageStack::new();
+            stack.add(PageUi::new(page(&format!(r#"
+View page background=#FFFFFF {{
+    Row halign=left, valign=top, margin_left={left}.3, margin_top=8 {{
+        Image end source="res://end.svg", width=27, height=28
+        Rectangle middle color=#000000, width=40, height=28
+    }}
+}}
+"#))));
+            stack.frame(0.0, SIZE, px_per_epx, &platform(), &assets);
+            let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+            let key: ImageKey = lists[0].0.iter().find_map(|draw| if let gogo_ui::Draw::Image { image, .. } = draw { Some(*image) } else { None }).expect("the picture is drawn");
+            assets.text.borrow_mut().set_outlines(key, gogo_text::OutlinesBytes::Read(outlines.clone().into()));
+            let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, px_per_epx, SIZE);
+            let at = |epx: f32| -> u32 { (epx * px_per_epx.0).round() as u32 };
+            let left: f32 = left as f32 + 0.3;
+            let others: Vec<u32> = (at(left)..at(left + 67.0)).filter(|x| picture.at(*x, at(22.0)) != BLACK).collect();
+            assert!(others.is_empty(), "from {left} at {px_per_epx:?}: {others:?} are not black");
+        }
+    }
+}
+
 /// The CPU draws a line through struck words (`~~words~~`), as the GPU
 /// does: a row of their red across most of the word, between its letters'
 /// top and bottom.

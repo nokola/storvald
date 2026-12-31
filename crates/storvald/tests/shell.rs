@@ -1539,6 +1539,50 @@ fn projects_in_a_window_and_side_by_side_are_drawn() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A tab is one sheet: where its slanted ends, which are pictures, meet its
+/// middle, no pixel has the color of the strip behind the tabs, at scalings
+/// that are no round number too.
+///
+/// Red when a thin dark line shows before a tab's icon.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_tab_has_no_line_in_it() {
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let folder: PathBuf = test_folder("tab_line");
+    let lander: PathBuf = project_in(&folder, "Moon Lander");
+    let names: [String; 6] = std::array::from_fn(|at| format!("{}.txt", "a".repeat(at + 1)));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    let page_box: NodeId = box_of(&program, &lander);
+    for name in &names {
+        std::fs::write(lander.join(name), "x\n").expect("the file is written");
+        assert!(program.with_child_page(page_box, |page: &mut ProjectPage, host| {
+            page.open_link(host, name.clone());
+            page.keep_file(host, name);
+        }));
+        half_a_second(&mut program);
+    }
+    for px_per_epx in [1.25f32, 1.6, 1.7] {
+        program.set_px_per_epx(turbodot::prelude::PxPerEpx(px_per_epx));
+        half_a_second(&mut program);
+        let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+        let ui: &turbodot::prelude::PageUi = program.child_page_ui(page_box).expect("the project's page");
+        for name in &names {
+            let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(name.as_str())).expect("it is open");
+            let middle: NodeId = ui.page.descendants(pane).find(|node| ui.page.str(ui.page.nodes[node.index()].name).ends_with("/fill")).expect("the middle of its tab");
+            let middle: RectEpx = ui.layout().expect("laid out").rect(middle);
+            let (left, right): (u32, u32) = ((middle.x.0 * px_per_epx).round() as u32, (middle.right().0 * px_per_epx).round() as u32);
+            let y: u32 = ((middle.y.0 + 14.0) * px_per_epx) as u32;
+            let strip: [u8; 4] = picture.at(picture.width - 5, y);
+            for x in [left - 1, left, right - 1, right] {
+                assert_ne!(picture.at(x, y), strip, "{name} at {px_per_epx}, pixel {x} from {left} to {right}");
+            }
+        }
+    }
+    program.quitting();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Where one window alone can show (a PC whose GPU is refused), the Settings
 /// window's page is a page under the tabs. Its bar is no window's title bar,
 /// and its close button goes back to the page that opened it.
