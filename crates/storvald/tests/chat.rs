@@ -2655,6 +2655,58 @@ fn a_press_on_what_a_command_wrote_shows_the_rest() {
     assert_eq!(page(&program).open_files(), [chat, said("test-cccccc.txt")], "the next one takes its place");
 }
 
+/// The rest of a text that opens beside its chat leaves the project's tree as
+/// it was: the session's row stays picked, and no folder opens in Files. A press
+/// on the file's own row in the tree picks that one, as any file's.
+///
+/// Red when Files opens four folders down to the text, and the sessions are out
+/// of view.
+#[test]
+fn the_rest_of_a_text_picks_no_row_in_files() {
+    let place: Place = Place::new("chat_rest_tree", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let tree = |program: &Program<AppState>| -> (Vec<ItemKey>, Vec<String>) {
+        let files: Vec<String> = page(program).side_rows().iter().filter_map(|row| if let RowKey::File(path) = &row.key { Some(path.clone()) } else { None }).collect();
+        (tree_ui(program).selected_keys(TREE.lists), files)
+    };
+    say(&mut program, "Build it");
+    let wrote: String = (1..=300).map(|line| format!("build {line}\n")).collect();
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "toolu_01bbbbbb", "name": "Bash", "input": { "command": "build" } }] } }));
+    claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_01bbbbbb", "content": wrote }] } }));
+    until(&mut program, |program| talk(program, &session).contains("build 12\n"));
+    frames(&mut program);
+    let before: (Vec<ItemKey>, Vec<String>) = tree(&program);
+    assert_eq!(before.0, [ItemKey::from(&session_key(&program, 0))], "the session's row");
+    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
+    tap_at(&mut program, PointEpx { x: line.x + Epx(200.0), y: line.y - Epx(60.0) });
+    frames(&mut program);
+    let said: String = format!(".storvald/sessions/{session}/said/build-bbbbbb.txt");
+    assert_eq!(page(&program).open_files(), [chat_path(&session), said.clone()]);
+    // Rows come from the disk, on a thread.
+    std::thread::sleep(Duration::from_millis(100));
+    frames(&mut program);
+    assert_eq!(tree(&program), before, "the tree as it was");
+
+    // The folder came with the chat: the watch of the disk says so.
+    program.files_changed(&[place.folder.join(".storvald")]);
+    for (end, _) in said.match_indices('/') {
+        let folder: RowKey = RowKey::File(said[..end].to_string());
+        until(&mut program, |program| page(program).side_rows().iter().any(|row| row.key == folder));
+        frames(&mut program);
+        // One that is alone in its folder opens with it.
+        if !tree_ui(&program).is_opened(TREE.lists, &ItemKey::from(&folder)) {
+            tap(&mut program, &folder);
+        }
+    }
+    let row: RowKey = RowKey::File(said);
+    until(&mut program, |program| page(program).side_rows().iter().any(|side_row| side_row.key == row));
+    frames(&mut program);
+    tap(&mut program, &row);
+    frames(&mut program);
+    assert_eq!(tree(&program).0, [ItemKey::from(&row)], "pressed in the tree");
+}
+
 /// The rest of what a command wrote opens at the right of its chat, also in a
 /// chat that is higher than wide, with the tree at its right.
 ///

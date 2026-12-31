@@ -72,7 +72,7 @@ use crate::run_command;
 use crate::project_setup::{keep_memory_inside, says_where_memory_is};
 use crate::project_tree_page::{ProjectTreePage, TreeNoted, TreeStart};
 use crate::session_watch::{Look, SessionWatch};
-use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
+use crate::sessions::{Session, chat_path, make_session, session_of_chat, session_of_file, sessions_of, stamp_now};
 use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
 use crate::shell_page::ShellPage;
@@ -2849,6 +2849,10 @@ impl ProjectPage {
     /// this file's; else it is picked in Files, then in Todos, then in
     /// "Skills & rules", the first of them that is open and has it. A list
     /// the person closed stays closed: with none, no row is picked.
+    ///
+    /// Gotcha: for a file in a session's folder, such as the rest of a long text
+    /// in its chat, the session's row is picked. In Files it would open four
+    /// folders that the person never looks into.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
         self.use_file(host, path.to_string());
         // A guest's row is in the tree of its own project, which may be in
@@ -2884,6 +2888,10 @@ impl ProjectPage {
         }
         let picked: Vec<ItemKey> = ProjectPage::in_tree(host, |_, host| host.ui.selected_keys(TREE.lists)).unwrap_or_default();
         let mut keys: Vec<RowKey> = picked.iter().filter_map(RowKey::of).filter(|key| key.path() == Some(path)).collect();
+        if let Some(session) = session_of_file(path).filter(|_| keys.is_empty()) {
+            self.show_session_in_tree(host, session);
+            return;
+        }
         keys.extend([RowKey::File(path.to_string()), RowKey::Todo(path.to_string()), RowKey::Elsewhere(path.to_string()), RowKey::AiFile(path.to_string())]);
         let shown: Option<RowKey> = keys.into_iter().find(|key| match key {
             // Its row may not be there yet: it lies in a closed folder.

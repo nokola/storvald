@@ -142,6 +142,13 @@ pub fn said_folder(session: &str) -> String {
     format!("{SESSIONS_FOLDER}/{session}/{SAID}")
 }
 
+/// The folder's name of the session that the file at `path`, from the project's
+/// folder, lies in: its chat, a long text of the chat (`said_folder`), a picture
+/// in it, its notes. `None` for any other file.
+pub fn session_of_file(path: &str) -> Option<&str> {
+    path.strip_prefix(SESSIONS_FOLDER)?.strip_prefix('/')?.split_once('/').map(|(session, _)| session).filter(|session| !session.is_empty())
+}
+
 /// The folder's name of the session whose chat the file at `path`, from the
 /// project's folder, is; `None` for any other file.
 pub fn session_of_chat(path: &str) -> Option<&str> {
