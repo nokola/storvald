@@ -20,14 +20,15 @@
 //!
 //! A file that is pressed shows in a pane beside the tree (`file_page`). The
 //! next one takes its place, so a look through ten files leaves one tab; a
-//! double click keeps it. A chat (`chat_page`) and a terminal
-//! (`terminal_page`) are panes there too. The panes are a Dock's: the person
-//! sizes them.
+//! double click keeps it. A chat (`chat_page`), a terminal (`terminal_page`) and
+//! "Create" (`create_page`) are panes there too. The panes are a Dock's: the
+//! person sizes them.
 //!
 //! The page opens as it was left (`open_tabs`): its open folders, its open
 //! files, where each pane is, and where the tree was scrolled to. A file with
 //! typing that an earlier run could not save is open too (`kept_typing`).
 
+mod create;
 mod file_menu;
 pub mod jumps;
 mod new_tab_buttons;
@@ -50,6 +51,7 @@ use crate::chat::Chat;
 use crate::chat_page::ChatPage;
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, new_session_id};
 use crate::conversations::Kept;
+use crate::create_page::CreatePage;
 use crate::file_icons::icon_of;
 use crate::file_names::Made;
 use crate::file_page::{FilePage, PlaceLeft, PlaceToShow};
@@ -61,8 +63,8 @@ use crate::live_pick::Line;
 use crate::live_program::{LiveProgram, LivePrograms};
 use crate::needed::{self, Needed};
 use crate::go_to_page::{Found, GO_TO_KEY, GO_TO_ROWS, GoToPage, Letters, Rank, is_go_to_key};
-use crate::open_tabs::{OpenProject, OpenTabs, TopRow, folder_beside};
-use crate::pane_kind::{LIVE_PATH, PaneKind, TREE_PATH, guest_path, is_tree, project_and_path};
+use crate::open_tabs::{CreateLeft, OpenProject, OpenTabs, TopRow, folder_beside};
+use crate::pane_kind::{CREATE_PATH, LIVE_PATH, PaneKind, TREE_PATH, guest_path, is_tree, project_and_path};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
@@ -164,7 +166,7 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
             "group"
         }
         // The last one has no row but with a field in it (`Naming::item`).
-        RowKey::NewSession | RowKey::NewTerminal | RowKey::NewName => "action",
+        RowKey::NewSession | RowKey::Create | RowKey::NewTerminal | RowKey::NewName => "action",
         RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) | RowKey::LiveRun => {
             let icon: ImageKey = match row.key {
                 RowKey::Terminal(_) => icons::TERMINAL,
@@ -432,6 +434,8 @@ pub struct ProjectPage {
     file_in_use: Option<String>,
     /// Where Alt+Left and Alt+Right go.
     jumps: Jumps,
+    /// What the tab "Create" says, or said when it closed (`create`).
+    create: CreateLeft,
     /// A file whose page is to be made with this line of its text selected
     /// (`open_at`), until its pane shows.
     line_due: Option<(String, PlaceToShow)>,
@@ -481,6 +485,7 @@ impl ProjectPage {
             are_todo_rows_stale: false,
             is_earlier_empty: false,
             tree_button: TreeButton::new(left.is_tree_hidden),
+            create: left.create.clone(),
             left: Some(left),
             rows: Vec::new(),
             files_note: READING_NOTE,
@@ -1196,25 +1201,34 @@ impl ProjectPage {
 
     /// `start_session` that makes one more, whatever is open.
     fn start_new_session(&mut self, host: &mut Host<AppState>) -> Option<String> {
-        let id: String = new_session_id();
-        let mut started_in: Option<String> = None;
-        match make_session(&self.folder, &stamp_now(), "", &id) {
+        let started: Result<String, String> = self.make_chat_session(host);
+        match &started {
             Ok(session) => {
-                self.sessions.insert(0, session.clone());
-                match self.start_in_chat(host, &session) {
-                    Ok(()) => started_in = Some(session.folder),
-                    Err(why) => {
-                        // Nothing ran in it.
-                        self.sessions.retain(|kept| kept.folder != session.folder);
-                        let _ = std::fs::remove_dir_all(session.path(&self.folder));
-                        self.say(host, &why);
-                    }
-                }
+                self.open_chat(host, session);
+                self.keep_file(host, &chat_path(session));
             }
-            Err(why) => self.say(host, &why),
+            Err(why) => self.say(host, why),
         }
         self.show_rows(host);
-        started_in
+        started.ok()
+    }
+
+    /// Makes a session with a chat, whose pane is still to open. Its `claude`
+    /// starts now, so the first message does not wait for it
+    /// (`AppState::start_chat`).
+    ///
+    /// Returns the session's folder, or why there is none, in words for the
+    /// person.
+    fn make_chat_session(&mut self, host: &mut Host<AppState>) -> Result<String, String> {
+        let session: Session = make_session(&self.folder, &stamp_now(), "", &new_session_id())?;
+        self.sessions.insert(0, session.clone());
+        if let Err(why) = self.start_chat_of(host, &session) {
+            // Nothing ran in it.
+            self.sessions.retain(|kept| kept.folder != session.folder);
+            let _ = std::fs::remove_dir_all(session.path(&self.folder));
+            return Err(why);
+        }
+        Ok(session.folder)
     }
 
     /// In a new project, starts the session that makes it, in a chat
@@ -1280,21 +1294,17 @@ impl ProjectPage {
         unused.next().map(|(path, _)| path.clone())
     }
 
-    /// Opens a chat for the new session `session`. Its `claude` starts now,
-    /// so the first message does not wait for it (`AppState::start_chat`).
+    /// Starts the chat of the new session `session`, with nothing said yet.
     ///
     /// Returns why there is none, in words for the person.
-    fn start_in_chat(&mut self, host: &mut Host<AppState>, session: &Session) -> Result<(), String> {
-        let path: String = chat_path(&session.folder);
-        let file: PathBuf = self.folder.join(&path);
+    fn start_chat_of(&mut self, host: &mut Host<AppState>, session: &Session) -> Result<(), String> {
+        let file: PathBuf = self.folder.join(chat_path(&session.folder));
         std::fs::write(&file, "").map_err(|e| format!("{}: {e}", file.display()))?;
         let chat = host.app.chat(&self.folder, &session.folder);
         if let Err(why) = host.app.start_chat(&chat) {
             host.app.chats.retain(|kept| !Arc::ptr_eq(kept, &chat));
             return Err(why);
         }
-        self.open_chat(host, &session.folder);
-        self.keep_file(host, &path);
         Ok(())
     }
 
@@ -1702,7 +1712,7 @@ impl ProjectPage {
     }
 
     /// What the tab of this project's pane at `path` says: the title of a
-    /// chat, a terminal or what runs live (`None` for a file, whose tab says
+    /// chat, a terminal, what runs live or "Create" (`None` for a file, whose tab says
     /// its name), and its icon.
     fn tab_of(&self, host: &Host<AppState>, path: &str) -> (Option<String>, ImageKey) {
         let name: &str = path.rsplit('/').next().unwrap_or(path);
@@ -1711,6 +1721,7 @@ impl ProjectPage {
         let icon: ImageKey = match terminal {
             Some(_) => icons::TERMINAL,
             None if is_live => icons::LIVE,
+            None if path == CREATE_PATH => icons::CREATE,
             None => icon_of(name, true, self.progress(path)),
         };
         // The tab of a chat or of a terminal says what its session is
@@ -1718,7 +1729,7 @@ impl ProjectPage {
         let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
         let runs = |folder: &str| terminal.is_some_and(|terminal| !terminal.is_asleep()) || host.app.chats_of(&self.folder).any(|chat| chat.session == folder && chat.is_running());
         let title_of = |folder: &str| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), if runs(folder) { Session::title_while_it_runs } else { Session::title });
-        let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone())).or_else(|| is_live.then(|| RUN_LIVE.to_string()));
+        let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone())).or_else(|| is_live.then(|| RUN_LIVE.to_string())).or_else(|| (path == CREATE_PATH).then(|| "Create".to_string()));
         (title, icon)
     }
 
@@ -1762,7 +1773,7 @@ impl ProjectPage {
         match PaneKind::of(path) {
             PaneKind::Terminal(id) => app.terminals.iter().any(|terminal| terminal.id == id && terminal.project == of),
             PaneKind::Chat(_) => of.join(path).is_file(),
-            PaneKind::File | PaneKind::Tree => true,
+            PaneKind::File | PaneKind::Tree | PaneKind::Create => true,
             PaneKind::Live => app.programs.is_some(),
             // Its project closed, it closed with it.
             PaneKind::Guest { path, project } => app.tabs.project(Path::new(project)).is_some() && ProjectPage::is_pane_there(app, Path::new(project), path),
@@ -1957,6 +1968,10 @@ impl ProjectPage {
                         let session: String = session.to_string();
                         host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
                     }
+                    PaneKind::Create => {
+                        let left: CreateLeft = self.create_left(host, of);
+                        host.nav.show_child_page(content, path.clone(), move || CreatePage::new(folder, left, is_keyboard_due));
+                    }
                     // A guest's: this page writes the pane of its own.
                     PaneKind::Tree => {
                         let mut start: Option<(ChildPageBoxId, TreeStart)> = None;
@@ -2016,6 +2031,7 @@ impl ProjectPage {
                     PaneKind::Live => host.with_child_page(content, |live: &mut LivePage, host| live.take_keyboard(host)),
                     PaneKind::Chat(_) => host.with_child_page(content, |chat: &mut ChatPage, host| chat.take_keyboard(host)),
                     PaneKind::File => host.with_child_page(content, |file: &mut FilePage, host| file.take_keyboard(host)),
+                    PaneKind::Create => host.with_child_page(content, |create: &mut CreatePage, host| create.take_keyboard(host)),
                     PaneKind::Guest { .. } | PaneKind::Tree => false,
                 }
             });
@@ -2189,7 +2205,7 @@ impl ProjectPage {
         let session: &str = match PaneKind::of(path) {
             PaneKind::Terminal(id) => return self.leave_terminal(host, id),
             PaneKind::Live => return host.app.end_live_run(&self.folder),
-            PaneKind::File | PaneKind::Tree => return,
+            PaneKind::File | PaneKind::Tree | PaneKind::Create => return,
             // Its own project does what it does when its pane closes there.
             PaneKind::Guest { path: own, project } => {
                 let (own, project): (String, PathBuf) = (own.to_string(), PathBuf::from(project));
@@ -2844,6 +2860,10 @@ impl ProjectPage {
             self.pick_row(host, &RowKey::LiveRun);
             return;
         }
+        if path == CREATE_PATH && ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) {
+            self.pick_row(host, &RowKey::Create);
+            return;
+        }
         let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| self.terminals.iter().find(|terminal| terminal.id == id));
         if let Some(session) = session_of_chat(path).or_else(|| terminal?.session.as_deref()) {
             self.show_session_in_tree(host, session);
@@ -3131,7 +3151,7 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files_to_keep(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), is_tree_hidden: self.tree_button.is_tree_hidden, ..OpenProject::new(self.folder.clone()) });
+        host.app.keep_project(OpenProject { open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files_to_keep(), terminals, temporary_files: self.temporary_files.clone(), files_without_preview: self.files_without_preview.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep(), create: self.create.clone(), is_tree_hidden: self.tree_button.is_tree_hidden, ..OpenProject::new(self.folder.clone()) });
     }
 
     /// The open files as the next start opens them: the panes here, guests
@@ -3758,6 +3778,7 @@ impl ProjectPage {
                     Some(RowKey::PrivateNote) => self.show_private_files(host),
                     Some(RowKey::NewSession) => drop(self.start_session(host)),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
+                    Some(RowKey::Create) => self.open_create(host),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
                     Some(RowKey::LiveRun) => self.open_live(host),
                     Some(RowKey::Terminal(id)) => self.show_terminal(host, id),

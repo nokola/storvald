@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use turbodot::gogo::SavedLayout;
 
 use crate::kept_terminals::OpenTerminal;
+use crate::new_project::ProjectKind;
 use crate::pane_kind::PaneKind;
 use crate::session_watch::Look;
 use crate::settings::read_kept;
@@ -127,6 +128,9 @@ pub struct OpenProject {
     /// how large, and which tabs are picked.
     #[serde(skip_serializing_if = "SavedLayout::is_empty")]
     pub layout: SavedLayout,
+    /// What its tab "Create" was left with, open or closed.
+    #[serde(skip_serializing_if = "CreateLeft::is_first")]
+    pub create: CreateLeft,
     /// What the last look at its sessions found: those that ran, and the
     /// conversations used last (`ProjectPage::look_to_keep`).
     ///
@@ -134,6 +138,26 @@ pub struct OpenProject {
     /// from a thread, a moment after it, and then replaces this one.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "look_or_none")]
     pub last_look: Option<Look>,
+}
+
+/// What the tab "Create" of a project says (`create_page`).
+///
+/// Needed so words the person typed there are not lost when the tab or Storvald
+/// closes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CreateLeft {
+    /// What to make, as typed so far.
+    pub words: String,
+    /// Whose things show under it: a game's or an app's.
+    pub kind: ProjectKind,
+}
+
+impl CreateLeft {
+    /// Whether it is as a first tab "Create" is: nothing to keep.
+    fn is_first(&self) -> bool {
+        *self == CreateLeft::default()
+    }
 }
 
 /// Reads `OpenProject::last_look`, and forgets one that is not as this

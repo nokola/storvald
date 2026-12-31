@@ -1886,6 +1886,26 @@ sub-line.
 - P2 · <span style='color:red'>TODO</span> · **WN35: Where "Publish", a project's settings and the keys go.**
   The user, 2026-12-31: "also curious where to put things like "Publish" and/or
   project settings, if any. e.g. keymaps etc etc."
+  Today: "Run" stands beside the project's name, and its command is the
+  project's own file (`.storvald/run.txt`). Settings is Storvald's, one for all
+  projects, and has the folder of the signing keys. Claude makes a release when
+  asked in a chat; no button says that Storvald can.
+  PROPOSED 2026-12-31 (Claude), nothing decided: each goes to the one it belongs
+  to.
+  - Publish is something a person does to a project, as Run is: a button beside
+    "Run". It opens a tab, as "+ Create" does, since a release takes minutes and
+    can fail: where to, what is still missing (an icon, a version, a key), one
+    button, and then how far it is. It lists only what works.
+  - A project's settings (its name, icon, version, what Run types) belong to the
+    project and go with it to another PC. So they stay in the project's own
+    files, and a tab "Project settings" writes those files, with no second copy
+    in Storvald. It opens from a gear beside the project's name. To build once
+    there are four or five of them: today a person sets one, Run's command.
+  - Keys belong to the person, not to a project: a page "Keys" in Storvald's
+    Settings, with a field to search, each command with its key, and a press to
+    change it. The keys of a game somebody makes are the game's own, in its
+    files.
+  Order: Publish first, then Keys, then Project settings.
 
 - P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN33: A project's tab does not say that Claude works in it.**
   The user, 2026-12-31: "please make top-level projects show the claude

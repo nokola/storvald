@@ -7,6 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use crate::ai_files::is_in_git;
 use crate::cannot::cannot;
 use crate::file_names::path_named;
@@ -16,8 +18,10 @@ use crate::sessions::slug;
 pub use crate::ui::new_project_page::MadeWith;
 
 /// Which button of Home it was started with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProjectKind {
+    #[default]
     Game,
     App,
 }

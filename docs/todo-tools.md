@@ -40,7 +40,7 @@ loads that a tool wrote from another one (`theme.ogg` from `theme.song`).
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | TL1: A person starts a thing, never a tool | P1 | <span style='color:red'>TODO</span> - the user's call | DESIGN | nobody knows that Storvald can make a map, or where to begin |
-| TL16: "+ Create" in the tree, and its tab | P1 | <span style='color:red'>TODO</span> decided 2026-12-31; in work | DESIGN | the tree offers a chat and a terminal, and says nothing of what else a person can make |
+| TL16: "+ Create" in the tree, and its tab | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | the tree offers a chat and a terminal, and says nothing of what else a person can make |
 | TL2: A file opens in its tool, in a tab | P1 | <span style='color:red'>TODO</span> - the user's call | DESIGN | a map in the tree opens as text, or not at all |
 | TL3: A picture opens to look at, or to paint | P1 | <span style='color:red'>TODO</span> - the user's pick | DESIGN | a press meant to look starts to paint, or painting takes a press more each time |
 | TL4: When a tool saves | P1 | <span style='color:red'>TODO</span> - the user's pick | DESIGN | work is lost, or a try the person did not want is in the file |
@@ -86,7 +86,7 @@ same files.
   shows first in a project that is no game.
   Check: from an empty project, a map is on the screen after two presses.
 
-- P1 · <span style='color:red'>TODO</span> · **TL16: "+ Create" in the tree, and its tab.**
+- P1 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **TL16: "+ Create" in the tree, and its tab.**
   The user, 2026-12-31: "Add "+ Create" under new session that will open new
   Create tab with some pre-filled things e.g. some idea from the screenshot,
   but not really the same UI - it's just for example. thoughts?" The picture: a
@@ -118,6 +118,21 @@ same files.
     no "Explore tools", "ok"; "only what works". Changed: "if a thing has a tool,
     change the Start with Claude to "Create with <tool>"", so one button, not
     two. And: "Have both "app" and "game" sections maybe as tabs?"
+  - BUILT 2026-12-31 (`src/create_page.rs`, `ui/create_page.gogo`): "+ Create"
+    stands under "+ New session" and opens one tab a project. Under the field
+    "Game" and "App" say which things show; a project made with New App starts on
+    "App", any other on "Game", and each keeps the last pick. A press on a thing
+    writes its sentence with the example selected, so typing replaces it. Words
+    the person wrote stay: only "Make a level:" before them changes. Enter or
+    "Start with Claude" starts, Shift+Enter is a new line. The chat takes the
+    tab's place, in another project's page too. Without Claude Code the tab stays
+    and says so. The words are kept when the tab or Storvald closes.
+    Built as it is today, with no word of a tool in the code: "Create with
+    <tool>" comes with the first tool (TL12).
+    Checks: `create::` (three tests, and one that draws
+    `target/pictures/create*.png`),
+    `a_thing_writes_its_sentence_and_keeps_the_persons_words`; four breaks each
+    seen red. Not tried: a real `claude`.
   Not settled: what the things are in a project of another kind (Godot, a
   website); whether a third button stands beside those for a new chat and a new
   terminal.

@@ -83,13 +83,17 @@ View projectTree background=$back {
                 when selected background=$pick
                 when held background=$pick
             }
-            // "+ New session", "+ New terminal": a press starts one.
+            // "+ New session", "+ Create", "+ New terminal": a press opens one.
+            // Picked while the tab "Create" is in use.
             template TreeItem for_type=action, $title="" {
                 Row width=fill, padding=4, padding_left=30, padding_right=14 {
                     Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$accent
                 }
                 when hovered background=$hover
-                when selected background=$pick
+                when selected {
+                    background = $pick
+                    title.font_color = $ink
+                }
                 when held background=$pick
             }
             // A session of Claude Code or the program that runs live

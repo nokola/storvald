@@ -1,0 +1,53 @@
+// The tab "Create" of a project (`src/create_page.rs`): the person says what to
+// make, in their own words or from a thing under the field, and a chat with
+// Claude takes the tab's place.
+uses "look.gogo"
+
+style StartButton for=Button, background=$accent, font_color=#FFFFFF, font_size=14, padding=9, padding_left=20, padding_right=20, corner_radius=6 {
+    when hovered background=#7AA2FF
+    when held background=$pick
+    when disabled opacity=0.4
+}
+
+// A thing to make.
+style ThingTile for=Button, width=291, background=$side, padding=12, corner_radius=8 {
+    when hovered background=$hover
+    when held background=$pick
+}
+
+View createPage background=$back {
+    Scroll scroll width=fill, height=fill, on:zoom=PageZoomed {
+        Column all width=fill, max_width=640, halign=center, spacing=12, padding=24, padding_top=40 {
+            Label ask text="What do you want to make?", width=fill, wrap=true, font_size=26, font_color=$ink
+            Input words width=fill, multiline=true, commit_on_enter=true, min_height=92, max_height=240, font_size=15,
+                background=$side, border_color=$rule, border_thickness=1, corner_radius=6,
+                placeholder_text="Say it in your own words, or pick a thing below", on:key=WordsKey, on:edit=WordsTyped
+            // Why nothing started. Gone with the next letter.
+            Label trouble text="", width=fill, wrap=true, font_size=13, font_color=$warn, visibility=gone
+            Button start .StartButton, text="Start with Claude", halign=left, on:activate=StartPressed
+            gap 16
+            // Which things show: those of a game or those of an app.
+            Row spacing=2 {
+                choice kind value=game, on:change=KindPicked {
+                    Radio game .ToolPick { Label text="Game", font_size=14, font_color=$ink }
+                    Radio app .ToolPick { Label text="App", font_size=14, font_color=$ink }
+                }
+            }
+            // Two in a row, one in a narrow pane. A press writes how to ask for
+            // the thing into the field, and starts nothing.
+            Flow width=fill, spacing=10 {
+                repeat things by $item.name {
+                    Button thing .ThingTile, accessibility_name=$item.name, on:activate=ThingPressed {
+                        Row width=fill, spacing=12 {
+                            Image source=$item.icon, width=28, height=28, valign=center
+                            Column width=fill, spacing=2, valign=center {
+                                Label text=$item.name, font_size=15, font_color=$ink
+                                Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

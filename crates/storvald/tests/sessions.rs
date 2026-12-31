@@ -132,7 +132,7 @@ fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let place: Place = Place::new("unused", &["main.rs"]);
     let program: Program<AppState> = place.start_and_look();
     let is_earlier_open = |program: &Program<AppState>| tree_ui(program).is_opened(TREE.lists, &ItemKey::from(&RowKey::earlier()));
-    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New terminal", "  Earlier", "    No earlier sessions yet"]);
+    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + Create", "  + New terminal", "  Earlier", "    No earlier sessions yet"]);
     assert!(is_earlier_open(&program));
     let start_with_one = |program: Program<AppState>| -> Program<AppState> {
         drop(program);

@@ -84,6 +84,10 @@ impl NewProjectPage {
         if let Err(why) = host.app.open_project(folder.clone()) {
             log::warn!("STORVALD_SETTINGS the recent projects are not kept: {why}");
         }
+        if let Some(open) = host.app.tabs.projects.iter_mut().find(|open| open.folder == folder) {
+            // "+ Create" there offers what such a project is made of.
+            open.create.kind = project.kind;
+        }
         host.app.first_message = Some((folder.clone(), project.first_message()));
         host.nav.back();
         host.with_page::<ShellPage>(|shell, host| shell.show_project(host, &folder));

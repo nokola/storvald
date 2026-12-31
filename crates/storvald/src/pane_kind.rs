@@ -15,6 +15,10 @@ pub const LIVE_PATH: &str = "live:";
 /// comes after a drive's letter alone.
 pub const TREE_PATH: &str = "tree:";
 
+/// The path of the pane of a project's tab "Create" (`create_page`): it has
+/// one. No file has it: `:` comes after a drive's letter alone.
+pub const CREATE_PATH: &str = "create:";
+
 /// What the path of a guest's pane starts with. No file has it: `:` comes
 /// after a drive's letter alone.
 const GUEST: &str = "guest:";
@@ -59,6 +63,8 @@ pub enum PaneKind<'a> {
     Terminal(u32),
     /// The project's program, which runs live (`live_run`).
     Live,
+    /// The project's tab "Create".
+    Create,
     /// The project's tree. Its own project's page writes its pane by
     /// itself: the path is among open files only where the tree is a guest.
     Tree,
@@ -72,6 +78,9 @@ impl PaneKind<'_> {
     pub fn of(path: &str) -> PaneKind<'_> {
         if path == LIVE_PATH {
             return PaneKind::Live;
+        }
+        if path == CREATE_PATH {
+            return PaneKind::Create;
         }
         if path == TREE_PATH {
             return PaneKind::Tree;
@@ -103,6 +112,7 @@ mod tests {
         let (chat, terminal): (String, String) = (chat_path("2026-12-20"), terminal_path(3));
         assert_eq!([chat.as_str(), &terminal, LIVE_PATH, "src/main.rs"].map(PaneKind::of), [PaneKind::Chat("2026-12-20"), PaneKind::Terminal(3), PaneKind::Live, PaneKind::File]);
         assert_eq!((PaneKind::of(TREE_PATH), PaneKind::of(TREE_PATH).is_on_disk()), (PaneKind::Tree, false));
+        assert_eq!((PaneKind::of(CREATE_PATH), PaneKind::of(CREATE_PATH).is_on_disk()), (PaneKind::Create, false));
         assert_eq!([chat.as_str(), &terminal, LIVE_PATH, "src/main.rs"].map(|path| PaneKind::of(path).is_on_disk()), [true, false, false, true]);
         // A guest says its path in its own project and that project's folder, one with a `|` in its name too.
         let guest: String = guest_path(Path::new("/home/ann/moon|lander"), &terminal);

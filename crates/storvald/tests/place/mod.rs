@@ -696,7 +696,7 @@ pub fn side_pane(program: &Program<AppState>) -> Vec<String> {
 /// terminal", "(no name)" for one that says when it started. An "Earlier" with
 /// no session is left out.
 pub fn working_on(program: &Program<AppState>) -> Vec<String> {
-    let mut rows: Vec<String> = side_pane(program).into_iter().skip(3).collect();
+    let mut rows: Vec<String> = side_pane(program).into_iter().skip_while(|row| row != "  + New terminal").skip(1).collect();
     if rows.ends_with(&["  Earlier".to_string(), "    No earlier sessions yet".to_string()]) {
         rows.truncate(rows.len() - 2);
     }

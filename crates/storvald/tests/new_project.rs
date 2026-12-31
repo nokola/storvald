@@ -208,6 +208,7 @@ fn without_the_template_nothing_is_made() {
     press(&mut program, NEW.create);
     wait(&mut program, |_| place.programs.chats.lock().unwrap().first().is_some_and(|chat| !chat.messages().is_empty()));
     assert!(place.programs.chat(0).messages()[0].contains("Made with: Svelte + TypeScript"));
+    assert_eq!(program.app().tabs.project(&folder).expect("it is open").create.kind, ProjectKind::App, "\"+ Create\" there offers what an app has");
     assert_eq!(std::fs::read_to_string(folder.join(RECIPE)).expect("the recipe is there"), "templates/svelte");
 }
 

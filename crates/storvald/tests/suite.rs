@@ -18,6 +18,7 @@ mod agent_copies;
 mod changelog;
 mod chat;
 mod command;
+mod create;
 mod error_catalog_copy;
 mod examples;
 mod file_menu;
