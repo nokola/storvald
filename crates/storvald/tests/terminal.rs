@@ -41,9 +41,19 @@ fn with_terminal(place: &Place) -> (Program<AppState>, ConsoleProgram) {
     let mut program: Program<AppState> = place.start_and_look();
     tap(&mut program, &RowKey::List(List::Terminals));
     tap(&mut program, &RowKey::NewTerminal);
-    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    until_runs(&mut program, 0);
     let shell: ConsoleProgram = place.programs.console(0);
     (program, shell)
+}
+
+/// Frames until the terminal `id` knows that its program runs.
+///
+/// Needed because a program starts on a thread of its own, and is in
+/// `StandIn::started` a moment before its terminal knows of it: a tab closed in
+/// between ends the program, also one that a test has at work.
+#[track_caller]
+fn until_runs(program: &mut Program<AppState>, id: u32) {
+    until(program, |program| program.app().terminals.iter().any(|terminal| terminal.id == id && terminal.run() == Run::Runs));
 }
 
 /// The rows of Terminals under "+ New terminal".
@@ -352,7 +362,7 @@ fn a_closed_tab_ends_a_shell_at_rest() {
 
     // Closed while at work, it ends by itself later.
     tap(&mut program, &RowKey::NewTerminal);
-    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    until(&mut program, |program| program.app().terminals.last().is_some_and(|terminal| terminal.run() == Run::Runs));
     place.programs.at_work.lock().unwrap().push(101);
     close_last_tab(&mut program);
     place.programs.console(1).end("exit code: 1");
