@@ -844,6 +844,7 @@ no folder dialog, no sound, no setting it saves.
   The user: "Potentially extensible through wasm/wasi modules or
   something like that." Not designed. A first tool written inside
   Storvald shows what a tool needs before a module format is chosen.
+  - DESIGN started 2026-12-31: [todo-tools.md](todo-tools.md).
 
 - <span style='color:orange'>LATER</span> **MP18: `storvald.exe` is signed.**
   The user: "Storvald.exe will need signing at some point so windows
