@@ -69,6 +69,9 @@ struct ProjectPane {
     /// Its tab was the picked one of its group at the last look
     /// (`ShellPage::note_shown`).
     is_shown: bool,
+    /// Its tab has the ring that says that Claude works
+    /// (`ShellPage::follow_claude`).
+    has_claude_at_work: bool,
 }
 
 /// The window's page. What it shows is all in the program's state (the
@@ -186,27 +189,52 @@ impl ShellPage {
     /// project's panes, and shows whichever tab is picked. The page of such a
     /// project is asleep but for those panes.
     fn show_projects(&mut self, host: &mut Host<AppState>, picked: Option<&TopPane>) {
-        let row = |project: &OpenProject| -> Item {
-            let name: String = project_name(&project.folder);
-            Item::Record(vec![
-                ("path".to_string(), ItemValue::Str(project.folder.display().to_string())),
-                ("letter".to_string(), ItemValue::Str(project_mark::letter_of(&name))),
-                ("color".to_string(), ItemValue::Color(project_mark::color_of(&name))),
-                ("name".to_string(), ItemValue::Str(name)),
-            ])
-        };
-        let rows: Vec<Item> = host.app.tabs.projects.iter().map(row).collect();
-        host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
+        self.show_tabs(host);
         if let Some(picked) = picked {
             host.ui.pick_tab(NAMES.top, picked);
         }
         let before: Vec<ProjectPane> = std::mem::take(&mut self.panes);
-        self.panes = host.app.tabs.projects.iter().filter_map(|project| box_of(host, &project.folder).map(|(pane, _)| ProjectPane { folder: project.folder.clone(), pane, is_shown: false })).collect();
+        let had_claude_at_work = |folder: &Path| before.iter().any(|before| before.folder == folder && before.has_claude_at_work);
+        self.panes = host.app.tabs.projects.iter().filter_map(|project| box_of(host, &project.folder).map(|(pane, _)| ProjectPane { folder: project.folder.clone(), pane, is_shown: false, has_claude_at_work: had_claude_at_work(&project.folder) })).collect();
         // First: a page reads whether it shows as it is made.
         self.note_shown(host);
         for new in self.panes.iter().filter(|pane| !before.iter().any(|before| before.folder == pane.folder)) {
             let left: OpenProject = host.app.tabs.project(&new.folder).cloned().unwrap_or_else(|| OpenProject::new(new.folder.clone()));
             host.nav.show_child_page(NAMES.projects.at(new.pane).content, key_of(&new.folder), move || ProjectPage::new(left));
+        }
+    }
+
+    /// Hands the Dock what each open project's tab says.
+    fn show_tabs(&self, host: &mut Host<AppState>) {
+        let row = |project: &OpenProject| -> Item {
+            let name: String = project_name(&project.folder);
+            let has_claude_at_work: bool = self.panes.iter().any(|pane| pane.folder == project.folder && pane.has_claude_at_work);
+            Item::Record(vec![
+                ("path".to_string(), ItemValue::Str(project.folder.display().to_string())),
+                ("letter".to_string(), ItemValue::Str(project_mark::letter_of(&name))),
+                ("color".to_string(), ItemValue::Color(project_mark::color_of(&name))),
+                ("busy_shows".to_string(), ItemValue::Str(if has_claude_at_work { "visible" } else { "gone" }.to_string())),
+                ("name".to_string(), ItemValue::Str(name)),
+            ])
+        };
+        let rows: Vec<Item> = host.app.tabs.projects.iter().map(row).collect();
+        host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
+    }
+
+    /// Shows the ring on the tab of each project in whose panes Claude works,
+    /// and takes it from the others.
+    ///
+    /// Needed here, not in the project's own page: that one gets no `frame`
+    /// while another tab is picked.
+    fn follow_claude(&mut self, host: &mut Host<AppState>) {
+        let mut has_changed: bool = false;
+        host.with_every_page(|project: &mut ProjectPage, host| {
+            let Some(pane) = self.panes.iter_mut().find(|pane| pane.folder == project.folder()) else { return };
+            let had_claude_at_work: bool = std::mem::replace(&mut pane.has_claude_at_work, project.has_claude_at_work(host.app));
+            has_changed |= pane.has_claude_at_work != had_claude_at_work;
+        });
+        if has_changed {
+            self.show_tabs(host);
         }
     }
 
@@ -602,6 +630,7 @@ impl Page<AppState> for ShellPage {
         if self.panes.iter().any(|pane| host.ui.is_pane_shown(pane.pane) != pane.is_shown) || !self.is_home_made && host.ui.is_pane_shown(NAMES.home) {
             self.note_shown(host);
         }
+        self.follow_claude(host);
         host.app.write_zoom_in_time(dt_sec);
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);

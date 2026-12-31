@@ -61,6 +61,7 @@ sub-line.
 | WN30: A tab says that it can be pressed, and is picked as the button goes down | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | over a tab the mouse pointer stays an arrow, and the page changes only as the button is let go |
 | WN31: A project's tab has an icon of its own | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
 | WN32: A new chat or terminal takes a way through the tree | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | a new chat or terminal starts from the project's tree alone, however far the group of tabs is that it should open in |
+| WN33: A project's tab does not say that Claude works in it | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | with Claude at work in a project whose tab is not picked, nothing in the title bar says so |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1864,6 +1865,31 @@ sub-line.
     (docs/todo-gogo-tools.md, GT108). The free room between the tabs and the
     buttons still drags all the tabs of the group, and moves the window where
     the strip is in a title bar.
+
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN33: A project's tab does not say that Claude works in it.**
+  The user, 2026-12-31: "please make top-level projects show the claude
+  progress circle if anything in their view has a working claude e.g. if p is
+  project and s is session: p1 tab contains s1, s2 from p2; p2 tab contains
+  s3, s4 from p1; p1 shows loading if eitehr of s1 or s2 are working. s3 or s4
+  don't matter, they are in p2 tab".
+  USER SEES: a chat's own tab has the circle (CL86, docs/todo-claude.md), and
+  the project's tab over it has none.
+  Check: the user's example, with each of the four at work in turn.
+  - BUILT 2026-12-31: a ring in Claude's orange turns around the project's
+    letter. The tab stays as wide, and the letter stays (a ring in its place,
+    as on a chat's tab, hid it for as long as Claude works). It turns for each
+    pane that lies in the project's page, guests, panes behind other tabs and
+    those in windows of their own too: a chat whose status is `busy`, and a
+    session in a terminal whose program writes by itself, with no key, mouse
+    or new size in the 300 ms before, for a second and with no rest of more
+    than 3. While Claude waits for an answer there is none (a chat's own tab
+    has the hand then), nor for a session outside Storvald.
+    Checks: `a_projects_tab_says_that_claude_works_in_its_panes`,
+    `a_projects_tab_says_that_claude_works_in_a_terminal`,
+    `writing_with_nobody_at_the_keyboard_is_work`; four breaks each seen red.
+    Not tried: a real `claude` in a terminal.
+  - Cost: the window draws on for as long as a ring turns, also where nothing
+    else in view moves.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

@@ -407,6 +407,51 @@ fn a_closed_tab_leaves_a_session_at_work() {
     assert!(!place.programs.console(1).is_running() && place.sessions().len() == 1, "{:?}", place.sessions());
 }
 
+/// A `claude` in a terminal that writes by itself is at work: the ring turns on
+/// its project's tab, also while another project's is picked. One that shows
+/// what the person types is not, nor a shell with a command that writes.
+///
+/// Red when Claude works in a terminal and the project's tab says nothing, or
+/// when it says so while the person types.
+#[test]
+fn a_projects_tab_says_that_claude_works_in_a_terminal() {
+    let place: Place = Place::new("terminal_ring", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let mut program: Program<AppState> = place.start_and_look();
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    start_session(&mut program);
+    until_runs(&mut program, 0);
+    tap(&mut program, &RowKey::List(List::Terminals));
+    tap(&mut program, &RowKey::NewTerminal);
+    until_runs(&mut program, 1);
+    let (claude, shell): (ConsoleProgram, ConsoleProgram) = (place.programs.console(0), place.programs.console(1));
+    // A key is pressed before each word, or none; the ring after 1.3 seconds.
+    let write_on = |program: &mut Program<AppState>, console: &ConsoleProgram, is_typed: bool| -> Vec<bool> {
+        for _ in 0..13 {
+            if is_typed {
+                terminal(program, 0).key(Key::Char('a'), Mods::NONE);
+            }
+            console.write("a");
+            std::thread::sleep(Duration::from_millis(100));
+            frame(program);
+        }
+        frame(program);
+        claude_works_by_tabs(program)
+    };
+    assert_eq!(write_on(&mut program, &shell, false), [false, false], "a shell's command");
+    assert_eq!(write_on(&mut program, &claude, true), [false, false], "what the person types");
+    // Its last answer is over.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(write_on(&mut program, &claude, false), [true, false]);
+    show_project(&mut program, &rover);
+    frame(&mut program);
+    assert_eq!(claude_works_by_tabs(&program), [true, false], "out of view");
+    claude.end("");
+    until(&mut program, |program| claude_works_by_tabs(program) == [false, false]);
+}
+
 /// What the question before the window closes says. `None`: it does not show.
 fn question(program: &Program<AppState>) -> Option<String> {
     let window: &PageUi = program.ui();

@@ -1622,6 +1622,22 @@ impl ProjectPage {
         &self.open_files
     }
 
+    /// Whether Claude works in one of the panes here, guests too: in a chat, or
+    /// in a session in a terminal.
+    ///
+    /// Needed for the ring on the project's tab (`ShellPage`), also while the
+    /// project does not show: `chats` is what the page knew when it did.
+    pub fn has_claude_at_work(&self, app: &AppState) -> bool {
+        self.open_files.iter().any(|path| {
+            let (of, own): (&Path, &str) = project_and_path(path, &self.folder);
+            match PaneKind::of(own) {
+                PaneKind::Chat(session) => app.chats_of(of).any(|chat| chat.session == session && chat.status() == Some(BUSY)),
+                PaneKind::Terminal(id) => app.terminals.iter().any(|terminal| terminal.id == id && terminal.is_claude_at_work()),
+                _ => false,
+            }
+        })
+    }
+
     /// The open files that were looked at, not kept: the next file takes the
     /// place of the one in its group of tabs.
     pub fn temporary_files(&self) -> &[String] {

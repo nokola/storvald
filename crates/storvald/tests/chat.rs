@@ -4,13 +4,13 @@
 
 use crate::place;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use place::*;
 use serde_json::{Value, json};
-use storvald::chat::{Author, Piece, pieces_in};
+use storvald::chat::{Author, Chat, Piece, pieces_in};
 use storvald::chat_page::{ChatPage, DRAFT_FILE_NAME};
 use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim, LATE_AT_NIGHT};
 use storvald::claude_code::ProgramStart;
@@ -2278,8 +2278,8 @@ fn every_control_has_a_name() {
 
 /// A chat's tab shows a ring that turns while Claude is at work and a hand that
 /// waves while Claude asks, in the place of Claude's icon. So does the tab of a
-/// chat that is a guest in another project. A chat at rest, and one whose
-/// project lies behind another tab, keep no frames coming.
+/// chat that is a guest in another project. A chat at rest keeps no frames
+/// coming.
 ///
 /// Red when a person cannot tell from the tabs which chat waits for them, when
 /// the sign stands still, or when the window draws on with nothing that moves.
@@ -2307,9 +2307,11 @@ fn a_chats_tab_says_what_claude_does() {
     frame(&mut program);
     assert_eq!(sign_on_tab(&program, &session), "busy", "answered");
 
-    // Behind another project's tab nothing of it is drawn.
+    // Behind another project's tab nothing of it is drawn but the ring on its
+    // project's tab.
     show_project(&mut program, &rover);
-    assert!(comes_to_rest(&mut program), "the chat works on, out of view");
+    frame(&mut program);
+    assert_eq!(claude_works_by_tabs(&program), [true, false], "the chat works on, out of view");
     show_project(&mut program, &place.folder);
     frame(&mut program);
     assert_eq!(sign_on_tab(&program, &session), "busy", "in view again");
@@ -2326,6 +2328,69 @@ fn a_chats_tab_says_what_claude_does() {
     frame(&mut program);
     assert_eq!(sign_on_tab(&program, &session), "");
     assert!(comes_to_rest(&mut program), "at rest again");
+}
+
+/// A ring turns on the tab of the project in whose panes Claude works,
+/// whichever project the chat is of, and whichever tab is picked. Two of
+/// Rover's chats lie among Moon Lander's panes here, and two of Moon Lander's
+/// among Rover's.
+///
+/// Red when the ring is on the tab of the project a chat is of, when it waits
+/// until that tab is picked, or when it stays once Claude is done.
+#[test]
+fn a_projects_tab_says_that_claude_works_in_its_panes() {
+    let place: Place = Place::new("project_tab_ring", &["main.rs"]);
+    let (lander, rover): (PathBuf, PathBuf) = (place.folder.clone(), place.folder.with_file_name("Rover"));
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let mut program: Program<AppState> = place.start_and_look();
+    let ends_turn = |program: &mut Program<AppState>, at: usize| {
+        place.programs.chat(at).say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+        until(program, |program| program.app().chats[at].status() == Some("idle"));
+        frame(program);
+    };
+    // Each with one turn behind it: "+ New session" opens the last chat again
+    // while nothing was said in it.
+    let new_chat_in = |program: &mut Program<AppState>, project: &Path, at: usize| -> Arc<Chat> {
+        show_project(program, project);
+        start_session_by(program, &RowKey::NewSession);
+        until(program, |program| program.app().chats.get(at).is_some_and(|chat| chat.is_running()));
+        let chat: Arc<Chat> = program.app().chats[at].clone();
+        chat.say("Hi");
+        ends_turn(program, at);
+        chat
+    };
+    let [s3, s4] = [0, 1].map(|at| new_chat_in(&mut program, &lander, at));
+    let [s1, s2] = [2, 3].map(|at| new_chat_in(&mut program, &rover, at));
+    for chat in [&s1, &s2] {
+        show_project(&mut program, &rover);
+        let_go_over(&mut program, &chat_path(&chat.session), &lander);
+    }
+    for chat in [&s3, &s4] {
+        show_project(&mut program, &lander);
+        let_go_over(&mut program, &chat_path(&chat.session), &rover);
+    }
+    assert_eq!(claude_works_by_tabs(&program), [false, false]);
+
+    for picked in [&lander, &rover] {
+        show_project(&mut program, picked);
+        for (name, chat, at, tabs) in [("s1", &s1, 2, [true, false]), ("s2", &s2, 3, [true, false]), ("s3", &s3, 0, [false, true]), ("s4", &s4, 1, [false, true])] {
+            chat.say("Work");
+            frame(&mut program);
+            frame(&mut program);
+            assert_eq!(claude_works_by_tabs(&program), tabs, "{name} works");
+            ends_turn(&mut program, at);
+            assert_eq!(claude_works_by_tabs(&program), [false, false], "{name} is done");
+        }
+    }
+
+    // One in each, then the one in Moon Lander's panes ends.
+    s2.say("Work");
+    s3.say("Work");
+    frame(&mut program);
+    frame(&mut program);
+    assert_eq!(claude_works_by_tabs(&program), [true, true]);
+    ends_turn(&mut program, 3);
+    assert_eq!(claude_works_by_tabs(&program), [false, true]);
 }
 
 /// While Claude thinks, an animation plays beside its own words. A tool's line

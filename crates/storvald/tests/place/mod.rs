@@ -27,7 +27,7 @@ use storvald::pane_kind::project_and_path;
 use storvald::ui::{go_to_page, project_page, project_tree_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::{Program, WindowId, WindowsAsk};
-use turbodot::gogo::{Buttons, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx};
+use turbodot::gogo::{Buttons, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 use own_folder::own_folder;
@@ -58,6 +58,22 @@ pub fn home_tab(program: &Program<AppState>) -> NodeId {
 /// The tab of the open project at `at`, in the order they were opened.
 pub fn project_tab(program: &Program<AppState>, at: usize) -> NodeId {
     tab_of_pane(program, program.ui().rows(SHELL.projects)[at])
+}
+
+/// Whether Claude works in a project as its tab says, for each open project in
+/// the order they were opened: a ring turns around its letter.
+///
+/// Red here when a ring shows and stands still.
+#[track_caller]
+pub fn claude_works_by_tabs(program: &Program<AppState>) -> Vec<bool> {
+    let shell: &PageUi = program.ui();
+    let has_ring = |at: usize| {
+        let ring: NodeId = shell.page.descendants(project_tab(program, at)).find(|node| shell.page.nodes[node.index()].kind == Kind::Image && shell.page.str(shell.page.nodes[node.index()].name).ends_with("busy")).expect("each tab has a ring");
+        let is_shown: bool = shell.layout().expect("laid out").rect(ring).w > Epx::ZERO;
+        assert_eq!(shell.runtime.is_picture_moving(ring), is_shown, "the ring turns while it shows");
+        is_shown
+    };
+    (0..shell.rows(SHELL.projects).len()).map(has_ring).collect()
 }
 
 /// The tab of `pane`, Home's or a project's: the one with its name.

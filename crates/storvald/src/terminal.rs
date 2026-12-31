@@ -51,6 +51,18 @@ const REST_OF_ANSWER: Duration = Duration::from_millis(5);
 /// how many fit now.
 const ZOOM_RESTS_AFTER: Duration = Duration::from_millis(250);
 
+/// How long after a key, the mouse or a new size a program's writing counts as
+/// its answer to that.
+const ANSWERS_WITHIN: Duration = Duration::from_millis(300);
+
+/// How long a program that works rests at most between two writings: Claude
+/// Code counts the seconds on its screen.
+const RESTS_AT_MOST: Duration = Duration::from_secs(3);
+
+/// How long a program writes by itself before that counts as work: it draws
+/// its screen once in less.
+const WORKS_AFTER: Duration = Duration::from_secs(1);
+
 /// How many pieces of what the program wrote wait to be read. One that writes
 /// faster waits itself.
 const PIECES_AHEAD: usize = 16;
@@ -140,6 +152,35 @@ pub enum Run {
     Ended(String),
 }
 
+/// When a program wrote, and when the person last told it something.
+///
+/// Needed to tell a program that works from one that answers the person: both
+/// write.
+#[derive(Clone, Copy, Debug, Default)]
+struct Writing {
+    /// When it last heard a key, the mouse or a new size.
+    told_at: Option<Instant>,
+    /// The writing it does by itself, with no longer rest than
+    /// `RESTS_AT_MOST`: when that began, and when it wrote last.
+    by_itself: Option<(Instant, Instant)>,
+}
+
+impl Writing {
+    /// It wrote something at `now`.
+    fn wrote(&mut self, now: Instant) {
+        if self.told_at.is_some_and(|told_at| now.duration_since(told_at) < ANSWERS_WITHIN) {
+            return;
+        }
+        let began: Instant = self.by_itself.filter(|(_, last)| now.duration_since(*last) <= RESTS_AT_MOST).map_or(now, |(began, _)| began);
+        self.by_itself = Some((began, now));
+    }
+
+    /// Whether it works at `now`: it writes on, and nobody told it anything.
+    fn is_work(&self, now: Instant) -> bool {
+        self.by_itself.is_some_and(|(began, last)| last.duration_since(began) >= WORKS_AFTER && now.duration_since(last) <= RESTS_AT_MOST)
+    }
+}
+
 struct State {
     /// `None` once it has begun.
     begin: Option<Begin>,
@@ -171,6 +212,7 @@ struct State {
     turned: f32,
     /// When the program wrote last.
     wrote_at: Option<Instant>,
+    writing: Writing,
     /// A pane gave it a size (`fit`).
     has_pane_size: bool,
     /// What comes next is what the program wrote before a restart, read again:
@@ -204,7 +246,7 @@ impl Terminal {
     pub fn new(project: PathBuf, open: OpenTerminal, begin: Begin) -> Arc<Terminal> {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
-        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, grid: LetterGrid::new(PxPerEpx(1.0), 1.0), grid_changed_at: None, run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, has_pane_size: false, is_reading_again: false };
+        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, grid: LetterGrid::new(PxPerEpx(1.0), 1.0), grid_changed_at: None, run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, writing: Writing::default(), has_pane_size: false, is_reading_again: false };
         let OpenTerminal { id, title, opened, session } = open;
         Arc::new(Terminal { project, id, title, opened, session, state: Mutex::new(state), has_news: AtomicBool::new(false) })
     }
@@ -249,6 +291,21 @@ impl Terminal {
     /// Whether the program wrote something in the last `time`.
     pub fn wrote_within(&self, time: Duration) -> bool {
         self.state().wrote_at.is_some_and(|at| at.elapsed() <= time)
+    }
+
+    /// Whether it is a session's and Claude works in it: its program writes by
+    /// itself.
+    ///
+    /// Needed for the ring on a project's tab (`ShellPage`), in each frame
+    /// and for a project that does not show: Claude Code's own list of its
+    /// sessions takes a program to ask, and only a page in view has it.
+    ///
+    /// Gotcha: false in the first second of a turn, and true for three more
+    /// after one. While the person types or moves the mouse over it without a
+    /// rest, it turns false.
+    pub fn is_claude_at_work(&self) -> bool {
+        let state = self.state();
+        self.session.is_some() && state.run == Run::Runs && state.writing.is_work(Instant::now())
     }
 
     /// The program's id, once it has started. It stays after the end, when
@@ -397,7 +454,9 @@ impl Terminal {
                     state.follow_pane();
                 }
                 Ok(FromConsole::Wrote(bytes)) => {
-                    state.wrote_at = Some(Instant::now());
+                    let now: Instant = Instant::now();
+                    state.wrote_at = Some(now);
+                    state.writing.wrote(now);
                     state.lines.read(&bytes);
                     state.is_keep_due |= state.is_used;
                     state.hear_answer(&bytes);
@@ -465,9 +524,9 @@ impl Terminal {
     /// Tells the program that its terminal got the keyboard, or lost it, when
     /// it asked to hear that.
     pub fn tell_focus(&self, is_focused: bool) {
-        let state = self.state();
+        let mut state = self.state();
         if state.mode().contains(TermMode::FOCUS_IN_OUT) {
-            state.write(if is_focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
+            state.tell_of_person(if is_focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
         }
     }
 
@@ -487,7 +546,7 @@ impl Terminal {
     /// that.
     pub fn mouse(&self, act: MouseAct, at: PointEpx, mods: Mods) {
         let (column, line): (usize, usize) = self.letter_at(at);
-        let state = self.state();
+        let mut state = self.state();
         let heard: TermMode = match act {
             MouseAct::Drag(_) => TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION,
             MouseAct::Move => TermMode::MOUSE_MOTION,
@@ -496,7 +555,8 @@ impl Terminal {
         if state.mode().intersects(heard) {
             // Over lines that scrolled away: the first one the program has.
             let line: usize = state.lines.line(line).0.max(0) as usize;
-            state.write(mouse_bytes(act, column, line, mods, state.asked()));
+            let bytes: Vec<u8> = mouse_bytes(act, column, line, mods, state.asked());
+            state.tell_of_person(bytes);
         }
     }
 
@@ -520,7 +580,7 @@ impl Terminal {
             }
         } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
             let arrow: Vec<u8> = key_bytes(if lines > 0 { Key::Up } else { Key::Down }, Mods::NONE, state.asked());
-            state.write(arrow.repeat(lines.unsigned_abs() as usize));
+            state.tell_of_person(arrow.repeat(lines.unsigned_abs() as usize));
         } else {
             state.scroll(lines);
         }
@@ -696,6 +756,7 @@ impl State {
         self.grid.up = Epx::ZERO;
         if let Some(console) = &self.console {
             console.resize(self.size);
+            self.writing.told_at = Some(Instant::now());
             self.answers_until = console.shows_itself_again().then(|| Instant::now() + LONGEST_ANSWER);
         }
         true
@@ -720,6 +781,15 @@ impl State {
         Asked { app_cursor: mode.contains(TermMode::APP_CURSOR), marked_paste: mode.contains(TermMode::BRACKETED_PASTE), mouse_numbers: mode.contains(TermMode::SGR_MOUSE) }
     }
 
+    /// Tells the program what the person did: a key, the mouse, the keyboard
+    /// that comes or goes.
+    fn tell_of_person(&mut self, bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            self.writing.told_at = Some(Instant::now());
+        }
+        self.write(bytes);
+    }
+
     fn write(&self, bytes: Vec<u8>) {
         if let Some(console) = self.console.as_ref().filter(|_| !bytes.is_empty()) {
             console.write(bytes);
@@ -735,7 +805,7 @@ impl State {
         if matches!(self.run, Run::Waits | Run::Starts) {
             self.typed_early.extend(bytes);
         } else {
-            self.write(bytes);
+            self.tell_of_person(bytes);
         }
     }
 
@@ -782,6 +852,33 @@ mod tests {
         assert_eq!(terminal_of_path(&terminal_path(7)), Some(7));
         for path in ["src/main.rs", "terminal:", "terminal:a", "C:/terminal:7"] {
             assert_eq!(terminal_of_path(path), None, "{path}");
+        }
+    }
+
+    /// A program that writes on by itself works. One that answers each key
+    /// does not, nor one that draws its screen once; a rest ends the work.
+    #[test]
+    fn writing_with_nobody_at_the_keyboard_is_work() {
+        let start: Instant = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut writing: Writing = Writing::default();
+        for ms in (0..=1000).step_by(100) {
+            assert!(!writing.is_work(at(ms)), "{ms} ms: it may draw its screen");
+            writing.wrote(at(ms));
+        }
+        assert!(writing.is_work(at(1000)));
+        // The seconds alone change.
+        writing.wrote(at(2900));
+        assert_eq!([5900, 5901].map(|ms| writing.is_work(at(ms))), [true, false], "it rests");
+        writing.wrote(at(6000));
+        assert!(!writing.is_work(at(6000)), "one more writing after the rest");
+
+        let mut typed_in: Writing = Writing::default();
+        for ms in (0..4000).step_by(200) {
+            typed_in.told_at = Some(at(ms));
+            typed_in.wrote(at(ms + 20));
+            typed_in.wrote(at(ms + 120));
+            assert!(!typed_in.is_work(at(ms + 120)), "{ms} ms: it shows what the person types");
         }
     }
 
