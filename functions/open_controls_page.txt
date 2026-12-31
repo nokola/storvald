@@ -1,6 +1,6 @@
-# `open_controls_page` at commit edb449340e636b4544b34c4a78d77027d9240dbc: instructions by function, 147809 in all.
+# `open_controls_page` at commit aa469a0848a1d72f158647961687736c9c22d0ca: instructions by function, 147684 in all.
 # A function's own code only: what it calls is counted at the called function.
-72565 __memcpy_avx_unaligned_erms
+72629 __memcpy_avx_unaligned_erms
 7842 <gogo_ui::runtime::Runtime>::new
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 5668 _int_malloc
@@ -16,15 +16,15 @@
 1642 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>, <gogo_ui::runtime::Runtime>::new::{closure#10}>>>::from_iter
 1382 <gogo_ui::runtime::Runtime>::set_screen
 1295 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::new::{closure#5}>>>::from_iter
-1238 core::slice::memchr::memchr_aligned
 1123 <alloc::raw_vec::RawVecInner>::finish_grow
+1056 core::slice::memchr::memchr_aligned
 989 __libc_malloc2
 989 malloc
 686 <gogo_ui::runtime::Runtime>::play_entrances
 668 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 616 <gogo_ui::runtime::Resolved>::gone_by_id
 613 <gogo_ui::input::Input>::touch_press
-612 __memcmp_avx2_movbe
+605 __memcmp_avx2_movbe
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
 507 gogo_ui::draw::moved_rects
