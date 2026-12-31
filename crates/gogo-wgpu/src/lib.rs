@@ -29,6 +29,7 @@
 //! - the timings of a frame's preparation, for a host that asks
 //!   ([`PrepareTimings`]).
 
+mod hidden;
 mod textures;
 mod timings;
 mod ui;

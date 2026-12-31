@@ -15,6 +15,7 @@
 //! under a perspective camera (the WP7 turnstile), and a
 //! `TextStretch` maps one glyph's ink box onto its rect.
 
+use crate::hidden::{AreaPx, BigQuad, Pieces, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
 use crate::textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
@@ -269,6 +270,7 @@ struct SentBigGlyph {
     version: u32,
 }
 
+#[derive(Clone, Copy)]
 struct Batch {
     first: u32,
     count: u32,
@@ -427,6 +429,17 @@ struct PictureViews {
     height: u32,
 }
 
+/// A box of this share of the screen or more is worth a draw call of its
+/// own to leave out what is hidden of it (`UiRenderer::leave_out_hidden`).
+const BIG_QUAD_SHARE: f32 = 1.0 / 64.0;
+
+/// The most big boxes of a frame that are looked at; the ones after them are
+/// painted in full, and hide nothing.
+///
+/// Needed because each is held against all that are drawn over it: a page
+/// of a thousand large see-through boxes must not cost a million looks.
+const MOST_BIG_QUADS: usize = 64;
+
 /// A Surface's picture is this many device pixels a side or a multiple
 /// of it.
 ///
@@ -553,6 +566,19 @@ pub struct UiRenderer {
     quad_capacity: usize,
     quads: Vec<Quad>,
     batches: Vec<Batch>,
+    /// The frame's big boxes, in paint order (`leave_out_hidden`).
+    big_quads: Vec<BigQuad>,
+    /// A box of this many device pixels or more is big;
+    /// `f32::INFINITY` = none is (`debug_set_leaves_out_hidden`).
+    big_quad_px: f32,
+    /// Off only in a test that compares a frame with the one that paints
+    /// every box in full (`debug_set_leaves_out_hidden`).
+    leaves_out_hidden: bool,
+    // `leave_out_hidden`'s scratch, kept between frames so that a frame
+    // allocates nothing once warm: the boxes it cuts, by their place in
+    // `quads`, and the batches before the cuts.
+    cut_quads: Vec<(u32, Pieces)>,
+    whole_batches: Vec<Batch>,
     /// The quads the GPU buffer holds: `prepare_pages` writes the buffer
     /// only when this frame's quads differ, so an idle frame writes
     /// nothing. Needed because on wgpu's GL backend a buffer write is an
@@ -752,6 +778,11 @@ impl UiRenderer {
             quad_capacity,
             quads: Vec::new(),
             batches: Vec::new(),
+            big_quads: Vec::new(),
+            big_quad_px: f32::INFINITY,
+            leaves_out_hidden: true,
+            cut_quads: Vec::new(),
+            whole_batches: Vec::new(),
             quads_written: Vec::new(),
             quad_writes: 0,
             clips: Vec::new(),
@@ -1659,6 +1690,8 @@ impl UiRenderer {
         let to_px = |length: Epx| -> f32 { (length * px_per_epx).0 };
         self.quads.clear();
         self.batches.clear();
+        self.big_quads.clear();
+        self.big_quad_px = if self.leaves_out_hidden { (screen.w as f32 * screen.h as f32 * BIG_QUAD_SHARE).max(1.0) } else { f32::INFINITY };
         self.has_turned_clip = false;
         self.gpu_places.clear();
         for picture in &mut self.surface_pictures {
@@ -2060,6 +2093,12 @@ impl UiRenderer {
                         // texture is larger (`SURFACE_PICTURE_STEP_PX`).
                         let uv: [f32; 4] = [0.0, 0.0, size[0] / width, size[1] / height];
                         self.push_quad(current, Quad { rect: [r[0], r[1], size[0], size[1]], color: [*brightness, *brightness, *brightness, *alpha], border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, IMAGE_IS_PREMULTIPLIED], uv, rot, wedge, turn, eye });
+                        // A batch of its own: `record` leaves out the
+                        // picture of a Surface whose code drew nothing,
+                        // and a box in the same batch would be left out
+                        // with it.
+                        self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                        current_tex = ATLAS;
                         continue;
                     }
                     // The program's own draw calls run here, between what
@@ -2319,6 +2358,7 @@ impl UiRenderer {
         }
         });
         self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+        self.leave_out_hidden();
         self.surface_draws = surface_draws;
         self.clips = clips;
         self.rots = rots;
@@ -2346,7 +2386,70 @@ impl UiRenderer {
             self.culled += 1;
             return;
         }
+        if q.rect[2] * q.rect[3] >= self.big_quad_px && self.big_quads.len() < MOST_BIG_QUADS {
+            self.note_big_quad(clip, &q);
+        }
         self.quads.push(q);
+    }
+
+    /// Adds `q`, the next quad of the frame, to `big_quads`, unless it is
+    /// turned or swung: such a quad is not where its rect says.
+    fn note_big_quad(&mut self, clip: Option<[u32; 4]>, q: &Quad) {
+        if q.rot != NO_ROT || q.eye[2] > 0.0 {
+            return;
+        }
+        let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
+        let shown: AreaPx = clip.map_or(whole, |clip| shared(clip, whole));
+        let is_square: bool = q.params[2] == KIND_RECT && q.params[0] == 0.0;
+        let is_opaque: bool = q.color[3] >= 1.0 && (q.params[1] == 0.0 || q.border_color[3] >= 1.0);
+        self.big_quads.push(BigQuad {
+            quad: self.quads.len() as u32,
+            touched: shared(px_touched_by(q.rect), shown),
+            hides: if is_square && is_opaque && q.wedge == NO_WEDGE { shared(px_wholly_in(q.rect), shown) } else { [0; 4] },
+        });
+    }
+
+    /// Cuts this frame's batches so that no big box is painted where an
+    /// opaque one drawn later hides it (`pieces_left`): each piece that
+    /// shows is the same quad again under a smaller scissor.
+    ///
+    /// Needed because a repaint's time on the GPU is the pixels painted,
+    /// and backgrounds lie on each other: without it a chat in Storvald
+    /// paints its window 3.2 times a frame.
+    ///
+    /// Gotcha: a small box, a letter and a picture made by a text stay as
+    /// they are, hidden or not.
+    ///
+    /// The scissor, not a smaller quad: every pixel keeps its place in the
+    /// box, so gradients, borders and smoothed edges are the same.
+    fn leave_out_hidden(&mut self) {
+        self.cut_quads.clear();
+        for at in 0..self.big_quads.len() {
+            if let Some(left) = pieces_left(&self.big_quads, at, self.big_quad_px as u64) {
+                self.cut_quads.push((self.big_quads[at].quad, left));
+            }
+        }
+        if self.cut_quads.is_empty() {
+            return;
+        }
+        std::mem::swap(&mut self.batches, &mut self.whole_batches);
+        self.batches.clear();
+        let mut cuts = self.cut_quads.iter().peekable();
+        for batch in &self.whole_batches {
+            let end: u32 = batch.first + batch.count;
+            let mut first: u32 = batch.first;
+            while let Some((quad, left)) = cuts.next_if(|(quad, _)| *quad < end) {
+                if *quad > first {
+                    self.batches.push(Batch { first, count: *quad - first, ..*batch });
+                }
+                self.batches.extend(left.areas().iter().map(|piece| Batch { first: *quad, count: 1, scissor: Some(*piece), ..*batch }));
+                first = *quad + 1;
+            }
+            // A Surface's place has no quads.
+            if first < end || batch.gpu_surface.is_some() {
+                self.batches.push(Batch { first, count: end - first, ..*batch });
+            }
+        }
     }
 
     /// Whether a quad at `rect` (device px) can show no pixel: it shares
@@ -2747,6 +2850,27 @@ impl UiRenderer {
     /// culled frame to the pixels of the whole one.
     pub fn debug_set_culling(&mut self, on: bool) {
         self.cull = on;
+    }
+
+    /// For tests: off, every box is painted in full, hidden or not
+    /// (`leave_out_hidden`), to hold a frame to the pixels of that one.
+    pub fn debug_set_leaves_out_hidden(&mut self, on: bool) {
+        self.leaves_out_hidden = on;
+    }
+
+    /// For tests and for measuring: how many pixels the frame last prepared
+    /// paints, a pixel painted twice counted twice. A turned quad counts as
+    /// it lies unturned, and a pixel under an edge does not count.
+    ///
+    /// Needed because a GPU's time for a frame of UI goes by this number.
+    pub fn debug_painted_px(&self) -> u64 {
+        let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
+        let painted = |batch: &Batch| -> u64 {
+            let clip: AreaPx = batch.scissor.map_or(whole, |clip| shared(clip, whole));
+            let quads: &[Quad] = &self.quads[batch.first as usize..(batch.first + batch.count) as usize];
+            quads.iter().map(|q| size_px(shared(px_wholly_in(q.rect), clip))).sum()
+        };
+        self.batches.iter().map(painted).sum()
     }
 
     /// The quads and images the last `prepare` left out as outside their

@@ -439,6 +439,23 @@ fn a_faded_gpu_surface_whose_code_draws_nothing_gets_no_texture() {
     assert_eq!(pixels.at(35, 40), WHITE, "what the code drew the frame before does not show");
 }
 
+/// A box right after a faded Surface whose code draws nothing is drawn.
+///
+/// Needed because the renderer leaves out the Surface's picture then: a box
+/// drawn in one call with it went too, and a page showed a hole where a
+/// plate was, or, once the box counted as hiding what is below it, nothing
+/// at all.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_box_after_a_surface_that_draws_nothing_is_drawn() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
+    let draws: Vec<Draw> = vec![Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: surface.node(), alpha: 0.5, brightness: 1.0 }, quad(RectEpx::new(0.0, 0.0, 100.0, 80.0))];
+    let (pixels, ..) = frame_with(&mut ui, &device, &queue, &draws, &page, false);
+    assert_eq!((pixels.at(35, 40), pixels.at(150, 80)), (WHITE, WHITE));
+}
+
 /// A frame with a turned `draw=gpu` Surface whose picture nothing drew
 /// stops a debug build: the user would see an empty place and no reason.
 #[test]
