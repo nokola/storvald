@@ -22,7 +22,10 @@ style ZoomPercent for=Input, width=64, height=28, background=$side, border_color
 widget AccentLook for=Radio, $color=accent {
     Layers width=30, height=30 {
         Circle ring width=30, height=30, color=#00000000, border_color=$ink, border_thickness=2, opacity=0
-        Circle disc width=20, height=20, halign=center, valign=center, color=$color
+        // 20 across: as large as the ring, with a clear edge of 5. A box of 20 in
+        // the middle would be a pixel off at 125 % and 150 %, where the room
+        // around it is no whole number of pixels.
+        Circle disc width=30, height=30, color=$color, border_color=#00000000, border_thickness=5
     }
     when hovered ring.opacity=0.35
     when selected ring.opacity=1

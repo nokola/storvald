@@ -13,6 +13,7 @@ use storvald::shell_page::ShellPage;
 use storvald::side_rows::RowKey;
 use storvald::ui::{file_page, preview_page, settings_page, settings_window_page};
 use storvald::AppState;
+use turbodot::gogo::draw::area_px_box;
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, NodeName, PointEpx, PropKey, Value};
 use turbodot::prelude::{Epx, PageUi};
 use turbodot::{Program, WindowId};
@@ -189,6 +190,37 @@ fn the_accent_color_is_picked_in_settings() {
     assert_eq!((again.app().settings.accent, again.accent()), (Accent::Green, Some(shown[5])));
 }
 
+/// Each disc of "Accent color" is in the middle of its ring to the pixel, on a
+/// screen of each scaling Windows offers.
+///
+/// Red when the disc is a smaller box in the middle: at 150 % one of 20 in a ring
+/// of 30 has 5 pixels on one side and 4 on the other.
+#[test]
+fn each_accent_disc_is_in_the_middle_of_its_ring() {
+    let place: Place = Place::new("look_discs", &["a.txt"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    assert!(program.with_page(|_: &mut ShellPage, host| SettingsPage::show_in_window(host)));
+    frames(&mut program);
+    let settings: WindowId = program.window_named(&SETTINGS_WINDOW).expect("Settings is open");
+    program.in_window(settings, |program| {
+        frames(program);
+        let ui: &PageUi = program.child_page_ui(settings_window_page::NAMES.content).expect("the settings");
+        let named = |end: &str| -> Vec<NodeId> { ui.page.descendants(NodeId::from_index(0)).filter(|node| ui.page.str(ui.page.nodes[node.index()].name).ends_with(end)).collect() };
+        let (rings, discs): (Vec<NodeId>, Vec<NodeId>) = (named("/ring"), named("/disc"));
+        assert_eq!((rings.len(), discs.len()), (8, 8));
+        for scale in [1.0, 1.25, 1.5, 1.6, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5] {
+            for (ring, disc) in rings.iter().zip(&discs) {
+                let in_pixels = |node: NodeId| area_px_box(&ui.layout().expect("laid out").rect(node), scale);
+                let (ring, disc): ([f32; 4], [f32; 4]) = (in_pixels(*ring), in_pixels(*disc));
+                for side in 0..2 {
+                    let (before, after): (f32, f32) = (disc[side] - ring[side], ring[side] + ring[side + 2] - disc[side] - disc[side + 2]);
+                    assert_eq!(before, after, "at {scale}: the disc {disc:?} in the ring {ring:?}");
+                }
+            }
+        }
+    });
+}
+
 /// The switch "Folder names in tabs" shows them at once, and takes them away at
 /// once, in the project that is open behind Settings.
 ///
@@ -250,5 +282,23 @@ fn the_looks_are_drawn() {
     program.in_window(settings, |program| {
         let picture: turbodot::Picture = gpu.draw_program(program).expect("the window is drawn");
         picture.save_png(&pictures.join("look_settings.png")).expect("the picture is saved");
+        // The picked swatch on a screen of 150 %: from its middle to each side, as
+        // many pixels of the disc, then of the page, then of the ring.
+        program.set_px_per_epx(turbodot::prelude::PxPerEpx(1.5));
+        frames(program);
+        let picture: turbodot::Picture = gpu.draw_program(program).expect("the window is drawn");
+        picture.save_png(&pictures.join("look_settings_150.png")).expect("the picture is saved");
+        let ui: &PageUi = program.child_page_ui(settings_window_page::NAMES.content).expect("the settings");
+        let (page, swatch) = (program.ui().layout().expect("laid out").rect(settings_window_page::NAMES.content), ui.layout().expect("laid out").rect(SETTINGS.purple));
+        let [x, y, w, h]: [f32; 4] = area_px_box(&turbodot::gogo::RectEpx { x: swatch.x + page.x, y: swatch.y + page.y, ..swatch }, 1.5);
+        let is_like = |at: (f32, f32), color: [u8; 4]| picture.at(at.0 as u32, at.1 as u32).iter().zip(color).all(|(is, of)| is.abs_diff(of) < 40);
+        let count = |points: Vec<(f32, f32)>, color: [u8; 4]| points.into_iter().filter(|at| is_like(*at, color)).count();
+        let across = |from: f32, to: f32| -> Vec<(f32, f32)> { (from as u32..to as u32).map(|x| (x as f32, y + (h / 2.0).floor())).collect() };
+        let down = |from: f32, to: f32| -> Vec<(f32, f32)> { (from as u32..to as u32).map(|y| (x + (w / 2.0).floor(), y as f32)).collect() };
+        let behind: [u8; 4] = [0x17, 0x18, 0x1C, 0xFF];
+        // Half of an odd width is its middle pixel's; that one is left out.
+        let (half_w, half_h): (f32, f32) = ((w / 2.0).floor(), (h / 2.0).floor());
+        let rooms: [usize; 4] = [across(x, x + half_w), across(x + w - half_w, x + w), down(y, y + half_h), down(y + h - half_h, y + h)].map(|points| count(points, behind));
+        assert!(rooms[0] == rooms[1] && rooms[2] == rooms[3] && rooms[0] >= 3, "pixels between the disc and the ring, left, right, above, below: {rooms:?}");
     });
 }

@@ -1989,6 +1989,14 @@ sub-line.
     Measured (release build, 1000 boxes recolored in one frame): 0.69 ms in
     `accent`, as in `border`; 0.66 ms in a fixed color. The perf suite's counts
     are unchanged.
+  - The user, 2026-12-31, with a picture of the purple disc in its ring:
+    "thanks! one issue - the circle is not centered in its frame - see purple in
+    screenshot". <span style='color:lightgreen'>DONE</span>
+    SHIPPED (2026-12-31): at 150 % the ring is 45 pixels wide and the disc was 30:
+    5 pixels of room on one side, 4 on the other. The disc is now a circle as
+    large as the ring with a clear edge, as the dot of gogo's own Radio is, so
+    both lie on the same pixels at every scaling. Check:
+    `each_accent_disc_is_in_the_middle_of_its_ring`.
 
 - P3 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN41: The projects' tabs 8 % larger.**
   The user, 2026-12-31: "I'd like the top tabs at default size 108% of current -
