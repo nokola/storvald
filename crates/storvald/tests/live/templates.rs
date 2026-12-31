@@ -790,7 +790,7 @@ fn storvald_itself_runs_a_chat_and_a_terminal() {
     println!("storvald: and answers after {} ms", pressed.elapsed().as_millis());
 
     let pressed: Instant = Instant::now();
-    live.tell("press Earlier, press Moon base");
+    live.tell(r#"press "Earlier, 1", press Moon base"#);
     live.ask_until("page grid", "has the keyboard");
     println!("storvald: a terminal shows after {} ms", pressed.elapsed().as_millis());
     let heard: PathBuf = own.programs.join("heard.txt");

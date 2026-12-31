@@ -96,6 +96,28 @@ same files.
   icon and two words; at the foot "Explore tools" with Map Maker, Texture Lab,
   Sound Studio and "Browse all".
   It is TL1's "New" list as a page of its own.
+  PROPOSED 2026-12-31 (Claude), nothing decided:
+  - The tab has one field, "What do you want to make?", and under it four to
+    six things. What the person starts takes the tab's place: a chat, later a
+    tool. No empty Create tab stays behind.
+  - A press on a thing writes a sentence into the field, with the parts to
+    change marked: "Make a level: a cave with three lakes, for 2 minutes of
+    play". The person changes it and presses "Start with Claude". Not at once:
+    "Make a level" alone tells Claude too little, and a turn is spent on a
+    guess.
+  - Once a thing has a tool, a second button stands beside "Start with Claude":
+    "Draw it yourself". So a press always says what, and a button says how.
+  - No "Explore tools": Map Maker and Level, Texture Lab and Texture are one
+    thing under two names (TL1).
+  - Only what works today. A game: Menu, Level, Character, Effect. An app:
+    Screen, Icon, Animation. Sound, Music and Texture come with their tools.
+  - Later, "From your todos": the next open items of the project's todo files,
+    which Storvald reads already. It costs no turn of Claude's.
+  Not settled: what the things are in a project of another kind (Godot, a
+  website); whether a third button stands beside those for a new chat and a new
+  terminal.
+  Check: from an open project, a chat that makes a level runs after three
+  presses, and no Create tab is left.
 
 - P1 · <span style='color:red'>TODO</span> · **TL2: A file opens in its tool, in a tab.**
   A press on a file always does the same, whatever is installed. The tab is one
