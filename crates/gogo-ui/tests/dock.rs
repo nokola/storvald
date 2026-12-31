@@ -2268,3 +2268,22 @@ fn the_free_room_of_a_title_bar_covers_nothing() {
     assert!(is_in(at(center), tab));
     assert_eq!(at(fx.rect_of(fx.id("end")).center().x.0), fx.id("end"), "what the bar holds is over the tabs");
 }
+
+/// A `when` in `template Tab` that changes the template's own box changes that
+/// of the tab it is about: in each group of a Dock, and in a Tabs whose tabs are
+/// written out.
+///
+/// Red when a picked tab keeps the look of the others, because the box of
+/// another tab, which has the same name, got its line.
+#[test]
+fn a_when_in_a_tabs_template_changes_its_own_tabs_box() {
+    const TEMPLATE: &str = "template Tab $title=\"\" { Row sheet corner_radius=8, background=#111111 { Label words text=$title }  when selected sheet.background=#2222FF }";
+    let of_a_dock: String = format!("View v {{ Dock work width=fill, height=fill {{ {TEMPLATE}\n layout Row {{ Tabs left {{ Pane a title=\"A\" {{ }}\n Pane b title=\"B\" {{ }} }}\n Tabs right {{ Pane c title=\"C\" {{ }}\n Pane d title=\"D\" {{ }} }} }} }} }}");
+    let of_tabs: String = format!("View v {{ Tabs strip width=fill, height=30 {{ {TEMPLATE}\n layout Row {{ Tab a title=\"A\"\n Tab b title=\"B\"\n Tab c title=\"C\" }} }} }}");
+    for (src, picked) in [(of_a_dock, vec![true, false, true, false]), (of_tabs, vec![true, false, false])] {
+        let fx: Fx = Fx::new(&src);
+        let sheets: Vec<NodeId> = fx.page.node_ids().filter(|node| fx.page.str(fx.page.nodes[*node].name).rsplit('/').next() == Some("sheet")).collect();
+        let lit: Vec<bool> = sheets.iter().map(|sheet| fx.kept.look().get(&fx.page, *sheet, gogo_ui::prop::BACKGROUND).expect("it has one").0[2] == 0xFF).collect();
+        assert_eq!(lit, picked, "{src}");
+    }
+}

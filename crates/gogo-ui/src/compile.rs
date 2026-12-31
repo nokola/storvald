@@ -12700,12 +12700,14 @@ impl Compiler<'_> {
                     // checkbox lit the first one's mark, todo-bugs.md #7).
                     let owner_id: NodeId = NodeId::from_index(owner);
                     let target = (owner + 1..self.page.nodes.len()).find(|i| self.page.is_under(NodeId::from_index(*i), owner_id) && named(i))
-                        .or_else(|| (0..self.page.nodes.len()).find(|i| *i != owner && named(i)))
                         // The node itself, named in a `when` that answers
                         // the control around it (`when selected
                         // card.opacity=0.5` beside `Row card` in a row's
-                        // template).
-                        .or_else(|| (w.host && named(&owner)).then_some(owner));
+                        // template). Asked before the rest of the page: each
+                        // tab a file writes out has a box of that name, and
+                        // a picked tab would light the box of another one.
+                        .or_else(|| (w.host && named(&owner)).then_some(owner))
+                        .or_else(|| (0..self.page.nodes.len()).find(|i| *i != owner && named(i)));
                     match target {
                         // The word check a node line gets, now that the
                         // target's kind is known. Needed so a misspelled

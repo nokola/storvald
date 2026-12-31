@@ -43,6 +43,8 @@ What changed in Storvald for the people who use it, newest first.
   `host.ui.runtime.keep_view_still(…)` keeps what shows in its place as code writes a longer
   text.
 - **Fixed, in a gogo page of your own: a `Document` left out lines that lay in its padding.**
+- **Fixed, in a gogo page of your own: a picked tab kept the look of the others**, where
+  `when selected` in `template Tab` changes the template's own box.
 - **A chat's tab shows what Claude does**: a ring turns in the place of Claude's icon while
   Claude is at work, and a hand waves while Claude waits for your answer.
 - **"Show in Explorer" in the menu of a file or a folder**, in Finder on a Mac, in the file
