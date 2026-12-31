@@ -40,7 +40,8 @@ View page {
   `template TabBar height=…` say how the bars and the strips of tabs look.
 - `template TabBar height=34 { Button newFile text="+", on:activate=NewFile }`
   puts a button after the last tab of each strip, and at its right end when
-  the tabs do not fit. `when selected` in that block is for the strip of the
+  the tabs do not fit. `gap fill` before the button puts it at the right end
+  at all times. `when selected` in that block is for the strip of the
   group in use.
 - A pane dropped on a strip goes between two tabs, in the middle of a
   place behind a tab there, near its side into half of it, at the Dock's

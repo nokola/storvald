@@ -1856,6 +1856,14 @@ sub-line.
     `only_the_project_in_use_shows_the_buttons`; and
     `a_window_of_panes_has_the_buttons`. Looked at in the picture
     `projects_side_by_side.png`.
+  - DECIDED 2026-12-31 (the user, once they had the buttons after the last
+    tab): "actually - move the claude and terminal buttons to be
+    right-aligned, like VS code". At the right end of each strip, however
+    many tabs there are.
+    BUILT the same day: `gap fill` before the buttons in `template TabBar`
+    (docs/todo-gogo-tools.md, GT108). The free room between the tabs and the
+    buttons still drags all the tabs of the group, and moves the window where
+    the strip is in a title bar.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

@@ -1149,7 +1149,9 @@ fn a_projects_pane_window_has_storvalds_title_bar() {
     assert!(tab.x == Epx(corner.0 + 10.0) && tab.y == Epx(8.0) && tab.bottom() == Epx(36.0) && tab.right() < Epx(corner.0 + 160.0), "the pane's tab is in the bar: {tab:?}");
     let in_window = |x: f32, y: f32| PointEpx::new(x - corner.0, y);
     assert_eq!(program.pane_window_title_bar_part_at(window, in_window(tab.center().x.0, tab.center().y.0)), None, "the tab takes its own press");
-    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(170.0, 17.0)), Some(TitleBarPart::MovesWindow), "the free room beside the tab");
+    // The buttons for a new chat and a new terminal end the tabs' strip.
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(117.0, 17.0)), Some(TitleBarPart::MovesWindow), "the free room beside the tab");
+    assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(165.0, 17.0)), None, "the button for a new terminal takes its own press");
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 69.0, 17.0)), Some(TitleBarPart::Maximize));
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(320.0 - 23.0, 17.0)), None, "the close button takes its own press");
     assert_eq!(program.pane_window_title_bar_part_at(window, PointEpx::new(120.0, 40.0)), None, "under the bar: the pane");

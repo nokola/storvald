@@ -1,5 +1,5 @@
-//! The buttons for a new chat and a new terminal after the tabs of the group in
-//! use, in a project's page.
+//! The buttons for a new chat and a new terminal at the right end of the tabs of
+//! the group in use, in a project's page.
 
 use crate::guests::{open_and_keep, pane_of, two_projects};
 use crate::place;
@@ -84,8 +84,8 @@ fn the_chat(place: &Place, program: &Program<AppState>) -> String {
     path
 }
 
-/// A chat and a terminal open by a press on the buttons after the last tab, in
-/// the group of tabs they are in: a group of files, and the tree's own. One
+/// A chat and a terminal open by a press on the buttons at the right end of the
+/// tabs, in the group they are in: a group of files, and the tree's own. One
 /// group shows the buttons, the one in use. A file that was looked at keeps its
 /// tab.
 ///
@@ -96,20 +96,20 @@ fn a_new_chat_and_a_new_terminal_open_in_the_group_of_their_button() {
     let place: Place = Place::new("new_tab_buttons", &["a.txt", "b.txt", "c.txt"]);
     let mut program: Program<AppState> = place.start_and_look();
     // Nothing is open yet: the tree's group is in use.
-    let after = |program: &Program<AppState>, pane: NodeId| {
+    let at_the_end = |program: &Program<AppState>, pane: NodeId| {
         let ([chat], [terminal]) = (&buttons(content(program), NEW_CHAT)[..], &buttons(content(program), NEW_TERMINAL)[..]) else { panic!("one of each shows") };
-        let tab: RectEpx = tab_of(program, pane);
-        assert!(chat.x >= tab.right() && chat.x < tab.right() + Epx(24.0) && terminal.x >= chat.right(), "{tab:?} {chat:?} {terminal:?}");
-        assert!(chat.y >= tab.y - Epx(8.0) && chat.bottom() <= tab.bottom(), "in the strip: {tab:?} {chat:?}");
+        let (tab, strip): (RectEpx, RectEpx) = (tab_of(program, pane), rect(program, content(program).strip_of_pane(pane).expect("its strip")));
+        assert!(chat.x >= tab.right() && terminal.x >= chat.right() && terminal.right() == strip.right() - Epx(5.0), "{tab:?} {chat:?} {terminal:?} {strip:?}");
+        assert!(chat.y >= strip.y && chat.bottom() <= strip.bottom(), "in the strip: {strip:?} {chat:?}");
     };
-    after(&program, PROJECT.side_pane);
+    at_the_end(&program, PROJECT.side_pane);
 
     open_and_keep(&mut program, "a.txt");
     open_and_keep(&mut program, "b.txt");
     put_beside(&mut program, "b.txt", "a.txt");
     let a: NodeId = pane_of(&program, "a.txt");
     press_in(&mut program, a);
-    after(&program, a);
+    at_the_end(&program, a);
     // `c.txt` is only looked at, in the group of `a.txt`.
     assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.open_link(host, "c.txt".to_string())));
     frames(&mut program);
@@ -119,20 +119,20 @@ fn a_new_chat_and_a_new_terminal_open_in_the_group_of_their_button() {
     let first: String = terminal_path(0);
     assert_eq!(tabs_beside(&program, a), ["a.txt", "c.txt", &first]);
     assert_eq!(shown_terminal(&program), Some(0), "the new tab is picked");
-    after(&program, pane_of(&program, &first));
+    at_the_end(&program, pane_of(&program, &first));
 
     // The same in the group of `b.txt`.
     let b: NodeId = pane_of(&program, "b.txt");
     press_in(&mut program, b);
-    after(&program, b);
+    at_the_end(&program, b);
     press(&mut program, NEW_CHAT);
     let chat: String = the_chat(&place, &program);
     assert_eq!(tabs_beside(&program, b), ["b.txt", &chat]);
-    after(&program, pane_of(&program, &chat));
+    at_the_end(&program, pane_of(&program, &chat));
 
     // And in the tree's.
     press_in(&mut program, PROJECT.side_pane);
-    after(&program, PROJECT.side_pane);
+    at_the_end(&program, PROJECT.side_pane);
     press(&mut program, NEW_TERMINAL);
     assert_eq!(tabs_beside(&program, PROJECT.side_pane), [terminal_path(1)]);
 }

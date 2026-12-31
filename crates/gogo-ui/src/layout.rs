@@ -3201,6 +3201,9 @@ impl<'a> Lay<'a> {
     /// tabs than fit, `end` is at the bar's end, and the tabs scroll in the
     /// room it leaves. The box of the tabs is as large as that room, and the
     /// bar's scroll offset moves what is in it (`pan_of`).
+    ///
+    /// With fewer, `end` takes all the room after them, so a `gap fill` in it
+    /// pushes what follows to the bar's end.
     fn place_bar_of_tabs(&mut self, strip: NodeId, end: NodeId, inner: RectEpx) {
         let Some(rows) = rows_box(self.page, strip) else { return };
         let end_width: Epx = if self.gone(end) { Epx::ZERO } else { self.child_extent(end, None).0 };
@@ -3209,7 +3212,7 @@ impl<'a> Lay<'a> {
         self.put(rows, room);
         self.place_children(rows, RectEpx { w: tabs_width, ..room });
         if !self.gone(end) {
-            self.place(end, RectEpx { x: room.right(), w: end_width, ..inner }, [false; 2]);
+            self.place(end, RectEpx { x: room.right(), w: (inner.right() - room.right()).max(end_width), ..inner }, [false; 2]);
         }
     }
 

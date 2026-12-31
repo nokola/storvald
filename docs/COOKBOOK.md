@@ -6791,6 +6791,9 @@ saves:
       when selected newNoteRoom.visibility = visible
   }
   ```
+
+  At the strip's right end instead, as in VS Code: a line `gap fill` before
+  the `Row`.
 - **The same panes in more than one place?** Write the Dock in a widget.
   Each copy has its own panes and layout, and a widget with code opens and
   closes them itself: the tour's `examples/tour/ui/workbench.gogo`, placed

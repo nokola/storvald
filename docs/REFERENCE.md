@@ -4060,6 +4060,8 @@ View page {
     }
     ```
 
+    - `gap fill` before a box puts it at the strip's right end, as in any
+      `Row`.
     - With more tabs than fit, the boxes stand at the strip's right end,
       and the tabs scroll in the room beside them.
     - `when selected` in the block is for the strip of the group in use,

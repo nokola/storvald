@@ -1,5 +1,5 @@
-//! The two buttons after the last tab of the group in use: a new chat with
-//! Claude, and a new terminal. Each opens in that group of tabs.
+//! The two buttons at the right end of the tabs of the group in use: a new chat
+//! with Claude, and a new terminal. Each opens in that group of tabs.
 
 use turbodot::prelude::*;
 

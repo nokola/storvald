@@ -2368,6 +2368,36 @@ fn a_bar_of_tabs_holds_boxes_after_its_last_tab() {
     assert_eq!(fx.bar_of(a).2, Some(after(&fx, a)));
 }
 
+/// `gap fill` before a bar's button pushes it to the bar's right end, however
+/// many tabs there are. The free room between them is the bar's own still: a
+/// press there takes hold of all its tabs.
+///
+/// Red when the button stands beside the last tab, or when the room before it
+/// takes the press.
+#[test]
+fn a_gap_in_a_bar_pushes_its_button_to_the_right_end() {
+    const BAR: &str = "template TabBar height=30, spacing=2 {
+            gap fill
+            Button plus text=\"+\", width=20, height=20, valign=center, on:activate=Plus
+        }";
+    let mut fx = Fx::new(&WORK.replace("template TabBar height=30, spacing=2", BAR));
+    let many: Vec<String> = (0..20).map(|at| format!("file_{at}.rs")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    for paths in [&["a.rs"][..], &["a.rs", "b.rs"], &many] {
+        fx.open(paths);
+        fx.frame();
+        let tab: NodeId = fx.tab(fx.pane_of(paths[0]));
+        let (bar, _, button): (NodeId, NodeId, Option<RectEpx>) = fx.bar_of(tab);
+        assert_eq!(button.expect("it shows").right(), fx.rect_of(bar).right(), "{} tabs", paths.len());
+    }
+    fx.open(&["a.rs"]);
+    fx.frame();
+    let tab: NodeId = fx.tab(fx.pane_of("a.rs"));
+    let (bar, _, button): (NodeId, NodeId, Option<RectEpx>) = fx.bar_of(tab);
+    let free: PointEpx = PointEpx { x: (fx.rect_of(tab).right() + button.expect("it shows").x) / 2.0, y: Epx(15.0) };
+    assert_eq!(gogo_ui::hit(&fx.page, fx.kept.frame(), free, false), Some(bar));
+}
+
 /// A button that every bar shows puts its own group in use as it is pressed: the
 /// code that hears the press asks for the pane in use, and opens the new one
 /// there.

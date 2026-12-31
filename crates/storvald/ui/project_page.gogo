@@ -68,12 +68,13 @@ View projectPage background=$back {
         // than one without. The room over the tabs moves the window where a
         // strip is in a title bar.
         template TabBar background=$strip, height=36, padding_top=8, padding_left=10, spacing=-8, on:zoom=TabsZoomed {
-            // After the last tab: a new chat and a new terminal, in this group.
-            // Only the group in use shows them, of the project in use. They are
-            // narrow: the tree in a window of its own, 300 wide, has its tab,
-            // both of them and the window's buttons in one bar.
+            // At the strip's right end: a new chat and a new terminal, in this
+            // group. Only the group in use shows them, of the project in use.
+            // They are narrow: the tree in a window of its own, 300 wide, has
+            // its tab, both of them and the window's buttons in one bar.
+            gap fill
             Row newTabsRoom height=fill {
-                Row newTabs height=fill, padding_left=3, padding_right=2, spacing=2, visibility=gone {
+                Row newTabs height=fill, padding_right=5, spacing=2, visibility=gone {
                     Button newChat .ToolPick padding_left=4, padding_right=4, valign=center, accessibility_name="New chat", on:activate=NewChatPressed {
                         Image source="res://assets/icons/claude.svg", width=16, height=16
                     }
