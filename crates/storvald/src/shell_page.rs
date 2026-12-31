@@ -36,6 +36,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
+use crate::claude_code::is_in_project;
 use crate::crash_page::CrashPage;
 use crate::go_to_page::{GO_TO_KEY, GoToPage, is_go_to_key};
 use crate::home_page::{HomePage, MUSIC, project_name};
@@ -633,6 +634,9 @@ impl Page<AppState> for ShellPage {
             self.note_shown(host);
         }
         self.follow_claude(host);
+        if let Some(build) = &host.app.own_build {
+            build.note_chats(host.app.chats.iter().any(|chat| is_in_project(&chat.project, &build.folder) && chat.status().is_some_and(|status| status != "idle")));
+        }
         host.app.write_zoom_in_time(dt_sec);
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);

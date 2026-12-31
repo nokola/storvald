@@ -76,6 +76,7 @@ started again.
 | UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:lightgreen'>DONE</span>. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
 | UP19: Windows Defender takes `storvald.exe` for a Trojan and deletes it while it runs | P1 | <span style='color:red'>TODO</span> | - | Storvald is gone from the folder, with everything that ran in it |
 | UP20: The test that swaps a running program's file fails now and then | P3 | <span style='color:red'>TODO</span> | SUSPECT | nothing; a test run is red for no change of the code |
+| UP21: Auto-build builds while a session works in the sources | P1 | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-31 | DESIGN | the user keeps Auto-build off: a build runs beside Claude's own builds and tests |
 
 ## The points
 
@@ -1062,6 +1063,26 @@ started again.
     `system_set::tests::a_set_kept_with_a_time_for_a_version_gives_way`; the
     script tried on a whole copy and a cut one, and the list on a release with
     a time, the same count, an older and a newer one.
+
+- P1 · <span style='color:orange'>PENDING</span> - the user's try · **UP21: Auto-build builds while a session works in the sources.**
+  The user, 2026-12-31: "for auto-build - do it only if there are no storvald
+  sessions working accross the codebase - change this first so I can turn it on".
+  UP17 has a build wait for the end of Claude's turn. Three ways around that
+  were left: a build that runs goes on as Claude starts to work; a chat that
+  waits for the person's answer is not `busy` to Claude Code; nor is one whose
+  turn is over while its agents work.
+  USER SEES: "Building..." beside a session that builds and tests itself.
+  Check: each of the three in `crates/storvald/tests/own_build.rs`.
+  - BUILT 2026-12-31: a build that started by itself ends within 5 s of a
+    session's start of work in the sources, in a chat at once, and starts again
+    when no session works there. A chat of Storvald's counts for as long as it
+    works, asks the person something, or has agents at work; a session anywhere
+    else (a terminal, VS Code) for as long as Claude Code calls it anything but
+    `idle`. A build the person pressed for goes on. As before: a session at work
+    in ANOTHER project has the sources rest for 30 s first (UP17); a command
+    Claude left running in the background, such as a server, holds nothing back.
+    Checks, seen red: `a_build_that_runs_gives_way_to_claude`,
+    `a_build_waits_for_a_chat_that_asks`.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **UP17: Auto-build on or off, a Build button, and builds that wait for Claude.**
   The user, 2026-12-21: "I'd like to have auto-build on/off in top right corner

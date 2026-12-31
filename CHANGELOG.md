@@ -16,6 +16,9 @@ What changed in Storvald for the people who use it, newest first.
   session". For a session in a terminal, type `claude` there: the terminal's row then shows the
   session's name and what it does. Closing Storvald no longer asks about a `claude` you typed that
   only waits for you.
+- **Auto-build builds only while no session works in Storvald's sources**: a build that runs ends
+  when one starts to work, and a chat that asks you something counts as working. A press on Build
+  builds at any time.
 - **The mouse shows a hand over a button**, as over a tab and a link, and over the choices and
   drop-downs over a preview.
 - **Fixed: a thin dark line in a tab, before its icon**, at sizes such as 160 %. The same in a gogo

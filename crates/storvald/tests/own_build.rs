@@ -12,10 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use place::releases::serve;
-use place::{PROJECT, Place, SHELL, TREE, content, frame, is_shown_in_tree, page, project_tab, shown_box, tap_at, tree_rect, tree_ui, until};
+use place::{ChatProgram, PROJECT, Place, SHELL, TREE, content, frame, is_shown_in_tree, page, project_tab, shown_box, start_session_by, tap_at, tree_rect, tree_ui, until};
+use serde_json::json;
 use storvald::home_page::HomePage;
 use storvald::own_build::{BuildWaits, Built};
 use storvald::settings::UpdatesFrom;
+use storvald::side_rows::RowKey;
 use storvald::settings_page::{SETTINGS_WINDOW, SettingsPage};
 use storvald::ui::{file_page, settings_page, settings_window_page, what_changed_page};
 use storvald::update::{OwnProgram, Releases};
@@ -338,6 +340,63 @@ fn a_build_waits_for_the_end_of_claudes_turn() {
     assert_eq!(build.built.lock().unwrap().len(), 1);
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "idle", &deep)]);
     until(&mut program, |_| build.built.lock().unwrap().len() == 2);
+}
+
+/// A build that started by itself ends as a session starts to work on the
+/// sources, and starts again once that is done. One the person pressed for goes
+/// on.
+///
+/// Red when "Auto-build" builds beside a session's own builds and tests.
+#[test]
+fn a_build_that_runs_gives_way_to_claude() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    *build.takes.lock().unwrap() = Duration::from_secs(60);
+    let (place, mut program) = sources_open("gives_way", &build);
+    let claude = |status: &str| place.programs.set_live(&[(7, "a", Some("Boss fight"), status, &place.folder)]);
+    change(&mut program, &place, &["lib.rs"]);
+    until(&mut program, |program| step(program) == "Building…" && build.built.lock().unwrap().len() == 1);
+    claude("busy");
+    until(&mut program, |program| step(program) == "Building (waiting for Claude)…");
+    assert_eq!(build.stopped.load(Ordering::Relaxed), 1);
+    *build.takes.lock().unwrap() = Duration::ZERO;
+    claude("idle");
+    until(&mut program, |program| shows(program, SHELL.update));
+    assert_eq!(build.built.lock().unwrap().len(), 2);
+
+    press(&mut program, SHELL.auto_build.root);
+    change(&mut program, &place, &["call.rs"]);
+    until(&mut program, |program| step(program) == "Build 1 change");
+    // Longer than a few looks at the sessions.
+    *build.takes.lock().unwrap() = WAITS.look_every * 5;
+    press(&mut program, SHELL.build);
+    until(&mut program, |_| build.built.lock().unwrap().len() == 3);
+    claude("busy");
+    until(&mut program, |program| shows(program, SHELL.update));
+    assert_eq!(build.stopped.load(Ordering::Relaxed), 1);
+}
+
+/// A chat that waits for the person's answer is in the middle of its turn: a
+/// build waits for its end too, though Claude Code lists the chat as at rest.
+///
+/// Red when Storvald builds half a change while the person reads a question.
+#[test]
+fn a_build_waits_for_a_chat_that_asks() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let (place, mut program) = sources_open("waits_for_chat", &build);
+    start_session_by(&mut program, &RowKey::NewSession);
+    until(&mut program, |program| program.app().chats.first().is_some_and(|chat| chat.is_running()));
+    let claude: ChatProgram = place.programs.chat(0);
+    let chat = program.app().chats[0].clone();
+    chat.say("Work");
+    claude.say(json!({ "type": "control_request", "request_id": "r", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo run" } } }));
+    until(&mut program, |_| chat.status() == Some("asks"));
+    change(&mut program, &place, &["lib.rs"]);
+    until(&mut program, |program| step(program) == "Building (waiting for Claude)…");
+    std::thread::sleep(WAITS.look_every * 3);
+    frame(&mut program);
+    assert!(build.built.lock().unwrap().is_empty());
+    claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    until(&mut program, |program| shows(program, SHELL.update));
 }
 
 /// A build that fails says so, and a press shows its errors in a terminal of

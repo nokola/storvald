@@ -3,10 +3,11 @@
 //! is built on a thread, and the program that comes of it waits beside the
 //! running one (`update`) until the person presses Update.
 //!
-//! It leaves the PC to other work (UP17). While Claude is at work a build
-//! waits; one of page files alone, which the window shows as they are saved,
-//! never starts; and with "Auto-build" off in the title bar nothing is built
-//! but at a press on Build.
+//! It leaves the PC to other work (UP17, UP21). While Claude is at work in the
+//! sources a build waits, and one that started by itself ends; one of page
+//! files alone, which the window shows as they are saved, never starts; and
+//! with "Auto-build" off in the title bar nothing is built but at a press on
+//! Build.
 //!
 //! The build is cargo's, with a profile of its own (`PROFILE`): about as fast
 //! as a debug build, for a program as fast as a release one. Its folder in
@@ -14,6 +15,7 @@
 //! one of them for it. It runs at a low priority: Claude's own builds and the
 //! window come first.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -411,10 +413,13 @@ enum ClaudeAt {
 
 /// Where Claude is in the middle of its turn, in any program: Storvald, a
 /// terminal, another editor.
+///
+/// Gotcha: for Claude Code a session whose turn is over is at rest, also while
+/// its agents work (`OwnBuild::note_chats`).
 fn claude_at_work(programs: Option<&dyn Programs>, sources: &Path) -> ClaudeAt {
     // No list: `claude` is not installed.
     let sessions = programs.and_then(|programs| programs.sessions().ok()).unwrap_or_default();
-    sessions.iter().filter(|session| session.status == "busy").map(|session| if is_in_project(&session.folder, sources) { ClaudeAt::TheSources } else { ClaudeAt::AnotherProject }).max_by_key(|at| *at as u8).unwrap_or(ClaudeAt::Nowhere)
+    sessions.iter().filter(|session| !matches!(session.status.as_str(), "" | "idle")).map(|session| if is_in_project(&session.folder, sources) { ClaudeAt::TheSources } else { ClaudeAt::AnotherProject }).max_by_key(|at| *at as u8).unwrap_or(ClaudeAt::Nowhere)
 }
 
 /// How much longer sources that are at rest for `rested` wait for their
@@ -439,6 +444,9 @@ pub struct OwnBuild {
     to_thread: Mutex<Sender<Ask>>,
     /// A change is built by itself; else at a press on Build.
     is_auto: AtomicBool,
+    /// Claude works on the sources in a chat of Storvald's, or waits there for
+    /// the person's answer (`note_chats`).
+    is_claude_in_chats: AtomicBool,
     /// Ends the build that runs.
     is_build_stopped: AtomicBool,
     /// Set by `stop`: no program it built waits from then on.
@@ -458,6 +466,7 @@ impl OwnBuild {
             has_news: AtomicBool::new(false),
             to_thread: Mutex::new(to_thread),
             is_auto: AtomicBool::new(is_auto),
+            is_claude_in_chats: AtomicBool::new(false),
             is_build_stopped: AtomicBool::new(false),
             is_stopped: AtomicBool::new(false),
         });
@@ -536,6 +545,22 @@ impl OwnBuild {
         self.ask(Ask::AutoBuild);
     }
 
+    /// Notes whether Claude is at work on the sources in a chat of Storvald's.
+    ///
+    /// Needed beside Claude Code's own list of its sessions (`claude_at_work`):
+    /// that one has a chat at rest whose agents still work.
+    pub fn note_chats(&self, do_work: bool) {
+        self.is_claude_in_chats.store(do_work, Ordering::Release);
+    }
+
+    /// Where Claude is at work now, in a chat or in any other program.
+    ///
+    /// WARNING: starts a program when no chat works, which takes a fifth of a
+    /// second.
+    fn claude_at_work(&self) -> ClaudeAt {
+        if self.is_claude_in_chats.load(Ordering::Acquire) { ClaudeAt::TheSources } else { claude_at_work(self.programs.as_deref(), &self.folder) }
+    }
+
     /// Changes the look and tells the window, when it is another one now.
     fn show(&self, waker: &Waker, change: impl FnOnce(&mut BuildLook)) {
         {
@@ -593,7 +618,7 @@ impl OwnBuild {
             is_waiting_for_claude = self.look_mut().is_waiting_for_claude;
             Some(quiet - rested)
         } else {
-            let wait: Duration = wait_for_claude(claude_at_work(self.programs.as_deref(), &self.folder), rested, look_every);
+            let wait: Duration = wait_for_claude(self.claude_at_work(), rested, look_every);
             is_waiting_for_claude = !wait.is_zero();
             Some(wait)
         };
@@ -654,6 +679,10 @@ impl OwnBuild {
 
     /// Builds what is due and waits for the build. Its changes stay due when
     /// it was stopped or failed.
+    ///
+    /// A build nobody pressed for ends once Claude starts to work on the
+    /// sources: beside Claude's own builds and tests it slows both, and it
+    /// would be of half a change.
     fn build(&self, due: &mut Due, own: &dyn OwnProgram, waker: &Waker) {
         let building: Due = std::mem::take(due);
         self.is_build_stopped.store(false, Ordering::Release);
@@ -664,7 +693,19 @@ impl OwnBuild {
         }
         let changes: usize = building.count();
         self.show(waker, |look| (look.is_building, look.changes, look.is_waiting_for_claude) = (true, changes, false));
-        let is_ended = || self.is_build_stopped.load(Ordering::Acquire) || self.is_stopped.load(Ordering::Acquire);
+        let look_every: Duration = own.waits().look_every;
+        let (looked_at, is_claude_there): (Cell<Instant>, Cell<bool>) = (Cell::new(Instant::now()), Cell::new(false));
+        let gives_way = || {
+            if !building.is_pressed && !is_claude_there.get() {
+                let is_look_due: bool = looked_at.get().elapsed() >= look_every;
+                if is_look_due || self.is_claude_in_chats.load(Ordering::Acquire) {
+                    is_claude_there.set(self.claude_at_work() == ClaudeAt::TheSources);
+                    looked_at.set(Instant::now());
+                }
+            }
+            is_claude_there.get()
+        };
+        let is_ended = || self.is_build_stopped.load(Ordering::Acquire) || self.is_stopped.load(Ordering::Acquire) || gives_way();
         let outcome: Result<Option<usize>, String> = own.build(&self.folder, &is_ended).and_then(|built| {
             let changes: usize = own.built_at().map_or(1, |since| changed_since(&self.folder, &built.sources, since).count());
             if changes == 0 || self.is_stopped.load(Ordering::Acquire) {

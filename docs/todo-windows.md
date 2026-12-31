@@ -62,6 +62,8 @@ sub-line.
 | WN31: A project's tab has an icon of its own | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | the projects' tabs in the title bar are words alone, and told apart by reading |
 | WN32: A new chat or terminal takes a way through the tree | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-30 | DESIGN | a new chat or terminal starts from the project's tree alone, however far the group of tabs is that it should open in |
 | WN33: A project's tab does not say that Claude works in it | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | with Claude at work in a project whose tab is not picked, nothing in the title bar says so |
+| WN34: Colors and tab styles in Settings | P2 | <span style='color:red'>TODO</span> asked 2026-12-31 | DESIGN | the background under text is lighter than before, and nothing sets it back; both kinds of tabs have one look each |
+| WN35: Where "Publish", a project's settings and the keys go | P2 | <span style='color:red'>TODO</span> asked 2026-12-31 - a question; the user decides | DESIGN | nobody knows where to look for them |
 | WN19: A tab torn out into a window of its own | P1 | <span style='color:red'>TODO</span> decided 2026-12-29 (the user: "build it"); in work | DESIGN | a tab or a pane cannot go to a second monitor |
 
 ## P1 — the design
@@ -1865,6 +1867,16 @@ sub-line.
     (docs/todo-gogo-tools.md, GT108). The free room between the tabs and the
     buttons still drags all the tabs of the group, and moves the window where
     the strip is in a title bar.
+
+- P2 · <span style='color:red'>TODO</span> · **WN34: Colors and tab styles in Settings.**
+  The user, 2026-12-31: "can we have some theme settings in settings? e.g. for
+  colors - I kind of liked the previous darker background for text colors. and a
+  "Project Tabs" and "File Tabs" option to switch tab style - just between the
+  two styles that the current app has".
+
+- P2 · <span style='color:red'>TODO</span> · **WN35: Where "Publish", a project's settings and the keys go.**
+  The user, 2026-12-31: "also curious where to put things like "Publish" and/or
+  project settings, if any. e.g. keymaps etc etc."
 
 - P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **WN33: A project's tab does not say that Claude works in it.**
   The user, 2026-12-31: "please make top-level projects show the claude
