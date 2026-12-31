@@ -1989,6 +1989,10 @@ sub-line.
     Measured (release build, 1000 boxes recolored in one frame): 0.69 ms in
     `accent`, as in `border`; 0.66 ms in a fixed color. The perf suite's counts
     are unchanged.
+    <span style='color:orange'>LATER</span> GitHub's instruction count for a mouse
+    that moves onto another row rose by 241, from 119,462 to 119,703 (0.2 %, the
+    limit the job fails at): each color now asks whether it is the accent. For the
+    next round of speed work.
   - The user, 2026-12-31, with a picture of the purple disc in its ring:
     "thanks! one issue - the circle is not centered in its frame - see purple in
     screenshot". <span style='color:lightgreen'>DONE</span>
