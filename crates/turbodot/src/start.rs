@@ -172,6 +172,27 @@ struct Gfx {
     depth: Option<(wgpu::TextureView, WholeSizePx)>,
 }
 
+/// How the pass that draws a window's picture of `size` begins: cleared to
+/// `background`, or as it is when `ui`'s pages paint every pixel of it.
+///
+/// Needed because a clear of a window's picture costs a PC's GPU as much as
+/// painting all of it: half of the time of a frame of Storvald on a 4K screen.
+///
+/// Gotcha: Android always clears. A phone's GPU clears in its own small memory
+/// at no cost, and on OpenGL a pass that does not clear may first read the
+/// whole old picture into it.
+fn clear_if_it_shows(ui: &UiRenderer, size: WholeSizePx, background: wgpu::Color) -> wgpu::LoadOp<wgpu::Color> {
+    let is_8_bit: bool = matches!(ui.target_format(), wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm);
+    // A picture of an outer program may be larger than the pages.
+    if cfg!(target_os = "android") || !is_8_bit || ui.screen() != size || !ui.covers_whole_screen() {
+        return wgpu::LoadOp::Clear(background);
+    }
+    // SAFETY: an opaque box is drawn over every pixel. Blending takes what was
+    // there times 0, which is 0 for whatever 8 bits the memory held; a float
+    // format could hold a NaN, which stays one.
+    wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() })
+}
+
 /// Configures `surface` for `config` and says whether that took, instead
 /// of letting wgpu report the refusal to the uncaptured-error log.
 ///
@@ -2932,6 +2953,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 program.draw_gpu_surface(place, target);
             });
         }
+        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_if_it_shows(&gfx.core.ui_renderer, target_size, self.options.background);
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2940,7 +2962,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                         view: &view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(self.options.background), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: begins_with, store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: gfx.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
                     timestamp_writes: None,
@@ -5117,6 +5139,31 @@ pub(crate) mod tests {
     /// A page that asks for a load group hears it loaded once GPU frames
     /// uploaded its pictures, once, and frames keep coming until then.
     ///
+    /// A window whose page paints all of it is not cleared first; one whose
+    /// page leaves a strip free is, and so is a picture larger than the pages.
+    ///
+    /// Needed because a clear that hides nothing doubled a frame's GPU time,
+    /// and one left out where it shows leaves pixels of an older frame.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_window_is_cleared_unless_its_page_covers_it() {
+        let gpu: crate::gpu::Gpu = crate::gpu::Gpu::new().expect("this test needs a GPU adapter");
+        let program: Program<()> = Program::new(&GROUPED, (), AsksForLevel { heard: Arc::default() }).expect("the test page can be shown");
+        let window = WholeSizePx::new(300, 200);
+        let is_cleared = |format: wgpu::TextureFormat, height: f32, size: WholeSizePx| -> bool {
+            let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, format, None);
+            let color = gogo_ui::Color_Straight_Srgb_4xU8_RGBA([20, 30, 40, 255]);
+            let page_color = gogo_ui::Draw::Quad { rect: gogo_ui::RectEpx::new(0.0, 0.0, 300.0, height), color, corner: Epx(0.0), border: Epx(0.0), border_color: color };
+            renderer.prepare(&gpu.device, &gpu.queue, &[page_color], PxPerEpx(1.0), window, &program.ui().page, &mut gogo_text::TextEngine::without_fonts());
+            matches!(clear_if_it_shows(&renderer, size, wgpu::Color::BLACK), wgpu::LoadOp::Clear(_))
+        };
+        let format = wgpu::TextureFormat::Bgra8Unorm;
+        assert!(!is_cleared(format, 200.0, window), "covered");
+        assert!(is_cleared(format, 199.0, window), "a row at the bottom shows");
+        assert!(is_cleared(format, 200.0, WholeSizePx::new(300, 240)), "the picture is larger");
+        assert!(is_cleared(wgpu::TextureFormat::Rgba16Float, 200.0, window), "a NaN of the old picture would stay");
+    }
+
     /// Ignored unless asked for: needs a GPU adapter.
     #[test]
     #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]

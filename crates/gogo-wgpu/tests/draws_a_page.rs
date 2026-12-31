@@ -1173,7 +1173,8 @@ fn two_boxes_that_share_an_edge_leave_no_seam() {
 
 /// Boxes stacked at random, as backgrounds are: the renderer paints a big
 /// one only where no opaque box above hides it, and every pixel is the one it
-/// is with each box painted in full.
+/// is with each box painted in full. And where it says that the frame covers
+/// the whole screen, no pixel lets anything through.
 ///
 /// Red when a rounded, a see-through or a turned box counts as hiding all
 /// that is under it: a hole beside its corner or its side.
@@ -1190,6 +1191,7 @@ fn a_box_painted_only_where_it_shows_gives_the_same_pixels() {
         (seed >> 16) % end
     };
     let (mut in_full, mut cut): (u64, u64) = (0, 0);
+    let mut covered_count: usize = 0;
     for scene in 0..120 {
         let mut draws: Vec<Draw> = Vec::new();
         for _ in 0..8 {
@@ -1200,7 +1202,7 @@ fn a_box_painted_only_where_it_shows_gives_the_same_pixels() {
             let (fill, other): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (color(true), color(true));
             let see_through: Color_Straight_Srgb_4xU8_RGBA = color(false);
             let square = |color, border: f32, border_color| Draw::Quad { rect, color, corner: Epx(0.0), border: Epx(border), border_color };
-            match below(12) {
+            match below(14) {
                 0 => draws.push(square(see_through, 0.0, other)),
                 1 => draws.push(square(fill, 3.0, see_through)),
                 2 => draws.push(square(fill, 3.0, other)),
@@ -1209,6 +1211,8 @@ fn a_box_painted_only_where_it_shows_gives_the_same_pixels() {
                 5 => draws.extend([Draw::Gradient { rect, kind: GradientKind::Linear, angle: 30.0, corner: Epx(0.0), period: (0.0, 0.0), stops: 2 }, Draw::GradientStop { pos: 0.0, color: fill }, Draw::GradientStop { pos: 1.0, color: see_through }]),
                 6 => draws.extend([Draw::RotatePush { angle: 20.0, cx: rect.center().x, cy: rect.center().y }, square(fill, 0.0, other), Draw::RotatePop]),
                 7 => draws.extend([Draw::ClipPush(RectEpx::new(30.0, 20.0, 70.0, 50.0)), square(fill, 0.0, other), Draw::ClipPop]),
+                8 => draws.push(Draw::Quad { rect: RectEpx::new(0.0, 0.0, 160.0, 100.0), color: fill, corner: Epx(0.0), border: Epx(0.0), border_color: other }),
+                9 => draws.push(Draw::Quad { rect: RectEpx::new(0.0, 0.0, 160.0, 100.0), color: fill, corner: Epx(6.0), border: Epx(0.0), border_color: other }),
                 _ => draws.push(square(fill, 0.0, other)),
             }
         }
@@ -1223,8 +1227,13 @@ fn a_box_painted_only_where_it_shows_gives_the_same_pixels() {
             let differs: Option<usize> = got.iter().zip(&want).position(|(got, want)| got != want);
             assert_eq!(differs.map(|at| (at as u32 / 4 % TILE.w, at as u32 / 4 / TILE.w)), None, "scene {scene} at {px_per_epx}: {draws:?}");
             (in_full, cut) = (in_full + want_px, cut + got_px);
+            if ui.covers_whole_screen() {
+                covered_count += 1;
+                assert!(got.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255), "scene {scene} at {px_per_epx} does not cover the screen: {draws:?}");
+            }
         }
     }
+    assert!((20..220).contains(&covered_count), "{covered_count} of 240 frames cover the screen");
     assert!(cut * 10 < in_full * 8, "{cut} pixels painted, {in_full} with every box in full");
 }
 

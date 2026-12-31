@@ -15,7 +15,7 @@
 //! under a perspective camera (the WP7 turnstile), and a
 //! `TextStretch` maps one glyph's ink box onto its rect.
 
-use crate::hidden::{AreaPx, BigQuad, Pieces, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
+use crate::hidden::{AreaPx, BigQuad, Pieces, is_all_hidden, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
 use crate::textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
@@ -2850,6 +2850,24 @@ impl UiRenderer {
     /// culled frame to the pixels of the whole one.
     pub fn debug_set_culling(&mut self, on: bool) {
         self.cull = on;
+    }
+
+    /// The size of the frame last prepared, in device pixels.
+    pub fn screen(&self) -> WholeSizePx {
+        self.screen
+    }
+
+    /// Whether the frame last prepared paints every pixel of the screen
+    /// opaque: nothing of what the pass held before shows.
+    ///
+    /// Needed by a host that begins the pass: such a frame needs no clear
+    /// (`wgpu::LoadOp::DontCare`), and on a PC's GPU a clear of a window's
+    /// picture costs as much as painting all of it.
+    ///
+    /// Gotcha: false for a frame whose cover is made of many boxes, or of
+    /// small ones: only big ones are looked at (`leave_out_hidden`).
+    pub fn covers_whole_screen(&self) -> bool {
+        is_all_hidden([0, 0, self.screen.w, self.screen.h], &self.big_quads)
     }
 
     /// For tests: off, every box is painted in full, hidden or not

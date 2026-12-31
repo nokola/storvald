@@ -1120,6 +1120,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 program.draw_gpu_surface(place, target);
             });
         }
+        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_if_it_shows(&gfx.core.ui_renderer, target_size, self.options.background);
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1128,7 +1129,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                         view: &view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(self.options.background), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: begins_with, store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: gfx.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
                     timestamp_writes: None,

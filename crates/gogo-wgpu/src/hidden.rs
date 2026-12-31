@@ -107,6 +107,20 @@ pub(crate) fn pieces_left(quads: &[BigQuad], at: usize, least_px: u64) -> Option
     is_cut.then_some(left)
 }
 
+/// Whether the opaque boxes among `quads` cover every pixel of `whole`.
+///
+/// Gotcha: false too where they lie so that `MOST_PIECES` do not describe
+/// what is left on the way. Many boxes side by side are such a case, one box
+/// over all of it is not.
+pub(crate) fn is_all_hidden(whole: AreaPx, quads: &[BigQuad]) -> bool {
+    let mut left: Pieces = Pieces::NONE;
+    left.add(whole);
+    for quad in quads {
+        left = left.without(quad.hides).unwrap_or(left);
+    }
+    left.count == 0
+}
+
 pub(crate) fn size_px(area: AreaPx) -> u64 {
     area[2] as u64 * area[3] as u64
 }
@@ -169,6 +183,18 @@ mod tests {
         let see_through = BigQuad { quad: 1, touched: [0, 0, 100, 100], hides: [0; 4] };
         assert!(pieces_left(&[opaque(0, [0, 0, 100, 100]), see_through], 0, 1).is_none());
         assert!(pieces_left(&[opaque(0, [0, 0, 100, 100]), see_through], 1, 1).is_none());
+    }
+
+    /// Two panes side by side cover the window, and do not with a line of
+    /// one pixel between them.
+    #[test]
+    fn a_window_is_covered_when_no_pixel_is_left() {
+        let window: AreaPx = [0, 0, 1000, 800];
+        assert!(is_all_hidden(window, &[opaque(0, window)]));
+        assert!(is_all_hidden(window, &[opaque(0, [0, 0, 300, 800]), opaque(1, [300, 0, 700, 800])]));
+        assert!(!is_all_hidden(window, &[opaque(0, [0, 0, 299, 800]), opaque(1, [300, 0, 700, 800])]));
+        assert!(!is_all_hidden(window, &[BigQuad { quad: 0, touched: window, hides: [0; 4] }]));
+        assert!(!is_all_hidden(window, &[]));
     }
 
     /// A pixel an edge runs through is touched and not covered, and a box that

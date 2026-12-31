@@ -482,8 +482,9 @@ What changed in Storvald for the people who use it, newest first.
   keeps the words of the box a second after your last letter, and puts them back when the chat
   opens. Pictures of a message you did not send are not kept.
 - **Storvald takes less of your graphics card while something moves**: with two projects side by
-  side on a 4K screen, a frame takes less than half the time. The card painted each background
-  in full before, also under another one. The same holds for every app made with gogo.
+  side on a 4K screen, a frame takes about a third of the time. The card painted each background
+  in full before, also under another one, and wiped the whole window first. The same holds for
+  every app made with gogo.
 
 ## 0.7.3
 
