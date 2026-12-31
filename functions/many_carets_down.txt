@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 6fe10e7202440329cdca991be441500be72931e2: instructions by function, 3373886599 in all.
+# `many_carets_down` at commit 7ca0c94c1dde18ab605fa508a79527a564ecd652: instructions by function, 3373889803 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -24,7 +24,7 @@
 47525734 <gogo_ui::document::edit::DocumentRows>::read_line
 44907351 __memset_avx2_unaligned_erms
 40616642 <parley::layout::run::Run<u16>>::line_slice
-40080838 __memcpy_avx_unaligned_erms
+40084042 __memcpy_avx_unaligned_erms
 35272347 <harfrust::buffer::Buffer>::push
 28921404 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 28859193 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>

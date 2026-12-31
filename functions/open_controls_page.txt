@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 6fe10e7202440329cdca991be441500be72931e2: instructions by function, 147563 in all.
+# `open_controls_page` at commit 7ca0c94c1dde18ab605fa508a79527a564ecd652: instructions by function, 147564 in all.
 # A function's own code only: what it calls is counted at the called function.
 72565 __memcpy_avx_unaligned_erms
 7842 <gogo_ui::runtime::Runtime>::new
@@ -26,7 +26,7 @@
 613 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
-554 __memcmp_avx2_movbe
+555 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 492 gogo_ui::draw::clips
