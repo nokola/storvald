@@ -33,8 +33,8 @@ View shellPage background=$space {
             Dock top can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=TabPicked, on:reselect=TabReselected, on:activate=TabPressed, on:close=TabClosed {
                 // Home has Storvald's mark and no close button. A project has its
                 // first letter on a plate in its color (`src/project_mark.rs`),
-                // and a ring that turns around it while Claude works in one of
-                // its panes.
+                // and a ring that turns in its place while Claude works in one
+                // of its panes.
                 template Tab $title="", $mark=gone, $letter="", $letter_color=$rule, $letter_shows=gone, $busy_shows=gone, $close_button=visible, $end_room=12, $is_home=false {
                     Layers height=fill {
                         TabSheet
@@ -43,6 +43,8 @@ View shellPage background=$space {
                             Layers letterPlate 16x16, valign=center, background=$letter_color, corner_radius=4, opacity=0.75, visibility=$letter_shows {
                                 Label text=$letter, font_size=11, font_weight=bold, font_color=white, halign=center, valign=center, accessibility_name=""
                             }
+                            // As large as the plate: the tab stays as wide.
+                            Image busy source="res://assets/tabs/tab-busy.svg", is_playing=true, width=16, height=16, valign=center, color=$claude, visibility=$busy_shows
                             Label title text=$title, font_size=13, font_color=$tabInk, valign=center
                             Layers closeRoom visibility=$close_button, valign=center {
                                 Button close .TabClose visibility=space_only, accessibility_name="Close", on:activate=TabClosed {
@@ -50,8 +52,6 @@ View shellPage background=$space {
                                 }
                             }
                         }
-                        // Over the Row: the tab stays as wide as without it.
-                        Image busy source="res://assets/tabs/tab-busy.svg", is_playing=true, width=28, height=28, margin_left=16, halign=left, valign=center, color=$claude, visibility=$busy_shows
                     }
                     // A right click on the tab. The tab leaves the same way
                     // when it is dragged out of the strip.
@@ -90,7 +90,7 @@ View shellPage background=$space {
                             ChildPage homeContent width=fill, height=fill, open_pages_inside=true
                         }
                         repeat projects by $item.path {
-                            Pane project title=$item.name, letter=$item.letter, letter_color=$item.color, letter_shows=visible, busy_shows=$item.busy_shows, min_width=320 {
+                            Pane project title=$item.name, letter=$item.letter, letter_color=$item.color, letter_shows=$item.letter_shows, busy_shows=$item.busy_shows, min_width=320 {
                                 ChildPage content width=fill, height=fill, open_pages_inside=true
                             }
                         }

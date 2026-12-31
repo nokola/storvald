@@ -1890,6 +1890,9 @@ sub-line.
     Not tried: a real `claude` in a terminal.
   - Cost: the window draws on for as long as a ring turns, also where nothing
     else in view moves.
+  - DECIDED 2026-12-31 (the user): "while the ring is visible, I don't want the
+    app icon to be visible". The ring takes the letter's place, as large as the
+    letter's plate: as on a chat's tab. The tab stays as wide.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **WN25: Every Dock carries the lines of a pane window's title bar.**
   GitHub's perf job at `84d7b86` (2026-12-29) was red, against `bc1f301`:

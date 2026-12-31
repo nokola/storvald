@@ -10,8 +10,8 @@ What changed in Storvald for the people who use it, newest first.
   last. Storvald starts with the projects as you left them.
 - **Two buttons at the right end of the tabs open a new chat and a new terminal**, in the group of
   tabs you are in. They stay in view when the tabs do not fit.
-- **A ring turns around a project's letter while Claude works in one of its tabs**, a chat or a
-  session in a terminal, also while you are in another project.
+- **A ring turns on a project's tab while Claude works in one of its tabs**, in the place of its
+  letter: in a chat or a session in a terminal, also while you are in another project.
 - **The mouse shows a hand over a button**, as over a tab and a link, and over the choices and
   drop-downs over a preview.
 - **Fixed: a thin dark line in a tab, before its icon**, at sizes such as 160 %. The same in a gogo

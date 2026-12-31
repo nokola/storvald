@@ -206,6 +206,7 @@ impl ShellPage {
 
     /// Hands the Dock what each open project's tab says.
     fn show_tabs(&self, host: &mut Host<AppState>) {
+        let shown = |is_shown: bool| ItemValue::Str(if is_shown { "visible" } else { "gone" }.to_string());
         let row = |project: &OpenProject| -> Item {
             let name: String = project_name(&project.folder);
             let has_claude_at_work: bool = self.panes.iter().any(|pane| pane.folder == project.folder && pane.has_claude_at_work);
@@ -213,7 +214,8 @@ impl ShellPage {
                 ("path".to_string(), ItemValue::Str(project.folder.display().to_string())),
                 ("letter".to_string(), ItemValue::Str(project_mark::letter_of(&name))),
                 ("color".to_string(), ItemValue::Color(project_mark::color_of(&name))),
-                ("busy_shows".to_string(), ItemValue::Str(if has_claude_at_work { "visible" } else { "gone" }.to_string())),
+                ("letter_shows".to_string(), shown(!has_claude_at_work)),
+                ("busy_shows".to_string(), shown(has_claude_at_work)),
                 ("name".to_string(), ItemValue::Str(name)),
             ])
         };
@@ -221,8 +223,8 @@ impl ShellPage {
         host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
     }
 
-    /// Shows the ring on the tab of each project in whose panes Claude works,
-    /// and takes it from the others.
+    /// Shows the ring in the place of the letter on the tab of each project in
+    /// whose panes Claude works, and the letter on the others.
     ///
     /// Needed here, not in the project's own page: that one gets no `frame`
     /// while another tab is picked.

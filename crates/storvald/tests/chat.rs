@@ -2370,14 +2370,18 @@ fn a_projects_tab_says_that_claude_works_in_its_panes() {
         let_go_over(&mut program, &chat_path(&chat.session), &rover);
     }
     assert_eq!(claude_works_by_tabs(&program), [false, false]);
+    let tab_widths = |program: &Program<AppState>| [0, 1].map(|at| program.ui().layout().expect("laid out").rect(project_tab(program, at)).w);
 
     for picked in [&lander, &rover] {
         show_project(&mut program, picked);
+        frame(&mut program);
+        let widths_at_rest: [Epx; 2] = tab_widths(&program);
         for (name, chat, at, tabs) in [("s1", &s1, 2, [true, false]), ("s2", &s2, 3, [true, false]), ("s3", &s3, 0, [false, true]), ("s4", &s4, 1, [false, true])] {
             chat.say("Work");
             frame(&mut program);
             frame(&mut program);
             assert_eq!(claude_works_by_tabs(&program), tabs, "{name} works");
+            assert_eq!(tab_widths(&program), widths_at_rest, "no tab moves");
             ends_turn(&mut program, at);
             assert_eq!(claude_works_by_tabs(&program), [false, false], "{name} is done");
         }

@@ -61,9 +61,9 @@ pub fn project_tab(program: &Program<AppState>, at: usize) -> NodeId {
 }
 
 /// Whether Claude works in a project as its tab says, for each open project in
-/// the order they were opened: a ring turns around its letter.
+/// the order they were opened: a ring turns in the place of its letter.
 ///
-/// Red here when a ring shows and stands still.
+/// Red here when a ring shows and stands still, or a tab has both or neither.
 #[track_caller]
 pub fn claude_works_by_tabs(program: &Program<AppState>) -> Vec<bool> {
     let shell: &PageUi = program.ui();
@@ -71,6 +71,8 @@ pub fn claude_works_by_tabs(program: &Program<AppState>) -> Vec<bool> {
         let ring: NodeId = shell.page.descendants(project_tab(program, at)).find(|node| shell.page.nodes[node.index()].kind == Kind::Image && shell.page.str(shell.page.nodes[node.index()].name).ends_with("busy")).expect("each tab has a ring");
         let is_shown: bool = shell.layout().expect("laid out").rect(ring).w > Epx::ZERO;
         assert_eq!(shell.runtime.is_picture_moving(ring), is_shown, "the ring turns while it shows");
+        let plate: NodeId = shell.page.descendants(project_tab(program, at)).find(|node| shell.page.str(shell.page.nodes[node.index()].name).ends_with("letterPlate")).expect("each tab has a letter");
+        assert_eq!(shell.layout().expect("laid out").rect(plate).w > Epx::ZERO, !is_shown, "the letter shows while the ring does not");
         is_shown
     };
     (0..shell.rows(SHELL.projects).len()).map(has_ring).collect()
