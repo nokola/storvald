@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 17283939 in all.
+# `first_frame_of_list_page` at commit 34bb68d34a35f7a75474034b354eda26e61682f1: instructions by function, 17282806 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 724392 gogo_ui::draw::walk'2
 720518 parley::shape::shape_text::<()>
 579190 parley_engine::analysis::analyze_text
-574501 __memcpy_avx_unaligned_erms
+572101 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 338180 harfrust::ot::layout::apply_forward
 311437 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -38,8 +38,8 @@
 93436 <fontique::charmap::Charmap>::map::<char>
 91684 gogo_text::parley_parts::place_line::<()>
 83016 _int_malloc
-81625 <gogo_ui::layout::Lay>::stack_min'2
-81387 <gogo_ui::layout::Lay>::stack_min
+82228 <gogo_ui::layout::Lay>::stack_min'2
+81999 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 73814 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 70740 harfrust::normalize::normalize
@@ -115,7 +115,7 @@
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
 19190 <fontique::family_name::FamilyNameMap>::get
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-18401 __memcmp_avx2_movbe
+18425 __memcmp_avx2_movbe
 18180 <fontique::collection::query::QueryState>::clear
 17776 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 17650 <gogo_ui::layout::Lay>::pane_slot
@@ -142,7 +142,7 @@
 13471 free
 13398 <gogo_ui::layout::Lay>::put_fitted
 13332 <gogo_text::parley_parts::ParleyParts>::lay_out_places
-13287 <gogo_ui::runtime::Resolved>::push_override
+13315 <gogo_ui::runtime::Resolved>::push_override
 13038 <gogo_ui::runtime::Resolved>::color_by_id
 13005 gogo_ui::runtime::deref
 12928 <parlance::script::Script as core::str::traits::FromStr>::from_str
@@ -324,7 +324,7 @@
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-140 0x000000000528c680
+140 0x000000000528b680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>

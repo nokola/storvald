@@ -1,7 +1,7 @@
-# `start_program` at commit 5988af7629ab323cc04bdf6fc68358fba9d6606b: instructions by function, 813506 in all.
+# `start_program` at commit 34bb68d34a35f7a75474034b354eda26e61682f1: instructions by function, 813588 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104468 __memcpy_avx_unaligned_erms
+104526 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -96,8 +96,8 @@
 838 <gogo_text::parley_parts::ParleyParts>::build
 832 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 832 parley::layout::line_break::hanging_whitespace::<()>
+830 <gogo_ui::layout::Lay>::stack_min
 828 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
-806 <gogo_ui::layout::Lay>::stack_min
 802 <gogo_ui::runtime::Resolved>::kind_default_of
 800 <read_fonts::model::charmap::Charmap>::map_unicode::<u32>
 779 parley::layout::style_metrics::resolve_style_metrics::<()>
@@ -538,7 +538,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x000000000528c680
+34 0x000000000528b680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout
