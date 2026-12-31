@@ -1155,8 +1155,8 @@ View page {
 
 A padding and a border take their room inside a box's written size. This
 button is 32 wide, and its padding of 8 and its border of 1 on each side
-leave 14: a picture of 16 does not fit. It sits a little off the middle, or
-the button's edge cuts it.
+leave 14: a picture of 16 does not fit. It hangs over the padding, and past
+the button's edge it is cut.
 
 Warns:
 
@@ -1166,12 +1166,12 @@ Button down 32x32, padding=8, border_thickness=1 {
 }
 ```
 
-Fix: less padding, or a larger button. With both sizes written, the padding
-is not needed at all:
+Fix: less padding, or a larger button. With both sizes written, no padding is
+needed: what a button holds is in its middle.
 
 ```gogo
 Button down 32x32, border_thickness=1 {
-    Image arrow source="res://down.svg", 16x16, halign=center, valign=center
+    Image arrow source="res://down.svg", 16x16
 }
 ```
 
@@ -2057,21 +2057,27 @@ The message says which of these the line broke:
 - Another anim names it in a `play` step. How long the picture plays is
   in its file, which the page's build does not read, so a chain cannot
   wait for it. Play it by itself.
+- The Image has `is_playing=`, and the anim plays its picture too. Each
+  has a clock of its own, and the picture would jump back when the anim
+  ends. Keep `is_playing=` for a picture that moves while it shows, or
+  the anim for one that plays once or with other motion.
 
-## G4006 — an Image whose picture moves, and no anim that plays it
+## G4006 — an Image whose picture moves, and nothing that plays it
 
-A warning of the build. The SVG the Image shows has animation, and
-no `anim … for=` names the Image, so it shows the picture still. Name
-the Image in an anim and play it:
+A warning of the build. The SVG the Image shows has animation, and the
+Image shows it still: its line has no `is_playing=`, and no
+`anim … for=` names it. Say that it moves:
 
 ```gogo
-anim think for=spark
 View page {
-    Image spark 48x48, source="res://pictures/spark.svg", on:show=play(think)
+    Image spark 48x48, source="res://pictures/spark.svg", is_playing=true
 }
 ```
 
-An Image with no name gets one first: an anim names its Image.
+- A picture that code starts and stops: write `is_playing=false`, and
+  code sets `prop::IS_PLAYING`.
+- A picture that plays once: `anim think for=spark`, and
+  `on:show=play(think)` on the Image. The Image needs a name for it.
 
 ## G4007 — a part of an Image's picture (`part.<id>.<word>`): what takes one, and its words
 
@@ -2877,8 +2883,8 @@ A text theme's lines name the parts of a text: `h1` to `h6`, `code`,
 `table` and `task`. Each takes its own words: a heading's, code's, a link's and
 a quote's are a `Run`'s (`font`, `font_size`, `font_color`,
 `background`, `bold`, `italic`, `underline`); `code_block` takes
-`background`, `corner_radius` and `padding`; `quote_bar` and `rule` take
-`color`, and `width` or `height`; `list` takes `indent` and `bullet`;
+`background`, `corner_radius`, `padding` and `font_size`; `quote_bar`
+and `rule` take `color`, and `width` or `height`; `list` takes `indent` and `bullet`;
 `picture` takes `max_width`, `max_height`, `corner_radius` and
 `halign`; `table` takes `border_color`, `header_background` and
 `padding`; `task` takes `size`. The

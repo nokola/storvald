@@ -429,7 +429,7 @@ and a file's `rich"…"` text in Reader's looks.
 | `code` | code, in a line and in a block | the same |
 | `link` | a link's words | the same |
 | `quote` | a quote's words | the same |
-| `code_block` | a block of code's plate (a Document's) | `background`, `corner_radius`, `padding` |
+| `code_block` | a block of code (a Document's): its plate, and how large its letters are | `background`, `corner_radius`, `padding`, `font_size` |
 | `quote_bar` | a quote's bar (a Document's) | `color`, `width` |
 | `rule` | a rule (a Document's) | `color`, `height` |
 | `list` | an item of a list | `indent` (a Document's), `bullet` |
@@ -2155,6 +2155,15 @@ The rules, per axis:
   is accepted and counts the same way. `Panel
   padding=6 { Row {...} }` remains the WPF `Padding` analog.
 
+What a Button holds is in its middle, along each axis, as its `text=` is:
+a picture, a Label, a Row of both. At its edge instead:
+
+- `halign=left`, `valign=top` … on the line of what it holds, as a menu's
+  row does;
+- a margin that names an edge (`margin_left=8` is 8 from the left);
+- a box that takes the whole Button: `width=fill`, a Row or a Column with
+  something in it that fills, a Panel or Layers with no size.
+
 ### Image
 
 `Image` shows a picture, with WPF Image semantics baked in:
@@ -2176,9 +2185,9 @@ The rules, per axis:
   bitmap's ratio from the driving axis (see the sizing triad).
 - Sizing BOTH axes (`Image icon.png 16x16`, or `width=` + `height=`) makes it
   an exact box, like a XAML Image with `Width`/`Height` — containers
-  won't stretch it. A Panel, a Grid cell or a Scroll centers that box, a
-  Column, Row or Flow centers it across its line; under a `Layers`, the
-  `View` root, a Button or a `Tiles` it sits at the top-left like any
+  won't stretch it. A Panel, a Grid cell, a Scroll or a Button centers that
+  box, a Column, Row or Flow centers it across its line; under a `Layers`,
+  the `View` root or a `Tiles` it sits at the top-left like any
   sized box (write `halign=center, valign=center` there). Without this, a
   width-stretched box silently scales the glyph up to fit.
 - Sizing ONE axis (`min_height=32`) keeps normal container fill on the other.
@@ -2219,8 +2228,13 @@ The rules, per axis:
   their own keep it. With no `color=` they are black. On a picture of
   pixels (a PNG) `color=` multiplies every pixel. The color's alpha
   fades the whole picture, as `opacity=` does.
-- An SVG that moves shows at rest until an anim plays it:
-  `anim think for=spark` (see Animations).
+- An SVG that moves shows at rest until something plays it.
+  `is_playing=true` plays it for as long as the Image shows, again and
+  again; hidden it stands, and asks for no frame. The word is a value as
+  any other: a `when`, a row's `$item.is_busy` and code
+  (`prop::IS_PLAYING`) turn it on and off. Off, the picture is at rest.
+- `anim think for=spark` plays the same motion once, from code, or at
+  another speed (see Animations). An Image takes one of the two (G4005).
 - A screen reader is told an Image by its `accessibility_name=`, and
   with none by the `aria-label` of its SVG's `<svg>`. An Image with
   neither is not said. `accessibility_name=""` keeps an Image unsaid
@@ -5070,6 +5084,9 @@ anim appear duration_each=0.2 {                  // each: who / when / what
   an SVG's CSS `@keyframes` or its own animation elements
   ([assets.md](assets.md#an-svg-that-moves)). No body; the header takes
   `repeat=forever` and `speed=` alone (G4005).
+
+  For a picture that moves for as long as it shows, write
+  `is_playing=true` on the Image instead.
 
   ```gogo
   anim think for=spark

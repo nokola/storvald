@@ -92,10 +92,9 @@ fn sign_on_tab(program: &Program<AppState>, session: &str) -> &'static str {
     let pane: NodeId = ui.rows(PROJECT.open_files).into_iter().find(|row| ui.row_key(*row).is_some_and(is_its)).expect("the chat has a pane");
     let strip: NodeId = ui.strip_of_pane(pane).expect("its strip");
     let row: NodeId = ui.runtime.picked_tab_row(&ui.page, strip).expect("its tab, the picked one");
-    let shown: Vec<&str> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && ui.layout().expect("laid out").rect(*node).w > Epx::ZERO).map(|node| ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next().unwrap_or_default()).filter(|name| ["icon", "busy", "asks"].contains(name)).collect();
-    let &[shown] = &shown[..] else { panic!("one of the three: {shown:?}") };
-    let plays: bool = ui.runtime.players.iter().any(|player| !player.is_clock_standing() && ui.page.str(player.anim).to_lowercase().ends_with(&format!("play{shown}")));
-    assert_eq!(plays, shown != "icon", "{shown} moves");
+    let shown: Vec<(NodeId, &str)> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && ui.layout().expect("laid out").rect(*node).w > Epx::ZERO).map(|node| (node, ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next().unwrap_or_default())).filter(|(_, name)| ["icon", "busy", "asks"].contains(name)).collect();
+    let &[(node, shown)] = &shown[..] else { panic!("one of the three: {shown:?}") };
+    assert_eq!(ui.runtime.is_picture_moving(node), shown != "icon", "{shown} moves");
     match shown {
         "busy" => "busy",
         "asks" => "asks",
@@ -124,6 +123,14 @@ fn doing_time(program: &Program<AppState>, session: &str) -> String {
 /// Where `node` of the chat's page is in the window.
 fn place_of(program: &Program<AppState>, session: &str, node: impl NodeName) -> RectEpx {
     chat_ui(program, session).layout().expect("laid out").rect(node)
+}
+
+/// Where a node of the chat's page shows, moved as its `translate.y=` says.
+fn shown_place_of(program: &Program<AppState>, session: &str, node: NodeId) -> RectEpx {
+    let ui = chat_ui(program, session);
+    let mut place: RectEpx = place_of(program, session, node);
+    place.y += ui.runtime.resolved().get(&ui.page, node, prop::TRANSLATE_Y).unwrap_or(Epx::ZERO);
+    place
 }
 
 /// Each task in the list that "Agents" opens: what it does, more about it, and
@@ -432,14 +439,14 @@ fn a_recorded_talk_shows_and_is_kept() {
     press(&mut program, &session, CHAT.allow);
     until(&mut program, is_at_rest);
     assert!(!is_there(&program, &session, CHAT.question), "answered");
-    assert!(talk(&program, &session).ends_with("\n\n- Write [notes.txt](</notes.txt>)\n\n```diff\n+one\n+two\n+three\n```\n\ndone"), "{}", talk(&program, &session));
+    assert!(talk(&program, &session).ends_with("\n\n- Write [notes.txt](</notes.txt>)\n\n  ```diff\n  +one\n  +two\n  +three\n  ```\n\ndone"), "{}", talk(&program, &session));
 
     say(&mut program, &edit);
     until(&mut program, asks);
     press(&mut program, &session, CHAT.allow);
     until(&mut program, is_at_rest);
     let said: String = talk(&program, &session);
-    assert!(said.contains("\n\n- Read [notes.txt](</notes.txt>)\n- Edit [notes.txt:2](</notes.txt#L2>)\n\n```diff\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n```\n\ndone"), "{said}");
+    assert!(said.contains("\n\n- Read [notes.txt](</notes.txt>)\n- Edit [notes.txt:2](</notes.txt#L2>)\n\n  ```diff\n  @@ -1,3 +1,3 @@\n   one\n  -two\n  +2\n   three\n  ```\n\ndone"), "{said}");
 
     say(&mut program, &secret);
     until(&mut program, asks);
@@ -449,7 +456,7 @@ fn a_recorded_talk_shows_and_is_kept() {
 
     say(&mut program, &echo);
     until(&mut program, is_at_rest);
-    assert!(talk(&program, &session).ends_with("\n\n- Bash `echo hello`\n\n```\nhello\n```\n\nThe command printed `hello`."), "{}", talk(&program, &session));
+    assert!(talk(&program, &session).ends_with("\n\n- Bash `echo hello`\n\n  ```\n  hello\n  ```\n\nThe command printed `hello`."), "{}", talk(&program, &session));
 
     say(&mut program, &count);
     until(&mut program, |program| says_claude_does(program, &session, "Writing"));
@@ -1203,7 +1210,9 @@ fn the_end_of_the_talk_stays_in_view() {
     frame(&mut program);
     frame(&mut program);
     let (asked, lower) = (scroll(&program), place_of(&program, &session, CHAT.talk).h);
-    assert!(lower < height - Epx(60.0) && (asked.0 - at_60.0 - (height.0 - lower.0)).abs() < 2.0, "a question takes room at its top: {at_60:?} {asked:?}, {height:?} {lower:?}");
+    // The line that says what Claude does is gone from under the words.
+    let line: f32 = 40.0;
+    assert!(!is_there(&program, &session, CHAT.doing_line) && lower < height - Epx(60.0) && (asked.0 - at_60.0 - (height.0 - lower.0 - line)).abs() < 2.0, "a question takes room at its top: {at_60:?} {asked:?}, {height:?} {lower:?}");
     assert_eq!(chat_ui(&program, &session).source_of(CHAT.question_detail), Some("```\ncargo run\n```"));
     // While the next words arrive: they do not hold the wheel back.
     lines(&mut program, 60, 70);
@@ -2155,6 +2164,14 @@ fn a_chat_is_drawn() {
     let talk: RectEpx = place_of(&program, &session, CHAT.talk);
     program.wheel(talk.center(), 3.0, Mods::NONE);
     draw(&mut program, "chat_scrolled_back.png");
+    // While Claude works its line is under the last words, and goes with them.
+    press(&mut program, &session, CHAT.to_end);
+    say(&mut program, "And the boss?");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    draw(&mut program, "chat_line_at_end.png");
+    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
+    program.wheel(PointEpx { x: line.x + Epx(40.0), y: line.center().y }, 0.4, Mods::NONE);
+    draw(&mut program, "chat_line_scrolled.png");
     drop(program);
 
     // Pictures: one in the talk, two in the message that is written.
@@ -2324,12 +2341,12 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(shown_anim(&program, &session).is_none() && !is_there(&program, &session, CHAT.doing_line), "Claude waits");
     say(&mut program, "Work");
     until(&mut program, |program| says_claude_thinks(program, &session));
-    assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "the picture moves");
-    // Top and bottom of the chat's text, of the line under it, and of the room
-    // the two have.
+    assert!(chat_ui(&program, &session).runtime.is_picture_moving(CHAT.claude_anim), "the picture moves");
+    // Top and bottom of the chat's text, of the line on its foot, and of the
+    // room the text has.
     let ends = |program: &Program<AppState>| [CHAT.talk.node(), CHAT.doing_line.node(), CHAT.talk_area.node()].map(|node| place_of(program, &session, node)).map(|rect| (rect.y.0, rect.y.0 + rect.h.0));
     let [talk, line, area] = ends(&program);
-    assert!((line.0 - talk.1).abs() < 0.5 && line.1 < area.1 - 100.0, "right under the last words, not at the pane's bottom: {talk:?} {line:?} {area:?}");
+    assert!((line.1 - talk.1).abs() < 0.5 && line.0 > talk.0 + 20.0 && line.1 < area.1 - 100.0, "right under the last words, not at the pane's bottom: {talk:?} {line:?} {area:?}");
 
     // A tool's line is words alone, as tall as the line with a picture.
     let before_tool: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
@@ -2345,7 +2362,7 @@ fn an_animation_plays_beside_what_claude_does() {
     claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "ok" }] } }));
     until(&mut program, |program| says_claude_thinks(program, &session));
     assert_eq!(shown_anim(&program, &session), Some(before_tool), "the animation goes on after the tool");
-    assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "and moves");
+    assert!(chat_ui(&program, &session).runtime.is_picture_moving(CHAT.claude_anim), "and moves");
 
     // Shown for its time, a picture gives way to another, with that one's words.
     let first: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
@@ -2356,7 +2373,7 @@ fn an_animation_plays_beside_what_claude_does() {
         seconds += 1.0;
     }
     assert!(says_claude_thinks(&program, &session), "{:?}", doing_words(&program, &session));
-    assert!(chat_ui(&program, &session).runtime.is_playing(chat_page::Anim::PlayClaudeAnim), "the next picture moves");
+    assert!(chat_ui(&program, &session).runtime.is_picture_moving(CHAT.claude_anim), "the next picture moves");
 
     claude.say(json!({ "type": "system", "subtype": "status", "status": "compacting" }));
     until(&mut program, |program| doing_words(program, &session)  == "Compacting…");
@@ -2401,7 +2418,7 @@ fn an_animation_plays_beside_what_claude_does() {
     say(&mut program, "Again");
     until(&mut program, |program| says_claude_thinks(program, &session));
     let [talk, line, area] = ends(&program);
-    assert!((line.0 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "the line is in the pane, under the text: {talk:?} {line:?} {area:?}");
+    assert!((line.1 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "the line is in the pane, under the last words: {talk:?} {line:?} {area:?}");
 
     // A second line in the box takes of the text's room: the frame that shows
     // it shows the chat's end too.
@@ -2422,7 +2439,7 @@ fn an_animation_plays_beside_what_claude_does() {
     let [talk, line, area] = ends(&program);
     let zoom: f32 = chat_ui(&program, &session).runtime.resolved().zoom_of(CHAT.talk);
     assert!(zoom > 1.1, "the chat is zoomed: {zoom}");
-    assert!((line.0 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "zoomed: {talk:?} {line:?} {area:?}");
+    assert!((line.1 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "zoomed: {talk:?} {line:?} {area:?}");
 
     // A command too wide for the pane, a second after it began: the pane cuts
     // its words, and how long it has run stands right after them.
@@ -2437,6 +2454,47 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(time.w > Epx::ZERO && time.x.0 + time.w.0 <= row.x.0 + row.w.0 - 16.0 * zoom + 0.5, "and in the pane: {time:?} {row:?}");
 }
 
+/// The line that says what Claude does is part of the chat: it moves up and
+/// down with the last words as the person scrolls, out of view too, and is back
+/// at the chat's end.
+///
+/// Red when the line stays at the pane's foot while the person reads further
+/// up, or covers the last words at the end.
+#[test]
+fn what_claude_does_scrolls_with_the_chat() {
+    let place: Place = Place::new("chat_line_scrolls", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Count");
+    let long: String = (0..80).map(|number| format!("- {number}\n")).collect();
+    reply(&long).into_iter().for_each(|line| claude.say(line));
+    until(&mut program, is_at_rest);
+    say(&mut program, "More");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    let settle = |program: &mut Program<AppState>| (0..40).for_each(|_| { program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0); });
+    settle(&mut program);
+    // How far the text is from its end, and the line from the text's foot.
+    let back = |program: &Program<AppState>| { let ui = chat_ui(program, &session); (ui.scroll_range(CHAT.talk).y - ui.scroll_of(CHAT.talk).y).0 };
+    let under = |program: &Program<AppState>| (shown_place_of(program, &session, CHAT.doing_line).bottom() - place_of(program, &session, CHAT.talk).bottom()).0;
+    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
+    assert!(back(&program).abs() < 1.0 && under(&program).abs() < 0.5, "{} {}", back(&program), under(&program));
+
+    // In each frame of the way the line has moved as far as the words.
+    let over_line: PointEpx = PointEpx { x: line.x + Epx(40.0), y: line.center().y };
+    program.wheel(over_line, 0.2, Mods::NONE);
+    for _ in 0..40 {
+        program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
+        assert!((under(&program) - back(&program).min(line.h.0)).abs() < 0.5, "the line is {} down, the words {}", under(&program), back(&program));
+    }
+    assert!(back(&program) > 4.0, "a turn of the wheel over the line scrolls the chat: {}", back(&program));
+    program.wheel(over_line, 5.0, Mods::NONE);
+    settle(&mut program);
+    assert!(back(&program) > 100.0 && under(&program) >= line.h.0 - 0.5, "out of view: {} {}", back(&program), under(&program));
+    press(&mut program, &session, CHAT.to_end);
+    settle(&mut program);
+    assert!(back(&program).abs() < 1.0 && under(&program).abs() < 0.5, "back under the last words: {} {}", back(&program), under(&program));
+}
+
 /// While Claude asks something, an animation knocks beside its title, again
 /// and again until the person answers.
 ///
@@ -2447,7 +2505,7 @@ fn an_animation_knocks_beside_what_claude_asks() {
     let place: Place = Place::new("chat_needs_you", &["main.rs"]);
     let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
-    let knocks = |program: &Program<AppState>| is_there(program, &session, CHAT.needs_you) && chat_ui(program, &session).runtime.is_playing(chat_page::Anim::PlayNeedsYou);
+    let knocks = |program: &Program<AppState>| is_there(program, &session, CHAT.needs_you) && chat_ui(program, &session).runtime.is_picture_moving(CHAT.needs_you);
     assert!(!is_there(&program, &session, CHAT.needs_you), "Claude asks nothing");
     say(&mut program, "Work");
     until(&mut program, |program| says_claude_thinks(program, &session));

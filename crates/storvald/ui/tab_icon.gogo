@@ -5,11 +5,9 @@
 uses "look.gogo"
 
 widget TabIcon $icon="", $icon_shows=visible, $busy_shows=gone, $asks_shows=gone {
-    anim playBusy for=busy, repeat=forever
-    anim playAsks for=asks, repeat=forever
     Layers valign=center {
         Image icon source=$icon, width=16, height=16, visibility=$icon_shows
-        Image busy source="res://assets/tabs/tab-busy.svg", width=16, height=16, color=$claude, visibility=$busy_shows, on:show=play(playBusy)
-        Image asks source="res://assets/tabs/tab-question.svg", width=16, height=16, color=$warn, visibility=$asks_shows, on:show=play(playAsks)
+        Image busy source="res://assets/tabs/tab-busy.svg", is_playing=true, width=16, height=16, color=$claude, visibility=$busy_shows
+        Image asks source="res://assets/tabs/tab-question.svg", is_playing=true, width=16, height=16, color=$warn, visibility=$asks_shows
     }
 }

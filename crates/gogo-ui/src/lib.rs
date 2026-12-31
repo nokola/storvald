@@ -727,14 +727,8 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
             if imported.has_motion(key) {
                 let rel: &str = key.strip_prefix("res://").unwrap_or(key);
                 for (file, unplayed) in unplayed_pictures.iter().filter(|(_, unplayed)| unplayed.picture.index() == index) {
-                    let how: String = match &unplayed.node {
-                        Some(node) => {
-                            let node: &str = node.rsplit('/').next().unwrap_or(node);
-                            format!("add `anim <name> for={node}`, and `on:show=play(<name>)` on this line")
-                        }
-                        None => "give this Image a name, add `anim <name> for=<its name>`, and `on:show=play(<name>)` on this line".to_string(),
-                    };
-                    let warning = Diagnostic { file: file.display().to_string(), ..Diagnostic::warning("G4006", unplayed.line, format!("`{rel}` moves, and no anim plays it on this Image: it shows still — {how}")) };
+                    let node: &str = unplayed.node.as_deref().map_or("<its name>", |node| node.rsplit('/').next().unwrap_or(node));
+                    let warning = Diagnostic { file: file.display().to_string(), ..Diagnostic::warning("G4006", unplayed.line, format!("`{rel}` moves, and nothing plays it on this Image: it shows still — add `is_playing=true` to this line. To play it once, or from code, write `anim <name> for={node}`")) };
                     println!("cargo:warning={}", warning.to_text(""));
                 }
             }

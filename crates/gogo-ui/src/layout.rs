@@ -614,8 +614,9 @@ pub fn is_container(kind: Kind) -> bool {
 /// CENTRED box in a container parent (WPF Image parity, the addon's D28:
 /// `img_center` sets Godot's shrink-centre size flags, which only a
 /// Container honours — spec "Image", REFERENCE.md "Image"). Under a free
-/// parent (Layers, View, Button) the addon writes no anchor and the Image
-/// sits at the start edge, so the default is gated on `is_container`.
+/// parent (Layers, View) the addon writes no anchor and the Image
+/// sits at the start edge, so the default is gated on `is_container`. In a
+/// Button it is in the middle as anything is (`Lay::is_centered_in_button`).
 /// One helper for every road that places children — stack, general
 /// (`place`, whose parent may be a Panel), Flow — so the scope cannot
 /// drift per road again (todo-bugs.md B28: the clone page's thumbnail sat
@@ -2564,6 +2565,71 @@ impl<'a> Lay<'a> {
         None
     }
 
+    /// Whether `id`, a box in a Button, sits in the Button's middle along
+    /// `axis`, as the Button's `text=` does: at its own size, with no
+    /// `halign=` or `valign=` on its line. `content`: its size there. `room`:
+    /// the Button's.
+    ///
+    /// Needed so a picture, a text or a Row of both is where a person who
+    /// writes a Button expects it, with no word for it.
+    ///
+    /// Not a box whose margin names an edge (`margin_left=8` is 8 from the
+    /// left), nor one that takes the whole Button: `width=fill`, or with no
+    /// size written one that is no Label and no Row, Column or Flow, or that
+    /// has something in it that fills (`takes_all_room`).
+    #[inline(never)]
+    fn is_centered_in_button(&self, id: NodeId, axis: Axis, content: Epx, room: Epx) -> bool {
+        let p: &Placement = self.placement(id);
+        let margins = self.margins(id);
+        let (len, align, near, far) = match axis {
+            Axis::X => (p.width, p.halign, margins[0], margins[2]),
+            Axis::Y => (p.height, p.valign, margins[1], margins[3]),
+        };
+        if align != Align::AlignUnset || near.is_some() || far.is_some() {
+            return false;
+        }
+        match len {
+            Len::Exact(_) | Len::Hug(_) => true,
+            Len::Fill(_) => false,
+            // One with no room to spare starts at the Button's edge, so a
+            // text too long for it shows its first words.
+            Len::Unset => content < room && matches!(self.node(id).kind, Kind::Label | Kind::Row | Kind::Column | Kind::Flow) && !self.takes_all_room(id, axis),
+        }
+    }
+
+    /// Whether `id`, a box with no size written along `axis`, needs all the
+    /// room it is offered there: a shape or a picture with no size, a text
+    /// that folds, is cut or says where it lies in its room
+    /// (`horizontal_alignment=`), and a box that holds one of these or
+    /// something with `fill`.
+    ///
+    /// Needed because such a box has no size of its own: a picture with none
+    /// would show 0 wide.
+    fn takes_all_room(&self, id: NodeId, axis: Axis) -> bool {
+        let kind: Kind = self.node(id).kind;
+        let is_written = |key: PropKey| self.res.prop_as_written(self.page, id, key).is_some();
+        match kind {
+            Kind::Label => self.page.says_where_its_words_lie(id, axis == Axis::X) || axis == Axis::X && (is_written(PropKey::ClipText) || self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false)),
+            Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => false,
+            Kind::Row | Kind::Column | Kind::Flow | Kind::Layers | Kind::Panel => self.visible_children(id).any(|child| {
+                let p: &Placement = self.placement(child);
+                let (len, align) = if axis == Axis::X { (p.width, p.halign) } else { (p.height, p.valign) };
+                match (self.node(child).kind, len) {
+                    (Kind::Gap, _) => self.node(child).gap_fill,
+                    (_, Len::Fill(_)) => true,
+                    (_, Len::Unset) => align == Align::AlignUnset && self.takes_all_room(child, axis),
+                    _ => false,
+                }
+            }),
+            // Its other side and its shape give it a size here.
+            _ if is_written(PropKey::Aspect) => {
+                let p: &Placement = self.placement(id);
+                !matches!(if axis == Axis::X { p.height } else { p.width }, Len::Exact(_))
+            }
+            _ => true,
+        }
+    }
+
     /// Lays `id` into `frame` (the space its parent offers, margins not yet
     /// applied) and recurses. `written`: per axis, whether the frame's
     /// extent is a number the author wrote (see `Lay::written`). The
@@ -2583,7 +2649,8 @@ impl<'a> Lay<'a> {
         // a Scroll's content, a Grid's cells): their Image default holds
         // here as in a stack. The parent is the DECLARED one — a seated
         // occupant never reaches `place` (the Seat arm fits it).
-        if let Some(parent_kind) = self.placing_parent_kind(id) {
+        let parent_kind: Option<Kind> = self.placing_parent_kind(id);
+        if let Some(parent_kind) = parent_kind {
             image_center_default(parent_kind, self.node(id).kind, &mut p);
         }
         let m = self.margins(id);
@@ -2630,10 +2697,17 @@ impl<'a> Lay<'a> {
             written
         };
         let (min_w, _) = self.size_at(id, Some(frame.w));
+        let is_in_button: bool = parent_kind.is_some_and(Kind::is_button);
+        if is_in_button && self.is_centered_in_button(id, Axis::X, min_w, frame.w) {
+            p.halign = Align::Center;
+        }
         let (x, w) = free_axis(frame.x, frame.w, p.width, p.halign, m[0], m[2], min_w, p.min_width, p.max_width, p.max_width_fill, written[0]);
         // The height minimum at the width the node actually got (wrap
         // text, Flow rows).
         let (_, min_h) = self.size_final(id, w);
+        if is_in_button && self.is_centered_in_button(id, Axis::Y, min_h, frame.h) {
+            p.valign = Align::Center;
+        }
         let (y, h) = free_axis(frame.y, frame.h, p.height, p.valign, m[1], m[3], min_h, p.min_height, p.max_height, p.max_height_fill, written[1]);
         // An `aspect=` derives the unspelled axis from the driven one
         // (numeric or `natural` — `aspect_drive` says which axis; a

@@ -5,7 +5,7 @@ How the parts of a Markdown text look, written once: the headings (`h1` to `h6`)
 text_theme Reader spacing=12 {
     h1 font_size=28
     link font_color=#2060FF, underline=false
-    code_block background=#F2F2F2, corner_radius=6, padding=10
+    code_block background=#F2F2F2, corner_radius=6, padding=10, font_size=13
 }
 
 text_theme Night extends=Reader {

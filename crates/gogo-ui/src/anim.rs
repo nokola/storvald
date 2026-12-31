@@ -1223,6 +1223,28 @@ impl Player {
         Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total: starts_after + seconds, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
     }
 
+    /// A player that moves the picture of `node`, an Image, again and again
+    /// (`is_playing=true`).
+    ///
+    /// Its picture has no length yet: call `start_picture` next.
+    ///
+    /// `anim`, `lists_of`: as `of_moves`.
+    pub fn of_playing_picture(anim: StrId, node: NodeId, lists_of: Option<Player>) -> Player {
+        let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
+            Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
+        tracks.clear();
+        ptracks.clear();
+        owns.clear();
+        owns_props.clear();
+        let zero: Value = Value::VNum(0.0);
+        ptracks.push(PropTrack { node, key: PropKey::PictureTime, from: Some(zero), to: zero, start: 0.0, duration: 0.0, easing: Easing::LINEAR, autoreverse: false, base: zero, base_held: false, lead_in_from: Some(zero) });
+        owns_props.push((node, PropKey::PictureTime));
+        let picture: Option<PictureClock> = Some(PictureClock { node, source: NO_IMAGE, loops: None });
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish: Finish::Nothing, owns, owns_props, total: 0.0, repeat: true, speed: 1.0, stopped: false, picture, is_picture_off_screen: false, is_stopped_for_less_motion: false }
+    }
+
     /// Seconds until this player's first track starts to move; below
     /// zero, how long it has moved.
     pub fn starts_in(&self) -> f32 {

@@ -1221,6 +1221,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
             let takers: Vec<&str> = [Kind::Label, Kind::Button, Kind::Check, Kind::Toggle, Kind::Radio, Kind::Input].into_iter().filter(|k| legal(*k, key)).map(kind_name).collect();
             format!("`{word}=` belongs to a box that shows text ({}) — a {name} shows none", takers.join(", "))
         }
+        PropKey::IsPlaying => format!("`is_playing=` plays the motion in an Image's picture — a {name} shows no picture; a box of the page moves with an `anim`"),
         PropKey::Source | PropKey::Fit | PropKey::Loading | PropKey::Release => format!("`{word}=` is an Image word — a {name} shows no picture"),
         PropKey::TextFit | PropKey::TextFlip => format!("`{word}=` stretches a Label's one glyph over its box — a {name} has no glyph to stretch"),
         PropKey::Stops | PropKey::GradientFill | PropKey::Angle | PropKey::GradientRepeat => format!("`{word}=` is a Gradient word — a {name}'s one color is `background=`"),
@@ -1390,9 +1391,10 @@ pub struct Compiler<'a> {
     /// The file each block of `Page::page_transitions` is written in, as
     /// an origin (`enter_origin`).
     page_transition_origins: Vec<u16>,
-    /// Every Image line with a picture file, as it was compiled; after
-    /// the anims, those no `anim … for=` names go to `unplayed_pictures`.
-    image_lines: Vec<UnplayedPicture>,
+    /// Every Image line with a picture file, as it was compiled, and whether
+    /// the line or a `when` in its block says `is_playing=`; those that
+    /// nothing plays go to `unplayed_pictures` (`check_played_pictures`).
+    image_lines: Vec<(UnplayedPicture, bool)>,
     unplayed_pictures: Vec<UnplayedPicture>,
     /// Every `part.<id>.<word>` the file writes, on an Image's line, in
     /// a `when` and in an anim: the word, its line and its file. After
@@ -1824,8 +1826,8 @@ pub fn no_such_part(file: &str, part: &str, parts: Option<&[String]>) -> Option<
     Some(format!("`part.{part_written}`: `{file}` has no element with `id=\"{part}\"`, so the page places nothing here — {have}"))
 }
 
-/// An Image line whose picture no `anim … for=` plays
-/// (`Compiled::unplayed_pictures`).
+/// An Image line whose picture nothing plays: no `is_playing=`, no
+/// `anim … for=` (`Compiled::unplayed_pictures`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnplayedPicture {
     pub picture: ImageKey,
@@ -5671,6 +5673,29 @@ impl Compiler<'_> {
         }
         stack.pop();
         self.double_pin_check(anim, n.line);
+    }
+
+    /// Lists the Images whose picture nothing plays, no `is_playing=` and no
+    /// `anim … for=`, for the build's warning of those whose picture moves
+    /// (`UnplayedPicture`). Refuses an Image that both play.
+    ///
+    /// Needed for the second because each has a clock of its own: the
+    /// picture would jump back when the anim ends.
+    fn check_played_pictures(&mut self) {
+        for (image, says_is_playing) in std::mem::take(&mut self.image_lines) {
+            let node: Option<NodeId> = image.node.as_deref().and_then(|name| self.page.find(name));
+            let has_word: bool = says_is_playing || node.is_some_and(|node| self.node_whens[node].iter().any(|when| when.props.iter().any(|prop| prop.key == PropKey::IsPlaying)));
+            let player: Option<(NodeId, StrId)> = node.and_then(|node| self.page.anims.iter().find(|t| t.node == node && self.page.str(t.channel) == crate::anim::PICTURE_TIME_LANE).map(|t| (node, t.anim)));
+            match player {
+                Some((node, anim)) if has_word => {
+                    let (name, anim): (&str, &str) = (image.node.as_deref().unwrap_or(""), self.page.str(anim));
+                    let message: String = format!("`{name}` has `is_playing=`, and `anim {anim}` plays its picture too — keep `is_playing=` for a picture that moves while it shows, or the anim for one that plays once or with other motion");
+                    self.error_at(node.index(), "G4005", image.line, message);
+                }
+                None if !has_word => self.unplayed_pictures.push(image),
+                _ => {}
+            }
+        }
     }
 
     /// Compiles `anim <name> for=<image>`: one track, the clock of the
@@ -9539,6 +9564,7 @@ impl Compiler<'_> {
         }
         // An Image showing an atlas slice: the slice already IS a part of
         // its picture, and a 9-slice always fills its rectangle.
+        let mut image_line_at: Option<usize> = None;
         if kind == Kind::Image {
             let source: Option<Value> = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Source).map(|pr| pr.value);
             let release: bool = tmp.props.iter().any(|pr| pr.key == PropKey::Release);
@@ -9558,7 +9584,9 @@ impl Compiler<'_> {
                     self.origin = outer;
                     let scope: String = self.prefix.join("/");
                     let name: Option<String> = n.name.as_ref().map(|name| if scope.is_empty() { name.clone() } else { format!("{scope}/{name}") });
-                    self.image_lines.push(UnplayedPicture { picture: k, line: n.line, file, node: name });
+                    let says_is_playing: bool = tmp.props.iter().any(|pr| pr.key == PropKey::IsPlaying);
+                    image_line_at = Some(self.image_lines.len());
+                    self.image_lines.push((UnplayedPicture { picture: k, line: n.line, file, node: name }, says_is_playing));
                 }
                 _ if release && slice.is_some() => {
                     self.error_in(n.origin, "G2020", n.line, "this Image shows an atlas slice — the `atlas` line declares the picture, so `release=unused` goes there");
@@ -9728,6 +9756,9 @@ impl Compiler<'_> {
             if let Some(tw) = self.when(w, kind) {
                 tmp.whens.push(tw);
             }
+        }
+        if let Some(at) = image_line_at {
+            self.image_lines[at].1 |= tmp.whens.iter().any(|when| when.props.iter().any(|pr| pr.key == PropKey::IsPlaying));
         }
         let own_transitions = n.children.iter().filter_map(|c| match c {
             AstItem::Node(t) if t.type_word == "transition" => Some(t),
@@ -12492,16 +12523,6 @@ impl Compiler<'_> {
         }
         self.bind_self_anims();
         self.compile_page_transitions();
-        // The Images no `anim … for=` names: the build warns of those
-        // whose picture moves.
-        let image_lines: Vec<UnplayedPicture> = std::mem::take(&mut self.image_lines);
-        for image in image_lines {
-            let node: Option<NodeId> = image.node.as_deref().and_then(|name| self.page.find(name));
-            let is_played: bool = node.is_some_and(|node| self.page.anims.iter().any(|t| t.node == node && self.page.str(t.channel) == crate::anim::PICTURE_TIME_LANE));
-            if !is_played {
-                self.unplayed_pictures.push(image);
-            }
-        }
         self.check_unused_keys_names();
         // Top-level `when <arrangement> { node.prop = value }`.
         let deferred = std::mem::take(&mut self.deferred_whens);
@@ -12555,6 +12576,7 @@ impl Compiler<'_> {
             }
         }
         self.origin = 0;
+        self.check_played_pictures();
         // A `width=fill` wrap label under a content-sized chain wraps
         // at a sliver — the row's leftover for it is the label's own raw
         // minimum, about one word (G1004's leftover flavor, GPAR77):

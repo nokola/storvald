@@ -14,7 +14,7 @@ View labMessages background=$stage, page_transition=feather {
             Column rows width=fill, max_width=720, halign=left {
                 repeat threads by $item.name {
                     Button thread .RowPlate page_item=true, width=fill, on:activate=ThreadOpened {
-                        Column padding_top=7, padding_bottom=11 {
+                        Column halign=left, padding_top=7, padding_bottom=11 {
                             Label name font_weight=light, page_shared_as=name, text=$item.name, font_size=28, font_color=$fg
                             Label last text=$item.last, font_size=14.5, font_color=$sub
                         }

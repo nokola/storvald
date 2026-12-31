@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
-use turbodot::gogo::anim::Finish;
 use turbodot::gogo::markdown::markdown_words;
 use turbodot::gogo::outlines::motion::Seconds;
 use turbodot::gogo::{Key, WholeSizePx};
@@ -35,7 +34,7 @@ use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
 use crate::seconds_ticker::SecondsTicker;
 use crate::sessions::chat_path;
-use crate::ui::chat_page::{Anim, Handler, NAMES, PAGE};
+use crate::ui::chat_page::{Arrangement, Handler, NAMES, PAGE};
 use crate::zoom_parts;
 
 /// How long a page that is made waits for its chat: a short one is read in a
@@ -204,6 +203,9 @@ pub struct ChatPage {
     /// The most room the Document `talk` takes, as written on it last
     /// (`after_layout`).
     talk_room: Epx,
+    /// How far the line that says what Claude does is moved down from the foot
+    /// of `talk`, as written on it last (`after_layout`).
+    line_moved_down: Epx,
 }
 
 impl ChatPage {
@@ -211,7 +213,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -327,7 +329,7 @@ impl ChatPage {
             Doing::Thinking { .. } | Doing::Writing { .. } | Doing::Uses { .. } | Doing::Stopping { .. } => Some(AnimFor::Work),
         };
         if self.anim.show_for(anim_for) {
-            ChatPage::play_anim(host, &self.anim);
+            ChatPage::show_picture(host, &self.anim);
         }
         self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing);
         let ticks_since: Option<Instant> = look.doing.since().filter(|_| !ChatPage::is_beside_anim(&look.doing));
@@ -477,21 +479,14 @@ impl ChatPage {
     }
 
     /// Puts the picture of `shown`'s animation on the Image beside what
-    /// Claude does, which plays it from its start. With no animation the
-    /// play ends.
+    /// Claude does, which plays it from its start (`is_playing=` in the page's
+    /// file).
     ///
     /// Needed apart from showing the Image: hidden beside a tool's line, the
     /// animation stands, and goes on from there when the Image shows again.
-    fn play_anim(host: &mut Host<AppState>, shown: &ShownAnim) {
-        let PageUi { page, runtime, .. } = &mut *host.ui;
-        match shown.anim() {
-            Some(anim) => {
-                runtime.set_prop(NAMES.claude_anim, prop::SOURCE, anim.picture);
-                if !runtime.is_playing(Anim::PlayClaudeAnim) {
-                    runtime.play(page, Anim::PlayClaudeAnim, Finish::Nothing);
-                }
-            }
-            None => runtime.stop(Anim::PlayClaudeAnim, true),
+    fn show_picture(host: &mut Host<AppState>, shown: &ShownAnim) {
+        if let Some(anim) = shown.anim() {
+            host.ui.runtime.set_prop(NAMES.claude_anim, prop::SOURCE, anim.picture);
         }
     }
 
@@ -531,7 +526,7 @@ impl ChatPage {
         let time: String = if seconds == 0 { String::new() } else { time_spent(seconds) };
         ChatPage::say(host, NAMES.doing_beside_anim_time, if is_beside_anim { &time } else { "" });
         ChatPage::say(host, NAMES.doing_time, if is_beside_anim { "" } else { &time });
-        host.ui.set_visible(NAMES.doing_line, !words.is_empty());
+        host.ui.runtime.go(if words.is_empty() { Arrangement::Base } else { Arrangement::Working });
         seconds
     }
 
@@ -544,7 +539,7 @@ impl ChatPage {
     /// Shows what Claude asks, or takes it away.
     fn show_question(&mut self, host: &mut Host<AppState>, question: Option<&Question>) {
         host.ui.set_visible(NAMES.question, question.is_some());
-        // Shown, its animation plays (`on:show=` in the page's file).
+        // Shown, its animation plays (`is_playing=` in the page's file).
         host.ui.set_visible(NAMES.needs_you, question.is_some());
         self.choices = Choices::new(question.map(|question| question.call.asked()).unwrap_or_default());
         let Some(question) = question else { return };
@@ -797,7 +792,7 @@ impl Page<AppState> for ChatPage {
         // clock: the line says each new second.
         let is_anim_new: bool = ChatPage::is_beside_anim(&self.look.doing) && self.anim.advance(Seconds(dt_sec));
         if is_anim_new {
-            ChatPage::play_anim(host, &self.anim);
+            ChatPage::show_picture(host, &self.anim);
         }
         let is_second_new: bool = self.look.doing.since().is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
         if is_anim_new || is_second_new {
@@ -877,13 +872,14 @@ impl Page<AppState> for ChatPage {
         }
     }
 
-    /// Gives what was said the room of the chat's text area, less the line
-    /// under it that says what Claude does.
+    /// Gives what was said the room of the chat's text area, and moves the line
+    /// that says what Claude does with the text, out of view as the person
+    /// scrolls back.
     ///
-    /// Needed because that line is right under the last words: the Document
-    /// is as tall as its words (`height=hug`), and such a Document takes its
-    /// most height as a number. With a number too large, a long chat pushes
-    /// the line out of the pane.
+    /// Needed for the first because the Document is as tall as its words
+    /// (`height=hug`), and such a Document takes its most height as a number;
+    /// for the second because the line is a box of its own over the Document's
+    /// foot, which the Document does not scroll.
     fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
         if std::mem::take(&mut self.is_keyboard_due) {
             host.focus(NAMES.prompt);
@@ -891,10 +887,17 @@ impl Page<AppState> for ChatPage {
         // `layout.rect` is in sizes on screen, a size written on a box in
         // sizes as the file writes them: the chat's zoom is between them.
         let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.talk);
-        let room: Epx = Epx((layout.rect(NAMES.talk_area).h.0 - layout.rect(NAMES.doing_line).h.0) / zoom);
+        let room: Epx = layout.rect(NAMES.talk_area).h / zoom;
         if room != self.talk_room {
             self.talk_room = room;
             host.ui.runtime.set_prop(NAMES.talk, prop::MAX_HEIGHT, room);
+        }
+        // No further than out of view: a scroll far up writes nothing here.
+        let scrolled_back: Epx = (host.ui.scroll_range(NAMES.talk).y - host.ui.scroll_of(NAMES.talk).y).max(Epx::ZERO);
+        let moved_down: Epx = scrolled_back.min(layout.rect(NAMES.doing_line).h) / zoom;
+        if moved_down != self.line_moved_down {
+            self.line_moved_down = moved_down;
+            host.ui.runtime.set_prop(NAMES.doing_line, prop::TRANSLATE_Y, moved_down);
         }
     }
 

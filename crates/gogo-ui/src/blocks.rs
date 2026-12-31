@@ -509,6 +509,13 @@ pub struct Blocks {
     tables: Vec<BlockTable>,
     /// Each table's columns' alignments, the tables one after another.
     table_aligns: Vec<TextAlign>,
+    /// Each block that belongs to an item of a list and is not the item's own
+    /// words (`push_block_in_lists`): its place, and how many lists deep the
+    /// item is, in the order of the text.
+    ///
+    /// Needed apart from the blocks: most texts have none, and a long file is
+    /// a block a line.
+    in_lists: Vec<(u32, u8)>,
 }
 
 impl Blocks {
@@ -530,6 +537,7 @@ impl Blocks {
         self.are_links_out_of_id_order = false;
         self.tables.clear();
         self.table_aligns.clear();
+        self.in_lists.clear();
     }
 
     /// Starts a table whose columns sit as `aligns` says: the next block
@@ -605,6 +613,26 @@ impl Blocks {
         let text_start: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
         let runs_start: u32 = u32::try_from(self.runs.len()).expect("blocks of 4 G runs or less");
         self.blocks.push(Block { kind, text_start, runs_start });
+    }
+
+    /// As `push_block`, for a block that belongs to an item of a list, after
+    /// the item's own words: a block of code under a step. A Document moves it
+    /// in as far as those words.
+    ///
+    /// `lists`: how many lists deep the item is; 0 for a block in no list.
+    ///
+    /// Gotcha: a table's row stays at the text's left edge.
+    pub fn push_block_in_lists(&mut self, kind: BlockKind, lists: u8) {
+        if lists > 0 {
+            self.in_lists.push((u32::try_from(self.blocks.len()).expect("4 G blocks or less"), lists));
+        }
+        self.push_block(kind);
+    }
+
+    /// How many lists deep the item is that block `index` belongs to; 0 for a
+    /// block in no list, and for an item's own words (`BlockKind::ListItem`).
+    pub(crate) fn lists_around(&self, index: usize) -> u8 {
+        self.in_lists.binary_search_by_key(&(index as u32), |(block, _)| *block).map_or(0, |at| self.in_lists[at].1)
     }
 
     /// Adds `text` to the last block, in the label's own format.
@@ -919,6 +947,7 @@ impl Blocks {
         let (kind, rich): (BlockKind, RichStr<'_>) = self.block(index);
         let (other_kind, other_rich): (BlockKind, RichStr<'_>) = other.block(other_index);
         kind == other_kind
+            && self.lists_around(index) == other.lists_around(other_index)
             && rich.text() == other_rich.text()
             && rich.runs().len() == other_rich.runs().len()
             && rich.runs().iter().zip(other_rich.runs()).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other_rich.format(other_run.format))
@@ -1228,7 +1257,7 @@ impl Blocks {
     ///
     /// WARNING: stops the program past 4 GB of letters or of runs.
     pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &Blocks, lines: std::ops::Range<usize>) {
-        debug_assert!([&*self, new].iter().all(|blocks| blocks.link_runs.is_empty() && blocks.boxes.is_empty() && blocks.pictures.is_empty() && blocks.tables.is_empty()), "only lines are put in another's place");
+        debug_assert!([&*self, new].iter().all(|blocks| blocks.link_runs.is_empty() && blocks.boxes.is_empty() && blocks.pictures.is_empty() && blocks.tables.is_empty() && blocks.in_lists.is_empty()), "only lines are put in another's place");
         let start = |blocks: &Blocks, index: usize| blocks.blocks.get(index).map_or((blocks.text.len(), blocks.runs.len()), |block| (block.text_start as usize, block.runs_start as usize));
         let ((text_from, runs_from), (text_to, runs_to)): ((usize, usize), (usize, usize)) = (start(self, old.start), start(self, old.end));
         let ((new_text, new_runs), (new_text_end, new_runs_end)): ((usize, usize), (usize, usize)) = (start(new, lines.start), start(new, lines.end));

@@ -17,4 +17,5 @@ Row spacing=10 {
 - **In code** the press is `Handler::OkButton`, by the button's name, or what `on:activate=` names.
 - **`toggle=true`** makes a button that stays on until the next press. `when selected` is how it looks then, and `on:change=` hears on and off.
 - **Its size** is that of its words or of what is in it, at least `min_width=` and `min_height=`.
+- **What it holds is in its middle**, as its `text=` is: a picture with a size, a Label, a Row of both. `halign=left` puts it at the left, as in a row of a list that is a button. What fills (`width=fill`, a `Rectangle` or a picture with no size) takes the whole button.
 - **`wrap=true`** lets its words go on in the next line. The button grows with them.

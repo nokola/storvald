@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, ToolCall};
 use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
-use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, short_number, used};
+use crate::chat_text::{doing, in_item, plain, said_by_the_agent, said_by_the_person, short_number, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
 use crate::known_models::{KnownModels, Picked};
@@ -123,7 +123,7 @@ fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece, folde
     let text: String = match piece.by {
         Author::You => said_by_the_person(&piece.text, &piece.pictures.iter().map(|path| in_markdown(folder, path)).collect::<Vec<_>>()),
         Author::Claude => said_by_the_agent(&piece.text),
-        Author::Tool => format!("- {}", piece.text),
+        Author::Tool => in_item(&piece.text),
         Author::Storvald => format!("*{}*", plain(piece.text.trim())),
     };
     if text.trim().is_empty() {

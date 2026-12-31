@@ -674,6 +674,7 @@ keys! {
     ITALIC: bool = Italic;
     UNDERLINE: bool = Underline;
     CLIP_CONTENTS: bool = ClipContents;
+    IS_PLAYING: bool = IsPlaying;
     FULL_ROW: bool = FullRow;
     TAP_PULSE: bool = TapPulse;
     PRESS_TILT: bool = PressTilt;

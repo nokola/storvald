@@ -897,12 +897,12 @@ fn stacking_axis_number_cap_binds_and_fill_cap_refuses() {
 
 /// `_container_seat_tests` 1386-1400, 1408-1412 (seat.ok,
 /// seat.column-stacks, seat.min-change-keeps-seat). D164: the dots-button
-/// shape — a 50×90 Button, a Column with a 43 gap and a 16-wide centered
-/// glyph — puts the glyph at (17, 43), and a later change to the glyph's
-/// own minimum (here a posed height) leaves it seated there.
+/// shape — a 50×90 Button, a Column at its top with a 43 gap and a 16-wide
+/// centered glyph — puts the glyph at (17, 43), and a later change to the
+/// glyph's own minimum (here a posed height) leaves it seated there.
 #[test]
 fn a_seated_glyph_stays_put_when_its_minimum_changes() {
-    let c = ok("arrangement grown\nView v {\n Button seatHost 50x90 {\n  Column spacing=0 {\n   gap 43\n   Rectangle seatGlyph width=16, halign=center\n  }\n }\n}\nwhen grown { seatGlyph.height = 4 }\n");
+    let c = ok("arrangement grown\nView v {\n Button seatHost 50x90 {\n  Column valign=top, spacing=0 {\n   gap 43\n   Rectangle seatGlyph width=16, halign=center\n  }\n }\n}\nwhen grown { seatGlyph.height = 4 }\n");
     let page = c.page;
     let mut rt = Runtime::new(&page);
     let f = lay(&page, &rt, 200.0, 200.0);

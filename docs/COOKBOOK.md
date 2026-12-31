@@ -3467,25 +3467,25 @@ More: [SVGs are drawn as outlines](assets.md#svgs-are-drawn-as-outlines).
 
 ## How do I play an SVG that moves (a spinner)?
 
-Name the Image in an `anim` with `for=`, and play it:
+Say so on the Image's line:
 
 ```gogo
-anim think for=spark
 View page {
-    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, on:show=play(think)
+    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, is_playing=true
 }
 ```
 
 - **The motion is the SVG's**: CSS `@keyframes` in its `<style>`, or
-  SVG's own animation elements such as `<animateTransform>`. The anim
-  has no lines of its own.
-- **`on:show=play(think)`** starts it when the page shows. From code:
-  `rt.play(&page, Anim::Think, Finish::Nothing)`, and
-  `rt.stop(Anim::Think, true)` puts the picture back at rest.
-- **`anim think for=spark, repeat=forever`** starts a picture that ends
-  again. One whose CSS says `infinite` needs no `repeat`. `speed=2`
-  plays it twice as fast.
+  SVG's own animation elements such as `<animateTransform>`. A picture
+  that ends starts again.
 - **Hidden, it costs nothing**: the clock stands and no frame is drawn.
+- **On and off** as any value: `is_playing=$item.is_busy` in a row,
+  `when busy { spark.is_playing = true }`, or from code
+  `rt.set_prop(NAMES.spark, prop::IS_PLAYING, true)`. Off, the picture is
+  at rest.
+- **Once, or at another speed**: an anim plays the picture instead.
+  `anim think for=spark, speed=2`, and `on:show=play(think)` on the
+  Image, or from code `rt.play(&page, Anim::Think, Finish::Nothing)`.
 - **Keep it small.** A picture that plays is drawn again each frame, at
   the size shown: a 48 epx spinner is cheap, a full-screen one is not.
 

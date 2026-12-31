@@ -1331,3 +1331,48 @@ fn a_saved_page_file_reads_a_labels_markdown_in_its_new_look() {
     assert_eq!(fx.rt.source_of(note), Some("# Head"));
     assert_eq!(fx.first_format("Head").font_size, Some(Epx(80.0)));
 }
+
+/// A block that lies whole in the Document's padding shows, as the Document
+/// draws there too, over its text's view and under it.
+///
+/// Red when the last message of a chat with room at its foot goes as soon as
+/// the person scrolls back.
+#[test]
+fn blocks_in_the_padding_show() {
+    let mut fx = Fx::new("View v { Column col valign=top { Document doc height=300, padding=100 } }");
+    let doc: NodeId = fx.id("doc");
+    let lines: String = (0..40).map(|line| format!("line{line}.\n\n")).collect();
+    fx.rt.set_markdown(&mut fx.page, doc, &lines);
+    fx.frame();
+    fx.rt.set_scroll(doc, PointEpx { x: Epx::ZERO, y: Epx(400.0) });
+    fx.frame();
+    let room: RectEpx = fx.kept.frame().rects()[doc.index()];
+    let shown: Vec<(String, RectEpx)> = fx.texts().into_iter().filter(|(words, _)| words.starts_with("line")).collect();
+    let (first, last): (&(String, RectEpx), &(String, RectEpx)) = (shown.first().expect("lines show"), shown.last().expect("lines show"));
+    assert!(first.1.y < room.y + Epx(40.0) && last.1.bottom() > room.bottom() - Epx(40.0), "from its top to its foot: {first:?} {last:?} in {room:?}");
+}
+
+/// What belongs to an item of a list moves in as far as the item's words, a
+/// block of code with its plate; what comes after the list does not.
+///
+/// Red when the output of a command stands at the text's left edge under the
+/// command's line.
+#[test]
+fn what_belongs_to_an_item_moves_in_with_it() {
+    let mut fx = Fx::new("text_theme T { code_block background=#112233, padding=8, font_size=10 }\nView v { Column col valign=top { Document doc height=700, font_size=20, text_theme=T } }");
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&mut fx.page, doc, "- item\n\n  ```\n  code\n  ```\n\n  more\n\n  - deep\n\n    > said\n\nafter\n\n```\nlast\n```");
+    fx.frame();
+    let room: RectEpx = fx.kept.frame().rects()[doc.index()];
+    let left_of = |words: &str| -> Epx { fx.texts().iter().find(|(text, _)| text == words).unwrap_or_else(|| panic!("`{words}` shows")).1.x - room.x };
+    let item: Epx = left_of("item");
+    assert!(item > Epx(10.0), "an item moves in: {item:?}");
+    assert_eq!((left_of("more"), left_of("code")), (item, item + Epx(8.0)), "as its own words, code in its plate");
+    assert!(left_of("deep") == item * 2.0 && left_of("said") > item * 2.0, "in a list in a list: {:?}", left_of("said"));
+    assert_eq!((left_of("after"), left_of("last")), (Epx::ZERO, Epx(8.0)), "after the list");
+    let plates: Vec<RectEpx> = fx.draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color, .. } if *color == Color_Straight_Srgb_4xU8_RGBA::opaque(0x112233) => Some(*rect), _ => None }).collect();
+    assert_eq!(plates.iter().map(|plate| (plate.x - room.x, plate.right())).collect::<Vec<_>>(), [(item, room.right()), (Epx::ZERO, room.right())], "a plate ends where the text does");
+
+    // `code_block font_size=`: a block's letters alone.
+    assert_eq!((fx.first_format("code").font_size, fx.first_format("more").font_size), (Some(Epx(10.0)), None));
+}

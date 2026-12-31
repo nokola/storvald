@@ -48,6 +48,29 @@ fn block(tag: &str, lines: &str) -> String {
     format!("{marks}{tag}\n{lines}\n{marks}")
 }
 
+/// `text`, what a tool did in Markdown (`used`), as an item of a list: what
+/// comes after its first empty line belongs to the item, so what a command said
+/// stands under the command.
+///
+/// Gotcha: lines before that are items of their own: each question Claude
+/// asked with its answer (`asked_and_answered`).
+pub fn in_item(text: &str) -> String {
+    let (does, said): (&str, &str) = text.split_once("\n\n").unwrap_or((text, ""));
+    let mut item: String = format!("- {does}");
+    if said.is_empty() {
+        return item;
+    }
+    item.push('\n');
+    for line in said.lines() {
+        item.push('\n');
+        if !line.is_empty() {
+            item.push_str("  ");
+        }
+        item.push_str(line);
+    }
+    item
+}
+
 /// `text` on one line as code.
 fn code(text: &str) -> String {
     let mut lines = text.trim().lines();
@@ -339,6 +362,15 @@ pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Red when a command's output stands at the chat's left edge, or loses the
+    /// spaces its lines start with.
+    #[test]
+    fn what_a_tool_said_belongs_to_its_item() {
+        assert_eq!(in_item("Bash `ls`\n\n```\na\n\n  b\n```"), "- Bash `ls`\n\n  ```\n  a\n\n    b\n  ```");
+        assert_eq!(in_item("Read"), "- Read");
+        assert_eq!(in_item("Which? **Red**\n- And? **Blue**"), "- Which? **Red**\n- And? **Blue**", "two questions are two items");
+    }
 
     /// Red when a minute shows as 60 seconds or more, or a time under a
     /// minute with a "0m".

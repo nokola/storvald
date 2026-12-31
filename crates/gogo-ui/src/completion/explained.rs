@@ -260,6 +260,7 @@ words! {
     "clip_text" => "Where a text that is too long is cut.",
     "overflow" => "Where the tools go that don't fit.",
     "action" => "What a press does to the window.",
+    "is_playing" => "`true`: the picture's own motion plays while the Image shows.",
     "can_drag" => "`false`: the pane's tab stays where the file has it.",
     "can_drag_pane_to_new_window" => "`true`: a pane dragged out of the Dock opens in a window of its own.",
     "show_under_system_title_bar_macos_linux" => "`false`: no bar on macOS and Linux, where the system draws the title bar.",

@@ -22,11 +22,21 @@ What changed in Storvald for the people who use it, newest first.
   go with them.
 - **A small animation plays under a chat's last words while Claude works**, with a line of its
   own and what Claude does: "Fishing for the cause… Thinking 2s", "Juggling options… Writing
-  3s". Another one takes its place every few seconds. A tool's line shows without one. Before,
-  the line said "Claude is thinking…".
+  3s". Another one takes its place every few seconds. A tool's line shows without one. The line
+  is part of the chat: it moves out of view as you scroll back. Before, the line said "Claude is
+  thinking…" and stayed.
+- **In a gogo page of your own, one word plays a picture that moves**: `is_playing=true` on an
+  `Image`, for as long as the Image shows. A row turns it on by its item, a `when` and code too.
+- **In a gogo page of your own, a button centers what it holds**, as it centers its `text=`: a
+  picture, a label, a row of both. `halign=left` puts it at the start again, as in a menu's row.
 - **The line under a chat says how long each step has taken**: "Bash: cargo test 1m 23s",
   "Thinking 2s", "Compacting… 23s". While Claude compacts, one animation plays until Claude is
   done.
+- **What a command said stands under the command**, moved in and in smaller letters.
+- **In a gogo page of your own, what belongs to an item of a list moves in with it** in a
+  `Document`: a block of code, a second paragraph. And `code_block font_size=` in a `text_theme`
+  says how large the letters of a block of code are.
+- **Fixed, in a gogo page of your own: a `Document` left out lines that lay in its padding.**
 - **A chat's tab shows what Claude does**: a ring turns in the place of Claude's icon while
   Claude is at work, and a hand waves while Claude waits for your answer.
 - **"Show in Explorer" in the menu of a file or a folder**, in Finder on a Mac, in the file

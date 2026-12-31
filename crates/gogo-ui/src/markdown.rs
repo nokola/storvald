@@ -349,9 +349,17 @@ impl<'a> Reader<'a> {
             }
             Event::SoftBreak => self.words(" "),
             Event::HardBreak => self.words("\n"),
-            Event::Rule => self.out.push_block(BlockKind::Rule),
+            Event::Rule => {
+                let lists: u8 = self.lists_around();
+                self.out.push_block_in_lists(BlockKind::Rule, lists);
+            }
             Event::TaskListMarker(is_done) => self.task(if is_done { TaskMark::Done } else { TaskMark::ToDo }),
         }
+    }
+
+    /// How many lists are open around what is read now.
+    fn lists_around(&self) -> u8 {
+        self.list_depth.min(usize::from(u8::MAX)) as u8
     }
 
     fn start(&mut self, tag: Tag<'a>, bytes: std::ops::Range<usize>) {
@@ -360,7 +368,8 @@ impl<'a> Reader<'a> {
                 if self.is_item_open {
                     self.is_item_open = false;
                 } else {
-                    self.out.push_block(if self.quote_depth > 0 { BlockKind::Quote(self.quote_depth) } else { BlockKind::Paragraph });
+                    let lists: u8 = self.lists_around();
+                    self.out.push_block_in_lists(if self.quote_depth > 0 { BlockKind::Quote(self.quote_depth) } else { BlockKind::Paragraph }, lists);
                 }
                 self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain };
             }
@@ -374,13 +383,15 @@ impl<'a> Reader<'a> {
                     HeadingLevel::H6 => 6,
                 };
                 self.is_item_open = false;
-                self.out.push_block(BlockKind::Heading(level as u8));
+                let lists: u8 = self.lists_around();
+                self.out.push_block_in_lists(BlockKind::Heading(level as u8), lists);
                 self.base = Base::Heading(level - 1);
             }
             Tag::BlockQuote(_) => self.quote_depth = self.quote_depth.saturating_add(1),
             Tag::CodeBlock(kind) => {
                 self.is_item_open = false;
-                self.out.push_block(BlockKind::Code);
+                let lists: u8 = self.lists_around();
+                self.out.push_block_in_lists(BlockKind::Code, lists);
                 self.base = Base::Code;
                 self.is_in_code_block = true;
                 self.is_newline_owed = false;
@@ -392,7 +403,8 @@ impl<'a> Reader<'a> {
             }
             Tag::HtmlBlock => {
                 self.is_item_open = false;
-                self.out.push_block(BlockKind::Paragraph);
+                let lists: u8 = self.lists_around();
+                self.out.push_block_in_lists(BlockKind::Paragraph, lists);
                 self.base = Base::Plain;
             }
             Tag::List(first) => {
@@ -407,7 +419,7 @@ impl<'a> Reader<'a> {
                 if let Some(next) = &mut self.lists[kept] {
                     *next += 1;
                 }
-                self.out.push_block(BlockKind::ListItem { depth: self.list_depth.min(usize::from(u8::MAX)) as u8, number });
+                self.out.push_block(BlockKind::ListItem { depth: self.lists_around(), number });
                 self.base = Base::Plain;
                 self.is_item_open = true;
             }

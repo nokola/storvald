@@ -305,6 +305,10 @@ pub const NO_STR: StrId = StrId(0);
 /// (`Runtime::fly_page_shared_items_out`). No string of a page has this
 /// id: do not look it up.
 pub(crate) const PAGE_FLIGHT_ANIM: StrId = StrId(u32::MAX - 1);
+/// Name of the player that moves the picture of an Image with
+/// `is_playing=true`, one player an Image. No file writes it, and code is not
+/// told of it (`Runtime::take_finished`).
+pub(crate) const PLAYING_PICTURE_ANIM: StrId = StrId(u32::MAX - 2);
 /// No translation key: the text is a literal, shown as written.
 pub const NO_KEY: KeyId = KeyId(u32::MAX);
 /// No image: an Image whose `source=""` — drawn as nothing.
@@ -1590,6 +1594,10 @@ pub enum PropKey {
     /// `can_drag=false` on a Pane of a Dock: the pointer drags its tab
     /// nowhere, and no other tab lands before it (`crate::tab_drag`).
     CanDrag,
+    /// `is_playing=true` on an Image: its picture's own motion plays, again
+    /// and again, for as long as the Image shows
+    /// (`crate::runtime::Runtime`, `play_pictures`).
+    IsPlaying,
     Other(StrId),
 }
 
@@ -1753,6 +1761,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("show_under_system_title_bar_macos_linux", PropKey::ShowUnderSystemTitleBarMacosLinux),
     ("can_drag_pane_to_new_window", PropKey::CanDragPaneToNewWindow),
     ("can_drag", PropKey::CanDrag),
+    ("is_playing", PropKey::IsPlaying),
 ];
 
 impl PropKey {
@@ -1786,7 +1795,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::CanDragPaneToNewWindow | PropKey::CanDrag | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::ShowUnderSystemTitleBarMacosLinux | PropKey::CanDragPaneToNewWindow | PropKey::CanDrag | PropKey::IsPlaying | PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -2087,7 +2096,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A Button's words but those of a switch and of a press that repeats:
         // one press does its `action=` once.
         Kind::WindowButton => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Action]],
-        Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling, PropKey::Color]],
+        Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling, PropKey::Color, PropKey::IsPlaying]],
         // The three picture words are a `draw=picture` Surface's alone,
         // `clip_contents=` a `draw=commands` one's: the compiler refuses
         // each beside another `draw=`. A `draw=gpu` Surface takes none.
@@ -4262,7 +4271,7 @@ impl TextPart {
     pub fn words(self) -> &'static [PropKey] {
         match self {
             TextPart::H1 | TextPart::H2 | TextPart::H3 | TextPart::H4 | TextPart::H5 | TextPart::H6 | TextPart::Code | TextPart::Link | TextPart::Quote => &[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::FontWeight, PropKey::Italic, PropKey::Underline],
-            TextPart::CodeBlock => &[PropKey::Background, PropKey::CornerRadius, PropKey::Padding],
+            TextPart::CodeBlock => &[PropKey::Background, PropKey::CornerRadius, PropKey::Padding, PropKey::FontSize],
             TextPart::QuoteBar => &[PropKey::Color, PropKey::Width],
             TextPart::Rule => &[PropKey::Color, PropKey::Height],
             TextPart::List => &[PropKey::Indent, PropKey::Bullet],
@@ -5573,6 +5582,16 @@ impl Page {
     fn node_props_by_id(&self, id: NodeId) -> &[Prop] {
         let (first, count) = self.nodes[id].props;
         &self.props[first as usize..(first + count) as usize]
+    }
+
+    /// Whether the line of `node`, a Label, says where its words lie in its
+    /// box: `horizontal_alignment=` when `is_sideways`, else
+    /// `vertical_alignment=`. Such a Label is as large as its room: in a box
+    /// of its words' own size the word would do nothing.
+    ///
+    /// Gotcha: a `when`'s and code's are not looked at.
+    pub(crate) fn says_where_its_words_lie(&self, node: NodeId, is_sideways: bool) -> bool {
+        self.prop_by_id(node, if is_sideways { PropKey::TextHalign } else { PropKey::TextValign }).is_some()
     }
 
     /// The base value of a prop on a node (no states applied).

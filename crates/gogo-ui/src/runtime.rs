@@ -830,6 +830,14 @@ impl RowFacts {
 }
 
 impl Pool {
+    /// Whether `node` is the root of a row of this repeat that shows no item.
+    fn is_spare_row(&self, node: NodeId) -> bool {
+        // The rows' roots rise: each is copied onto the end of the arena.
+        let Ok(at) = self.slots.binary_search(&node) else { return false };
+        let has_item = |window: &RowWindow| window.items.get(window.rows[at].item as usize).is_some_and(|item| item.place != NONE);
+        !self.live.contains(&(at as u32)) || !self.window.as_deref().is_none_or(has_item)
+    }
+
     /// The roots of the rows that show, first to last. (`live` of a
     /// windowed repeat is in the order the rows were made.)
     fn rows_shown(&self) -> Vec<NodeId> {
@@ -6783,8 +6791,11 @@ impl Runtime {
     }
 
     /// Whether the clock of a picture on `node` runs: the host said how
-    /// long pictures last, and `node` and every node it sits in are
-    /// visible in the last look.
+    /// long pictures last, `node` and every node it sits in are visible in
+    /// the last look, and a row it sits in shows an item.
+    ///
+    /// Needed for the last: a row whose item is gone is kept for a later one,
+    /// with no word that hides it.
     fn is_picture_played(&self, page: &Page, node: NodeId) -> bool {
         if self.picture_motion_ends.is_none() {
             return false;
@@ -6792,7 +6803,7 @@ impl Runtime {
         let mut n: NodeId = node;
         while n != NO_NODE && n.index() < page.nodes.len() {
             let visibility: Option<Visibility> = self.resolved.prop_as_written(page, n, PropKey::Visibility).and_then(|v| PropValue::from_value(v, page, PropKey::Visibility));
-            if visibility.is_some_and(|v| v != Visibility::Visible) {
+            if visibility.is_some_and(|v| v != Visibility::Visible) || self.pools.iter().any(|pool| pool.is_spare_row(n)) {
                 return false;
             }
             n = self.placed_parent(page, n);
@@ -6800,17 +6811,45 @@ impl Runtime {
         true
     }
 
+    /// Whether the clock of the picture on `node` stands for the player of
+    /// `anim`: the Image is not on screen, or the picture has no motion and
+    /// the player is one of `is_playing=true`.
+    ///
+    /// Needed for the second: such a player never ends, so on a picture that
+    /// stands still it would ask for a frame again and again.
+    fn is_picture_standing(&self, page: &Page, anim: StrId, node: NodeId) -> bool {
+        if !self.is_picture_played(page, node) {
+            return true;
+        }
+        anim == PLAYING_PICTURE_ANIM && self.motion_end_of(self.resolved.picture_of(page, node)).is_none_or(|end| matches!(end, MotionEnd::At(end) if end.0 <= 0.0))
+    }
+
+    /// How long the motion of `picture` lasts, as the host said
+    /// (`set_picture_motion_ends`); `None` for one with no motion.
+    fn motion_end_of(&self, picture: ImageKey) -> Option<MotionEnd> {
+        self.picture_motion_ends.as_ref()?.iter().find(|(key, _)| *key == picture).map(|(_, end)| *end)
+    }
+
+    /// True while the picture of `image` moves because of its
+    /// `is_playing=true`: false for an Image that is hidden, and for a
+    /// picture with no motion.
+    pub fn is_picture_moving(&self, image: impl NodeName) -> bool {
+        let node: NodeId = image.node();
+        self.players.iter().any(|player| player.anim == PLAYING_PICTURE_ANIM && !player.is_clock_standing() && player.picture.is_some_and(|picture| picture.node == node))
+    }
+
     /// Before a tick of `player`, which plays `picture`: starts its
     /// clock for the picture its Image shows now, when that is another
     /// one than the clock was started for (or the host gave new lengths),
     /// and notes whether the Image is on screen.
     fn follow_picture(&mut self, page: &Page, player: &mut Player, picture: PictureClock) {
-        player.is_picture_off_screen = !self.is_picture_played(page, picture.node);
+        player.is_picture_off_screen = self.is_picture_standing(page, player.anim, picture.node);
+        // With no anims played, one that never ran shows its picture at rest.
+        if player.anim == PLAYING_PICTURE_ANIM && !self.plays_other_anims() {
+            return;
+        }
         let Some(ends) = &self.picture_motion_ends else { return };
-        let source: ImageKey = match self.resolved.prop_as_written(page, picture.node, PropKey::Source) {
-            Some(Value::VImage(key)) => key,
-            _ => NO_IMAGE,
-        };
+        let source: ImageKey = self.resolved.picture_of(page, picture.node);
         if source != picture.source || self.are_picture_motion_ends_new {
             let end: Option<MotionEnd> = ends.iter().find(|(key, _)| *key == source).map(|(_, end)| *end);
             player.start_picture(source, end, &mut self.prop_anim);
@@ -6961,9 +7000,9 @@ impl Runtime {
         self.players = players;
         for p in &ended {
             let f: Finish = p.finish;
-            // A shared item's flight out is no anim of the file: no code
-            // hears of it.
-            if p.anim != PAGE_FLIGHT_ANIM && !self.finished.contains(&p.anim) {
+            // A shared item's flight out and an Image's `is_playing=` are no
+            // anims of the file: no code hears of them.
+            if p.anim != PAGE_FLIGHT_ANIM && p.anim != PLAYING_PICTURE_ANIM && !self.finished.contains(&p.anim) {
                 self.finished.push(p.anim);
             }
             if f != Finish::Nothing {
@@ -8327,6 +8366,7 @@ impl Runtime {
                     (TextPart::CodeBlock, PropKey::Background) => looks.code_plate = color.or(looks.code_plate),
                     (TextPart::CodeBlock, PropKey::CornerRadius) => looks.code_corner = value.as_len().unwrap_or(looks.code_corner),
                     (TextPart::CodeBlock, PropKey::Padding) => looks.code_pad = value.as_len().unwrap_or(looks.code_pad),
+                    (TextPart::CodeBlock, PropKey::FontSize) => looks.code_font_size = value.as_len(),
                     (TextPart::QuoteBar, PropKey::Color) => looks.quote_bar = color,
                     (TextPart::QuoteBar, PropKey::Width) => looks.quote_bar_width = value.as_len().unwrap_or(looks.quote_bar_width),
                     (TextPart::Rule, PropKey::Color) => looks.rule = color,
@@ -8473,7 +8513,7 @@ impl Runtime {
             view.gutter = gutter;
             let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
             let measure: crate::document::Measure = crate::document::Measure::of(page, res, node, &looks, if is_folded { inner.w } else { crate::document::UNFOLDED_WIDTH });
-            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line);
+            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line, 0);
             // Out while the view lays out, as the folder is.
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
@@ -8492,6 +8532,8 @@ impl Runtime {
                 folder: folder.as_deref(),
                 view_width: inner.w,
                 view_height: inner.h,
+                room_above: (inner.y - rect.y).max(Epx::ZERO),
+                room_below: (rect.bottom() - inner.bottom()).max(Epx::ZERO),
                 keeps_at: self.zooms.held_at().filter(|at| rect.contains(*at)).map_or(PointEpx::ZERO, |at| PointEpx { x: (at.x - inner.x).max(Epx::ZERO), y: (at.y - inner.y).max(Epx::ZERO) }),
                 scroll,
                 scrolls_past_end: res.bool(page, node, PropKey::ScrollPastEnd).unwrap_or(false),
@@ -11091,7 +11133,7 @@ impl Runtime {
             let mut players: Vec<Player> = std::mem::take(&mut self.players);
             for player in &mut players {
                 if let Some(picture) = player.picture {
-                    player.is_picture_off_screen = !self.is_picture_played(page, picture.node);
+                    player.is_picture_off_screen = self.is_picture_standing(page, player.anim, picture.node);
                 }
             }
             self.players = players;
@@ -12484,6 +12526,14 @@ impl Resolved {
         Some(if self.zoom.is_none() { shown } else { self.zoom.value_at(node, key, shown) })
     }
 
+    /// The picture that `image` shows; `NO_IMAGE` when it shows none.
+    fn picture_of(&self, page: &Page, image: NodeId) -> ImageKey {
+        match self.prop_as_written(page, image, PropKey::Source) {
+            Some(Value::VImage(key)) => key,
+            _ => NO_IMAGE,
+        }
+    }
+
     /// `prop`, a length as it is written, whatever zoom `node` shows at.
     ///
     /// Read here too by what is never a length: a color, a word, a yes or no.
@@ -13850,6 +13900,45 @@ fn full_rebuild_needed(rt: &Runtime, r: &Resolved, n: usize) -> bool {
     !t.on || !t.valid || r.placement.len() != n || r.override_span.len() != n || r.states.len() != n || t.ladder_placement.len() != n || t.watchers.by_owner.len() != n || r.variant != rt.variant || !same_locale || t.seen_mask_on != rt.static_mask_on || t.seen_theme_writes != rt.theme_writes
 }
 
+/// Starts a player for each Image of `nodes` that says `is_playing=true` in
+/// the look `r` and has none, and ends each whose Image says it no more: that
+/// picture is at rest again.
+///
+/// `nodes`: every node whose look may differ from the last resolve's. A node
+/// may be in it twice.
+///
+/// Needed because `is_playing=` is a value as any other: a `when`, a row's
+/// field and code turn it on and off, and no event says so.
+///
+/// Gotcha: an `anim … for=` that plays on an Image whose `is_playing=` code
+/// set has the picture's clock until it ends (the compiler refuses the two in
+/// one file).
+fn play_pictures(page: &Page, rt: &mut Runtime, r: &Resolved, nodes: impl Iterator<Item = NodeId>) {
+    let is_playing = |node: NodeId| r.bool(page, node, PropKey::IsPlaying) == Some(true);
+    rt.players.retain(|player| match player.picture {
+        Some(picture) if player.anim == PLAYING_PICTURE_ANIM && !is_playing(picture.node) => {
+            rt.prop_anim.retain(|(node, key, _)| (*node, *key) != (picture.node, PropKey::PictureTime));
+            false
+        }
+        _ => true,
+    });
+    for node in nodes {
+        let clock: (NodeId, PropKey) = (node, PropKey::PictureTime);
+        if page.nodes[node].kind != Kind::Image || !is_playing(node) || page.is_in_template(node) || rt.players.iter().any(|player| !player.stopped && player.owns_props.contains(&clock)) {
+            continue;
+        }
+        // Where an anim that is over left the picture.
+        rt.held_props.retain(|(node, key, _)| (*node, *key) != clock);
+        let mut player: Player = Player::of_playing_picture(PLAYING_PICTURE_ANIM, node, rt.spare_players.pop());
+        if rt.plays_other_anims() && rt.picture_motion_ends.is_some() {
+            let source: ImageKey = r.picture_of(page, node);
+            let end: Option<MotionEnd> = rt.motion_end_of(source);
+            player.start_picture(source, end, &mut rt.prop_anim);
+        }
+        rt.players.push(player);
+    }
+}
+
 /// The retained resolve's body (`Runtime::resolve_retained`): `r` is the
 /// look the last resolve left (empty before the first), patched into
 /// the current one. The order is the shape of the old from-scratch
@@ -14410,6 +14499,11 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     rt.instant_rows.clear();
     knobs_in_flight(rt, &mut r.knob);
     rt.scroll_bars.looks(&mut r.bars);
+    if full {
+        play_pictures(page, rt, r, (0..n).map(NodeId::from_index));
+    } else {
+        play_pictures(page, rt, r, reach.iter().chain(&touched).chain(&prev_touched).copied());
+    }
     // The tail, second half. In-flight tweens overlay (they retarget
     // from live values by construction); a motion tween lands in the
     // node's transform as it is pushed.

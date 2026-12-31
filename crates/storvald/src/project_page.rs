@@ -319,9 +319,6 @@ pub struct ProjectPage {
     /// The page shows: no other tab is picked.
     is_in_view: bool,
     tree_button: TreeButton,
-    /// A tab is new whose chat is at work: its sign shows after the layout that
-    /// shows the tab (`TabSign`).
-    is_sign_due: bool,
     /// The rows that were open in the tree when the page was left.
     ///
     /// Needed until the tree's page is made, which may be in another
@@ -476,7 +473,6 @@ impl ProjectPage {
             are_todo_rows_stale: false,
             is_earlier_empty: false,
             tree_button: TreeButton::new(left.is_tree_hidden),
-            is_sign_due: false,
             left: Some(left),
             rows: Vec::new(),
             files_note: READING_NOTE,
@@ -1609,10 +1605,6 @@ impl ProjectPage {
         let is_mixed: bool = !self.guests.is_empty();
         // A chat and a terminal are called by their session: no name of theirs
         // is a file's.
-        // Gotcha: gogo plays `on:show=` where a box of a row comes to show, not
-        // in a row that shows it from its start: a new tab gets its sign once
-        // it is there, or the sign would stand still.
-        let mut is_sign_due: bool = false;
         let files: Vec<(&Path, &str)> = self.open_files.iter().map(|path| project_and_path(path, &self.folder)).filter(|(_, own)| PaneKind::of(own) == PaneKind::File).collect();
         let items: Vec<Item> = self
             .open_files
@@ -1621,9 +1613,7 @@ impl ProjectPage {
                 // The project the pane is of, and its path there.
                 let (of, own): (&Path, &str) = project_and_path(path, &self.folder);
                 let look: PaneLook = self.guests.get(path).cloned().unwrap_or_else(|| self.look_of(host, path));
-                let is_new: bool = host.ui.row_for_key(NAMES.panes, &ItemKey::from(path.as_str())).is_none();
-                is_sign_due |= is_new && look.sign.is_some();
-                let sign: Option<TabSign> = look.sign.filter(|_| !is_new);
+                let sign: Option<TabSign> = look.sign;
                 // The pane of a chat or of a terminal has no line for a
                 // path: nobody looks for that file.
                 let is_file: bool = PaneKind::of(own) == PaneKind::File;
@@ -1653,7 +1643,6 @@ impl ProjectPage {
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
-        self.is_sign_due = is_sign_due;
         self.tree_button.panes = std::iter::once(NAMES.side_pane).chain(host.ui.rows(NAMES.open_files)).collect();
         // The tab of the pane "Project" is no row of them.
         let name_on_tab: String = if is_mixed { project_name(&self.folder) } else { String::new() };
@@ -3416,9 +3405,6 @@ impl Page<AppState> for ProjectPage {
 
     fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
         self.fit_tree_button(host, layout);
-        if self.is_sign_due {
-            self.show_open_files(host);
-        }
     }
 
     /// Back (Esc) closes the Ctrl+P box, the question before a delete, or the

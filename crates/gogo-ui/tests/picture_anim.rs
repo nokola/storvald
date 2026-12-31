@@ -10,7 +10,7 @@ use gogo_ui::outlines::MotionEnd;
 use gogo_ui::outlines::motion::Seconds;
 use gogo_ui::page::{ImageKey, NodeId, PropKey, StrId, Value};
 use gogo_ui::prop;
-use gogo_ui::runtime::{Runtime, resolve_animated};
+use gogo_ui::runtime::{Item, ItemValue, Runtime, resolve_animated};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, KeptFrame, Page, compile};
 
 const PAGE: &str = "anim think for=spark\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\" } }";
@@ -375,4 +375,147 @@ fn a_parts_word_takes_a_number() {
     assert_eq!(errors, [("G4007", 3, "`part.\"left-eye\".rotate` takes a number: degrees")]);
     assert!(in_when.named_parts.is_empty(), "a word that is refused names no part for the build");
     assert_eq!(codes("View v { Image spark 40x40, part.core.scale=0.5 }"), Vec::<String>::new(), "a number, on an Image with no picture written");
+}
+
+/// An Image with `is_playing=`, and a picture of 2 seconds beside the ones a
+/// test tells of.
+fn playing(src: &str) -> Fx {
+    let mut fx = Fx::new(src);
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::At(Seconds(2.0)))].into_iter());
+    fx
+}
+
+#[test]
+fn is_playing_moves_the_picture_again_and_again_while_it_shows() {
+    let mut fx = playing("View v { Panel box { Image spark 40x40, source=\"res://spark.svg\", is_playing=true } }");
+    assert!(fx.frame(0.0), "the first frame asks for the next");
+    assert!(near(fx.time(), 0.0), "it starts at its beginning: {:?}", fx.time());
+    assert!(fx.frame(1.5));
+    assert!(near(fx.time(), 1.5));
+    assert!(fx.frame(1.0));
+    assert!(near(fx.time(), 0.5), "past its end it starts again: {:?}", fx.time());
+    assert!(fx.rt.is_picture_moving(fx.spark));
+    assert_eq!(fx.rt.take_finished(), vec![], "no anim of the file ended");
+
+    let panel: NodeId = fx.page.find("box").expect("the Panel");
+    fx.rt.set_visible(&mut fx.page, panel, false);
+    fx.frame(0.25);
+    assert!(!fx.frame(0.25), "hidden: no frame is asked for");
+    assert!(!fx.rt.is_picture_moving(fx.spark));
+    fx.rt.set_visible(&mut fx.page, panel, true);
+    assert!(fx.frame(0.25), "shown again: it goes on");
+}
+
+#[test]
+fn a_when_and_code_turn_is_playing_on_and_off() {
+    let mut fx = playing("arrangement busy\nView v { Image spark 40x40, source=\"res://spark.svg\", is_playing=false }\nwhen busy { spark.is_playing = true }");
+    assert!(!fx.frame(0.1));
+    assert_eq!(fx.time(), None, "at rest");
+    fx.rt.set_prop(fx.spark, prop::IS_PLAYING, true);
+    assert!(fx.frame(0.0), "code says so: the frame that hears of it asks for the next");
+    fx.frame(0.5);
+    assert!(near(fx.time(), 0.5));
+    fx.rt.set_prop(fx.spark, prop::IS_PLAYING, false);
+    fx.frame(0.5);
+    assert!(!fx.frame(0.5));
+    assert_eq!(fx.time(), None, "at rest again");
+    fx.rt.clear_prop(fx.spark, PropKey::IsPlaying);
+    fx.rt.go_id(gogo_ui::page::ArrangementId::from_index(0));
+    assert!(fx.frame(0.0));
+    fx.frame(0.25);
+    assert!(near(fx.time(), 0.25), "the `when` says so: {:?}", fx.time());
+    fx.rt.go_id(gogo_ui::page::BASE);
+    fx.frame(0.25);
+    assert_eq!(fx.time(), None);
+}
+
+/// Each row's picture plays by its own item, with no word from code: that of
+/// a row made later too, and none of a row that is gone.
+///
+/// Red when the sign on one chat's tab turns for another chat, or when a page
+/// draws without end for the line that the rows are copies of.
+#[test]
+fn a_rows_picture_plays_when_its_item_says_so() {
+    let mut fx = playing("View v { Image spark 40x40, source=\"res://spark.svg\"; Column { repeat rows by $item.key { Row { Image sign 16x16, source=\"res://spark.svg\", is_playing=$item.is_busy } } } }");
+    let list: NodeId = fx.page.find("rows").expect("the repeat");
+    let rows = |busy: &[bool]| -> Vec<Item> { busy.iter().enumerate().map(|(key, is_busy)| Item::Record(vec![("key".to_string(), ItemValue::Int(key as i64)), ("is_busy".to_string(), ItemValue::Bool(*is_busy))])).collect() };
+    let playing_rows = |fx: &Fx| -> Vec<bool> { fx.rt.items(&fx.page, list).iter().map(|row| fx.page.descendants(*row).any(|node| fx.rt.is_picture_moving(node))).collect() };
+    assert!(!fx.frame(0.1), "no row: nothing plays");
+    fx.rt.set_items(&mut fx.page, list, &rows(&[false, true])).expect("two rows");
+    assert!(fx.frame(0.1));
+    assert_eq!(playing_rows(&fx), [false, true]);
+    fx.rt.set_items(&mut fx.page, list, &rows(&[true, false, true])).expect("three rows");
+    fx.frame(0.1);
+    assert_eq!(playing_rows(&fx), [true, false, true]);
+    fx.rt.set_items(&mut fx.page, list, &rows(&[false])).expect("one row");
+    fx.frame(0.1);
+    assert_eq!(playing_rows(&fx), [false]);
+    assert!(!fx.frame(0.1), "the rows that played are gone");
+
+    let mut fx = playing("View v { Image spark 40x40, source=\"res://spark.svg\"; Column { repeat rows by $item.key { Row { Image sign 16x16, source=\"res://spark.svg\", is_playing=true } } } }");
+    assert!(!fx.frame(0.1), "no row: the line the rows are copies of plays nothing");
+}
+
+/// An anim that code plays on such an Image has the picture until it ends,
+/// and then the picture moves on as its Image says.
+///
+/// Red when code is told that an anim ended which no file has.
+#[test]
+fn an_anim_from_code_has_the_picture_until_it_ends() {
+    let mut fx = playing(PAGE);
+    fx.rt.set_prop(fx.spark, prop::IS_PLAYING, true);
+    fx.frame(0.0);
+    fx.frame(1.0);
+    assert!(near(fx.time(), 1.0));
+    fx.play();
+    fx.frame(0.5);
+    assert!(near(fx.time(), 0.5), "the anim's own start: {:?}", fx.time());
+    assert_eq!(fx.rt.take_finished(), vec![]);
+    fx.frame(1.6);
+    assert_eq!(fx.rt.take_finished(), vec![fx.think]);
+    fx.frame(0.25);
+    assert!(near(fx.time(), 0.25), "from its beginning, by the Image's own word: {:?}", fx.time());
+    assert!(fx.rt.is_picture_moving(fx.spark));
+    fx.rt.set_prop(fx.spark, prop::IS_PLAYING, false);
+    fx.frame(0.1);
+    assert_eq!(fx.time(), None, "at rest, not where the anim ended");
+}
+
+/// A picture that stands still asks for no frame, though its Image says
+/// `is_playing=true`: a tree of icons would keep a program drawing.
+#[test]
+fn a_picture_with_no_motion_asks_for_no_frame() {
+    let mut fx = Fx::new("View v { Image spark 40x40, source=\"res://still.svg\", is_playing=true }");
+    assert!(!fx.frame(0.1), "the host has not said how long pictures last");
+    fx.rt.set_picture_motion_ends([].into_iter());
+    assert!(!fx.frame(0.1));
+    assert!(!fx.frame(0.1));
+    assert!(!fx.rt.is_picture_moving(fx.spark));
+}
+
+#[test]
+fn a_program_that_plays_no_anims_shows_the_picture_at_rest() {
+    let mut fx = playing("View v { Image spark 40x40, source=\"res://spark.svg\", is_playing=true }");
+    let off = gogo_ui::anim::MotionSettings { other_anims: gogo_ui::anim::MotionSetting::Off, ..Default::default() };
+    fx.rt.set_motion(&fx.page, off, Default::default());
+    fx.frame(0.1);
+    assert!(!fx.frame(0.1), "no frame is asked for");
+    assert_eq!(fx.time(), None);
+    fx.rt.set_motion(&fx.page, Default::default(), Default::default());
+    fx.frame(0.0);
+    assert!(fx.frame(0.5), "it plays again with the setting");
+    assert!(near(fx.time(), 0.5), "{:?}", fx.time());
+}
+
+#[test]
+fn what_the_build_says_of_is_playing() {
+    let c = compile("View v {\n    Image one 40x40, source=\"res://spark.svg\", is_playing=true\n    Image two 40x40, source=\"res://spark.svg\" { when disabled { is_playing=true } }\n    Image three 40x40, source=\"res://spark.svg\"\n    Image 40x40, source=\"res://spark.svg\", is_playing=true\n    Image five 40x40, source=\"res://spark.svg\"\n}\nwhen busy { five.is_playing = true }\narrangement busy", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let listed: Vec<Option<&str>> = c.unplayed_pictures.iter().map(|u| u.node.as_deref()).collect();
+    assert_eq!(listed, [Some("three")], "each other one says when its picture moves");
+
+    assert_eq!(codes("anim think for=spark\nView v { Image spark 40x40, source=\"res://spark.svg\", is_playing=true }"), ["G4005"], "two that play one picture");
+    assert_eq!(codes("View v { Label a text=\"x\", is_playing=true }"), ["G2002"], "a Label shows no picture");
+    assert_eq!(codes("View v { Image a 40x40, source=\"res://spark.svg\", is_playing=maybe }"), ["G0078"]);
 }

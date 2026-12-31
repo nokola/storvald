@@ -219,14 +219,16 @@ flatten it in your editor, or keep the SVG as a picture with
 ## An SVG that moves
 
 An SVG with CSS animation keeps its motion through the import. A page
-plays it with an anim that names its Image:
+plays it with one word:
 
 ```gogo
-anim think for=spark
 View page {
-    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, on:show=play(think)
+    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, is_playing=true
 }
 ```
+
+To play it once or from code, name the Image in an anim:
+`anim think for=spark`.
 
 What the import reads:
 

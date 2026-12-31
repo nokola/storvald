@@ -72,6 +72,7 @@ Row spacing=10 {
 - **In code** the press is `Handler::OkButton`, by the button's name, or what `on:activate=` names.
 - **`toggle=true`** makes a button that stays on until the next press. `when selected` is how it looks then, and `on:change=` hears on and off.
 - **Its size** is that of its words or of what is in it, at least `min_width=` and `min_height=`.
+- **What it holds is in its middle**, as its `text=` is: a picture with a size, a Label, a Row of both. `halign=left` puts it at the left, as in a row of a list that is a button. What fills (`width=fill`, a `Rectangle` or a picture with no size) takes the whole button.
 - **`wrap=true`** lets its words go on in the next line. The button grows with them.
 
 <!-- line Check -->
@@ -383,7 +384,7 @@ Image logo source="res://icon.svg", width=44, height=44
 - **Its size** is what you write. `width=hug` and `height=hug` take the picture's own, `aspect=natural` its shape. In a `Column`, an Image with no size is as wide as the Column and as high as its shape asks.
 - **`loading=lazy`** shows the page first, and the picture once it is ready. For a page of many pictures.
 - **`color=`** is what an SVG's `currentColor` shapes show: one icon file in any color.
-- **An SVG that moves** is played by an anim: `anim think for=spark`, then `on:show=play(think)` on the Image.
+- **An SVG that moves** plays while the Image shows with `is_playing=true`. Once, or from code: `anim think for=spark`, then `on:show=play(think)` on the Image.
 - **An element of an SVG with an `id`** is a part your page places: `part.core.opacity=0.5` on the Image, `spark.part.rays.rotate` in an anim.
 - **A screen reader** says the Image's `accessibility_name=`, or with none the `aria-label` of its SVG.
 - A picture that code makes goes into a `Surface draw=picture`.
@@ -1525,7 +1526,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Place**: `halign=`, `valign=`, `margin=`, `padding=`, `spacing=`, `orientation=`, `overlay=`, `side=`, `align=`, `allow=`, `seat=`
 - **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `brightness=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `outline_thickness=`, `outline_color=`, `clip_contents=`
 - **Text**: `text=`, `font=`, `font_size=`, `letter_spacing=`, `font_color=`, `bold=`, `italic=`, `underline=`, `wrap=`, `clip_text=`, `text_fit=`, `text_flip=`, `horizontal_alignment=`, `vertical_alignment=`, `text_theme=`, `url=`
-- **Pictures**: `source=`, `fit=`, `window=`, `sampling=`, `loading=`, `release=`
+- **Pictures**: `source=`, `fit=`, `window=`, `sampling=`, `loading=`, `release=`, `is_playing=`
 - **Shapes**: `sweep=`, `thickness=`, `dash=`, `stops=`, `fill=`, `angle=`, `repeat=`
 - **Turn, move, grow**: `scale=`, `scale.x=`, `scale.y=`, `rotate=`, `translate.x=`, `translate.y=`, `translate.z` in an anim, `pivot=`, `reveal_x=`, `reveal_y=`, `zoom=`
 - **Values and picks**: `value=`, `min=`, `max=`, `step=`, `selected=`, `toggle=`, `select=`, `disabled=`, `disabled_opacity=`, `automatic=`
@@ -2963,7 +2964,7 @@ How the parts of a Markdown text look, written once: the headings (`h1` to `h6`)
 text_theme Reader spacing=12 {
     h1 font_size=28
     link font_color=#2060FF, underline=false
-    code_block background=#F2F2F2, corner_radius=6, padding=10
+    code_block background=#F2F2F2, corner_radius=6, padding=10, font_size=13
 }
 
 text_theme Night extends=Reader {
@@ -4310,6 +4311,22 @@ Button ghost text="soon", interactive=false          // looks as ever, takes non
 ```
 
 A control takes them without the word, any other box lets them through. A control with `interactive=false` looks as ever, where `disabled=true` makes it faint. A `when` can write it.
+
+<!-- property is_playing, step is_playing -->
+With `is_playing=true` an `Image` plays the motion its SVG holds, again and again, for as long as the Image shows. For a spinner, a hand that waves.
+
+```gogo
+View page {
+    Image spark source="res://assets/spark.svg", width=48, height=48, is_playing=true
+}
+```
+
+- Hidden, the picture stands and costs nothing. Shown again, it goes on.
+- `is_playing=false` shows the picture at rest, as an Image without the word does.
+- A row turns it on by its own item, `is_playing=$item.is_busy`, a page by a `when`, code by `prop::IS_PLAYING`.
+- A program that plays no animations shows it at rest.
+
+To play a picture once, at another speed, or from code: `anim think for=spark`. An Image takes the word or such an anim, not both.
 
 <!-- property jump, step jump -->
 On a `key` of an `anim`: `jump=true` goes to its value at once.
@@ -8945,25 +8962,25 @@ Image star source="res://assets/icons/star.svg", width=48, height=48
 More: [SVGs are drawn as outlines](https://github.com/nokola/storvald/blob/main/docs/assets.md#svgs-are-drawn-as-outlines).
 
 <!-- question How do I play an SVG that moves (a spinner)? -->
-Name the Image in an `anim` with `for=`, and play it:
+Say so on the Image's line:
 
 ```gogo
-anim think for=spark
 View page {
-    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, on:show=play(think)
+    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, is_playing=true
 }
 ```
 
 - **The motion is the SVG's**: CSS `@keyframes` in its `<style>`, or
-  SVG's own animation elements such as `<animateTransform>`. The anim
-  has no lines of its own.
-- **`on:show=play(think)`** starts it when the page shows. From code:
-  `rt.play(&page, Anim::Think, Finish::Nothing)`, and
-  `rt.stop(Anim::Think, true)` puts the picture back at rest.
-- **`anim think for=spark, repeat=forever`** starts a picture that ends
-  again. One whose CSS says `infinite` needs no `repeat`. `speed=2`
-  plays it twice as fast.
+  SVG's own animation elements such as `<animateTransform>`. A picture
+  that ends starts again.
 - **Hidden, it costs nothing**: the clock stands and no frame is drawn.
+- **On and off** as any value: `is_playing=$item.is_busy` in a row,
+  `when busy { spark.is_playing = true }`, or from code
+  `rt.set_prop(NAMES.spark, prop::IS_PLAYING, true)`. Off, the picture is
+  at rest.
+- **Once, or at another speed**: an anim plays the picture instead.
+  `anim think for=spark, speed=2`, and `on:show=play(think)` on the
+  Image, or from code `rt.play(&page, Anim::Think, Finish::Nothing)`.
 - **Keep it small.** A picture that plays is drawn again each frame, at
   the size shown: a 48 epx spinner is cheap, a full-screen one is not.
 

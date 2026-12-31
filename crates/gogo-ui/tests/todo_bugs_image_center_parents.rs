@@ -1,5 +1,6 @@
 //! An Image sized on both axes with no alignment written is CENTRED in a
-//! container parent and sits at the start edge under a free one
+//! container parent and in a Button, and sits at the start edge under a
+//! free one
 //! (docs/todo-bugs.md B28 / B28-DES, 2026-09-13). The addon's rule (D28,
 //! `gogo_resolver.gd` img_center) sets Godot size flags, which only a
 //! Container honours; the Rust port had it for a Row or Column parent
@@ -84,12 +85,53 @@ fn a_both_axes_image_in_a_flow_is_centred_on_its_line() {
     assert_eq!(rect(&p, &r, "img"), RectEpx::new(20.0, 15.0, 50.0, 50.0), "{r:?}");
 }
 
-/// A Button is a free parent (the addon writes no anchor): the Image
-/// stays at the start edge.
+/// What a Button holds is in its middle, as its `text=` is (the addon left
+/// it at the start edge): a box with a size, a Label, a Row of both, also one
+/// too large for the Button. A written alignment and a margin win, on their
+/// own axis alone.
+///
+/// Red when an icon in a button sits in the button's corner until its line
+/// says `halign=center, valign=center`.
 #[test]
-fn a_both_axes_image_in_a_button_sits_at_the_start_edge() {
-    let (p, r) = lay("View v {\n Button b width=200, height=200, halign=left, valign=top {\n  Image img 50x50\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), RectEpx::new(0.0, 0.0, 50.0, 50.0), "{r:?}");
+fn what_a_button_holds_is_in_its_middle() {
+    let held = |line: &str| -> RectEpx {
+        let (p, r) = lay(&format!("View v {{\n Button b width=200, height=100, halign=left, valign=top {{\n  {line}\n }}\n}}\n"));
+        rect(&p, &r, "it")
+    };
+    assert_eq!(held("Image it 50x50"), RectEpx::new(75.0, 25.0, 50.0, 50.0));
+    assert_eq!(held("Rectangle it width=50, height=hug"), RectEpx::new(75.0, 50.0, 50.0, 0.0));
+    assert_eq!(held("Image it 220x50"), RectEpx::new(-10.0, 25.0, 220.0, 50.0), "as far out on each side");
+    let words: RectEpx = held("Label it text=\"Save\", font_size=20");
+    assert!(words.w < Epx(60.0) && center(words) == (Epx(100.0), Epx(50.0)), "{words:?}");
+    let row: RectEpx = held("Row it spacing=6 { Image 16x16; Label text=\"Save\", font_size=20, valign=center }");
+    assert!(row.w == words.w + Epx(22.0) && center(row) == (Epx(100.0), Epx(50.0)), "{row:?}");
+    assert_eq!(held("Image it 50x50, halign=left"), RectEpx::new(0.0, 25.0, 50.0, 50.0));
+    assert_eq!(held("Image it 50x50, margin_left=8"), RectEpx::new(8.0, 25.0, 50.0, 50.0));
+}
+
+/// A box in a Button that has no size of its own, or that has something in it
+/// that fills, takes the whole Button.
+///
+/// Red when a picture with no size shows 0 wide in a button, or when the arrow
+/// at the end of a settings row moves next to its words.
+#[test]
+fn a_box_that_fills_takes_the_whole_button() {
+    let whole: RectEpx = RectEpx::new(0.0, 0.0, 200.0, 100.0);
+    for line in [
+        "Rectangle it color=#FF0000FF",
+        "Image it source=\"res://a.png\"",
+        "Layers it { Label text=\"a\" }",
+        "Row it width=fill, height=fill { Label text=\"a\" }",
+        "Row it { Label text=\"a\", height=fill; gap fill; Label text=\"b\" }",
+        "Column it { Image source=\"res://a.png\", height=fill; Label text=\"a\" }",
+        "Label it text=\"a\", horizontal_alignment=left, vertical_alignment=bottom",
+    ] {
+        let (p, r) = lay(&format!("View v {{\n Button b width=200, height=100, halign=left, valign=top {{\n  {line}\n }}\n}}\n"));
+        assert_eq!(rect(&p, &r, "it"), whole, "{line}");
+    }
+    let (p, r) = lay("View v {\n Button b width=200, height=100, halign=left, valign=top {\n  Label it text=\"two words\", wrap=true\n }\n}\n");
+    let words: RectEpx = rect(&p, &r, "it");
+    assert_eq!((words.x, words.w, center(words).1), (Epx(0.0), Epx(200.0), Epx(50.0)), "a text that folds needs the width: {words:?}");
 }
 
 /// A Layers is a free parent: the Image stays at the start edge.

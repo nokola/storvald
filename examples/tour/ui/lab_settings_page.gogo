@@ -12,43 +12,43 @@ View labSettings background=$stage, page_transition=feather {
             gap 24
             Column rows width=fill, max_width=720, halign=left {
                 Button accentColor .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="accent color"
                         Label .Sub text="pick the color of the tiles", font_color=$accent
                     }
                 }
                 Button readMe .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="about this lab"
                         Label .Sub text="what the effects are made of"
                     }
                 }
                 Button theme .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="theme"
                         Label .Sub text="dark"
                     }
                 }
                 Button lock .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="lock screen"
                         Label .Sub text="after 1 minute"
                     }
                 }
                 Button sounds .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="ringtones + sounds"
                         Label .Sub text="on"
                     }
                 }
                 Button wifi .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="Wi-Fi"
                         Label .Sub text="home"
                     }
                 }
                 Button battery .RowPlate page_item=true, width=fill {
-                    Column padding_top=8, padding_bottom=10 {
+                    Column halign=left, padding_top=8, padding_bottom=10 {
                         Label .RowTitle text="battery saver"
                         Label .Sub text="off"
                     }
