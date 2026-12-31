@@ -3994,8 +3994,10 @@ already: the page shows what belongs to it (`show_tabs`). The others:
   `set_items` brings the row.
 - **Looks.** A `Tab` is a drawn box as a `ListItem` is
   (`background=`, `padding=`, `corner_radius=`, `border_*=`), with a
-  ListItem's default looks for `selected`, `focused` and `held`; a
-  `when selected` the file writes replaces that state's default.
+  ListItem's default looks for `selected` and `focused`; a
+  `when selected` the file writes replaces that state's default. A press
+  has no look of its own: the mouse picks the tab as its button goes
+  down. `when held` gives it one, for a finger, which picks as it lifts.
 - **In a widget**: each copy of the widget has its own tabs, and the enum
   is the build's, with the widget's name in front (`Tabs tabs` in `widget
   Sections` gives `SectionsTab`). See Dock, "In a widget".

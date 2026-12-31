@@ -2585,6 +2585,40 @@ fn a_press_on_what_a_command_wrote_shows_the_rest() {
     assert_eq!(page(&program).open_files(), [chat, said("test-cccccc.txt")], "the next one takes its place");
 }
 
+/// The rest of what a command wrote opens at the right of its chat, also in a
+/// chat that is higher than wide, with the tree at its right.
+///
+/// Red when it opens under the chat, where both show a few lines.
+#[test]
+fn the_rest_of_a_text_opens_at_the_right_of_a_high_chat() {
+    let place: Place = Place::new("chat_rest_right", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let chat: String = chat_path(&session);
+    let pane = |program: &Program<AppState>, path: &str| -> NodeId { content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("its pane") };
+    let of_chat: NodeId = pane(&program, &chat);
+    assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_beside(PROJECT.side_pane, of_chat, turbodot::gogo::Side::Right))));
+    frames(&mut program);
+    let before: RectEpx = rect(&program, of_chat);
+    assert!(before.h > before.w && rect(&program, PROJECT.side_pane).x >= before.right(), "higher than wide, the tree at its right: {before:?}");
+
+    say(&mut program, "Build it");
+    let wrote: String = (1..=300).map(|line| format!("build {line}\n")).collect();
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "toolu_01bbbbbb", "name": "Bash", "input": { "command": "build" } }] } }));
+    claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_01bbbbbb", "content": wrote }] } }));
+    until(&mut program, |program| talk(program, &session).contains("build 12\n"));
+    frames(&mut program);
+    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
+    tap_at(&mut program, PointEpx { x: line.x + Epx(100.0), y: line.y - Epx(60.0) });
+    frames(&mut program);
+
+    let said: String = format!(".storvald/sessions/{session}/said/build-bbbbbb.txt");
+    assert_eq!(page(&program).open_files(), [chat.clone(), said.clone()]);
+    let (chat, rest, tree): (RectEpx, RectEpx, RectEpx) = (rect(&program, of_chat), rect(&program, pane(&program, &said)), rect(&program, PROJECT.side_pane));
+    assert!(rest.x >= chat.right() && tree.x >= rest.right(), "the chat, the rest of the text, the tree: {chat:?} {rest:?} {tree:?}");
+    assert!(chat.h == before.h && rest.h == before.h, "each as high as the chat was");
+}
+
 /// While Claude asks something, an animation knocks beside its title, again
 /// and again until the person answers.
 ///

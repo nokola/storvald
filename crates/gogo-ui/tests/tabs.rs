@@ -92,6 +92,46 @@ fn the_mouse_picks_a_tab_as_its_button_goes_down() {
     assert_eq!(sample(&mut fx, finger, Phase::Up, at, 40.1), ["TabPicked", "TabPressed"]);
 }
 
+/// A press gives a tab no fill of its own: with the mouse it looks picked from
+/// the moment the button goes down, and under a finger as before until the lift.
+/// A `when held` that the file writes still does.
+///
+/// Red when a lighter rectangle flashes around a tab as it is pressed.
+#[test]
+fn a_press_paints_nothing_over_a_tab() {
+    use gogo_ui::prop::BACKGROUND;
+    let press = |src: &str, tool: gogo_ui::Tool| {
+        let mut fx = Fx::new(src, &[7, 8]);
+        let row: NodeId = fx.rows()[2];
+        let fill = |fx: &Fx| fx.kept.look().get(&fx.page, row, BACKGROUND);
+        let r: RectEpx = fx.rect(row);
+        let sample = |fx: &mut Fx, phase: Phase, t: f64| {
+            let id: u64 = if tool == gogo_ui::Tool::Mouse { gogo_ui::MOUSE_ID } else { 1 };
+            fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(r.x.0 + 4.0, r.y.0 + r.h.0 / 2.0), t, id, tool, ..Touch::PLAIN });
+            fx.frame();
+        };
+        let before = fill(&fx);
+        sample(&mut fx, Phase::Down, 1.0);
+        assert!(fx.rt.has(row, gogo_ui::runtime::HELD));
+        let pressed = fill(&fx);
+        sample(&mut fx, Phase::Up, 1.1);
+        (before, pressed, fill(&fx))
+    };
+    // The file says how a picked tab looks: a bold title, and no fill.
+    for tool in [gogo_ui::Tool::Mouse, gogo_ui::Tool::Finger] {
+        assert_eq!(press(STRIP, tool), (None, None, None), "{tool:?}");
+    }
+    // gogo's own look of a picked tab, a fill.
+    let plain: String = STRIP.replace("when selected title.font_weight=bold", "");
+    let (before, pressed, after) = press(&plain, gogo_ui::Tool::Mouse);
+    assert!(before.is_none() && after.is_some() && pressed == after, "picked at once, and nothing over it: {pressed:?} {after:?}");
+    let (before, pressed, after) = press(&plain, gogo_ui::Tool::Finger);
+    assert!(before.is_none() && pressed.is_none() && after.is_some(), "picked by the lift");
+    let own: String = STRIP.replace("when selected title", "when held background=#112233\n                when selected title");
+    let (_, pressed, after) = press(&own, gogo_ui::Tool::Mouse);
+    assert!(pressed.is_some() && after.is_none(), "the file's own");
+}
+
 /// The hand over a tab and over its close button, the arrow beside the last
 /// one.
 ///

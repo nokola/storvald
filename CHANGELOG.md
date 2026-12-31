@@ -11,6 +11,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Two buttons after the last tab open a new chat and a new terminal**, in the group of tabs you
   are in. They stay in view, at the right end, when the tabs do not fit.
 - **The mouse shows a hand over a button**, as over a tab and a link.
+- **"23 more lines" in a chat opens at the right of the chat**, never under it.
+- **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a
+  `Tab` in a gogo page of your own, where `when held` still gives a press a look.
 - **A button in a project's upper left corner hides its tree**, and shows it again: more room for
   files when two projects share a window. It is lit while the tree shows.
 - **The build says when a box does not fit** where a gogo page puts it: "the Image is 16 wide,

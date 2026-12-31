@@ -1413,15 +1413,26 @@ impl ProjectPage {
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::from(chat)));
     }
 
-    /// Moves the pane of `path` into a new group of tabs beside `beside`: at its
-    /// right, or under it in a room that is higher than wide.
+    /// Moves the pane of `path` into a new group of tabs beside `beside`: at the
+    /// right of a chat, at that of another pane where the room is wide enough
+    /// (`move_pane_beside`).
+    ///
+    /// Needed so what a chat leads to is read beside it: a chat is written down
+    /// the page, and under it both would show a few lines.
     fn move_beside(&self, host: &mut Host<AppState>, path: &str, beside: &str) {
-        if let Some((beside, _)) = ProjectPage::box_of(host, beside) {
-            ProjectPage::move_pane_beside(host, path, beside);
+        let is_chat: bool = matches!(PaneKind::of(project_and_path(beside, &self.folder).1), PaneKind::Chat(_));
+        let Some((beside, _)) = ProjectPage::box_of(host, beside) else { return };
+        match ProjectPage::box_of(host, path) {
+            Some((pane, _)) if is_chat => {
+                host.ui.move_pane_beside(pane, beside, Side::Right);
+            }
+            _ => ProjectPage::move_pane_beside(host, path, beside),
         }
     }
 
-    /// `move_beside` for the pane `beside`, which may be the tree's.
+    /// Moves the pane of `path` into a new group of tabs at the right of the pane
+    /// `beside`, which may be the tree's, or under it in a room that is higher
+    /// than wide.
     fn move_pane_beside(host: &mut Host<AppState>, path: &str, beside: NodeId) {
         if let Some((pane, _)) = ProjectPage::box_of(host, path) {
             // The chat of a new project has no place on the screen yet.

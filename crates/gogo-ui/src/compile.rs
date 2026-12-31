@@ -13286,7 +13286,10 @@ impl Compiler<'_> {
             if !off && !styled(State::Selected) {
                 add.push((State::Selected, LIST_SELECTED_FILL));
             }
-            if !styled(State::Held) {
+            // A Tab has none: the mouse picks it as its button goes down, so it
+            // looks picked at once, and a fill over that would dim it until the
+            // button is let go.
+            if self.page.nodes[i].kind != Kind::Tab && !styled(State::Held) {
                 add.push((State::Held, LIST_HELD_FILL));
             }
             // A Tree's row under a row that is not open takes no room:

@@ -1146,7 +1146,8 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node override
   defined sugar — doctrine unchanged by the D181 respelling): a bare row
   fills with white at 0.3 when chosen ("Default look"), a
   quarter-strength echo under the cursor, a half-strength fill while the
-  press is held — the default is the base look, `when` overrides. An authored `when <state>` on the row replaces that state's
+  press is held (not on a `Tab`, which the mouse picks as its button goes
+  down) — the default is the base look, `when` overrides. An authored `when <state>` on the row replaces that state's
   default entirely, per state; `select=off` rows skip only the selected
   default. `hovered` stays opt-in. Two feel rules (D122 follow-ups): the
   default press shade mirrors "release here would tap" (slide-off clears,
