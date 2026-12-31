@@ -1,7 +1,7 @@
-# `start_program` at commit 63396ae73e0b95093463a66a6d725c89dd34efc8: instructions by function, 813492 in all.
+# `start_program` at commit 9da55d13e4d6b08ed8013d4901829f00a08d8aa5: instructions by function, 813603 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104430 __memcpy_avx_unaligned_erms
+104518 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -77,7 +77,7 @@
 1267 <harfrust::ot::lookup::context::ChainContext3>::new
 1248 core::str::converts::from_utf8
 1176 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
-1163 __memset_avx2_unaligned_erms
+1170 __memset_avx2_unaligned_erms
 1161 <gogo_ui::runtime::Runtime>::set_screen
 1152 turbodot::pictures::image_table
 1080 <harfrust::ot::lookup::build::Source>::assemble
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-691 __memcmp_avx2_movbe
+707 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
