@@ -2857,16 +2857,17 @@ impl UiRenderer {
         self.screen
     }
 
-    /// Whether the frame last prepared paints every pixel of the screen
-    /// opaque: nothing of what the pass held before shows.
+    /// Whether solid boxes of the frame last prepared lie over every pixel of
+    /// the screen, so that nothing drawn there before shows through.
     ///
     /// Needed by a host that begins the pass: such a frame needs no clear
     /// (`wgpu::LoadOp::DontCare`), and on a PC's GPU a clear of a window's
     /// picture costs as much as painting all of it.
     ///
-    /// Gotcha: false for a frame whose cover is made of many boxes, or of
-    /// small ones: only big ones are looked at (`leave_out_hidden`).
-    pub fn covers_whole_screen(&self) -> bool {
+    /// Gotcha: may be false though every pixel is opaque, where small boxes or
+    /// many side by side make it so: only big ones are looked at
+    /// (`leave_out_hidden`). True is always right.
+    pub fn is_every_pixel_opaque(&self) -> bool {
         is_all_hidden([0, 0, self.screen.w, self.screen.h], &self.big_quads)
     }
 

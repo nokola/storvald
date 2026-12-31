@@ -1227,7 +1227,7 @@ fn a_box_painted_only_where_it_shows_gives_the_same_pixels() {
             let differs: Option<usize> = got.iter().zip(&want).position(|(got, want)| got != want);
             assert_eq!(differs.map(|at| (at as u32 / 4 % TILE.w, at as u32 / 4 / TILE.w)), None, "scene {scene} at {px_per_epx}: {draws:?}");
             (in_full, cut) = (in_full + want_px, cut + got_px);
-            if ui.covers_whole_screen() {
+            if ui.is_every_pixel_opaque() {
                 covered_count += 1;
                 assert!(got.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255), "scene {scene} at {px_per_epx} does not cover the screen: {draws:?}");
             }

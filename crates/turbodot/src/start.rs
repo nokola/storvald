@@ -181,10 +181,10 @@ struct Gfx {
 /// Gotcha: Android always clears. A phone's GPU clears in its own small memory
 /// at no cost, and on OpenGL a pass that does not clear may first read the
 /// whole old picture into it.
-fn clear_if_it_shows(ui: &UiRenderer, size: WholeSizePx, background: wgpu::Color) -> wgpu::LoadOp<wgpu::Color> {
+fn clear_window_unless_pages_cover_it(ui: &UiRenderer, size: WholeSizePx, background: wgpu::Color) -> wgpu::LoadOp<wgpu::Color> {
     let is_8_bit: bool = matches!(ui.target_format(), wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm);
     // A picture of an outer program may be larger than the pages.
-    if cfg!(target_os = "android") || !is_8_bit || ui.screen() != size || !ui.covers_whole_screen() {
+    if cfg!(target_os = "android") || !is_8_bit || ui.screen() != size || !ui.is_every_pixel_opaque() {
         return wgpu::LoadOp::Clear(background);
     }
     // SAFETY: an opaque box is drawn over every pixel. Blending takes what was
@@ -2953,7 +2953,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 program.draw_gpu_surface(place, target);
             });
         }
-        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_if_it_shows(&gfx.core.ui_renderer, target_size, self.options.background);
+        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(&gfx.core.ui_renderer, target_size, self.options.background);
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -5155,7 +5155,7 @@ pub(crate) mod tests {
             let color = gogo_ui::Color_Straight_Srgb_4xU8_RGBA([20, 30, 40, 255]);
             let page_color = gogo_ui::Draw::Quad { rect: gogo_ui::RectEpx::new(0.0, 0.0, 300.0, height), color, corner: Epx(0.0), border: Epx(0.0), border_color: color };
             renderer.prepare(&gpu.device, &gpu.queue, &[page_color], PxPerEpx(1.0), window, &program.ui().page, &mut gogo_text::TextEngine::without_fonts());
-            matches!(clear_if_it_shows(&renderer, size, wgpu::Color::BLACK), wgpu::LoadOp::Clear(_))
+            matches!(clear_window_unless_pages_cover_it(&renderer, size, wgpu::Color::BLACK), wgpu::LoadOp::Clear(_))
         };
         let format = wgpu::TextureFormat::Bgra8Unorm;
         assert!(!is_cleared(format, 200.0, window), "covered");

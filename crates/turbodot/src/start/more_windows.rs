@@ -1120,7 +1120,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 program.draw_gpu_surface(place, target);
             });
         }
-        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_if_it_shows(&gfx.core.ui_renderer, target_size, self.options.background);
+        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(&gfx.core.ui_renderer, target_size, self.options.background);
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
