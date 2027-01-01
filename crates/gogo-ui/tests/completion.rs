@@ -554,6 +554,7 @@ fn room_in(kind: Kind) -> String {
 fn a_template_over_code_is_offered_boxes() {
     let words = |source: &str| -> Vec<String> { offered_in(source).0.expect("a list").rows.iter().map(|row| row.word.clone()).collect() };
     let over_code: Vec<String> = words("View v {\n Document d {\n  template CodeBlock for_type=sh {\n   |\n  }\n }\n}");
+    assert_eq!(words("View v {\n Document d {\n  template Bullet for_type=worked {\n   |\n  }\n }\n}"), over_code, "the same in place of a bullet");
     assert!(over_code.iter().any(|word| word == "Button") && !over_code.iter().any(|word| word == "when"), "{over_code:?}");
     assert_eq!(words("View v {\n Document d {\n  te|\n }\n}").first().map(String::as_str), Some("template"));
 }

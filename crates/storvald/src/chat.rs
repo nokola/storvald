@@ -9,7 +9,7 @@
 //! it (`keeper`): the next window hears it again (`Chat::reattach`), with what
 //! it did in its turn so far, and what this one noted of it (`ChatNote`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, ToolCall};
 use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
-use crate::chat_text::{doing, in_item, plain, said_by_the_agent, said_by_the_person, short_number, used};
+use crate::chat_text::{ToolLine, ToolOutcome, in_item, in_use, plain, said_by_the_agent, said_by_the_person, short_number, stopped, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
 use crate::cut_text::WholeText;
@@ -31,6 +31,7 @@ use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 use crate::settings::write_whole;
 use crate::side_rows::{ASKS, BUSY};
+use crate::ui::chat_page::Bullet;
 
 /// The chat's file in its session's folder.
 pub const FILE_NAME: &str = "chat.jsonl";
@@ -64,10 +65,21 @@ pub struct Piece {
     /// The pictures the person sent with them: paths in the session's folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<String>,
+    /// How a tool's use ended. `None` for what anybody said, and for a tool's
+    /// line of a Storvald that kept none: it shows a list's plain bullet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<ToolOutcome>,
     /// All of a long text that the words show cut, until it is written into a
     /// file of its own.
     #[serde(skip)]
     pub whole: Option<WholeText>,
+}
+
+impl Piece {
+    /// Words alone, finished `at`.
+    pub fn new(at: String, by: Author, text: String) -> Piece {
+        Piece { at, by, text, pictures: Vec::new(), outcome: None, whole: None }
+    }
 }
 
 /// What the person says at once: words, pictures, or both.
@@ -128,7 +140,7 @@ fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece, folde
     let text: String = match piece.by {
         Author::You => said_by_the_person(&piece.text, &piece.pictures.iter().map(|path| in_markdown(folder, path)).collect::<Vec<_>>()),
         Author::Claude => said_by_the_agent(&piece.text),
-        Author::Tool => in_item(&piece.text),
+        Author::Tool => in_item(&piece.text, piece.outcome.map(Bullet::from)),
         Author::Storvald => format!("*{}*", plain(piece.text.trim())),
     };
     if text.trim().is_empty() {
@@ -141,10 +153,15 @@ fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece, folde
 /// Parts what `markdown` has from a piece of `by` that comes next.
 fn begin(markdown: &mut String, last: &mut Option<Author>, by: Author) {
     if !markdown.is_empty() {
-        // Two tools in a row are one list, with no room between them.
-        markdown.push_str(if by == Author::Tool && *last == Some(Author::Tool) { "\n" } else { "\n\n" });
+        markdown.push_str(between(*last, by));
     }
     *last = Some(by);
+}
+
+/// What parts a piece of `by` from one of `last` before it. Two tools in a row
+/// are one list, with no room between them.
+fn between(last: Option<Author>, by: Author) -> &'static str {
+    if by == Author::Tool && last == Some(Author::Tool) { "\n" } else { "\n\n" }
 }
 
 /// The pieces in `text`, a chat's file. A line that is no piece is passed
@@ -163,8 +180,9 @@ pub enum Doing {
     Starting,
     Thinking { since: Instant },
     Writing { since: Instant },
-    /// It uses a tool: what the tool does, in words (`chat_text::doing`).
-    Uses { what: String, since: Instant },
+    /// It uses tools, whose lines show (`Look::in_use`): since the first of them
+    /// that still runs began.
+    Uses { since: Instant },
     /// It sums the conversation up.
     Compacting { since: Instant },
     /// The person pressed Stop, and the turn is not over yet.
@@ -179,7 +197,7 @@ impl Doing {
     pub fn since(&self) -> Option<Instant> {
         match self {
             Doing::Nothing | Doing::Starting => None,
-            Doing::Thinking { since } | Doing::Writing { since } | Doing::Uses { since, .. } | Doing::Compacting { since } | Doing::Stopping { since } => Some(*since),
+            Doing::Thinking { since } | Doing::Writing { since } | Doing::Uses { since } | Doing::Compacting { since } | Doing::Stopping { since } => Some(*since),
         }
     }
 }
@@ -209,6 +227,19 @@ pub struct ChatStart {
 
 /// What the person asked of the agent itself: another model, Remote Control.
 type AskOfAgent = Box<dyn FnOnce(&mut dyn Agent) + Send>;
+
+/// A tool Claude uses, until its line is in `State::markdown`.
+struct ToolInUse {
+    /// The agent's number for it.
+    id: String,
+    call: ToolCall,
+    since: Instant,
+    /// Its line, when it ended before one that Claude began earlier.
+    ///
+    /// Needed because Claude uses several tools at once, and each line stays
+    /// where it is as its tool ends.
+    ended: Option<Piece>,
+}
 
 /// What a chat is now.
 #[derive(Default)]
@@ -250,8 +281,10 @@ struct State {
     /// The person pressed Stop, and the turn is not over yet.
     is_stopping: bool,
     doing: Doing,
-    /// The tools in use, each with when it began, by the agent's numbers.
-    uses: HashMap<String, (ToolCall, Instant)>,
+    /// The tools in use, in the order Claude began them, and their lines: what
+    /// shows after `markdown` (`Chat::write_in_use`).
+    uses: Vec<ToolInUse>,
+    in_use: Option<Arc<str>>,
     questions: VecDeque<Question>,
     /// What the person said while Claude was at work: said once its turn is
     /// over.
@@ -308,12 +341,19 @@ impl State {
         }
     }
 
-    /// A tool ended: another one that is still in use shows, or Claude thinks.
-    fn goes_on_after_tool(&mut self, project: &Path) {
-        match self.uses.values().next() {
-            Some((call, since)) => self.doing = Doing::Uses { what: doing(call, project), since: *since },
+    /// Claude uses the tools that run, or thinks when none does. One that asks
+    /// the person something is no work of Claude's.
+    fn uses_tools_or_thinks(&mut self) {
+        match self.uses.iter().find(|tool| tool.ended.is_none() && tool.call.asked().is_empty()) {
+            Some(tool) => self.doing = Doing::Uses { since: tool.since },
             None => self.thinks(),
         }
+    }
+
+    /// Claude began to use a tool, `call`, with the number `id`.
+    fn begins_tool(&mut self, id: String, call: ToolCall) {
+        self.uses.push(ToolInUse { id, call, since: Instant::now(), ended: None });
+        self.uses_tools_or_thinks();
     }
 
     /// Its program runs, or is about to.
@@ -429,6 +469,10 @@ struct ChatNote {
 pub struct Look {
     /// The Markdown that came since.
     pub more: String,
+    /// The lines of the tools in use, in Markdown, with what parts them from the
+    /// last words: what shows after those until the next `in_use` takes its
+    /// place. `None` with no tool in use.
+    pub in_use: Option<Arc<str>>,
     pub is_working: bool,
     pub doing: Doing,
     /// What it asks first, and how many more it asks.
@@ -789,6 +833,7 @@ impl Chat {
         };
         Look {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
+            in_use: state.in_use.clone(),
             is_working: state.is_working,
             doing,
             question: state.questions.front().cloned(),
@@ -995,7 +1040,7 @@ impl Chat {
             return;
         }
         let said: Message = Message::joined(std::mem::take(&mut state.queued));
-        self.add(state, &Piece { at: now(), by: Author::You, text: said.words.clone(), pictures: said.pictures.clone(), whole: None });
+        self.add(state, &Piece { pictures: said.pictures.clone(), ..Piece::new(now(), Author::You, said.words.clone()) });
         let mut pictures: Vec<Vec<u8>> = Vec::new();
         for path in &said.pictures {
             match std::fs::read(self.folder().join(path)) {
@@ -1110,6 +1155,7 @@ impl Chat {
         // new.
         let unfinished: String = std::mem::take(&mut state.unfinished);
         if !unfinished.is_empty() {
+            self.settle_tools(&mut state, true);
             let State { markdown, last, .. } = &mut *state;
             begin(markdown, last, Author::Claude);
             state.arriving = Some(state.markdown.len());
@@ -1134,6 +1180,7 @@ impl Chat {
             AgentEvent::Words(words) => {
                 state.writes();
                 if state.arriving.is_none() {
+                    self.settle_tools(&mut state, true);
                     let State { markdown, last, .. } = &mut *state;
                     begin(markdown, last, Author::Claude);
                     state.arriving = Some(state.markdown.len());
@@ -1150,17 +1197,16 @@ impl Chat {
                 }
                 None => self.keep(&mut state, Author::Claude, words),
             },
-            AgentEvent::Uses(id, call) => {
-                let since: Instant = Instant::now();
-                state.doing = Doing::Uses { what: doing(&call, &self.project), since };
-                state.uses.insert(id, (call, since));
-            }
+            AgentEvent::Uses(id, call) => state.begins_tool(id, call),
             AgentEvent::Used(id, end) => {
-                if let Some((call, _)) = state.uses.remove(&id) {
-                    let (text, whole): (String, Option<WholeText>) = used(&call, &end, &self.project, &self.session, &id);
-                    self.add(&mut state, &Piece { at: now(), by: Author::Tool, text, pictures: Vec::new(), whole });
+                if let Some(at) = state.uses.iter().position(|tool| tool.id == id && tool.ended.is_none()) {
+                    let ToolLine { text, outcome, whole } = used(&state.uses[at].call, &end, &self.project, &self.session, &id);
+                    let piece = Piece { outcome, whole, ..Piece::new(now(), Author::Tool, text) };
+                    self.append(&mut state, &piece);
+                    state.uses[at].ended = Some(piece);
+                    self.settle_tools(&mut state, false);
                 }
-                state.goes_on_after_tool(&self.project);
+                state.uses_tools_or_thinks();
             }
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1197,7 +1243,7 @@ impl Chat {
             }
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
-                self.end_turn(&mut state);
+                self.end_turn(&mut state, was_stopped || why.is_some());
                 state.answered.clear();
                 if let Some(agent) = &mut state.agent {
                     agent.turn_over();
@@ -1217,7 +1263,7 @@ impl Chat {
             AgentEvent::Ended(why) => {
                 state.let_go();
                 let was_working: bool = state.is_working;
-                self.end_turn(&mut state);
+                self.end_turn(&mut state, true);
                 if !why.is_empty() || was_working {
                     let why: &str = if why.is_empty() { "its program closed" } else { why.trim() };
                     self.keep(&mut state, Author::Storvald, format!("Claude Code ended: {why}"));
@@ -1227,7 +1273,7 @@ impl Chat {
             AgentEvent::Forgot => {
                 state.let_go();
                 state.context = None;
-                self.end_turn(&mut state);
+                self.end_turn(&mut state, true);
                 state.has_begun = false;
                 self.keep(&mut state, Author::Storvald, FORGOT.to_string());
                 let said: Message = std::mem::take(&mut state.said);
@@ -1237,6 +1283,9 @@ impl Chat {
             }
             // Shown above: the words of a reply that has not ended yet.
             AgentEvent::CaughtUp => {}
+        }
+        if !state.uses.is_empty() || state.in_use.is_some() {
+            self.write_in_use(&mut state);
         }
         self.keep_note(&mut state);
         drop(state);
@@ -1257,14 +1306,10 @@ impl Chat {
                 state.unfinished.push_str(&words);
             }
             AgentEvent::Said(_) => state.unfinished.clear(),
-            AgentEvent::Uses(id, call) => {
-                let since: Instant = Instant::now();
-                state.doing = Doing::Uses { what: doing(&call, &self.project), since };
-                state.uses.insert(id, (call, since));
-            }
+            AgentEvent::Uses(id, call) => state.begins_tool(id, call),
             AgentEvent::Used(id, _) => {
-                state.uses.remove(&id);
-                state.goes_on_after_tool(&self.project);
+                state.uses.retain(|tool| tool.id != id);
+                state.uses_tools_or_thinks();
             }
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
@@ -1285,8 +1330,9 @@ impl Chat {
     }
 
     /// Nothing is at work any more. Words that never became whole stay as
-    /// they arrived, and are kept.
-    fn end_turn(&self, state: &mut State) {
+    /// they arrived, and are kept. `is_cut_short`: a tool that still ran is kept
+    /// as stopped.
+    fn end_turn(&self, state: &mut State, is_cut_short: bool) {
         if let Some(start) = state.arriving.take() {
             let words: String = state.markdown[start..].to_string();
             let closed: String = said_by_the_agent(&words);
@@ -1297,17 +1343,56 @@ impl Chat {
         (state.is_working, state.is_stopping) = (false, false);
         // A next turn thinks since it began, not since this one did.
         state.doing = Doing::Nothing;
-        state.uses.clear();
+        self.settle_tools(state, true);
+        for tool in std::mem::take(&mut state.uses) {
+            if let Some(text) = stopped(&tool.call, &self.project).filter(|_| is_cut_short) {
+                self.add(state, &Piece { outcome: Some(ToolOutcome::Failed), ..Piece::new(now(), Author::Tool, text) });
+            }
+        }
         state.questions.clear();
+    }
+
+    /// Moves the lines of tools that ended into what was said. `are_all`: also
+    /// those after a tool that still runs, because words come next and stand
+    /// under them.
+    fn settle_tools(&self, state: &mut State, are_all: bool) {
+        let State { uses, markdown, last, .. } = state;
+        let mut is_settling: bool = true;
+        uses.retain(|tool| {
+            is_settling &= are_all || tool.ended.is_some();
+            let Some(piece) = tool.ended.as_ref().filter(|_| is_settling) else { return true };
+            add_to(markdown, last, piece, self.folder());
+            false
+        });
+    }
+
+    /// Writes the lines of the tools in use anew, for the page.
+    fn write_in_use(&self, state: &mut State) {
+        let mut lines: String = String::new();
+        let mut last: Option<Author> = state.last;
+        for tool in &state.uses {
+            let line: Option<String> = match &tool.ended {
+                Some(piece) => Some(in_item(&piece.text, piece.outcome.map(Bullet::from))),
+                None => in_use(&tool.call, &self.project).map(|text| in_item(&text, Some(Bullet::ToolRunning))),
+            };
+            let Some(line) = line else { continue };
+            if !(state.markdown.is_empty() && lines.is_empty()) {
+                lines.push_str(between(last, Author::Tool));
+            }
+            lines.push_str(&line);
+            last = Some(Author::Tool);
+        }
+        state.in_use = (!lines.is_empty()).then(|| lines.into());
     }
 
     /// Adds a finished piece to what shows and to the file.
     fn keep(&self, state: &mut State, by: Author, text: String) {
-        self.add(state, &Piece { at: now(), by, text, pictures: Vec::new(), whole: None });
+        self.add(state, &Piece::new(now(), by, text));
     }
 
     /// As `keep`, with the time `piece` has.
     fn add(&self, state: &mut State, piece: &Piece) {
+        self.settle_tools(state, true);
         let State { markdown, last, .. } = &mut *state;
         add_to(markdown, last, piece, self.folder());
         self.append(state, piece);
@@ -1315,7 +1400,7 @@ impl Chat {
 
     /// Adds a finished piece that shows already to the file.
     fn write(&self, state: &mut State, by: Author, text: String) {
-        self.append(state, &Piece { at: now(), by, text, pictures: Vec::new(), whole: None });
+        self.append(state, &Piece::new(now(), by, text));
     }
 
     /// Adds `piece` to the end of the file. One that cannot be written is
@@ -1491,7 +1576,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let file: PathBuf = folder.join(FILE_NAME);
-        let kept = |by: Author, text: &str| serde_json::to_string(&Piece { at: "2026-12-20T10:00:00".to_string(), by, text: text.to_string(), pictures: Vec::new(), whole: None }).unwrap();
+        let kept = |by: Author, text: &str| serde_json::to_string(&Piece::new("2026-12-20T10:00:00".to_string(), by, text.to_string())).unwrap();
         std::fs::write(&file, [kept(Author::You, "Why is the boss slow?"), kept(Author::Claude, "Looking."), kept(Author::Tool, "Read `boss.rs`")].join("\n") + "\n").unwrap();
         let ask = |id: &str| line(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "ls" } } }));
         let again: Vec<FromProgram> = [

@@ -261,6 +261,7 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **A long line** of plain text or code goes on past the edge, and the text scrolls sideways. `wrap=true` folds it. Markdown always folds.
 - **Buttons over code**: `template CodeBlock for_type=sh { … }` puts boxes over each block of shell commands, and one with no `for_type=` over every other block. The code's lines end before boxes with `halign=right`. A handler in it gets the block: `Handler::CopyCode(code)` has `code.text` and `code.language`.
+- **Your own bullet**: `template Bullet for_type=worked { … }` shows its boxes, such as a green dot, in place of the bullet of each item that starts `- [worked]`. Code writes that name as `Bullet::Worked`.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
 
@@ -2993,6 +2994,7 @@ List people width=240, height=120 {
 - `for_type=folder`, first on the line, makes it the template of the rows with `type=folder`: one template for each sort of row.
 - `for_layout=Column` makes it the one while the rows lie that way.
 - `template CodeBlock` in a Document is what lies over each block of code of its text: a `Copy` button. `for_type=sh` makes it the one for shell commands.
+- `template Bullet for_type=worked` in a Document is what an item of its text shows in place of the bullet, when it starts `- [worked]`: a green dot, a ring that turns.
 - `template More` in a Toolbar is the "…" button for the tools that don't fit.
 
 <!-- line text_theme, state text_theme, property text_theme, part h1, part h2, part h3, part h4, part h5, part h6, part code, part link, part quote, part code_block, part quote_bar, part rule, part list, part picture, part table, part task -->
@@ -11377,6 +11379,9 @@ fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
 ```
 
 - **The reader's selection stays** while the reply grows.
+- **A last line that changes**, such as a command that runs and then ended:
+  `host.ui.replace_markdown_end(NAMES.sample, old.len(), new)` writes the
+  text's last bytes anew, and the selection above them stays.
 - `needs_frames` keeps frames coming while the reply arrives; the page
   asks for none once it is whole.
 
@@ -11561,6 +11566,43 @@ Handler::RunCode(code) => self.run_in_shell(&code.text),
   before them.
 - **Run only what the person pressed.** The text may come from elsewhere, and
   a command can delete files: show it, and let the person start it.
+
+<!-- question How do I show a colored dot or my own icon as a bullet? -->
+Write a `template Bullet` for each sort of item in the Document that shows
+the text, with any boxes in it:
+
+```gogo
+View chatPage {
+    Document steps width=fill, height=fill, padding=12 {
+        template Bullet for_type=running {
+            Image 12x12, source="res://ring.svg", is_playing=true, halign=right, valign=center
+        }
+        template Bullet for_type=worked {
+            Circle 8x8, color=#3FB950, halign=right, valign=center
+        }
+        template Bullet for_type=failed {
+            Circle 8x8, color=#FF7B72, halign=right, valign=center
+        }
+    }
+}
+```
+
+An item that starts with such a name in square brackets has those boxes where
+its bullet would be: `- [worked] Run the tests`. The build makes a type of the
+names, so the code that writes the text can't misspell one:
+
+```rust partial
+// "- [worked] Run the tests"
+let step: String = format!("- {} {title}", if has_failed { Bullet::Failed } else { Bullet::Worked });
+host.ui.append_markdown(NAMES.steps, &step);
+```
+
+- **`halign=right, valign=center`** puts a small box where a bullet stands.
+- **A name that no template has shows as words**, and so does the whole text
+  on GitHub: `[worked] Run the tests`, after a plain bullet.
+- **One sort turns into another** when code writes the text again. For the last
+  line of a long text, use `replace_markdown_end`.
+- **A template with no `for_type=`** is every other bullet of the text.
 
 <!-- question How do I let the reader tick a task? -->
 A task in Markdown (`- [ ] buy milk`) shows as a `Check`. With no

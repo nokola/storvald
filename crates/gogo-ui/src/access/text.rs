@@ -86,6 +86,10 @@ impl Reader<'_> {
             let end: usize = words.text().char_indices().nth(MOST_LETTERS).map_or(words.text().len(), |(at, _)| at);
             let mut name: String = words.text()[..end].replace(BOX_LETTER, "").trim().to_string();
             let origin: PointEpx = PointEpx { x: shown.words.x, y: shown.words.y };
+            // What is in place of an item's bullet, before its words.
+            if let BlockKind::ListItem { .. } = shown.kind && let Some(row) = self.rt.row_of_block(node, shown.index) {
+                self.read(row, Some(parent), false);
+            }
             let place: usize = self.nodes.len();
             if let Some(at) = view.task_blocks.iter().position(|block| *block == origin) {
                 // A task is its Check, by the words beside it.
@@ -110,7 +114,7 @@ impl Reader<'_> {
                 self.nodes.push(AccessNode { rect: self.rect_of_block(view, shown), level, ..self.part(id, node, parent, role, name) });
             }
             // The buttons over a block of code, after the code.
-            if shown.kind == BlockKind::Code && let Some(row) = self.rt.row_over_code(node, shown.index) {
+            if shown.kind == BlockKind::Code && let Some(row) = self.rt.row_of_block(node, shown.index) {
                 self.read(row, Some(parent), false);
             }
             if place < self.nodes.len() {

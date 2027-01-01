@@ -2363,9 +2363,17 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   docs/todo-claude.md, CL102): one template a language, one with no
   `for_type=` for the rest, no `$params`, 8 at most (G9023). gogo makes a
   copy for each block in view and lays it out in the block's plate after
-  the text (`crate::code_block`); the block's lines fold before its
+  the text (`crate::text_template`); the block's lines fold before its
   `halign=right` boxes. A handler in it carries the block
-  (`Handler::CopyCode(CodeBlock)`), not a row.
+  (`Handler::CopyCode(CodeBlock)`), not a row. A
+  `template Bullet [for_type=<name>] { … }` line holds the boxes an item of
+  a list has in place of its bullet (design: docs/todo-claude.md, CL101):
+  the item starts `- [name]`, where a task has `[x]`, and the reader of the
+  text takes the name off when the Document has a template for it. The name
+  is small letters, digits and `_`, not `x`; 64 at most. The boxes have the
+  bullet's room, one line high, and a handler in them carries the item
+  (`Handler::TryAgain(BulletItem)`). The page's code has the names as
+  `enum Bullet`, whose `Display` is the `[name]` a text has.
 - **`Toolbar`** — a row of tools (design: docs/todo-storvald-masterplan.md
   MP26). It lays its children out as a `Row` does and takes a Row's
   words; a child with no `valign=` sits in the middle of its height. The

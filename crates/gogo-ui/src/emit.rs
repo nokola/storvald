@@ -115,10 +115,11 @@ struct HandlerVariant {
     /// its rows: it carries the row's key first
     /// (`Handler::FilePressed(ItemKey)`), in place of a row's number.
     takes_key: bool,
-    /// The variant comes from a line inside a Document's `template
-    /// CodeBlock`: it carries the block of code first
-    /// (`Handler::CopyCode(CodeBlock)`), and no tab or row.
-    takes_code: bool,
+    /// The variant comes from a line inside a Document's `template`: it carries
+    /// the block of code or the item it is about first
+    /// (`Handler::CopyCode(CodeBlock)`, `Handler::TryAgain(BulletItem)`), and
+    /// no tab or row.
+    of_text: Option<TemplateOf>,
 }
 
 impl HandlerVariant {
@@ -127,9 +128,9 @@ impl HandlerVariant {
     }
 
     /// Whether the variant carries nothing of where its node is: no tab, no
-    /// row, no block of code.
+    /// row, no part of a text.
     fn is_of_no_place(&self) -> bool {
-        !self.in_row && self.tab.is_none() && !self.takes_key && !self.takes_code
+        !self.in_row && self.tab.is_none() && !self.takes_key && self.of_text.is_none()
     }
 
     /// The variant as declared in its enum.
@@ -146,10 +147,14 @@ impl HandlerVariant {
                 Some(ty) => format!("{}(gogo_ui::ItemKey, {ty})", self.variant()),
             };
         }
-        if self.takes_code {
+        if let Some(of) = self.of_text {
+            let about: &str = match of {
+                TemplateOf::CodeBlock => "gogo_ui::CodeBlock",
+                TemplateOf::Bullet => "gogo_ui::BulletItem",
+            };
             return match &self.ty {
-                None => format!("{}(gogo_ui::CodeBlock)", self.variant()),
-                Some(ty) => format!("{}(gogo_ui::CodeBlock, {ty})", self.variant()),
+                None => format!("{}({about})", self.variant()),
+                Some(ty) => format!("{}({about}, {ty})", self.variant()),
             };
         }
         match (self.in_row, &self.ty) {
@@ -168,7 +173,7 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
             list.push(h);
             Ok(())
         }
-        Some(have) if have.ty == h.ty && have.in_row == h.in_row && have.arrangement_trait == h.arrangement_trait && have.tab == h.tab && have.takes_key == h.takes_key && have.takes_code == h.takes_code => {
+        Some(have) if have.ty == h.ty && have.in_row == h.in_row && have.arrangement_trait == h.arrangement_trait && have.tab == h.tab && have.takes_key == h.takes_key && have.of_text == h.of_text => {
             have.from_event |= h.from_event;
             Ok(())
         }
@@ -177,7 +182,8 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
                 let ty: String = v.ty.clone().map_or("no value".to_string(), |t| format!("`{t}`"));
                 match &v.tab {
                     Some(tab) => format!("{ty} with a tab (`{tab}`)"),
-                    None if v.takes_code => format!("{ty} with a block of code"),
+                    None if v.of_text == Some(TemplateOf::CodeBlock) => format!("{ty} with a block of code"),
+                    None if v.of_text == Some(TemplateOf::Bullet) => format!("{ty} with an item of a text"),
                     None if v.takes_key => format!("{ty} with a row's key"),
                     None if v.in_row => format!("{ty} with a row"),
                     None => ty,
@@ -198,7 +204,7 @@ fn node_variant(page: &Page, h: &OnHandler, in_row: bool, arrangements: (&str, &
     let is_arrangement: bool = h.value == HandlerValue::ValueArrangement;
     let ty: Option<String> = if is_arrangement { Some(arrangements.0.to_string()) } else { h.value.rust_type().map(str::to_string) };
     match h.action {
-        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty, from_event: true, in_row, is_pick: false, arrangement_trait: is_arrangement.then_some(arrangements.1), tab: None, takes_key: false, takes_code: false }),
+        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty, from_event: true, in_row, is_pick: false, arrangement_trait: is_arrangement.then_some(arrangements.1), tab: None, takes_key: false, of_text: None }),
         _ => None,
     }
 }
@@ -223,15 +229,15 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
 /// False in the bar of tabs and the title bar that a Dock's file writes
 /// (`template TabBar`, `template TitleBar`): the build makes them rows of its
 /// own, and their number says nothing to the page. False in a Document's
-/// `template CodeBlock` too: its handlers carry the block of code.
+/// `template` too: its handlers carry the block of code or the item.
 fn carries_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
     is_in_row_of(page, node, stop, |repeat| !is_made_by_build(page, repeat))
 }
 
 /// Whether the build made `repeat`, for the boxes of a Dock or for a
-/// `template CodeBlock`: no page fills it, and no file names it.
+/// Document's `template`: no page fills it, and no file names it.
 fn is_made_by_build(page: &Page, repeat: NodeId) -> bool {
-    page.docks.iter().any(|dock| dock.pools().contains(&repeat)) || is_code_blocks(page, repeat)
+    page.docks.iter().any(|dock| dock.pools().contains(&repeat)) || is_text_template(page, repeat)
 }
 
 /// Whether `node` sits in a row of a `repeat` below `stop` that `counts` says
@@ -410,26 +416,63 @@ fn with_key(mut variant: HandlerVariant, takes: bool) -> HandlerVariant {
     variant
 }
 
-/// `variant` with the block of code first, in place of a tab and a row, when
-/// `node` is written in a Document's `template CodeBlock` (`code_template_of`).
+/// `variant` with the block of code or the item first, in place of a tab and a
+/// row, when `node` is written in a Document's `template` (`text_template_of`).
 /// An `on:arrangement_settled=` handler stays as it is: a flip is the page's.
-fn with_code(page: &Page, mut variant: HandlerVariant, node: NodeId) -> HandlerVariant {
-    if code_template_of(page, node).is_some() && variant.arrangement_trait.is_none() {
-        variant.takes_code = true;
+fn with_text_place(page: &Page, mut variant: HandlerVariant, node: NodeId) -> HandlerVariant {
+    if let Some(of) = text_template_of(page, node)
+        && variant.arrangement_trait.is_none()
+    {
+        variant.of_text = Some(of);
         (variant.tab, variant.takes_key, variant.in_row) = (None, false, false);
     }
     variant
 }
 
-/// The `template CodeBlock` that `node` is written in, by the `repeat` the
-/// build made of it; `None` for a node in none.
-fn code_template_of(page: &Page, node: NodeId) -> Option<NodeId> {
-    std::iter::successors(Some(node), |at| Some(page.written_in(*at)).filter(|above| *above != NO_NODE)).find(|at| is_code_blocks(page, *at))
+/// What the Document's `template` is for that `node` is written in; `None` for a
+/// node in none.
+fn text_template_of(page: &Page, node: NodeId) -> Option<TemplateOf> {
+    std::iter::successors(Some(node), |at| Some(page.written_in(*at)).filter(|above| *above != NO_NODE)).find_map(|at| page.text_templates.iter().find(|template| template.repeat == at)).map(|template| template.of)
 }
 
-/// Whether `repeat` is one the build made of a `template CodeBlock`.
-fn is_code_blocks(page: &Page, repeat: NodeId) -> bool {
-    page.code_block_templates.iter().any(|template| template.repeat == repeat)
+/// What the build calls the enum of a page's bullets (`bullet_enum`).
+const BULLET_ENUM: &str = "Bullet";
+
+/// The names that the `template Bullet` lines of the page's Documents are for,
+/// each once, in the file's order. `under`: of the Documents in this node alone,
+/// a widget's root.
+fn bullet_names(page: &Page, under: Option<NodeId>) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for template in page.text_templates.iter().filter(|template| template.of == TemplateOf::Bullet && template.for_type != NO_STR) {
+        let name: &str = page.str(template.for_type);
+        if under.is_none_or(|root| page.is_under(template.document, root)) && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// The enum `name` with a variant for each of `bullets`, the bullets of the
+/// texts of `whose`. Written into a text, a variant is what an item starts with:
+/// `[worked]`.
+///
+/// Needed so a name the file has no boxes for does not build.
+fn bullet_enum(name: &str, whose: &str, bullets: &[&str], indent: &str) -> String {
+    let mut s: String = format!("{indent}/// The bullets that {whose}'s file has boxes for (`template Bullet for_type=…`). Written into a text, it starts an item: `format!(\"- {{}} Build it\", {name}::{})`.\n{indent}#[allow(dead_code)]\n{indent}#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n{indent}pub enum {name} {{\n", pascal_case(bullets[0]));
+    for bullet in bullets {
+        s.push_str(&format!("{indent}    {},\n", pascal_case(bullet)));
+    }
+    s.push_str(&format!("{indent}}}\n\n{indent}impl std::fmt::Display for {name} {{\n{indent}    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n{indent}        f.write_str(match self {{\n"));
+    for bullet in bullets {
+        s.push_str(&format!("{indent}            {name}::{} => \"[{bullet}]\",\n", pascal_case(bullet)));
+    }
+    s.push_str(&format!("{indent}        }})\n{indent}    }}\n{indent}}}\n"));
+    s
+}
+
+/// Whether `repeat` is one the build made of a Document's `template`.
+fn is_text_template(page: &Page, repeat: NodeId) -> bool {
+    page.text_templates.iter().any(|template| template.repeat == repeat)
 }
 
 /// The variant a widget with code's signal makes on the level that
@@ -444,7 +487,7 @@ fn wired_variant(page: &Page, wire: &OnHandler, signal: &SignalDecl, in_row: boo
         HandlerValue::OfSignal => (signal.ty.clone(), false),
         other => (other.rust_type().map(str::to_string), true),
     };
-    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, takes_code: false })
+    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, of_text: None })
 }
 
 /// Every handler on `node`: its own lines, and on a widget's root the
@@ -487,13 +530,13 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
     let child_wires: Vec<ChildPageWire> = child_page_wires(page, pages);
     for wire in &child_wires {
         for (decl, handler) in &wire.signals {
-            add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, takes_code: false }, "the page")?;
+            add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, of_text: None }, "the page")?;
         }
     }
     // The signals of the backdrop page, as the `backdrop` line wires them.
     let backdrop: Option<(String, Vec<(SignalDecl, String)>)> = backdrop_wires(page, pages);
     for (decl, handler) in backdrop.iter().flat_map(|(_, wires)| wires) {
-        add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, takes_code: false }, "the page")?;
+        add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, of_text: None }, "the page")?;
     }
     for (index, node) in page.nodes.iter().enumerate() {
         if inside[index] {
@@ -514,7 +557,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             if let Some(v) = node_variant(page, h, carries_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
                 let tabs: Option<NodeId> = tabs_of_handler(page, NodeId::from_index(index), page.str(h.event));
                 let takes_key: bool = takes_row_key(page, NodeId::from_index(index), page.str(h.event));
-                add_variant(&mut list, with_code(page, with_key(with_tab(page, v, tabs), takes_key), NodeId::from_index(index)), "the page")?;
+                add_variant(&mut list, with_text_place(page, with_key(with_tab(page, v, tabs), takes_key), NodeId::from_index(index)), "the page")?;
             }
         }
     }
@@ -531,10 +574,10 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         let pick: Option<String> = if c.reports_pick { pick_type(page, index) } else { None };
         if let Some(Action::Named(id) | Action::Emit(id)) = c.action {
             let tabs: Option<NodeId> = choice_radio(page, index).and_then(|radio| tabs_of_handler(page, radio, "change"));
-            let variant = HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row, arrangement_trait: None, tab: None, takes_key: false, takes_code: false };
+            let variant = HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row, arrangement_trait: None, tab: None, takes_key: false, of_text: None };
             let takes_key: bool = choice_radio(page, index).is_some_and(|radio| takes_row_key(page, radio, "change"));
             let variant: HandlerVariant = with_key(with_tab(page, variant, tabs), takes_key);
-            add_variant(&mut list, choice_radio(page, index).map_or(variant.clone(), |radio| with_code(page, variant, radio)), "the page")?;
+            add_variant(&mut list, choice_radio(page, index).map_or(variant.clone(), |radio| with_text_place(page, variant, radio)), "the page")?;
         }
     }
     let activate = page.intern_lookup("activate");
@@ -582,7 +625,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             };
             if !has_line {
                 let ty: Option<String> = is_two_sided.then(|| "bool".to_string());
-                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty, from_event: true, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, takes_code: false }, "the page")?;
+                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty, from_event: true, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false, of_text: None }, "the page")?;
             }
         }
     }
@@ -729,30 +772,35 @@ fn from_key_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -
     s
 }
 
-/// The arms of `from_code_event` for the variants of `list` that carry a
-/// block of code: `"name" => Some(E::V(code))`, or with the value the event
-/// carries after the block.
-fn from_code_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> String {
+/// The arms of `from_text_event` for the variants of `list` written in a
+/// Document's `template`: `("name", TextPlace::CodeBlock(code)) =>
+/// Some(E::V(code))`, or with the value the event carries after the block.
+fn from_text_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> String {
     let mut s = String::new();
-    for h in list.iter().filter(|h| h.from_event && h.takes_code) {
+    for h in list.iter().filter(|h| h.from_event) {
+        let place: &str = match h.of_text {
+            Some(TemplateOf::CodeBlock) => "gogo_ui::TextPlace::CodeBlock(about)",
+            Some(TemplateOf::Bullet) => "gogo_ui::TextPlace::Bullet(about)",
+            None => continue,
+        };
         match &h.ty {
-            None => s.push_str(&format!("{indent}{:?} => Some({enum_name}::{}(code)),\n", h.name, h.variant())),
+            None => s.push_str(&format!("{indent}({:?}, {place}) => Some({enum_name}::{}(about)),\n", h.name, h.variant())),
             Some(ty) if h.is_pick => {
-                s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map(|pick| {enum_name}::{}(code, pick)),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+                s.push_str(&format!("{indent}({:?}, {place}) => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map(|pick| {enum_name}::{}(about, pick)),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
             }
             Some(ty) => {
                 let Some((pattern, made)) = value_from_event(ty) else { continue };
-                s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {pattern} => Some({enum_name}::{}(code, {made})),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+                s.push_str(&format!("{indent}({:?}, {place}) => match kind {{\n{indent}    {pattern} => Some({enum_name}::{}(about, {made})),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
             }
         }
     }
     s
 }
 
-/// The handler names of `list` that carry a block of code, as a Rust slice
-/// (`TAKES_CODE`).
-fn code_names(list: &[HandlerVariant]) -> Vec<String> {
-    list.iter().filter(|h| h.from_event && h.takes_code).map(|h| format!("{:?}", h.name)).collect()
+/// The handler names of `list` written in a Document's `template`, as a Rust
+/// slice (`TAKES_TEXT_PLACE`).
+fn text_place_names(list: &[HandlerVariant]) -> Vec<String> {
+    list.iter().filter(|h| h.from_event && h.of_text.is_some()).map(|h| format!("{:?}", h.name)).collect()
 }
 
 /// The handler names of `list` that carry a row's key, as a Rust
@@ -2195,9 +2243,9 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
     if !key_arms.is_empty() {
         out.push_str(&format!("\n        /// The variant named `name`, a `List`'s or a `Tree`'s or written in a row of one: the row's key first, then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler> {{\n            match name {{\n{key_arms}                _ => None,\n            }}\n        }}\n"));
     }
-    let code_arms: String = from_code_event_arms(&handlers, "Handler", "                ");
-    if !code_arms.is_empty() {
-        out.push_str(&format!("\n        /// The variant named `name`, written in a Document's `template CodeBlock`: the block of code first, then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_code_event(name: &str, kind: &gogo_ui::EventKind, code: gogo_ui::CodeBlock) -> Option<Handler> {{\n            match name {{\n{code_arms}                _ => None,\n            }}\n        }}\n"));
+    let text_arms: String = from_text_event_arms(&handlers, "Handler", "                ");
+    if !text_arms.is_empty() {
+        out.push_str(&format!("\n        /// The variant named `name`, written in a Document's `template`: the block of code or the item it is about first, then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_text_event(name: &str, kind: &gogo_ui::EventKind, place: gogo_ui::TextPlace) -> Option<Handler> {{\n            match (name, place) {{\n{text_arms}                _ => None,\n            }}\n        }}\n"));
     }
     out.push_str("    }\n\n");
     out.push_str("    impl gogo_ui::HandlerName for Handler {\n");
@@ -2220,9 +2268,9 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
     if !with_key.is_empty() {
         out.push_str(&format!("        const TAKES_KEY: &'static [&'static str] = &[{}];\n\n", with_key.join(", ")));
     }
-    let with_code: Vec<String> = code_names(&handlers);
-    if !with_code.is_empty() {
-        out.push_str(&format!("        const TAKES_CODE: &'static [&'static str] = &[{}];\n\n", with_code.join(", ")));
+    let in_text: Vec<String> = text_place_names(&handlers);
+    if !in_text.is_empty() {
+        out.push_str(&format!("        const TAKES_TEXT_PLACE: &'static [&'static str] = &[{}];\n\n", in_text.join(", ")));
     }
     out.push_str("        fn from_name(name: &str) -> Option<Handler> {\n            Handler::from_name(name)\n        }\n\n        fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {\n            Handler::from_event(name, kind)\n        }\n");
     if !in_row.is_empty() {
@@ -2234,8 +2282,8 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
     if !with_key.is_empty() {
         out.push_str("\n        fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler> {\n            Handler::from_key_event(name, kind, key)\n        }\n");
     }
-    if !with_code.is_empty() {
-        out.push_str("\n        fn from_code_event(name: &str, kind: &gogo_ui::EventKind, code: gogo_ui::CodeBlock) -> Option<Handler> {\n            Handler::from_code_event(name, kind, code)\n        }\n");
+    if !in_text.is_empty() {
+        out.push_str("\n        fn from_text_event(name: &str, kind: &gogo_ui::EventKind, place: gogo_ui::TextPlace) -> Option<Handler> {\n            Handler::from_text_event(name, kind, place)\n        }\n");
     }
     if !child_wires.is_empty() {
         out.push_str(&from_child_page_signal_fn(&child_wires));
@@ -2289,6 +2337,15 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
             tab_enums.push(e);
             out.push('\n');
             out.push_str(&tabs_enum(shape, "    "));
+        }
+        // The enum of the bullets its texts can name.
+        let bullets: Vec<&str> = bullet_names(page, None);
+        if !bullets.is_empty() {
+            if tab_enums.contains(&BULLET_ENUM) || slot_types.iter().any(|ty| ty == BULLET_ENUM) || picks.iter().any(|(name, ..)| name == BULLET_ENUM) {
+                return Err(format!("{module}: the names of the page's `template Bullet` lines are the enum `{BULLET_ENUM}`, and a `Tabs` or a `choice` on the page makes one of that name — rename that one\n"));
+            }
+            out.push('\n');
+            out.push_str(&bullet_enum(BULLET_ENUM, "the page", &bullets, "    "));
         }
     }
     if !slots.is_empty() || !rows.is_empty() {
@@ -2356,7 +2413,10 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     out.push_str(&format!("            drop_downs: {},\n", slice(&page.drop_downs)));
     out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
     out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
-    out.push_str(&format!("            code_block_templates: {},\n", slice(&page.code_block_templates)));
+    // `TemplateOf::` written out: `Bullet` is a property's key too
+    // (`PropKey::Bullet`), which this code has by its short name.
+    let text_templates: Vec<String> = page.text_templates.iter().map(|TextTemplate { document, repeat, of, for_type }| format!("TextTemplate {{ document: {document:?}, repeat: {repeat:?}, of: TemplateOf::{of:?}, for_type: {for_type:?} }}")).collect();
+    out.push_str(&format!("            text_templates: &[{}],\n", text_templates.join(", ")));
     out.push_str(&format!("            docks: {},\n", slice(&page.docks)));
     out.push_str(&format!("            dock_parts: {},\n", slice(&page.dock_parts)));
     out.push_str(&format!("            dock_panes: {},\n", slice(&page.dock_panes)));
@@ -3144,7 +3204,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
                 // key, as on a page. Not one around the widget: a copy in
                 // a page's tab knows nothing of that tab.
                 let tabs: Option<NodeId> = tabs_of_handler(page, id, page.str(h.event)).filter(|tabs| *tabs == root || page.is_under(*tabs, root));
-                let mut v: HandlerVariant = with_code(page, with_key(with_tab(page, v, tabs), takes_row_key(page, id, page.str(h.event))), id);
+                let mut v: HandlerVariant = with_text_place(page, with_key(with_tab(page, v, tabs), takes_row_key(page, id, page.str(h.event))), id);
                 v.tab = v.tab.map(|tab| plain_type(&tab));
                 add_variant(&mut list, v, &level)?;
             }
@@ -3165,7 +3225,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
         if let (true, Some(Action::Named(id))) = (is_own, c.action) {
             let pick: Option<String> = if c.reports_pick { pick_type(page, index).map(|t| plain_type(&t)) } else { None };
             let tabs: Option<NodeId> = tabs_of_handler(page, radio, "change").filter(|tabs| *tabs == root || page.is_under(*tabs, root));
-            let mut v: HandlerVariant = with_tab(page, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None, tab: None, takes_key: false, takes_code: false }, tabs);
+            let mut v: HandlerVariant = with_tab(page, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None, tab: None, takes_key: false, of_text: None }, tabs);
             v.tab = v.tab.map(|tab| plain_type(&tab));
             add_variant(&mut list, v, &level)?;
         }
@@ -3257,6 +3317,11 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
             out.push_str(&format!("    {},\n", h.declaration()));
         }
         out.push_str("}\n\n");
+        let bullets: Vec<&str> = bullet_names(page, Some(root));
+        if !bullets.is_empty() {
+            out.push_str(&bullet_enum(&format!("{pascal}{BULLET_ENUM}"), &format!("`{widget}`"), &bullets, ""));
+            out.push('\n');
+        }
         // Made from an event's handler name.
         out.push_str(&format!("impl {handler_enum} {{\n    /// The variant named `name`, with the value `kind` carries when it carries one; `None` for a name the file does not give.\n    #[allow(unused_variables)]\n    pub fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<{handler_enum}> {{\n        match name {{\n"));
         for h in handlers.iter().filter(|h| h.ty.is_none() && h.is_of_no_place()) {
@@ -3276,9 +3341,9 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         if !key_arms.is_empty() {
             out.push_str(&format!("\n    /// The variant named `name`, of the widget's own `List` or `Tree` or written in a row of it: the row's key first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<{handler_enum}> {{\n        match name {{\n{key_arms}            _ => None,\n        }}\n    }}\n"));
         }
-        let code_arms: String = from_code_event_arms(&handlers, &handler_enum, "            ");
-        if !code_arms.is_empty() {
-            out.push_str(&format!("\n    /// The variant named `name`, written in a `template CodeBlock` of the widget's own Document: the block of code first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_code_event(name: &str, kind: &gogo_ui::EventKind, code: gogo_ui::CodeBlock) -> Option<{handler_enum}> {{\n        match name {{\n{code_arms}            _ => None,\n        }}\n    }}\n"));
+        let text_arms: String = from_text_event_arms(&handlers, &handler_enum, "            ");
+        if !text_arms.is_empty() {
+            out.push_str(&format!("\n    /// The variant named `name`, written in a `template` of the widget's own Document: the block of code or the item it is about first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_text_event(name: &str, kind: &gogo_ui::EventKind, place: gogo_ui::TextPlace) -> Option<{handler_enum}> {{\n        match (name, place) {{\n{text_arms}            _ => None,\n        }}\n    }}\n"));
         }
         out.push_str("}\n\n");
         // The signals its own nodes raise straight out (`emit(<signal>)`).
@@ -3340,9 +3405,9 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         let by_row: &str = if row_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.row_of(page, event.node).and_then(|row| HANDLER::from_row_event(page.str(id), &event.kind, row)))" };
         let by_key: &str = if key_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.item_key(page, event.node).cloned().and_then(|key| HANDLER::from_key_event(page.str(id), &event.kind, key)))" };
         let by_tab: &str = if tab_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.tab_of(page, event.node).and_then(|(place, key)| HANDLER::from_tab_event(page.str(id), &event.kind, place, key)))" };
-        let by_code: &str = if code_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.code_block_of(page, event.node).and_then(|code| HANDLER::from_code_event(page.str(id), &event.kind, code)))" };
-        let rt_name: &str = if by_row.is_empty() && by_key.is_empty() && by_tab.is_empty() && by_code.is_empty() { "_rt" } else { "rt" };
-        let asks: String = format!("{by_row}{by_key}{by_tab}{by_code}").replace("HANDLER", &handler_enum);
+        let by_text: &str = if text_place_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.text_place_of(page, event.node).and_then(|place| HANDLER::from_text_event(page.str(id), &event.kind, place)))" };
+        let rt_name: &str = if by_row.is_empty() && by_key.is_empty() && by_tab.is_empty() && by_text.is_empty() { "_rt" } else { "rt" };
+        let asks: String = format!("{by_row}{by_key}{by_tab}{by_text}").replace("HANDLER", &handler_enum);
         out.push_str(&format!("    fn handler_of(page: &gogo_ui::Page, {rt_name}: &gogo_ui::Runtime, event: &gogo_ui::Event) -> Option<{handler_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Named(id)) => {handler_enum}::from_event(page.str(id), &event.kind){asks},\n            _ => None,\n        }}\n    }}\n\n"));
         out.push_str(&format!("    fn signal_of(page: &gogo_ui::Page, event: &gogo_ui::Event) -> Option<{signal_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Emit(id)) => {}_signal_of(page.str(id), &event.kind),\n            _ => None,\n        }}\n    }}\n\n", snake_case(widget)));
         out.push_str(&inside_rest);

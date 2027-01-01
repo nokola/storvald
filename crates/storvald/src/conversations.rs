@@ -19,9 +19,8 @@ use serde_json::Value;
 
 use crate::agent::{Answerer, ToolCall, ToolEnd, text_in, tokens_in};
 use crate::chat::{Author, Piece};
-use crate::chat_text::used;
+use crate::chat_text::{ToolLine, used};
 use crate::claude_code::as_on_disk;
-use crate::cut_text::WholeText;
 
 /// How much of a file's end is read for its name. Claude Code writes the name
 /// again as the talk goes on, so it is there in a file of any length.
@@ -251,16 +250,17 @@ fn pieces_of(lines: &str, project: &Path, session: &str) -> Vec<Piece> {
             continue;
         }
         let at: String = line["timestamp"].as_str().and_then(|at| at.parse::<jiff::Timestamp>().ok()).map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default();
-        let mut keep = |by: Author, text: String, whole: Option<WholeText>| {
-            if !text.trim().is_empty() {
-                pieces.push(Piece { at: at.clone(), by, text, pictures: Vec::new(), whole });
+        let said = |by: Author, text: &str| Piece::new(at.clone(), by, text.to_string());
+        let mut keep = |piece: Piece| {
+            if !piece.text.trim().is_empty() {
+                pieces.push(piece);
             }
         };
         let content: &Value = &line["message"]["content"];
         if line["type"] == "assistant" {
             for part in content.as_array().into_iter().flatten() {
                 match part["type"].as_str() {
-                    Some("text") => keep(Author::Claude, part["text"].as_str().unwrap_or_default().to_string(), None),
+                    Some("text") => keep(said(Author::Claude, part["text"].as_str().unwrap_or_default())),
                     Some("tool_use") => {
                         uses.insert(part["id"].as_str().unwrap_or_default().to_string(), ToolCall { name: part["name"].as_str().unwrap_or_default().to_string(), input: part["input"].clone() });
                     }
@@ -273,15 +273,15 @@ fn pieces_of(lines: &str, project: &Path, session: &str) -> Vec<Piece> {
             let id: &str = part["tool_use_id"].as_str().unwrap_or_default();
             if let Some(call) = uses.remove(id) {
                 let end = ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["toolUseResult"].clone() };
-                let (text, whole): (String, Option<WholeText>) = used(&call, &end, project, session, id);
-                keep(Author::Tool, text, whole);
+                let ToolLine { text, outcome, whole } = used(&call, &end, project, session, id);
+                keep(Piece { outcome, whole, ..Piece::new(at.clone(), Author::Tool, text) });
             }
         }
-        let said: String = persons_words(&text_in(content));
-        if said.starts_with(STOPPED) {
-            keep(Author::Storvald, "Stopped.".to_string(), None);
+        let words: String = persons_words(&text_in(content));
+        if words.starts_with(STOPPED) {
+            keep(said(Author::Storvald, "Stopped."));
         } else {
-            keep(Author::You, said, None);
+            keep(said(Author::You, &words));
         }
     }
     pieces

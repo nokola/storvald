@@ -5978,6 +5978,9 @@ fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
 ```
 
 - **The reader's selection stays** while the reply grows.
+- **A last line that changes**, such as a command that runs and then ended:
+  `host.ui.replace_markdown_end(NAMES.sample, old.len(), new)` writes the
+  text's last bytes anew, and the selection above them stays.
 - `needs_frames` keeps frames coming while the reply arrives; the page
   asks for none once it is whole.
 
@@ -6175,6 +6178,46 @@ Handler::RunCode(code) => self.run_in_shell(&code.text),
   before them.
 - **Run only what the person pressed.** The text may come from elsewhere, and
   a command can delete files: show it, and let the person start it.
+
+---
+
+## How do I show a colored dot or my own icon as a bullet?
+
+Write a `template Bullet` for each sort of item in the Document that shows
+the text, with any boxes in it:
+
+```gogo
+View chatPage {
+    Document steps width=fill, height=fill, padding=12 {
+        template Bullet for_type=running {
+            Image 12x12, source="res://ring.svg", is_playing=true, halign=right, valign=center
+        }
+        template Bullet for_type=worked {
+            Circle 8x8, color=#3FB950, halign=right, valign=center
+        }
+        template Bullet for_type=failed {
+            Circle 8x8, color=#FF7B72, halign=right, valign=center
+        }
+    }
+}
+```
+
+An item that starts with such a name in square brackets has those boxes where
+its bullet would be: `- [worked] Run the tests`. The build makes a type of the
+names, so the code that writes the text can't misspell one:
+
+```rust partial
+// "- [worked] Run the tests"
+let step: String = format!("- {} {title}", if has_failed { Bullet::Failed } else { Bullet::Worked });
+host.ui.append_markdown(NAMES.steps, &step);
+```
+
+- **`halign=right, valign=center`** puts a small box where a bullet stands.
+- **A name that no template has shows as words**, and so does the whole text
+  on GitHub: `[worked] Run the tests`, after a plain bullet.
+- **One sort turns into another** when code writes the text again. For the last
+  line of a long text, use `replace_markdown_end`.
+- **A template with no `for_type=`** is every other bullet of the text.
 
 ---
 

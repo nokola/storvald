@@ -417,7 +417,7 @@ impl<'a> Rows<'a> {
             }
             "template" => {
                 self.push_kinds();
-                // `template CodeBlock` is no box of its own.
+                // A Document's `template` is no box of its own.
                 if self.spot.block_head(1) != Some("Document") {
                     self.push_lines(&["when", "transition"]);
                 }

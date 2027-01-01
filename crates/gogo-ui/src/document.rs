@@ -29,7 +29,7 @@ use std::cmp::Ordering;
 use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
-use crate::text_template::{ControlsRoom, ControlsRooms, MOST_TEMPLATES};
+use crate::text_template::{BulletItem, CodeBlock, ControlsRoom, ControlsRooms, MOST_CODE_TEMPLATES, TemplateOf, TextPlace, TextTemplate};
 use crate::document::letter_widths::LetterWidths;
 use crate::document::tops::{BlockTops, FarEpx};
 use crate::draw::{Draw, Side, TextAlign};
@@ -281,7 +281,7 @@ impl Around {
 
 impl Measure {
     /// Before the first frame: no height was laid out for it.
-    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), code_font_size: None, rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0), zoom: 1.0, controls: [ControlsRoom { right: Epx(0.0), height: Epx(0.0) }; MOST_TEMPLATES] };
+    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), code_font_size: None, rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0), zoom: 1.0, controls: [ControlsRoom { right: Epx(0.0), height: Epx(0.0) }; MOST_CODE_TEMPLATES] };
 
     /// The measures of the text of Document `node`, whose blocks look as
     /// `looks` says, laid out `width` wide: its font and size, the room
@@ -488,21 +488,24 @@ pub(crate) struct ViewPlace<'a> {
     pub(crate) is_numbered: bool,
 }
 
-/// A `template CodeBlock` of a Document, as its view uses it.
+/// A `template` of a Document, as its view uses it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CodeTemplate {
+pub(crate) struct ViewTemplate {
     /// The `repeat` the build made of it, and its hidden row.
     pub(crate) repeat: NodeId,
     pub(crate) row: NodeId,
-    /// What `for_type=` says; `None` for the blocks the others leave.
-    language: Option<Box<str>>,
-    /// The language that word colors as (`Syntax::of_tag`).
+    pub(crate) of: TemplateOf,
+    /// What `for_type=` says; `None` for what the others leave.
+    for_type: Option<Box<str>>,
+    /// The language that word colors as (`Syntax::of_tag`), for a block of
+    /// code.
     syntax: Syntax,
 }
 
-impl CodeTemplate {
-    pub(crate) fn new(repeat: NodeId, row: NodeId, language: Option<&str>) -> CodeTemplate {
-        CodeTemplate { repeat, row, language: language.map(Box::from), syntax: language.map_or(Syntax::None, Syntax::of_tag) }
+impl ViewTemplate {
+    pub(crate) fn new(template: &TextTemplate, row: NodeId, for_type: Option<&str>) -> ViewTemplate {
+        let syntax: Syntax = for_type.filter(|_| template.of == TemplateOf::CodeBlock).map_or(Syntax::None, Syntax::of_tag);
+        ViewTemplate { repeat: template.repeat, row, of: template.of, for_type: for_type.map(Box::from), syntax }
     }
 
     /// The one of `templates` for a block of code in `language`: for that
@@ -510,27 +513,34 @@ impl CodeTemplate {
     /// else the one with no `for_type=`.
     ///
     /// Returns its place among them.
-    fn place_for(templates: &[CodeTemplate], language: &str) -> Option<u8> {
-        let of_word = || templates.iter().position(|template| template.language.as_deref().is_some_and(|word| word.eq_ignore_ascii_case(language)));
-        let of_language = || {
-            let syntax: Syntax = Syntax::of_tag(language);
-            templates.iter().position(|template| syntax != Syntax::None && template.syntax == syntax)
-        };
-        let of_the_rest = || templates.iter().position(|template| template.language.is_none());
+    fn place_for_code(templates: &[ViewTemplate], language: &str) -> Option<u8> {
+        let of_code = |is_it: &dyn Fn(&ViewTemplate) -> bool| templates.iter().position(|template| template.of == TemplateOf::CodeBlock && is_it(template));
+        let syntax: Syntax = Syntax::of_tag(language);
+        let of_word = || of_code(&|template| template.for_type.as_deref().is_some_and(|word| word.eq_ignore_ascii_case(language)));
+        let of_language = || of_code(&|template| syntax != Syntax::None && template.syntax == syntax);
+        let of_the_rest = || of_code(&|template| template.for_type.is_none());
         of_word().or_else(of_language).or_else(of_the_rest).map(|place| place as u8)
+    }
+
+    /// The one of `templates` for a bullet called `name`, or for a plain one.
+    ///
+    /// Returns its place among them.
+    fn place_for_bullet(templates: &[ViewTemplate], name: Option<&str>) -> Option<u8> {
+        templates.iter().position(|template| template.of == TemplateOf::Bullet && template.for_type.as_deref() == name).map(|place| place as u8)
     }
 }
 
-/// A block of code in view that has a `template CodeBlock`
-/// (`DocumentView::shown_code_blocks`).
+/// A block in view that has a template (`DocumentView::shown_templates`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ShownCodeBlock {
-    /// Its place among all blocks.
+pub(crate) struct ShownTemplate {
+    /// The block's place among all blocks.
     pub(crate) block: usize,
-    /// The template's place among `DocumentView::code_templates`.
+    /// The template's place among `DocumentView::templates`.
     pub(crate) template: usize,
-    /// The whole block, from the text's left and `shown_from`.
-    pub(crate) plate: RectEpx,
+    /// Where the template's boxes lie, from the text's left and `shown_from`:
+    /// the whole plate of a block of code, or the room of an item's bullet, one
+    /// line high.
+    pub(crate) room: RectEpx,
 }
 
 /// What `DocumentView::lay_out` did.
@@ -642,12 +652,19 @@ pub(crate) struct DocumentView {
     pub(crate) is_still: bool,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
-    /// The Document's `template CodeBlock` lines; `None` until they are read
-    /// from the page.
-    code_templates: Option<Vec<CodeTemplate>>,
-    /// Each block of code with a template: the block, and the template's place
-    /// among `code_templates`, in the order of the text.
-    code_blocks: Vec<(u32, u8)>,
+    /// The Document's `template` lines; `None` until they are read from the
+    /// page.
+    templates: Option<Vec<ViewTemplate>>,
+    /// Each block with a template: the block, and the template's place among
+    /// `templates`, in the order of the text.
+    template_blocks: Vec<(u32, u8)>,
+    /// The names of its bullets, for the reader of its text
+    /// (`MarkdownFormats::bullets`).
+    #[cfg(feature = "markdown")]
+    pub(crate) bullet_names: Option<std::sync::Arc<[Box<str>]>>,
+    /// How high a line of the text is: as high as the room of an item's bullet.
+    /// 0 with no `template Bullet`.
+    line_height: Epx,
     /// What the templates' boxes take of their blocks this frame
     /// (`Runtime::measure_code_controls`).
     pub(crate) controls_rooms: ControlsRooms,
@@ -823,8 +840,11 @@ impl DocumentView {
             top_block: None,
             is_still: false,
             looks: BlockLooks::GOGO,
-            code_templates: None,
-            code_blocks: Vec::new(),
+            templates: None,
+            template_blocks: Vec::new(),
+            #[cfg(feature = "markdown")]
+            bullet_names: None,
+            line_height: Epx::ZERO,
             controls_rooms: ControlsRooms::default(),
             shown: Vec::new(),
             shown_before: Vec::new(),
@@ -895,58 +915,88 @@ impl DocumentView {
         self.task_places.clear();
         self.task_blocks.clear();
         self.task_checks_key = (crate::page::NO_NODE, 0);
-        self.code_templates = None;
+        self.templates = None;
         self
     }
 
-    /// Whether the Document's `template CodeBlock` lines were not read yet.
-    pub(crate) fn is_code_templates_owed(&self) -> bool {
-        self.code_templates.is_none()
+    /// Whether the Document's `template` lines were not read yet.
+    pub(crate) fn is_templates_owed(&self) -> bool {
+        self.templates.is_none()
     }
 
-    /// Takes the Document's `template CodeBlock` lines, and finds the one of
-    /// each block of code.
-    pub(crate) fn set_code_templates(&mut self, templates: Vec<CodeTemplate>) {
-        self.code_templates = Some(templates);
-        let before: Vec<(u32, u8)> = std::mem::take(&mut self.code_blocks);
-        self.find_code_blocks();
-        if self.code_blocks != before {
+    /// Takes the Document's `template` lines, and finds the one of each block.
+    pub(crate) fn set_templates(&mut self, templates: Vec<ViewTemplate>) {
+        self.templates = Some(templates);
+        let before: Vec<(u32, u8)> = std::mem::take(&mut self.template_blocks);
+        self.find_template_blocks();
+        if self.template_blocks != before {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.is_guess_owed = true;
             self.is_read = true;
         }
     }
 
-    /// The Document's `template CodeBlock` lines.
-    pub(crate) fn code_templates(&self) -> &[CodeTemplate] {
-        self.code_templates.as_deref().unwrap_or(&[])
+    /// The Document's `template` lines: those of blocks of code first.
+    pub(crate) fn templates(&self) -> &[ViewTemplate] {
+        self.templates.as_deref().unwrap_or(&[])
     }
 
-    /// Lists the blocks of code that have a template (`code_blocks`).
-    fn find_code_blocks(&mut self) {
-        self.code_blocks.clear();
-        let Some(templates) = self.code_templates.as_deref().filter(|templates| !templates.is_empty()) else { return };
-        self.code_blocks.extend(self.blocks.code_blocks().filter_map(|(block, language)| CodeTemplate::place_for(templates, language).map(|template| (block as u32, template))));
+    /// Lists the blocks that have a template (`template_blocks`).
+    fn find_template_blocks(&mut self) {
+        self.template_blocks.clear();
+        let Some(templates) = self.templates.as_deref().filter(|templates| !templates.is_empty()) else { return };
+        self.template_blocks.extend(self.blocks.code_blocks().filter_map(|(block, language)| ViewTemplate::place_for_code(templates, language).map(|template| (block as u32, template))));
+        let of_plain: Option<u8> = ViewTemplate::place_for_bullet(templates, None);
+        let of_bullet = |(block, name): (usize, Option<&str>)| -> Option<(u32, u8)> { if name.is_some() { ViewTemplate::place_for_bullet(templates, name) } else { of_plain }.map(|template| (block as u32, template)) };
+        match of_plain {
+            // Few items have a name, and every one a plain bullet.
+            None => self.template_blocks.extend(self.blocks.named_bullets().map(|(block, name)| (block, Some(name))).filter_map(of_bullet)),
+            Some(_) => self.template_blocks.extend(self.blocks.bullets().filter_map(of_bullet)),
+        }
+        self.template_blocks.sort_unstable();
+    }
+
+    /// The place among `templates` of the template that block `index` has.
+    fn template_of(&self, index: usize) -> Option<u8> {
+        self.template_blocks.binary_search_by_key(&(index as u32), |(block, _)| *block).ok().map(|at| self.template_blocks[at].1)
     }
 
     /// What is around block `index`.
     fn around(&self, index: usize) -> Around {
-        Around { lists: self.blocks.lists_around(index), template: self.code_blocks.binary_search_by_key(&(index as u32), |(block, _)| *block).ok().map(|at| self.code_blocks[at].1) }
+        Around { lists: self.blocks.lists_around(index), template: self.template_of(index).filter(|_| self.blocks.kind(index) == BlockKind::Code) }
     }
 
-    /// Each block of code in view that has a template, in the order of the
-    /// text.
-    pub(crate) fn shown_code_blocks(&self) -> impl Iterator<Item = ShownCodeBlock> + '_ {
-        let blocks: &[(u32, u8)] = &self.code_blocks;
-        let shown: &[ShownBlock] = if blocks.is_empty() { &[] } else { &self.shown };
-        shown.iter().filter(|shown| shown.kind == BlockKind::Code).filter_map(|shown| blocks.binary_search_by_key(&shown.index, |(block, _)| *block).ok().map(|at| ShownCodeBlock { block: shown.index as usize, template: usize::from(blocks[at].1), plate: shown.plate }))
+    /// Each block in view that has a template, in the order of the text.
+    pub(crate) fn shown_templates(&self) -> impl Iterator<Item = ShownTemplate> + '_ {
+        let shown: &[ShownBlock] = if self.template_blocks.is_empty() { &[] } else { &self.shown };
+        shown.iter().filter(|shown| matches!(shown.kind, BlockKind::Code | BlockKind::ListItem { .. })).filter_map(|shown| {
+            let room: RectEpx = if shown.kind == BlockKind::Code { shown.plate } else { RectEpx { h: self.line_height, ..self.bullet_room(shown.words) } };
+            self.template_of(shown.index as usize).map(|template| ShownTemplate { block: shown.index as usize, template: usize::from(template), room })
+        })
     }
 
-    /// The block of code at `index` among all blocks, for a handler; `None`
-    /// for a block that is none.
-    pub(crate) fn code_block(&self, index: usize) -> Option<crate::text_template::CodeBlock> {
-        let language: &str = (index < self.blocks.len()).then(|| self.blocks.language_of(index))??;
-        Some(crate::text_template::CodeBlock { language: language.to_string(), text: self.blocks.block(index).1.text().to_string() })
+    /// Where the bullet or the number of an item is whose words are at `words`:
+    /// left of them, and as high.
+    fn bullet_room(&self, words: RectEpx) -> RectEpx {
+        let Measure { list_indent, font_size, .. } = self.measure;
+        RectEpx { x: words.x - list_indent, w: (list_indent - font_size * MARKER_GAP_EM).max(Epx::ZERO), ..words }
+    }
+
+    /// What a handler of a template's box is about: the block at `index` among
+    /// all blocks. `None` for a block that is no code and no item.
+    pub(crate) fn text_place_at(&self, index: usize) -> Option<TextPlace> {
+        let text = || self.blocks.block(index).1.text().to_string();
+        match (index < self.blocks.len()).then(|| self.blocks.kind(index))? {
+            BlockKind::Code => Some(TextPlace::CodeBlock(CodeBlock { language: self.blocks.language_of(index)?.to_string(), text: text() })),
+            BlockKind::ListItem { .. } => Some(TextPlace::Bullet(BulletItem { bullet: self.blocks.bullet_of(index).unwrap_or_default().to_string(), text: text() })),
+            _ => None,
+        }
+    }
+
+    /// The place among all blocks of the item `index`, counted among those with
+    /// a bullet alone.
+    pub(crate) fn place_of_bullet(&self, index: usize) -> Option<u32> {
+        self.blocks.bullets().nth(index).map(|(block, _)| block as u32)
     }
 
     /// The place among all blocks of the block of code `index`, counted among
@@ -1026,7 +1076,7 @@ impl DocumentView {
                 };
             self.is_laid_out[index] = is_kept;
         }
-        self.find_code_blocks();
+        self.find_template_blocks();
         self.is_guess_owed = true;
         self.is_read = true;
     }
@@ -1204,11 +1254,15 @@ impl DocumentView {
             self.columns.clear();
             self.column_places.clear();
             self.measure = at.measure;
+            self.line_height = Epx::ZERO;
             self.is_guess_owed = true;
             self.are_marks_stale = true;
             self.restamp_highlights();
             self.shown.iter_mut().for_each(|shown| shown.bars = color_bars::NOT_PLACED);
             is_changed = true;
+        }
+        if self.line_height == Epx::ZERO && self.templates().iter().any(|template| template.of == TemplateOf::Bullet) {
+            self.line_height = text.measure("x", at.measure.font_size, None, at.font).h;
         }
         if self.is_guess_owed {
             self.guess_heights(at, text);
@@ -1549,9 +1603,10 @@ impl DocumentView {
                     let rich: RichId = self.take_rich(rich_texts);
                     self.write_words(index, at, text, &mut rich_texts[rich.index()]);
                     // A task in a list of bullets shows its box alone
-                    // (`Blocks::is_task`).
+                    // (`Blocks::is_task`), and an item with a template
+                    // (`shown_templates`) that one's.
                     let marker: RichId = match kind {
-                        BlockKind::ListItem { number, .. } if number.is_some() || !self.blocks.is_task(index) => {
+                        BlockKind::ListItem { number, .. } if number.is_some() || !self.blocks.is_task(index) && self.template_of(index).is_none() => {
                             let marker: RichId = self.take_rich(rich_texts);
                             write_marker(number, at.bullet, &mut rich_texts[marker.index()]);
                             marker
@@ -2918,7 +2973,6 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     let table_line: Color_Straight_Srgb_4xU8_RGBA = looks.table.border.map_or(line, |color| crate::draw::mul_alpha(color, look.opacity));
     let no_border: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT;
     let em: Epx = look.font_size;
-    let list_indent: Epx = view.measure.list_indent;
     let table_border: Epx = view.measure.table_border();
     // What of a line does not move left with it: what is behind the caret's
     // line, and its number, at the right of the room left of the text, on the
@@ -2969,8 +3023,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 continue;
             }
             BlockKind::ListItem { .. } if shown.marker != NO_RICH => {
-                let room: Epx = (list_indent - em * MARKER_GAP_EM).max(Epx::ZERO);
-                let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
+                let marker: RectEpx = view.bullet_room(words);
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {

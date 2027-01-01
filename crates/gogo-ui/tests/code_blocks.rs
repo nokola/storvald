@@ -5,7 +5,7 @@
 
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Buttons, CodeBlock, Draw, Epx, Input, KeptFrame, NodeId, Page, Phase, PointEpx, Touch, compile, has_errors};
+use gogo_ui::{Buttons, CodeBlock, Draw, Epx, Input, KeptFrame, NodeId, Page, Phase, PointEpx, TextPlace, Touch, compile, has_errors};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -89,7 +89,8 @@ impl Fx {
             self.now += 0.05;
             for event in self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch::mouse(phase, at, self.now, buttons)) {
                 if let Some(name) = self.page.handler_name(&event) {
-                    heard.push((name.to_string(), self.rt.code_block_of(&self.page, event.node)));
+                    let code: Option<CodeBlock> = self.rt.text_place_of(&self.page, event.node).map(|place| if let TextPlace::CodeBlock(code) = place { code } else { panic!("{place:?}") });
+                    heard.push((name.to_string(), code));
                 }
             }
             self.frame();
@@ -131,7 +132,7 @@ fn a_press_on_a_box_over_code_carries_the_code() {
     assert_eq!(fx.press(fx.button(0, "Run")), [("RunCode".to_string(), Some(shell.clone()))]);
     assert_eq!(fx.press(fx.button(0, "Copy")), [("CopyCode".to_string(), Some(shell))]);
     assert_eq!(fx.press(fx.button(1, "Copy")), [("CopyCode".to_string(), Some(CodeBlock { language: String::new(), text: "all done".to_string() }))]);
-    assert_eq!(fx.rt.code_block_of(&fx.page, fx.talk()), None, "the Document itself is over no block");
+    assert_eq!(fx.rt.text_place_of(&fx.page, fx.talk()), None, "the Document itself is over no block");
 }
 
 /// A long line of code goes on in the next row before it comes under the
@@ -282,7 +283,7 @@ fn a_widgets_code_hears_the_block() {
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
     let rust: String = gogo_ui::emit::emit_widget_code(&[("m", &c.page)], &gogo_ui::emit::WidgetCode { widgets: &c.widgets }).expect("the widget builds");
     assert!(rust.contains("    CopyCode(gogo_ui::CodeBlock),"), "{rust}");
-    assert!(rust.contains(".or_else(|| rt.code_block_of(page, event.node).and_then(|code| TalkHandler::from_code_event(page.str(id), &event.kind, code)))"), "{rust}");
+    assert!(rust.contains(".or_else(|| rt.text_place_of(page, event.node).and_then(|place| TalkHandler::from_text_event(page.str(id), &event.kind, place)))"), "{rust}");
 }
 
 /// The codes `src` is refused with.
@@ -296,7 +297,7 @@ fn a_wrong_template_of_a_document_is_refused() {
     let of = |template: &str| format!("View v {{\n    Document talk height=300 {{\n        {template}\n    }}\n}}\n");
     let button: &str = "{ Button copy halign=right, text=\"Copy\", on:activate=CopyCode }";
     for (template, says) in [
-        (format!("template Code {button}"), "a Document has one template, `template CodeBlock`"),
+        (format!("template Code {button}"), "a Document has two templates: `template CodeBlock`"),
         (format!("template CodeBlock for_type=300 {button}"), "takes one word, the language a text says"),
         (format!("template CodeBlock for_type=sh, padding=4 {button}"), "`padding=` on a `template CodeBlock` line"),
         (format!("template CodeBlock $title=\"\" {button}"), "`$title` on a `template CodeBlock` line"),
@@ -319,7 +320,7 @@ fn a_wrong_template_of_a_document_is_refused() {
 fn a_handler_over_code_is_declared_with_the_block() {
     let c = compile(PAGE, &|_| None);
     let rust: String = gogo_ui::emit::emit_rust(&c.page, "chat").expect("the page builds");
-    for line in ["CopyCode(gogo_ui::CodeBlock),", "RunCode(gogo_ui::CodeBlock),", "const TAKES_CODE: &'static [&'static str] = &[\"CopyCode\", \"RunCode\"];", "\"RunCode\" => Some(Handler::RunCode(code)),"] {
+    for line in ["CopyCode(gogo_ui::CodeBlock),", "RunCode(gogo_ui::CodeBlock),", "const TAKES_TEXT_PLACE: &'static [&'static str] = &[\"CopyCode\", \"RunCode\"];", "(\"RunCode\", gogo_ui::TextPlace::CodeBlock(about)) => Some(Handler::RunCode(about)),"] {
         assert!(rust.contains(line), "{line}\n{rust}");
     }
     assert!(!rust.contains("TAKES_ROW"), "{rust}");

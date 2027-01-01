@@ -1,33 +1,46 @@
-//! The boxes a `Document` puts over each block of code of its Markdown text:
-//! a `Copy` button in its corner (`template CodeBlock for_type=sh { … }`).
+//! The boxes a `Document` puts into its Markdown text: over each block of code,
+//! as a `Copy` button in its corner (`template CodeBlock for_type=sh { … }`),
+//! and in place of an item's bullet, as a green dot (`template Bullet
+//! for_type=worked { … }`).
 //!
-//! Needed apart from the Document's own children: how many blocks of code a
-//! text has, and where they sit, is known only once it is laid out.
+//! Needed apart from the Document's own children: how many blocks of code and
+//! items a text has, and where they sit, is known only once it is laid out.
 //!
 //! The build makes each template the hidden row of a `repeat` of its own
-//! (`Page::code_block_templates`). The running program makes a copy of that
-//! row for each block of code in view, as large as the block's plate. The
-//! copies are nodes the Document's text places (`TextPlaced`), as the Checks
-//! of its tasks are: they are in no layout, and are drawn and pressed over
-//! the words.
+//! (`Page::text_templates`). The running program makes a copy of that row for
+//! each block of code in view, as large as the block's plate, and for each item
+//! in view, as large as the room of its bullet. The copies are nodes the
+//! Document's text places (`TextPlaced`), as the Checks of its tasks are: they
+//! are in no layout, and are drawn and pressed over the words.
 
-use crate::document::{CodeTemplate, DocumentView};
+use crate::document::{DocumentView, ViewTemplate};
 use crate::layout::TextMeasure;
 use crate::page::{NO_NODE, NO_STR, NodeId, NodeName, Page, StrId};
 use crate::runtime::Runtime;
 use crate::tree::TextPlaced;
 use crate::units::{Epx, PointEpx, RectEpx};
 
-/// One `template CodeBlock` of a `Document` (`Page::code_block_templates`).
+/// One `template` of a `Document` (`Page::text_templates`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CodeBlockTemplate {
+pub struct TextTemplate {
     pub document: NodeId,
     /// The `repeat` the build made of it: its hidden row holds the template's
     /// boxes.
     pub repeat: NodeId,
-    /// What `for_type=` says; `NO_STR` for a template that serves every block
-    /// of code the others leave.
-    pub language: StrId,
+    pub of: TemplateOf,
+    /// What `for_type=` says; `NO_STR` for a template that serves what the
+    /// others leave.
+    pub for_type: StrId,
+}
+
+/// Which part of a text a template's boxes are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateOf {
+    /// Each block of code: `for_type=` is its language.
+    CodeBlock,
+    /// The bullet of each item: `for_type=` is the name the item starts with,
+    /// as `- [worked] Build it`.
+    Bullet,
 }
 
 /// The block of code a handler written in a `template CodeBlock` is about:
@@ -39,6 +52,25 @@ pub struct CodeBlock {
     pub language: String,
     /// Its lines, as the text has them, with no line end after the last one.
     pub text: String,
+}
+
+/// The item a handler written in a `template Bullet` is about:
+/// `Handler::TryAgain(item)`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BulletItem {
+    /// The name it starts with: `failed` for `- [failed] Build it`. Empty for
+    /// an item that has none.
+    pub bullet: String,
+    /// Its words, with no mark of Markdown. What is under it in the list is not
+    /// among them.
+    pub text: String,
+}
+
+/// What a handler written in a Document's `template` is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextPlace {
+    CodeBlock(CodeBlock),
+    Bullet(BulletItem),
 }
 
 /// The room a template's boxes take of each block of code they lie over.
@@ -56,10 +88,15 @@ pub(crate) struct ControlsRoom {
 /// Needed as a limit: the rooms of all of them are part of what the heights of
 /// a text's blocks were laid out for (`document::Measure`), which every frame
 /// compares.
-pub(crate) const MOST_TEMPLATES: usize = 8;
+pub(crate) const MOST_CODE_TEMPLATES: usize = 8;
 
-/// The rooms of a Document's templates, each at its place among them.
-pub(crate) type ControlsRooms = [ControlsRoom; MOST_TEMPLATES];
+/// The most `template Bullet` lines one Document holds: a block names its
+/// template in a byte.
+pub(crate) const MOST_BULLET_TEMPLATES: usize = 64;
+
+/// The rooms of a Document's `template CodeBlock` lines, each at its place among
+/// its templates: those of code come first (`templates_of`).
+pub(crate) type ControlsRooms = [ControlsRoom; MOST_CODE_TEMPLATES];
 
 /// The block a row that shows none was last over (`TextPlaced::blocks`).
 const NO_BLOCK: u32 = u32::MAX;
@@ -74,7 +111,7 @@ impl Runtime {
         let mut views: Vec<DocumentView> = std::mem::take(&mut page.documents);
         for view in &mut views {
             let mut rooms: ControlsRooms = ControlsRooms::default();
-            for (room, template) in rooms.iter_mut().zip(view.code_templates()) {
+            for (room, template) in rooms.iter_mut().zip(view.templates()).filter(|(_, template)| template.of == TemplateOf::CodeBlock) {
                 *room = self.retained_layout.room_of_controls(page, &self.resolved, text, template.row);
             }
             view.controls_rooms = rooms;
@@ -82,19 +119,19 @@ impl Runtime {
         page.documents = views;
     }
 
-    /// Gives each block of code in view a row of its template, and hides the
+    /// Gives each block in view that has a template a row of it, and hides the
     /// other rows. A block keeps its row while it is in view, so a button in it
-    /// stays lit under the mouse.
+    /// stays lit under the mouse, and a ring turns on.
     ///
     /// Returns whether rows were made: they have no look and no place in the
     /// tree before the next resolve.
-    pub(crate) fn seat_code_rows(&mut self, page: &mut Page) -> bool {
+    pub(crate) fn seat_template_rows(&mut self, page: &mut Page) -> bool {
         let views: Vec<DocumentView> = std::mem::take(&mut page.documents);
         let mut has_made: bool = false;
         for view in &views {
             let mut is_moved: bool = false;
-            for (place, template) in view.code_templates().iter().enumerate() {
-                let count: usize = view.shown_code_blocks().filter(|shown| shown.template == place).count();
+            for (place, template) in view.templates().iter().enumerate() {
+                let count: usize = view.shown_templates().filter(|shown| shown.template == place).count();
                 let group: usize = match self.text_placed.iter().position(|group| group.template == template.row) {
                     Some(group) => group,
                     None if count == 0 => continue,
@@ -114,7 +151,7 @@ impl Runtime {
                     self.text_placed[group].blocks.push(NO_BLOCK);
                     has_made = true;
                 }
-                is_moved |= give_rows(&mut self.text_placed[group], count, || view.shown_code_blocks().filter(move |shown| shown.template == place).map(|shown| shown.block as u32));
+                is_moved |= give_rows(&mut self.text_placed[group], count, || view.shown_templates().filter(move |shown| shown.template == place).map(|shown| shown.block as u32));
             }
             if is_moved && !has_made {
                 self.relink_text_placed(view.node);
@@ -125,39 +162,40 @@ impl Runtime {
         has_made
     }
 
-    /// Lays out the row of each block of code in view in the block's plate.
+    /// Lays out the row of each block in view that has a template: in the plate
+    /// of a block of code, in the room of an item's bullet.
     ///
-    /// Needed each frame, after the text's lay-out: the plates move as the
-    /// text scrolls and grows.
-    pub(crate) fn place_code_rows(&mut self, page: &Page, text: &dyn TextMeasure, rects: &mut [RectEpx]) {
+    /// Needed each frame, after the text's lay-out: they move as the text
+    /// scrolls and grows.
+    pub(crate) fn place_template_rows(&mut self, page: &Page, text: &dyn TextMeasure, rects: &mut [RectEpx]) {
         for view in &page.documents {
-            if view.code_templates().is_empty() || self.resolved.gone(page, view.node) || self.resolved.hidden(page, view.node) {
+            if view.templates().is_empty() || self.resolved.gone(page, view.node) || self.resolved.hidden(page, view.node) {
                 continue;
             }
             let origin: PointEpx = rects[view.node].origin() + view.text_place();
-            for (place, template) in view.code_templates().iter().enumerate() {
+            for (place, template) in view.templates().iter().enumerate() {
                 let Some(group) = self.text_placed.iter().find(|group| group.template == template.row) else { continue };
-                for (row, shown) in group.nodes.iter().zip(view.shown_code_blocks().filter(|shown| shown.template == place)) {
+                for (row, shown) in group.nodes.iter().zip(view.shown_templates().filter(|shown| shown.template == place)) {
                     // A renderer rounds the plate's corner to a whole pixel.
-                    let room: RectEpx = RectEpx { x: text.on_pixel(shown.plate.x + origin.x), y: text.on_pixel(shown.plate.y + origin.y), ..shown.plate };
+                    let room: RectEpx = RectEpx { x: text.on_pixel(shown.room.x + origin.x), y: text.on_pixel(shown.room.y + origin.y), ..shown.room };
                     self.retained_layout.place_apart(page, &self.resolved, text, *row, room, rects);
                 }
             }
         }
     }
 
-    /// The block of code that `node`, a box of a `template CodeBlock`, lies
-    /// over.
+    /// What `node`, a box of a Document's `template`, is about: the block of
+    /// code it lies over, or the item whose bullet it is.
     ///
     /// Needed by an engine for the handlers written there
-    /// (`HandlerName::TAKES_CODE`), and by a test that presses one.
+    /// (`HandlerName::TAKES_TEXT_PLACE`), and by a test that presses one.
     ///
     /// Returns `None` for any other node, and for one whose block is out of
     /// view.
-    pub fn code_block_of(&self, page: &Page, node: impl NodeName) -> Option<CodeBlock> {
-        let (group, place): (&TextPlaced, usize) = page.node_and_around(node.node()).find_map(|at| self.text_placed.iter().find_map(|group| group.shown_code_rows().iter().position(|row| *row == at).map(|place| (group, place))))?;
+    pub fn text_place_of(&self, page: &Page, node: impl NodeName) -> Option<TextPlace> {
+        let (group, place): (&TextPlaced, usize) = page.node_and_around(node.node()).find_map(|at| self.text_placed.iter().find_map(|group| group.shown_template_rows().iter().position(|row| *row == at).map(|place| (group, place))))?;
         let view: &DocumentView = page.documents.iter().find(|view| view.node == group.host)?;
-        view.code_block(group.blocks[place] as usize)
+        view.text_place_at(group.blocks[place] as usize)
     }
 
     /// The row of a `template CodeBlock` that lies over the block of code
@@ -169,13 +207,25 @@ impl Runtime {
     /// Returns `None` for a block with no template, and for one out of view.
     pub fn code_block_row(&self, page: &Page, document: impl NodeName, index: usize) -> Option<NodeId> {
         let document: NodeId = document.node();
-        self.row_over_code(document, page.documents.iter().find(|view| view.node == document)?.place_of_code_block(index)?)
+        self.row_of_block(document, page.documents.iter().find(|view| view.node == document)?.place_of_code_block(index)?)
     }
 
-    /// The row that lies over the block `block` of `document`, by its place
-    /// among all blocks of the text; `None` for a block with none in view.
-    pub(crate) fn row_over_code(&self, document: NodeId, block: u32) -> Option<NodeId> {
-        self.text_placed.iter().filter(|group| group.host == document).find_map(|group| group.shown_code_rows().iter().zip(&group.blocks).find(|(_, of)| **of == block).map(|(row, _)| *row))
+    /// The row of a `template Bullet` that is the bullet of the item `index` of
+    /// `document`, from 0 among its text's items with a bullet.
+    ///
+    /// Needed as `code_block_row` is.
+    ///
+    /// Returns `None` for an item that shows a plain bullet, and for one out of
+    /// view.
+    pub fn bullet_row(&self, page: &Page, document: impl NodeName, index: usize) -> Option<NodeId> {
+        let document: NodeId = document.node();
+        self.row_of_block(document, page.documents.iter().find(|view| view.node == document)?.place_of_bullet(index)?)
+    }
+
+    /// The row of a template that the block `block` of `document` has, by its
+    /// place among all blocks of the text; `None` for a block with none in view.
+    pub(crate) fn row_of_block(&self, document: NodeId, block: u32) -> Option<NodeId> {
+        self.text_placed.iter().filter(|group| group.host == document).find_map(|group| group.shown_template_rows().iter().zip(&group.blocks).find(|(_, of)| **of == block).map(|(row, _)| *row))
     }
 }
 
@@ -204,8 +254,16 @@ fn give_rows<I: Iterator<Item = u32>>(group: &mut TextPlaced, count: usize, bloc
 }
 
 /// The templates of `document`, as its view reads them
-/// (`DocumentView::set_code_templates`).
-pub(crate) fn templates_of(page: &Page, document: NodeId) -> Vec<CodeTemplate> {
-    let of_document = page.code_block_templates.iter().filter(|template| template.document == document);
-    of_document.map(|template| CodeTemplate::new(template.repeat, page.repeats.iter().find(|repeat| repeat.node == template.repeat).map_or(NO_NODE, |repeat| repeat.template), (template.language != NO_STR).then(|| page.str(template.language)))).collect()
+/// (`DocumentView::set_templates`): those of blocks of code first.
+pub(crate) fn templates_of(page: &Page, document: NodeId) -> Vec<ViewTemplate> {
+    let of_kind = |of: TemplateOf| page.text_templates.iter().filter(move |template| template.document == document && template.of == of);
+    of_kind(TemplateOf::CodeBlock).chain(of_kind(TemplateOf::Bullet)).map(|template| ViewTemplate::new(template, page.repeats.iter().find(|repeat| repeat.node == template.repeat).map_or(NO_NODE, |repeat| repeat.template), (template.for_type != NO_STR).then(|| page.str(template.for_type)))).collect()
+}
+
+/// The names of the bullets that `document` has boxes for, for the reader of its
+/// text (`MarkdownFormats::bullets`); `None` when it has none.
+#[cfg(feature = "markdown")]
+pub(crate) fn bullet_names(page: &Page, document: NodeId) -> Option<std::sync::Arc<[Box<str>]>> {
+    let names: Vec<Box<str>> = page.text_templates.iter().filter(|template| template.document == document && template.of == TemplateOf::Bullet && template.for_type != NO_STR).map(|template| Box::from(page.str(template.for_type))).collect();
+    (!names.is_empty()).then(|| names.into())
 }

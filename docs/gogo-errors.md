@@ -4109,21 +4109,29 @@ List files width=fill, height=fill, row_height=24 {
 }
 ```
 
-## G9023 — `template CodeBlock` rules
+## G9023 — `template CodeBlock` and `template Bullet` rules
 
-A Document has one kind of template, `template CodeBlock`: the boxes that
-lie over each block of code of its text.
+A Document has two kinds of template: `template CodeBlock`, the boxes that
+lie over each block of code of its text, and `template Bullet`, the boxes
+that an item of a list has in place of its bullet.
 
-- The line says what code the template is for, and no more:
-  `for_type=sh`, the word a text has after the three backticks. A word
-  with a sign stands in quotes: `for_type="c++"`.
-- One template a language. `sh`, `bash` and `zsh` are one language.
-- One template with no `for_type=`, for the code the others leave.
+- The line says what the template is for, and no more. For code,
+  `for_type=sh` is the word a text has after the three backticks. A word
+  with a sign stands in quotes: `for_type="c++"`. For a bullet,
+  `for_type=worked` is the name an item starts with: `- [worked] Build it`.
+  It takes small letters, digits and `_`, and is not `x`: `- [x]` is a task
+  that is done.
+- One template for each `for_type=`. `sh`, `bash` and `zsh` are one
+  language.
+- One of each kind with no `for_type=`, for the code or the bullets the
+  others leave.
 - It holds boxes. A look goes on a box in it, and so does a `when`; the
-  looks of the block itself are the text theme's `code_block`.
-- It takes no `$` names: no line places a block of code, so none can give
-  them a value. A handler in the template gets the block.
-- At most 8 in one Document, and none in a Document in a `repeat`'s row.
+  looks of the block of code itself are the text theme's `code_block`.
+- It takes no `$` names: no line places a block of code or a bullet, so
+  none can give them a value. A handler in the template gets the block or
+  the item.
+- At most 8 `template CodeBlock` and 64 `template Bullet` in one Document,
+  and none in a Document in a `repeat`'s row.
 
 Wrong: the padding is no word of the template's line.
 

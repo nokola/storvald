@@ -62,8 +62,10 @@ $space = #05060B
 $caretLine = #FFFFFF0D
 // What is wrong: a file's mistake.
 $warn = #F2B35A
-// Why something can't be done at all.
+// Why something can't be done at all, and what failed.
 $wrong = #FF7B72
+// What worked: a command's dot in a chat.
+$worked = #3FB950
 
 // The darker background (`Background` in `src/settings.rs`). Its name says whose
 // it is: a page of the person's own, in a preview, may have a `darker` too.

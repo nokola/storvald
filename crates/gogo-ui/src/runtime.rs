@@ -552,24 +552,24 @@ pub trait HandlerName: Clone {
         None
     }
 
-    /// The handler names written in a Document's `template CodeBlock`: their
-    /// variant carries the block of code first
-    /// (`Handler::CopyCode(CodeBlock)`), so `from_name` and `from_event` make
-    /// none of them, `from_code_event` does.
+    /// The handler names written in a Document's `template`: their variant
+    /// carries the block of code or the item it is about first
+    /// (`Handler::CopyCode(CodeBlock)`, `Handler::TryAgain(BulletItem)`), so
+    /// `from_name` and `from_event` make none of them, `from_text_event` does.
     ///
     /// Needed so an engine that keeps the variants by name knows which
-    /// ones to make at each event, with the block the event's node is over
-    /// (`Runtime::code_block_of`).
-    const TAKES_CODE: &'static [&'static str] = &[];
+    /// ones to make at each event, with what the event's node is about
+    /// (`Runtime::text_place_of`).
+    const TAKES_TEXT_PLACE: &'static [&'static str] = &[];
 
-    /// Variant for a handler name written in a Document's `template
-    /// CodeBlock`, with the block of code first and the value `kind` carries
-    /// when the variant takes one.
+    /// Variant for a handler name written in a Document's `template`, with the
+    /// block of code or the item first and the value `kind` carries when the
+    /// variant takes one.
     ///
     /// Returns `None` for no such name, and for an event that carries no
     /// value of the variant's type.
-    fn from_code_event(name: &str, kind: &crate::input::EventKind, code: crate::text_template::CodeBlock) -> Option<Self> {
-        let _ = (name, kind, code);
+    fn from_text_event(name: &str, kind: &crate::input::EventKind, place: crate::text_template::TextPlace) -> Option<Self> {
+        let _ = (name, kind, place);
         None
     }
 
@@ -2620,11 +2620,11 @@ impl Runtime {
         let mut carried: Vec<CarriedPool<'a>> = Vec::new();
         for pool in pools {
             let (was, is) = (old_page.repeats.iter().find(|r| r.node == pool.repeat), new_page.repeats.iter().find(|r| r.node == pool.repeat));
-            // The rows of a `template CodeBlock` that is gone, or holds other
+            // The rows of a Document's `template` that is gone, or holds other
             // boxes now: no code knows them, and the next frame makes new ones
-            // (`seat_code_rows`).
-            let is_over_code: bool = old_page.code_block_templates.iter().any(|template| template.repeat == pool.repeat);
-            if is_over_code && was.map(|was| was.template) != is.map(|is| is.template) {
+            // (`seat_template_rows`).
+            let is_in_text: bool = old_page.text_templates.iter().any(|template| template.repeat == pool.repeat);
+            if is_in_text && was.map(|was| was.template) != is.map(|is| is.template) {
                 continue;
             }
             let (Some(was), Some(is)) = (was, is) else {
@@ -6483,7 +6483,7 @@ impl Runtime {
 
     /// One more row of the counted `repeat`, which shows nowhere yet.
     ///
-    /// Needed for a `template CodeBlock`, whose rows a text places.
+    /// Needed for a Document's `template`, whose rows a text places.
     pub(crate) fn make_row(&mut self, page: &mut Page, repeat: NodeId) -> NodeId {
         let pool: usize = self.pool_of(page, repeat);
         let info: RepeatInfo = *page.repeats.iter().find(|r| r.node == repeat).expect("the build lists a template's rows as a repeat");
@@ -6846,7 +6846,8 @@ impl Runtime {
 
     /// Whether the clock of a picture on `node` runs: the host said how
     /// long pictures last, `node` and every node it sits in are visible in
-    /// the last look, and a row it sits in shows an item.
+    /// the last look, and a row it sits in shows an item, or a part of a text
+    /// in view (`template CodeBlock`).
     ///
     /// Needed for the last: a row whose item is gone is kept for a later one,
     /// with no word that hides it.
@@ -6857,7 +6858,7 @@ impl Runtime {
         let mut n: NodeId = node;
         while n != NO_NODE && n.index() < page.nodes.len() {
             let visibility: Option<Visibility> = self.resolved.prop_as_written(page, n, PropKey::Visibility).and_then(|v| PropValue::from_value(v, page, PropKey::Visibility));
-            if visibility.is_some_and(|v| v != Visibility::Visible) || self.pools.iter().any(|pool| pool.is_spare_row(n)) {
+            if visibility.is_some_and(|v| v != Visibility::Visible) || self.pools.iter().any(|pool| pool.is_spare_row(n)) && !self.text_placed.iter().any(|group| group.shown_template_rows().contains(&n)) {
                 return false;
             }
             n = self.placed_parent(page, n);
@@ -7726,13 +7727,30 @@ impl Runtime {
     /// Document.
     #[cfg(feature = "markdown")]
     pub fn append_markdown(&mut self, page: &mut Page, node: impl NodeName, more: &str) {
+        self.replace_markdown_end(page, node, 0, more);
+    }
+
+    /// As `append_markdown`, in place of the last `bytes` bytes of the text the
+    /// Document or the Label `node` shows.
+    ///
+    /// Needed for a text whose end changes while it grows, such as a line for a
+    /// command that runs and then ended: with all of it written again
+    /// (`set_markdown`) the reader loses what they selected.
+    ///
+    /// Gotcha: what was selected in those last bytes is selected no more.
+    ///
+    /// WARNING: stops the program for a node that is not a Label or a Document,
+    /// and for `bytes` that end inside a letter.
+    #[cfg(feature = "markdown")]
+    pub fn replace_markdown_end(&mut self, page: &mut Page, node: impl NodeName, bytes: usize, more: &str) {
         let node: NodeId = node.node();
-        if more.is_empty() {
+        if bytes == 0 && more.is_empty() {
             return;
         }
         if page.nodes[node].kind == Kind::Document {
             let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return self.set_document_source(node, more, true, None) };
             kept.stop_editing();
+            kept.cut_end(bytes);
             kept.source.push_str(more);
             kept.is_markdown = true;
             kept.is_owed = true;
@@ -7740,6 +7758,7 @@ impl Runtime {
             kept.read = None;
         } else {
             let Some(kept) = self.markdown_sources.iter_mut().find(|kept| kept.label == node) else { return self.set_markdown_by_id(page, node, more, None) };
+            kept.source.truncate(kept.source.len().saturating_sub(bytes));
             kept.source.push_str(more);
             kept.is_owed = true;
         }
@@ -8352,9 +8371,13 @@ impl Runtime {
                     page.documents.len() - 1
                 }
             };
-            if !page.code_block_templates.is_empty() && page.documents[at].is_code_templates_owed() {
-                let templates: Vec<crate::document::CodeTemplate> = crate::text_template::templates_of(page, kept.node);
-                page.documents[at].set_code_templates(templates);
+            if !page.text_templates.is_empty() && page.documents[at].is_templates_owed() {
+                let templates: Vec<crate::document::ViewTemplate> = crate::text_template::templates_of(page, kept.node);
+                page.documents[at].set_templates(templates);
+                #[cfg(feature = "markdown")]
+                {
+                    page.documents[at].bullet_names = crate::text_template::bullet_names(page, kept.node);
+                }
             }
             let colors = kept.colors.as_ref().map(|colors| crate::document::color_bars::LineColors { colors: colors.clone(), behind: self.color_behind(page, kept.node) });
             let view: &mut crate::document::DocumentView = &mut page.documents[at];
@@ -8559,8 +8582,8 @@ impl Runtime {
             let placed_at: Epx = res.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
             let mut statics_bottom: Option<Epx> = None;
             for child in res.children(page, node) {
-                // Nor the hidden rows of its `template CodeBlock` lines.
-                if page.nodes[child].kind == Kind::Run || res.gone(page, child) || view.code_templates().iter().any(|template| template.repeat == child) {
+                // Nor the hidden rows of its `template` lines.
+                if page.nodes[child].kind == Kind::Run || res.gone(page, child) || view.templates().iter().any(|template| template.repeat == child) {
                     continue;
                 }
                 let bottom: Epx = rects[child].bottom() + placed_at - inner.y;
@@ -9012,6 +9035,13 @@ impl Runtime {
         let font_size: Epx = self.resolved.font_size_as_written(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
         let color: Color_Straight_Srgb_4xU8_RGBA = self.resolved.font_color(page, node).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR);
         let mut formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(font_size, color);
+        if !page.text_templates.is_empty() {
+            // Kept in the view: this runs each frame.
+            formats.bullets = match page.documents.iter().find(|view| view.node == node && !view.is_templates_owed()) {
+                Some(view) => view.bullet_names.clone(),
+                None => crate::text_template::bullet_names(page, node),
+            };
+        }
         let Some(theme) = theme else { return formats };
         for (level, part) in TextPart::HEADINGS.into_iter().enumerate() {
             self.write_text_words(page, theme.words(page, part), &mut formats.headings[level]);
@@ -10916,7 +10946,7 @@ impl Runtime {
         }
         if !self.document_sources.is_empty() {
             self.read_documents(page);
-            if !page.code_block_templates.is_empty() {
+            if !page.text_templates.is_empty() {
                 self.measure_code_controls(page, text);
             }
         }
@@ -10954,14 +10984,14 @@ impl Runtime {
         }
         if !page.documents.is_empty() {
             self.lay_out_documents(page, text, rects.as_mut_slice());
-            if !page.code_block_templates.is_empty() {
+            if !page.text_templates.is_empty() {
                 // More blocks of code came into view than did before: the new
                 // rows get their looks, and show in this frame.
-                if self.seat_code_rows(page) {
+                if self.seat_template_rows(page) {
                     self.resolve_and_lay_out_again(page, viewport, text, rects);
                     self.lay_out_documents(page, text, rects.as_mut_slice());
                 }
-                self.place_code_rows(page, text, rects.as_mut_slice());
+                self.place_template_rows(page, text, rects.as_mut_slice());
             }
         }
         self.lay_out_fields(page, text, rects);
@@ -12179,6 +12209,21 @@ impl DocumentSource {
         if let Some(editing) = self.edit.take() {
             self.source = editing.text.into_text();
         }
+    }
+
+    /// Takes the last `bytes` bytes off `source`, and the places in them.
+    #[cfg(feature = "markdown")]
+    fn cut_end(&mut self, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
+        self.source.truncate(self.source.len().saturating_sub(bytes));
+        let end: usize = self.source.len();
+        let is_there = |place: &SourceByte| place.0 <= end;
+        self.selection = self.selection.filter(|selection| is_there(&selection.range().1));
+        self.are_highlights_owed |= !self.highlights.is_empty();
+        self.highlights.retain(|(_, last)| is_there(last));
+        self.is_link_owed |= self.link.take_if(|(_, last, _)| !is_there(last)).is_some();
     }
 
     fn new(node: NodeId, source: String, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) -> DocumentSource {

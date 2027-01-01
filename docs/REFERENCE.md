@@ -3425,8 +3425,8 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   place from a node. A name written in a row and outside one is refused
   where the build writes the page's code (one name, one variant). In a
   `List`'s or a `Tree`'s row it carries the row's key in place of the
-  number ("List", "Tree"), and in a Document's `template CodeBlock` the
-  block of code.
+  number ("List", "Tree"), and in a Document's `template` the block of
+  code or the item of the text.
 - **A repeat's name knows its rows.** The build writes `NAMES.tasks` as a
   `RepeatNames` that holds the names of one row: a row that is a widget
   gives that widget's names (`RepeatNames<TaskRowNames>`), any other row
@@ -6455,6 +6455,9 @@ host.frame(0.0);
   next of the columns 4 letters apart: exact in a font whose letters are
   all one width, and at a line's start in any. `append_markdown` adds words
   to the end: only the blocks the new words changed are laid out again.
+  `replace_markdown_end` writes the last bytes of the text anew, for a line
+  that changes while the text grows; the reader keeps what they selected
+  above it.
   The text is read before the next frame's layout, and read again when a
   part's look changes (a theme turned dark, another text theme picked).
   `rt.source_of(readme)` (in TurboDot, `host.ui.source_of(NAMES.readme)`)
@@ -6582,6 +6585,45 @@ host.frame(0.0);
     link's.
   - The mistakes are build error `G9023`. A test finds a block's boxes with
     `Runtime::code_block_row(&page, talk, 0)`.
+- **Boxes in place of an item's bullet**: a `template Bullet` holds what an
+  item of a list in a Markdown text shows where its `•` would be, such as a
+  dot in a color, a picture that plays, or a button:
+
+  ```gogo
+  Document talk width=fill, height=fill {
+      template Bullet for_type=running {
+          Image 12x12, source="res://ring.svg", is_playing=true, halign=right, valign=center
+      }
+      template Bullet for_type=worked {
+          Circle 8x8, color=#3FB950, halign=right, valign=center
+      }
+  }
+  ```
+
+  - **The text names it**: an item that starts with the name in square
+    brackets, `- [worked] Build it`, shows those boxes, and its words
+    without the name. Only a name that a template of this Document has
+    counts. In any other place, and on GitHub, `[worked]` shows as words.
+  - **`for_type=`** is the name: small letters, digits and `_`. Not `x`:
+    `- [x]` is a task that is done. A template with no `for_type=` is every
+    other bullet of the text. Tasks keep their Check, and items of a
+    numbered list their number.
+  - **The boxes have the room of a bullet**: as wide as the list's words
+    move in (`list indent=` of the text theme), less the gap before the
+    words, and one line high. With `halign=right, valign=center` they stand
+    where a bullet does. Larger ones cover what lies beside them.
+  - **Code writes the name by its type**: the build writes `enum Bullet {
+    Running, Worked }` beside the page's `NAMES`, and
+    `format!("- {} Build it", Bullet::Worked)` gives `- [worked] Build it`.
+    A name that no template has does not build. In the code of a widget,
+    the widget's name comes first: `ChatBullet`.
+  - **A handler gets the item**: a `gogo_ui::BulletItem` with `item.bullet`
+    (`worked`; empty for one that names none) and `item.text`.
+  - gogo makes a copy for each item in view. An item keeps its copy while it
+    is in view, so a ring turns on as the text around it grows, and out of
+    view it asks for no frame.
+  - The mistakes are build error `G9023`. A test finds an item's boxes with
+    `Runtime::bullet_row(&page, talk, 0)`.
 - **The reader selects its words with the mouse**: a press and a drag.
   A double click selects a word, a triple click its block (in a table,
   its cell), a shift click moves the selection's end there. Two quick

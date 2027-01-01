@@ -51,6 +51,10 @@ pub struct MarkdownFormats {
     /// The colors of the words of a block of code tagged `gogo` or `diff`
     /// (```` ```gogo ````), over `code`.
     pub code_colors: CodeColors,
+    /// The names of bullets a Document has boxes for (`template Bullet
+    /// for_type=worked`): an item that starts `[worked]` shows those boxes as
+    /// its bullet. `None`: none, and such an item shows its text as it is.
+    pub bullets: Option<std::sync::Arc<[Box<str>]>>,
 }
 
 impl MarkdownFormats {
@@ -74,6 +78,7 @@ impl MarkdownFormats {
             quote: TextFormat { color: Some(faded(QUOTE_SHARE)), ..TextFormat::PLAIN },
             task: TaskLook::new(font_size),
             code_colors: CodeColors::new(color),
+            bullets: None,
         }
     }
 }
@@ -217,7 +222,7 @@ pub(crate) fn task_spots(source: &str, out: &mut Vec<TaskSpot>) {
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_link: None, code_syntax: Syntax::None, code_state: LineState::default(), is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_link: None, code_syntax: Syntax::None, code_state: LineState::default(), is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new(), words_from: 0 };
     for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
@@ -317,10 +322,24 @@ struct Reader<'a> {
     picture_depth: u32,
     /// The open picture's words, read so far.
     picture_words: String,
+    /// What the source has before this byte shows no words: the name of a
+    /// bullet stands there (`read_bullet`).
+    words_from: usize,
 }
 
 impl<'a> Reader<'a> {
     fn read(&mut self, event: Event<'a>, bytes: std::ops::Range<usize>) {
+        if bytes.start < self.words_from && matches!(event, Event::Text(_) | Event::SoftBreak | Event::Start(Tag::Link { .. }) | Event::End(TagEnd::Link)) {
+            // The words after the name begin in the same piece as the space
+            // before them.
+            if let Event::Text(text) = event
+                && bytes.end > self.words_from
+            {
+                let words: CowStr<'a> = if self.source.get(bytes.clone()) == Some(&*text) { CowStr::Borrowed(&self.source[self.words_from..bytes.end]) } else { text.trim_start().to_string().into() };
+                self.read(Event::Text(words), self.words_from..bytes.end);
+            }
+            return;
+        }
         if self.sources.is_some() {
             self.note_event(&event, &bytes);
         }
@@ -434,6 +453,9 @@ impl<'a> Reader<'a> {
                     *next += 1;
                 }
                 self.out.push_block(BlockKind::ListItem { depth: self.lists_around(), number });
+                if number.is_none() {
+                    self.read_bullet(bytes);
+                }
                 self.base = Base::Plain;
                 self.is_item_open = true;
             }
@@ -500,6 +522,24 @@ impl<'a> Reader<'a> {
             }
             // Raw HTML and the rest show their words as they are.
             _ => {}
+        }
+    }
+
+    /// Reads the name that `item`, an item with a bullet, starts with in square
+    /// brackets (`- [worked] Build it`), where the Document has boxes for it
+    /// (`MarkdownFormats::bullets`). The item's words start after it.
+    ///
+    /// Gotcha: a space or the line's end stands after the bracket, so a link
+    /// (`[worked](https://…)`) stays one.
+    fn read_bullet(&mut self, item: std::ops::Range<usize>) {
+        let Some(bullets) = &self.formats.bullets else { return };
+        let source: &'a str = self.source;
+        // After the list's own mark: `-`, `*` or `+`.
+        let Some(words) = source.get(item.start..item.end).and_then(|item| item.trim_start().get(1..)) else { return };
+        let Some((name, rest)) = words.trim_start().strip_prefix('[').and_then(|named| named.split_once(']')) else { return };
+        if (rest.is_empty() || rest.starts_with(char::is_whitespace)) && bullets.iter().any(|bullet| **bullet == *name) {
+            self.out.name_bullet(name);
+            self.words_from = item.end - rest.trim_start().len();
         }
     }
 

@@ -5,11 +5,13 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::{Answerer, Asked, DENIED, Task, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
 use crate::cut_text::{Lines, WholeText, block, cut, first_lines, link_to_all, ticks_in};
+use crate::ui::chat_page::Bullet;
 
 /// How many lines of a change, or of a command, a person sees who is asked
 /// whether Claude may.
@@ -31,15 +33,34 @@ pub fn plain(text: &str) -> String {
     out
 }
 
+/// How a tool's use ended, for the dot before its line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOutcome {
+    Worked,
+    /// It failed, was stopped, or the person said no: its line says which.
+    Failed,
+}
+
+impl From<ToolOutcome> for Bullet {
+    fn from(outcome: ToolOutcome) -> Bullet {
+        match outcome {
+            ToolOutcome::Worked => Bullet::ToolWorked,
+            ToolOutcome::Failed => Bullet::ToolFailed,
+        }
+    }
+}
+
 /// `text`, what a tool did in Markdown (`used`), as an item of a list: what
 /// comes after its first empty line belongs to the item, so what a command said
-/// stands under the command.
+/// stands under the command. `bullet`: what the chat's page shows before it in
+/// place of a list's plain bullet.
 ///
 /// Gotcha: a line before that which starts with `- ` is an item of its own:
 /// each question Claude asked with its answer (`asked_and_answered`).
-pub fn in_item(text: &str) -> String {
+pub fn in_item(text: &str, bullet: Option<Bullet>) -> String {
     let (does, said): (&str, &str) = text.split_once("\n\n").unwrap_or((text, ""));
-    let mut item: String = String::from("- ");
+    let mut item: String = bullet.map_or_else(|| String::from("- "), |bullet| format!("- {bullet} "));
     for (at, line) in does.lines().enumerate() {
         if at > 0 {
             item.push_str(if line.starts_with("- ") { "\n" } else { "\n  " });
@@ -256,17 +277,6 @@ pub fn what_it_would_do(call: &ToolCall, project: &Path) -> String {
     block("", &first_lines(&fields.join("\n"), ASKED_LINES).0)
 }
 
-/// What `call` is doing, for the line under the chat: `Bash: cargo test`.
-pub fn doing(call: &ToolCall, project: &Path) -> String {
-    if !call.asked().is_empty() {
-        return "Claude asks…".to_string();
-    }
-    match what_with(call, project) {
-        Some(with) => format!("{}: {with}", call.name),
-        None => call.name.clone(),
-    }
-}
-
 /// What `call` works on, in plain words: a file, a command, what it looks
 /// for. `None` for a tool that says nothing a person would know.
 fn what_with(call: &ToolCall, project: &Path) -> Option<String> {
@@ -297,60 +307,101 @@ fn asked_and_answered(call: &ToolCall, end: &ToolEnd) -> Option<String> {
     Some(asked.iter().map(line).collect::<Vec<_>>().join("\n- "))
 }
 
+/// The command `call` runs; "" for a tool that runs none.
+fn command_of(call: &ToolCall) -> &str {
+    call.input["command"].as_str().unwrap_or_default().trim()
+}
+
+/// What `call` is: the tool, and the file, the command or the words it works
+/// with. `line`: the line of the file that matters. `ended`: how it ended, such
+/// as `: failed`.
+///
+/// A command has two lines: what Claude says it is for, then how it starts. One
+/// that Claude says nothing about has the second alone.
+fn line_of(call: &ToolCall, project: &Path, line: Option<u64>, ended: &str) -> String {
+    let name: String = plain(&call.name);
+    let command: &str = command_of(call);
+    if !command.is_empty() {
+        let (title, start): (String, String) = (title_of(call), start_of_command(command));
+        return if title.is_empty() { format!("{name} {start}{ended}") } else { format!("{name} **{}**{ended}  \n{start}", plain(&title)) };
+    }
+    let is_a_file: bool = call.input["file_path"].is_string() || call.input["notebook_path"].is_string();
+    let with: Option<String> = if is_a_file { Some(file_link(&call.input, project, line)) } else { what_with(call, project).map(|with| plain(&with)) };
+    with.map_or_else(|| format!("{name}{ended}"), |with| format!("{name} {with}{ended}"))
+}
+
+/// What Claude says the command of `call` is for, on one line. May be empty.
+fn title_of(call: &ToolCall) -> String {
+    in_a_line(call.input["description"].as_str().unwrap_or_default())
+}
+
+/// The line of a tool while it runs: as `used` starts it, so nothing but the
+/// ring before it changes once it ended.
+///
+/// Returns `None` for a tool that asks the person something: the questions
+/// show, and then the answers.
+pub fn in_use(call: &ToolCall, project: &Path) -> Option<String> {
+    call.asked().is_empty().then(|| line_of(call, project, call.input["offset"].as_u64(), ""))
+}
+
+/// The line of a tool whose turn was cut short while it ran. `None` as
+/// `in_use` has it.
+pub fn stopped(call: &ToolCall, project: &Path) -> Option<String> {
+    call.asked().is_empty().then(|| line_of(call, project, call.input["offset"].as_u64(), ": stopped"))
+}
+
+/// What a chat shows of a tool's use that ended (`used`).
+pub struct ToolLine {
+    /// Markdown, for an item of a list (`in_item`).
+    pub text: String,
+    /// `None` for questions the person answered: nothing there can fail.
+    pub outcome: Option<ToolOutcome>,
+    /// All of what shows cut or not at all in `text` (`cut_text::cut`,
+    /// `cut_text::link_to_all`).
+    pub whole: Option<WholeText>,
+}
+
 /// The line of a tool's use that ended, with what it changed under it:
 /// `Edit [src/boss.rs:88](…)` and the change. `session`, `id`: whose tool it
 /// was, and which use of one.
 ///
-/// A command has two lines: what Claude says it is for, then how it starts. One
-/// that Claude says nothing about has the second alone. What it wrote is behind
-/// a link at its end, `show 53 lines`: a person reads on past it, and few
-/// commands are opened.
-///
-/// Returns the text, and all of what shows cut or not at all in it
-/// (`cut_text::cut`, `cut_text::link_to_all`).
-pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &str) -> (String, Option<WholeText>) {
-    if let Some(answered) = asked_and_answered(call, end) {
-        return (answered, None);
+/// What a command wrote is behind a link at its end, `show 53 lines`: a person
+/// reads on past it, and few commands are opened.
+pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &str) -> ToolLine {
+    if let Some(text) = asked_and_answered(call, end) {
+        return ToolLine { text, outcome: None, whole: None };
     }
-    let field = |name: &str| call.input[name].as_str().unwrap_or_default();
     let is_refused: bool = end.is_error && end.text.contains(DENIED);
     let ended: &str = if is_refused { ": you said no" } else if end.is_error { ": failed" } else { "" };
-    let name: String = plain(&call.name);
-    let command: &str = field("command").trim();
-    if !command.is_empty() {
-        let (title, start): (String, String) = (in_a_line(field("description")), start_of_command(command));
-        let out: String = if title.is_empty() { format!("{name} {start}{ended}") } else { format!("{name} **{}**{ended}  \n{start}", plain(&title)) };
-        let about: &str = if title.is_empty() { command } else { &title };
-        return match link_to_all(&end.text, about, session, id).filter(|_| !is_refused) {
-            Some((link, whole)) => (format!("{out} {link}"), Some(whole)),
-            None => (out, None),
-        };
-    }
+    let outcome: Option<ToolOutcome> = Some(if end.is_error { ToolOutcome::Failed } else { ToolOutcome::Worked });
     let change: Option<(String, u64)> = change_of(&end.result["structuredPatch"]);
-    let is_a_file: bool = call.input["file_path"].is_string() || call.input["notebook_path"].is_string();
-    let with: Option<String> = if is_a_file {
-        Some(file_link(&call.input, project, change.as_ref().map(|(_, line)| *line).or(call.input["offset"].as_u64())))
-    } else {
-        what_with(call, project).map(|with| plain(&with))
-    };
-    let mut out: String = with.map_or_else(|| name.clone(), |with| format!("{name} {with}"));
-    out.push_str(ended);
+    let mut text: String = line_of(call, project, change.as_ref().map(|(_, line)| *line).or(call.input["offset"].as_u64()), ended);
     if is_refused {
-        return (out, None);
+        return ToolLine { text, outcome, whole: None };
+    }
+    let command: &str = command_of(call);
+    if !command.is_empty() {
+        let title: String = title_of(call);
+        let whole: Option<WholeText> = link_to_all(&end.text, if title.is_empty() { command } else { &title }, session, id).map(|(link, whole)| {
+            text.push(' ');
+            text.push_str(&link);
+            whole
+        });
+        return ToolLine { text, outcome, whole };
     }
     // A file that was made: all of it is new.
     let made: Option<String> = (end.result["type"] == "create").then(|| marked('+', end.result["content"].as_str().unwrap_or_default()).join("\n")).filter(|lines| !lines.is_empty());
     let (shown, whole): (String, Option<WholeText>) = if let Some(change) = change.map(|(lines, _)| lines).or(made) {
-        let path: &str = if field("file_path").is_empty() { field("notebook_path") } else { field("file_path") };
+        let path: &str = call.input["file_path"].as_str().or(call.input["notebook_path"].as_str()).unwrap_or_default();
         cut(Lines::Change, &change, path.rsplit(['/', '\\']).next().unwrap_or_default(), session, id)
     } else if end.is_error && !end.text.trim().is_empty() {
         cut(Lines::Output, &end.text, &call.name, session, id)
     } else {
-        return (out, None);
+        return ToolLine { text, outcome, whole: None };
     };
-    out.push_str("\n\n");
-    out.push_str(&shown);
-    (out, whole)
+    text.push_str("\n\n");
+    text.push_str(&shown);
+    ToolLine { text, outcome, whole }
 }
 
 #[cfg(test)]
@@ -358,13 +409,13 @@ mod tests {
     use super::*;
 
     /// Red when a command's output stands at the chat's left edge, or loses the
-    /// spaces its lines start with.
+    /// spaces its lines start with, or a tool shows no dot.
     #[test]
     fn what_a_tool_said_belongs_to_its_item() {
-        assert_eq!(in_item("Bash `ls`\n\n```\na\n\n  b\n```"), "- Bash `ls`\n\n  ```\n  a\n\n    b\n  ```");
-        assert_eq!(in_item("Read"), "- Read");
-        assert_eq!(in_item("Bash **List**  \n`ls`"), "- Bash **List**  \n  `ls`", "two lines of one item");
-        assert_eq!(in_item("Which? **Red**\n- And? **Blue**"), "- Which? **Red**\n- And? **Blue**", "two questions are two items");
+        assert_eq!(in_item("Bash `ls`\n\n```\na\n\n  b\n```", None), "- Bash `ls`\n\n  ```\n  a\n\n    b\n  ```");
+        assert_eq!(in_item("Read", None), "- Read");
+        assert_eq!(in_item("Bash **List**  \n`ls`", Some(ToolOutcome::Worked.into())), "- [tool_worked] Bash **List**  \n  `ls`", "two lines of one item");
+        assert_eq!(in_item("Which? **Red**\n- And? **Blue**", None), "- Which? **Red**\n- And? **Blue**", "two questions are two items");
     }
 
     /// Red when a minute shows as 60 seconds or more, or a time under a
@@ -385,7 +436,7 @@ mod tests {
 
     /// The line of a tool's use, with no file for a long text.
     fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
-        super::used(call, end, project, "s", "toolu_01abcdef").0
+        super::used(call, end, project, "s", "toolu_01abcdef").text
     }
 
     fn call(name: &str, input: Value) -> ToolCall {
@@ -448,9 +499,14 @@ mod tests {
         assert_eq!(untitled("ls", 1), "PowerShell `ls` [show 1 line](</.storvald/sessions/s/said/ls-abcdef.txt>)");
         assert_eq!(untitled(&"four ".repeat(30), 0), format!("PowerShell `{} …`", "four ".repeat(16).trim_end()), "its first 80 letters");
         assert_eq!(used(&call("Grep", json!({ "pattern": "fn *x" })), &ToolEnd { text: "src/a.rs".to_string(), ..ToolEnd::default() }, project()), "Grep fn \\*x");
-        assert_eq!(doing(&bash, project()), "Bash: cargo test");
-        assert_eq!(doing(&call("Edit", json!({ "file_path": path("src/a.rs") })), project()), "Edit: src/a.rs");
-        assert_eq!(doing(&call("TodoWrite", json!({ "todos": [] })), project()), "TodoWrite");
+        assert_eq!(in_use(&bash, project()), Some(format!("{title}{start}")), "the line it has once it ended");
+        assert_eq!(stopped(&bash, project()), Some(format!("{title}: stopped{start}")));
+        assert_eq!(in_use(&call("Edit", json!({ "file_path": path("src/a.rs") })), project()).as_deref(), Some("Edit [src/a.rs](</src/a.rs>)"));
+        assert_eq!(in_use(&call("TodoWrite", json!({ "todos": [] })), project()).as_deref(), Some("TodoWrite"));
+        let outcome = |end: &ToolEnd| super::used(&bash, end, project(), "s", "toolu_01abcdef").outcome;
+        assert_eq!(outcome(&said(20)), Some(ToolOutcome::Worked));
+        assert_eq!(outcome(&ToolEnd { is_error: true, ..said(20) }), Some(ToolOutcome::Failed));
+        assert_eq!(outcome(&ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }), Some(ToolOutcome::Failed));
     }
 
     /// What was asked stays in the talk with the answer, whether it was
@@ -462,7 +518,7 @@ mod tests {
         let answers = json!({ "answers": { "Which *fruits*?": "Apple, Pear", "Which hero?": "None:\nplum", "Music?": "The user skipped this question" }, "annotations": { "Music?": { "unanswered": "skipped" } } });
         assert_eq!(used(&ask, &ToolEnd { result: answers, ..ToolEnd::default() }, project()), "Which \\*fruits\\*? **Apple, Pear**\n- Which hero? **None: plum**\n- Music? *no answer*");
         assert_eq!(used(&ask, &ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }, project()), "AskUserQuestion: you said no");
-        assert_eq!(doing(&ask, project()), "Claude asks…");
+        assert_eq!(in_use(&ask, project()), None, "the questions show");
     }
 
     /// What a question shows: the command, or the lines that would change.

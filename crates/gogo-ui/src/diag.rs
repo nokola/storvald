@@ -307,7 +307,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G9020", "`Tabs` rules — a `layout` block, named `Tab`s in it, at most one `repeat`"),
     ("G9021", "`Tree` rules — no `layout`, a `repeat` with `by`, `level=` a whole number, `opened` a row's"),
     ("G9022", "`row_height=` rules — every type of row or none, rows top to bottom, a `repeat` with `by`"),
-    ("G9023", "`template CodeBlock` rules — in a Document, one a language, boxes in it"),
+    ("G9023", "`template CodeBlock` and `template Bullet` rules — in a Document, one for each `for_type=`, boxes in it"),
     // Runtime refusals: carried in `Err` strings from `Runtime::set_items`
     // / `set_selected`, not compile diagnostics — registered so the code a
     // host prints is findable in docs/gogo-errors.md like any other.

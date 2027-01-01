@@ -298,6 +298,24 @@ fn rest_of(markdown: &str, address: &str, read: impl FnOnce() -> Option<String>)
     with(found.bytes.start, &block)
 }
 
+/// As `rest_of`, with the file in the project's folder `of`.
+fn after_press(markdown: &str, of: &Path, address: &str) -> Rest {
+    rest_of(markdown, address, || std::fs::read_to_string(of.join(linked_file("", address)?)).ok())
+}
+
+/// `markdown` with the text that `address` leads to unfolded in its place.
+///
+/// Needed for a part of a page's text that is written anew, where the person
+/// unfolded one (`show_rest`).
+///
+/// Returns `None` when `markdown` does not lead there.
+pub fn unfolded(markdown: &str, of: &Path, address: &str) -> Option<String> {
+    match after_press(markdown, of, address) {
+        Rest::InPlace(markdown) => Some(markdown),
+        Rest::Beside => None,
+    }
+}
+
 /// Where the page's text is after a press on one of its blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pressed {
@@ -318,8 +336,7 @@ pub enum Pressed {
 /// Returns `None` for an address that leads elsewhere: not a cut text's.
 pub fn show_rest(host: &mut Host<AppState>, shown_in: NodeId, of: &Path, session: &str, pane: &str, address: &str) -> Option<Pressed> {
     let path: String = linked_file("", address).filter(|path| path.strip_prefix(&said_folder(session)).is_some_and(|rest| rest.starts_with('/')))?;
-    let rest: Rest = rest_of(host.ui.source_of(shown_in).unwrap_or_default(), address, || std::fs::read_to_string(of.join(&path)).ok());
-    match rest {
+    match after_press(host.ui.source_of(shown_in).unwrap_or_default(), of, address) {
         Rest::InPlace(markdown) => {
             host.ui.set_markdown(shown_in, &markdown);
             host.ui.runtime.keep_view_still(shown_in);
@@ -366,7 +383,7 @@ mod tests {
     /// thousand lines unfolds in the chat.
     #[test]
     fn a_short_text_unfolds_in_its_place() {
-        let talk = |count: usize| format!("Hi\n\n{}\n- Read a\n\nDone ``` x", crate::chat_text::in_item(&format!("Bash\n\n{}", cut(Lines::Output, &numbered(count), "cargo test", "s", "toolu_01abcdef").0)));
+        let talk = |count: usize| format!("Hi\n\n{}\n- Read a\n\nDone ``` x", crate::chat_text::in_item(&format!("Bash\n\n{}", cut(Lines::Output, &numbered(count), "cargo test", "s", "toolu_01abcdef").0), None));
         let (before, read): (String, fn() -> Option<String>) = (talk(20), || Some(numbered(20).trim_end().to_string()));
         let Rest::InPlace(unfolded) = rest_of(&before, ADDRESS, read) else { panic!("in its place") };
         assert!(unfolded.starts_with(&format!("Hi\n\n- Bash\n\n  ``` [Show less](<{ADDRESS}>)\n  line 1\n")) && unfolded.ends_with("\n  line 20\n  ```\n- Read a\n\nDone ``` x"), "{unfolded}");
@@ -385,7 +402,7 @@ mod tests {
         let talk = |does: &str, count: usize| {
             let (link, whole) = link_to_all(&numbered(count), "cargo test", "s", "toolu_01abcdef").expect("it wrote something");
             assert_eq!(whole.text.lines().count(), count, "all of it");
-            format!("Hi\n\n{}\n- Read a", crate::chat_text::in_item(&format!("{does} {link}")))
+            format!("Hi\n\n{}\n- Read a", crate::chat_text::in_item(&format!("{does} {link}"), Some(crate::ui::chat_page::Bullet::ToolWorked)))
         };
         let read = || Some(numbered(20).trim_end().to_string());
         for does in ["Bash **Test [it]**  \n`cargo test`", "Bash `a[1]`"] {

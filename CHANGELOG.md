@@ -81,6 +81,12 @@ What changed in Storvald for the people who use it, newest first.
   code has Copy.
 - **In a gogo page of your own, the blocks of code in a `Document` can have such buttons**: write
   them in `template CodeBlock for_type=sh { … }`. The code of a press gets the block's text.
+- **A command in a chat shows from its start, with a ring that turns while it runs**, then a green
+  dot, or a red one when it failed. The same for each file Claude reads or changes. How long it has
+  run stands under it.
+- **Your own bullets in a `Document` of a gogo page**: `template Bullet for_type=worked { … }` shows
+  a dot, a picture that plays or a button in place of the bullet of each item that starts
+  `- [worked]`. In code the name is a type: `Bullet::Worked`.
 - **Ctrl+F in a chat finds words in what was said**, as in a file: Up and Down, or Enter and
   Shift+Enter, go from one place to the next.
 - **A chat has empty room under its last line**, and the animation beside what Claude does starts

@@ -466,6 +466,32 @@ fn a_page_with_boxes_over_code_takes_a_save() {
     assert_eq!(words(&shown, "Copy"), 1);
 }
 
+/// The bullets of a text after saves that name one anew, add one and take one
+/// away: the text is read again by the names the file has.
+///
+/// Red when a person adds `template Bullet for_type=waits` to a page that runs
+/// live, and its items still say `[waits]`.
+#[cfg(feature = "markdown")]
+#[test]
+fn a_page_with_boxes_for_bullets_takes_a_save() {
+    let mut shown = Shown::new("View root {\n    Column col {\n        Document talk width=300, height=300 {\n            template Bullet for_type=worked {\n                Label mark text=\"W\"/_\n            }\n        }\n    }\n}\n");
+    let talk = shown.code("talk");
+    shown.rt.set_markdown(&mut shown.page, talk, "- [worked] One\n- [waits] Two\n- [done] Three\n");
+    shown.frame();
+    let marks = |shown: &Shown| -> String { shown.draws.iter().filter_map(|draw| if let Draw::Text { text, .. } = draw { Some(shown.page.str(*text)) } else { None }).collect() };
+    let items = |shown: &Shown| -> Vec<String> { shown.draws.iter().filter_map(|draw| if let Draw::RichText { rich, .. } = draw { Some(shown.page.rich(*rich).text().to_string()) } else { None }).filter(|words| words != "•").collect() };
+    assert_eq!((marks(&shown).as_str(), items(&shown)), ("W", vec!["One".to_string(), "[waits] Two".to_string(), "[done] Three".to_string()]));
+    let waits: &str = "            template Bullet for_type=waits {\n                Label mark text=\"-\"/_\n            }\n";
+    for (old, new, shows, words) in [
+        ("for_type=worked", "for_type=done", "W", ["[worked] One", "[waits] Two", "Three"]),
+        ("            template Bullet for_type=done", &format!("{waits}            template Bullet for_type=done"), "-W", ["[worked] One", "Two", "Three"]),
+        (waits, "", "W", ["[worked] One", "[waits] Two", "Three"]),
+    ] {
+        assert_eq!(shown.edit(old, new), Ok(true), "{new}");
+        assert_eq!((marks(&shown).as_str(), items(&shown)), (shows, words.map(str::to_string).to_vec()), "after {new:?}");
+    }
+}
+
 #[test]
 fn a_press_the_program_has_no_code_for_yet_shows() {
     let mut shown = Shown::new(PAGE);

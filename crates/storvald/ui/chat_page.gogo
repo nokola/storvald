@@ -83,10 +83,22 @@ View chatPage background=$back {
                                     Button copyCode .CodeTool, width=54, text="Copy", on:activate=CopyCode
                                 }
                             }
+                            // What a tool's line has for a bullet (`src/chat_text.rs`):
+                            // a ring that turns while the tool runs, then a dot.
+                            // `margin_right=`: the dot is where the ring's middle was.
+                            template Bullet for_type=tool_running {
+                                Image 12x12, source="res://assets/tabs/tab-busy.svg", is_playing=true, color=$claude, halign=right, valign=center, accessibility_name="Running"
+                            }
+                            template Bullet for_type=tool_worked {
+                                Circle 8x8, color=$worked, halign=right, valign=center, margin_right=2
+                            }
+                            template Bullet for_type=tool_failed {
+                                Circle 8x8, color=$wrong, halign=right, valign=center, margin_right=2
+                            }
                         }
                         // What Claude does now, on the room under the last words
                         // (`arrangement working`). It moves as they are scrolled
-                        // (`ChatPage::after_layout`). As tall with a tool's line as with
+                        // (`ChatPage::after_layout`). As tall under a tool in use as with
                         // an animation, so what was said does not move between the two.
                         // `padding_left=`: it starts under the words of a list's item,
                         // `Bash cargo test`, and not under Claude's own.
@@ -106,8 +118,8 @@ View chatPage background=$back {
                                 Label doingStep text="", padding_left=6, font_size=14, font_color=$ink, visibility=gone
                                 Label doingBesideAnimTime text="", font_size=14, font_color=$ink, visibility=gone
                             }
-                            // A tool's line, and a program that starts: words alone,
-                            // with their time as the words are.
+                            // A program that starts: words alone. Under a tool in use:
+                            // the time alone, for the tool's line says what it is.
                             Label doing text="", clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
                             Label doingTime text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                         }

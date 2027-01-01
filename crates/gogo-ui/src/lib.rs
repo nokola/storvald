@@ -81,7 +81,7 @@ pub mod zoom;
 
 pub use access::{AccessAsk, AccessCaret, AccessId, AccessLine, AccessNode, AccessPoint, AccessNumber, AccessPlace, AccessRole, AccessValue, ReadAt};
 pub use choice::{Choice, PickName};
-pub use text_template::{CodeBlock, CodeBlockTemplate};
+pub use text_template::{BulletItem, CodeBlock, TemplateOf, TextPlace, TextTemplate};
 pub use document::{ReadText, TextReader};
 pub use syntax::{CodeColors, CodeWord, ColorInLine, ColorsInLine, LineState, Syntax};
 pub use compile::{CompileOptions, Compiled, PlacingLine, WordLine, WordLines, compile, compile_with};

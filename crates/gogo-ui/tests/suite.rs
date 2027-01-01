@@ -37,6 +37,7 @@ mod change_values;
 mod check_look;
 mod child_page;
 mod choice_picks;
+mod bullets;
 mod code_blocks;
 mod code_links;
 mod completion;

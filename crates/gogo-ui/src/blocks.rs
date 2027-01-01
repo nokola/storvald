@@ -518,9 +518,12 @@ pub struct Blocks {
     in_lists: Vec<(u32, u8)>,
     /// Each block of code that says what it is written in
     /// (`push_code_block`): its place, and the bytes of its word in
-    /// `code_words`, in the order of the text.
+    /// `names`, in the order of the text.
     code_blocks: Vec<(u32, u32, u32)>,
-    code_words: String,
+    /// Each item whose bullet has a name (`name_bullet`): its block, and where
+    /// its name starts and ends in `names`, in the order of the text.
+    named_bullets: Vec<(u32, u32, u32)>,
+    names: String,
 }
 
 impl Blocks {
@@ -544,7 +547,8 @@ impl Blocks {
         self.table_aligns.clear();
         self.in_lists.clear();
         self.code_blocks.clear();
-        self.code_words.clear();
+        self.named_bullets.clear();
+        self.names.clear();
     }
 
     /// Starts a table whose columns sit as `aligns` says: the next block
@@ -644,9 +648,9 @@ impl Blocks {
     /// for_type=sh` over it. A block of code started by `push_block` takes
     /// none.
     pub fn push_code_block(&mut self, language: &str, lists: u8) {
-        let start: u32 = self.code_words.len() as u32;
-        self.code_words.push_str(language);
-        self.code_blocks.push((u32::try_from(self.blocks.len()).expect("4 G blocks or less"), start, self.code_words.len() as u32));
+        let start: u32 = self.names.len() as u32;
+        self.names.push_str(language);
+        self.code_blocks.push((u32::try_from(self.blocks.len()).expect("4 G blocks or less"), start, self.names.len() as u32));
         self.push_block_in_lists(BlockKind::Code, lists);
     }
 
@@ -655,18 +659,52 @@ impl Blocks {
     pub(crate) fn language_of(&self, index: usize) -> Option<&str> {
         let at: usize = self.code_blocks.binary_search_by_key(&(index as u32), |(block, ..)| *block).ok()?;
         let (_, start, end): (u32, u32, u32) = self.code_blocks[at];
-        Some(&self.code_words[start as usize..end as usize])
+        Some(&self.names[start as usize..end as usize])
     }
 
     /// Each block of `push_code_block`, with what it is written in.
     pub(crate) fn code_blocks(&self) -> impl Iterator<Item = (usize, &str)> {
-        self.code_blocks.iter().map(|&(block, start, end)| (block as usize, &self.code_words[start as usize..end as usize]))
+        self.code_blocks.iter().map(|&(block, start, end)| (block as usize, &self.names[start as usize..end as usize]))
     }
 
     /// How many lists deep the item is that block `index` belongs to; 0 for a
     /// block in no list, and for an item's own words (`BlockKind::ListItem`).
     pub(crate) fn lists_around(&self, index: usize) -> u8 {
         self.in_lists.binary_search_by_key(&(index as u32), |(block, _)| *block).map_or(0, |at| self.in_lists[at].1)
+    }
+
+    /// Says that the last block, an item of a list, starts with the name
+    /// `bullet` in square brackets (`- [worked] Build it`), which is not among
+    /// its words.
+    ///
+    /// Needed so a Document shows its `template Bullet for_type=worked` in
+    /// place of the item's bullet.
+    ///
+    /// WARNING: stops the program when no block was started.
+    pub fn name_bullet(&mut self, bullet: &str) {
+        let block: u32 = u32::try_from(self.blocks.len().checked_sub(1).expect("a block started with `push_block`")).expect("4 G blocks or less");
+        let start: u32 = self.names.len() as u32;
+        self.names.push_str(bullet);
+        self.named_bullets.push((block, start, self.names.len() as u32));
+    }
+
+    /// The name block `index` starts with in square brackets; `None` for an
+    /// item with a plain bullet, and for any other block.
+    pub(crate) fn bullet_of(&self, index: usize) -> Option<&str> {
+        let at: usize = self.named_bullets.binary_search_by_key(&(index as u32), |(block, ..)| *block).ok()?;
+        let (_, start, end): (u32, u32, u32) = self.named_bullets[at];
+        Some(&self.names[start as usize..end as usize])
+    }
+
+    /// Each item whose bullet has a name, with the name.
+    pub(crate) fn named_bullets(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.named_bullets.iter().map(|&(block, start, end)| (block as usize, &self.names[start as usize..end as usize]))
+    }
+
+    /// Each item with a bullet: its block, and its name when it has one. A
+    /// task has its box instead, and an item of a numbered list its number.
+    pub(crate) fn bullets(&self) -> impl Iterator<Item = (usize, Option<&str>)> {
+        (0..self.blocks.len()).filter(|index| matches!(self.kind(*index), BlockKind::ListItem { number: None, .. }) && !self.is_task(*index)).map(|index| (index, self.bullet_of(index)))
     }
 
     /// Adds `text` to the last block, in the label's own format.
@@ -1292,7 +1330,7 @@ impl Blocks {
     ///
     /// WARNING: stops the program past 4 GB of letters or of runs.
     pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &Blocks, lines: std::ops::Range<usize>) {
-        debug_assert!([&*self, new].iter().all(|blocks| blocks.link_runs.is_empty() && blocks.boxes.is_empty() && blocks.pictures.is_empty() && blocks.tables.is_empty() && blocks.in_lists.is_empty() && blocks.code_blocks.is_empty()), "only lines are put in another's place");
+        debug_assert!([&*self, new].iter().all(|blocks| blocks.link_runs.is_empty() && blocks.boxes.is_empty() && blocks.pictures.is_empty() && blocks.tables.is_empty() && blocks.in_lists.is_empty() && blocks.code_blocks.is_empty() && blocks.named_bullets.is_empty()), "only lines are put in another's place");
         let start = |blocks: &Blocks, index: usize| blocks.blocks.get(index).map_or((blocks.text.len(), blocks.runs.len()), |block| (block.text_start as usize, block.runs_start as usize));
         let ((text_from, runs_from), (text_to, runs_to)): ((usize, usize), (usize, usize)) = (start(self, old.start), start(self, old.end));
         let ((new_text, new_runs), (new_text_end, new_runs_end)): ((usize, usize), (usize, usize)) = (start(new, lines.start), start(new, lines.end));

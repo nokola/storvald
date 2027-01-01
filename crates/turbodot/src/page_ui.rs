@@ -200,6 +200,12 @@ impl PageUi {
         self.runtime.append_markdown(&mut self.page, node, more);
     }
 
+    /// As `Runtime::replace_markdown_end`: `append_markdown` in place of the
+    /// text's last `bytes` bytes, for a line at its end that changes.
+    pub fn replace_markdown_end(&mut self, node: impl NodeName, bytes: usize, more: &str) {
+        self.runtime.replace_markdown_end(&mut self.page, node, bytes, more);
+    }
+
     /// As `Runtime::source_of`: the text code wrote on a Document, or the
     /// Markdown code wrote on a Label, as written.
     pub fn source_of(&self, node: impl NodeName) -> Option<&str> {

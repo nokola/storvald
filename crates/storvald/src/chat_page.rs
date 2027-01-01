@@ -202,6 +202,8 @@ pub struct ChatPage {
     keep_draft_in_secs: Option<f32>,
     /// The animation beside what Claude does.
     anim: ShownAnim,
+    /// The lines of the tools in use, at the end of `talk`.
+    in_use: LinesInUse,
     /// The seconds that the line under the chat says something has taken.
     seconds_said: u64,
     /// Wakes the window each second while a tool's line counts: no
@@ -228,7 +230,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copied: None, find: FindBar::new(NAMES.find) }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use: LinesInUse::default(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copied: None, find: FindBar::new(NAMES.find) }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -322,9 +324,9 @@ impl ChatPage {
         // Nobody says them any more: the start failed.
         self.is_model_list_due &= look.is_running;
         let more: String = std::mem::take(&mut look.more);
-        if !more.is_empty() {
+        if !more.is_empty() || look.in_use != self.look.in_use {
             self.shown += more.len();
-            host.ui.append_markdown(NAMES.talk, &more);
+            self.in_use.write(host, &self.folder, &more, look.in_use.as_deref().unwrap_or_default());
             self.find.text_changed();
         }
         host.ui.set_visible(NAMES.nothing_said, self.shown == 0);
@@ -337,8 +339,8 @@ impl ChatPage {
         if !look.queued.is_empty() && !look.is_running {
             self.start(host, &chat);
         }
-        // A tool's line shows no animation, and the one of this turn goes on
-        // after it from where it was.
+        // A tool has a ring of its own, and no animation: the one of this turn
+        // goes on after it from where it was.
         let anim_for: Option<AnimFor> = match look.doing {
             Doing::Nothing | Doing::Starting => None,
             Doing::Compacting { .. } => Some(AnimFor::Compacting),
@@ -498,7 +500,7 @@ impl ChatPage {
     /// Claude does, which plays it from its start (`is_playing=` in the page's
     /// file).
     ///
-    /// Needed apart from showing the Image: hidden beside a tool's line, the
+    /// Needed apart from showing the Image: hidden under a tool in use, the
     /// animation stands, and goes on from there when the Image shows again.
     fn show_picture(host: &mut Host<AppState>, shown: &ShownAnim) {
         if let Some(anim) = shown.anim() {
@@ -506,18 +508,18 @@ impl ChatPage {
         }
     }
 
-    /// Whether the animation shows beside what Claude does: not beside a
-    /// tool's line, and not while Claude does nothing.
+    /// Whether the animation shows beside what Claude does: not under a tool in
+    /// use, and not while Claude does nothing.
     fn is_beside_anim(doing: &Doing) -> bool {
         matches!(doing, Doing::Thinking { .. } | Doing::Writing { .. } | Doing::Compacting { .. } | Doing::Stopping { .. })
     }
 
     /// Says what Claude does on the line under the chat, which takes no
-    /// room while Claude does nothing: beside the animation, a tool's line and
-    /// a program that starts in words alone. While Claude thinks or writes,
-    /// the words are the animation's, and which of the two it does comes after
-    /// them. Last, how long that has taken (`Doing::since`), from the first
-    /// second on.
+    /// room while Claude does nothing: beside the animation, or in words alone
+    /// while a program starts. While Claude thinks or writes, the words are the
+    /// animation's, and which of the two it does comes after them. Last, how
+    /// long that has taken (`Doing::since`), from the first second on. Under a
+    /// tool in use, whose line says what it is, that time is all.
     ///
     /// Returns the seconds the line says, 0 with no time.
     fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing) -> u64 {
@@ -527,14 +529,14 @@ impl ChatPage {
             Doing::Starting => (STARTING, ""),
             Doing::Thinking { .. } => (caption, THINKING),
             Doing::Writing { .. } => (caption, WRITING),
-            Doing::Uses { what, .. } => (what, ""),
+            Doing::Uses { .. } => ("", ""),
             Doing::Compacting { .. } => (COMPACTING, ""),
             Doing::Stopping { .. } => (STOPPING, ""),
         };
         let is_beside_anim: bool = ChatPage::is_beside_anim(doing);
         host.ui.set_visible(NAMES.claude_anim, is_beside_anim);
         ChatPage::say(host, NAMES.doing_beside_anim, if is_beside_anim { words } else { "" });
-        // No room of its own beside a tool's line.
+        // No room of its own under a tool in use.
         host.ui.set_visible(NAMES.doing_step_line, is_beside_anim);
         ChatPage::say(host, NAMES.doing_step, step);
         ChatPage::say(host, NAMES.doing, if is_beside_anim { "" } else { words });
@@ -542,7 +544,7 @@ impl ChatPage {
         let time: String = if seconds == 0 { String::new() } else { time_spent(seconds) };
         ChatPage::say(host, NAMES.doing_beside_anim_time, if is_beside_anim { &time } else { "" });
         ChatPage::say(host, NAMES.doing_time, if is_beside_anim { "" } else { &time });
-        host.ui.runtime.go(if words.is_empty() { Arrangement::Base } else { Arrangement::Working });
+        host.ui.runtime.go(if *doing == Doing::Nothing { Arrangement::Base } else { Arrangement::Working });
         seconds
     }
 
@@ -1103,8 +1105,12 @@ impl Page<AppState> for ChatPage {
                     return;
                 }
                 let session: String = self.session.clone();
+                let before: Option<usize> = self.in_use.start_if_holds(host, &address);
                 if let Some(pressed) = cut_text::show_rest(host, NAMES.talk, &self.folder, &session, &chat_path(&session), &address) {
                     self.is_unfolding = pressed == Pressed::InPlace;
+                    if let Some(start) = before.filter(|_| self.is_unfolding) {
+                        self.in_use.changed_by_press(host, start, address);
+                    }
                     self.find.text_changed();
                     return;
                 }
@@ -1119,6 +1125,57 @@ impl Page<AppState> for ChatPage {
                     });
                 }
             }
+        }
+    }
+}
+
+/// The lines of the tools in use (`Look::in_use`) at the end of the Document
+/// `talk`, after all that was said.
+#[derive(Default)]
+struct LinesInUse {
+    /// How much of the Document's text they are.
+    bytes: usize,
+    /// The addresses of the cut texts in them that the person unfolded.
+    ///
+    /// Needed because a tool ends while another one runs, and its line is
+    /// written anew when that one ends too: what was opened stays open.
+    unfolded: Vec<String>,
+}
+
+impl LinesInUse {
+    /// Writes `more`, what was said since, and `lines` after it, in place of the
+    /// lines there. `folder`: the project's.
+    fn write(&mut self, host: &mut Host<AppState>, folder: &Path, more: &str, lines: &str) {
+        let (mut more, mut lines): (String, String) = (more.to_string(), lines.to_string());
+        for address in &self.unfolded {
+            for text in [&mut more, &mut lines] {
+                if let Some(unfolded) = cut_text::unfolded(text, folder, address) {
+                    *text = unfolded;
+                }
+            }
+        }
+        if lines.is_empty() {
+            self.unfolded.clear();
+        }
+        host.ui.replace_markdown_end(NAMES.talk, self.bytes, &(more + &lines));
+        self.bytes = lines.len();
+    }
+
+    /// Where the lines start in the Document's text, when one of them leads to
+    /// `address`; `None` when none does.
+    fn start_if_holds(&self, host: &Host<AppState>, address: &str) -> Option<usize> {
+        let text: &str = host.ui.source_of(NAMES.talk).unwrap_or_default();
+        let start: usize = text.len() - self.bytes;
+        text[start..].contains(address).then_some(start)
+    }
+
+    /// A press unfolded the text at `address` in the lines, which start at
+    /// `start`, or folded it again.
+    fn changed_by_press(&mut self, host: &Host<AppState>, start: usize, address: String) {
+        self.bytes = host.ui.source_of(NAMES.talk).unwrap_or_default().len() - start;
+        match self.unfolded.iter().position(|unfolded| *unfolded == address) {
+            Some(at) => drop(self.unfolded.remove(at)),
+            None => self.unfolded.push(address),
         }
     }
 }

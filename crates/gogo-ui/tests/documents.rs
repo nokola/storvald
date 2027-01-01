@@ -984,6 +984,39 @@ fn a_selection_stays_while_a_reply_grows() {
     assert!(fx.highlights().is_empty());
 }
 
+/// The end of a text written anew (`replace_markdown_end`) leaves the blocks
+/// before it, what is selected in them, and where the reader is. What was
+/// selected in the old end is selected no more.
+///
+/// Red when a line that changes at a chat's end takes the reader's selection
+/// away, lays the whole chat out again, or leaves its old words.
+#[test]
+fn the_end_of_a_text_is_written_anew() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&mut fx.page, doc, "Hello there, reader.\n\nIt runs");
+    fx.frame();
+    let select = |fx: &mut Fx, place: PointEpx| {
+        fx.click(place, 1.0, Mods::NONE);
+        fx.click(place, 0.1, Mods::NONE);
+    };
+    let there: PointEpx = fx.letter("Hello", 7);
+    select(&mut fx, there);
+    assert_eq!(fx.selected().as_deref(), Some("there"));
+    fx.rt.replace_markdown_end(&mut fx.page, doc, "It runs".len(), "It worked\n\nNext");
+    assert_eq!(fx.measured(1), 2, "the two blocks of the new end");
+    assert_eq!(fx.rt.source_of(doc), Some("Hello there, reader.\n\nIt worked\n\nNext"));
+    assert!(fx.rect_of("It worked").is_some() && fx.rect_of("It runs").is_none());
+    assert_eq!(fx.selected().as_deref(), Some("there"));
+
+    let next: PointEpx = fx.letter("Next", 1);
+    select(&mut fx, next);
+    assert_eq!(fx.selected().as_deref(), Some("Next"));
+    fx.rt.replace_markdown_end(&mut fx.page, doc, "Next".len(), "Later");
+    fx.frame();
+    assert_eq!(fx.selected(), None, "its words are gone");
+}
+
 /// A finger held still on a Document's word selects it, shows two handles
 /// and raises the edit bar; that finger's drag moves the end by words; a
 /// handle dragged moves its end; a tap on the text drops the selection.

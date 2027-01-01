@@ -12,6 +12,7 @@ use place::*;
 use serde_json::{Value, json};
 use storvald::chat::{Author, Chat, Piece, pieces_in};
 use storvald::chat_page::{ChatPage, DRAFT_FILE_NAME};
+use storvald::chat_text::ToolOutcome;
 use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim, LATE_AT_NIGHT};
 use storvald::claude_code::ProgramStart;
 use storvald::pane_kind::guest_path;
@@ -105,7 +106,8 @@ fn sign_on_tab(program: &Program<AppState>, session: &str) -> &'static str {
 }
 
 /// What the line under the chat says that Claude does: beside the animation,
-/// or a tool's line and a program that starts, in words alone.
+/// or a program that starts, in words alone. "" while a tool runs: the tool's
+/// line in the chat says what it is.
 fn doing_words(program: &Program<AppState>, session: &str) -> String {
     let (beside_anim, alone): (String, String) = (label(program, session, CHAT.doing_beside_anim), label(program, session, CHAT.doing));
     assert!(beside_anim.is_empty() || alone.is_empty(), "one line: {beside_anim:?} {alone:?}");
@@ -456,24 +458,24 @@ fn a_recorded_talk_shows_and_is_kept() {
     press(&mut program, &session, CHAT.allow);
     until(&mut program, is_at_rest);
     assert!(!is_there(&program, &session, CHAT.question), "answered");
-    assert!(talk(&program, &session).ends_with("\n\n- Write [notes.txt](</notes.txt>)\n\n  ```diff\n  +one\n  +two\n  +three\n  ```\n\ndone"), "{}", talk(&program, &session));
+    assert!(talk(&program, &session).ends_with("\n\n- [tool_worked] Write [notes.txt](</notes.txt>)\n\n  ```diff\n  +one\n  +two\n  +three\n  ```\n\ndone"), "{}", talk(&program, &session));
 
     say(&mut program, &edit);
     until(&mut program, asks);
     press(&mut program, &session, CHAT.allow);
     until(&mut program, is_at_rest);
     let said: String = talk(&program, &session);
-    assert!(said.contains("\n\n- Read [notes.txt](</notes.txt>)\n- Edit [notes.txt:2](</notes.txt#L2>)\n\n  ```diff\n  @@ -1,3 +1,3 @@\n   one\n  -two\n  +2\n   three\n  ```\n\ndone"), "{said}");
+    assert!(said.contains("\n\n- [tool_worked] Read [notes.txt](</notes.txt>)\n- [tool_worked] Edit [notes.txt:2](</notes.txt#L2>)\n\n  ```diff\n  @@ -1,3 +1,3 @@\n   one\n  -two\n  +2\n   three\n  ```\n\ndone"), "{said}");
 
     say(&mut program, &secret);
     until(&mut program, asks);
     press(&mut program, &session, CHAT.deny);
     until(&mut program, is_at_rest);
-    assert!(talk(&program, &session).ends_with("\n\n- Write [secret.txt](</secret.txt>): you said no\n\nrefused"), "{}", talk(&program, &session));
+    assert!(talk(&program, &session).ends_with("\n\n- [tool_failed] Write [secret.txt](</secret.txt>): you said no\n\nrefused"), "{}", talk(&program, &session));
 
     say(&mut program, &echo);
     until(&mut program, is_at_rest);
-    assert!(talk(&program, &session).ends_with("\n\nThe command printed `hello`.") && talk(&program, &session).contains("\n\n- Bash **Print hello to stdout**  \n  `echo hello` [show 1 line](</"), "{}", talk(&program, &session));
+    assert!(talk(&program, &session).ends_with("\n\nThe command printed `hello`.") && talk(&program, &session).contains("\n\n- [tool_worked] Bash **Print hello to stdout**  \n  `echo hello` [show 1 line](</"), "{}", talk(&program, &session));
 
     say(&mut program, &count);
     until(&mut program, |program| says_claude_does(program, &session, "Writing"));
@@ -1005,7 +1007,7 @@ fn a_link_opens_its_file_and_a_name_is_taken() {
     claude.say(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": asked["request_id"], "response": { "title": "Boss fight" } } }));
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Edit", "input": { "file_path": place.folder.join("main.rs").display().to_string() } }] } }));
     frame(&mut program);
-    assert_eq!(doing_words(&program, &session), "Edit: main.rs");
+    assert!(talk(&program, &session).ends_with("\n\n- [tool_running] Edit [main.rs](</main.rs>)"), "{}", talk(&program, &session));
     claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "ok" }] }, "tool_use_result": { "structuredPatch": [{ "oldStart": 3, "oldLines": 1, "newStart": 3, "newLines": 1, "lines": ["-3", "+three"] }] } }));
     claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
     until(&mut program, |program| working_on(program) == ["  Boss fight [idle]"]);
@@ -2235,9 +2237,16 @@ fn a_chat_is_drawn() {
     draw(&mut program, "chat_link.png");
     // A command too long for the pane, a second after it began: its time shows.
     place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
-    until(&mut program, |program| doing_words(program, &session).starts_with("Bash"));
+    // Then three: one runs, one worked, one failed.
+    until(&mut program, |program| talk(program, &session).ends_with("…`"));
     std::thread::sleep(Duration::from_millis(1100));
     draw(&mut program, "chat_command.png");
+    for (id, command, title) in [("t2", "git push origin main", "Push the fix"), ("t3", "cargo clippy --workspace", "Look for warnings")] {
+        place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command, "description": title } }] } }));
+        place.programs.chat(0).say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": "", "is_error": id == "t2" }] } }));
+    }
+    until(&mut program, |program| talk(program, &session).contains("[tool_worked] Bash **Look"));
+    draw(&mut program, "chat_dots.png");
 }
 
 /// Ctrl and the wheel zoom the whole chat, the box one writes in too. What
@@ -2425,16 +2434,16 @@ fn a_projects_tab_says_that_claude_works_in_its_panes() {
     assert_eq!(claude_works_by_tabs(&program), [false, true]);
 }
 
-/// While Claude thinks, an animation plays beside its own words. A tool's line
-/// is words alone, and the animation goes on after it. Another takes its place
-/// once it was shown for its time. While Claude compacts, one of those for
-/// compacting plays until that is over. Right after its words the line says
-/// how long it has taken: a command, Claude's turn, compacting. The line goes
+/// While Claude thinks, an animation plays beside its own words. A tool in use
+/// has a line in the chat and no animation, which goes on after it. Another
+/// takes its place once it was shown for its time. While Claude compacts, one
+/// of those for compacting plays until that is over. The line under the chat
+/// says how long it has taken: a command, Claude's turn, compacting. It goes
 /// with the turn. It is right under the last words of the chat, in a chat
 /// longer than its pane too.
 ///
 /// Red when no picture shows or plays while Claude thinks, when one shows
-/// beside a tool's line, when each tool starts another picture, when the words
+/// while a tool runs, when each tool starts another picture, when the words
 /// beside a picture are another one's, when a picture stays for ever, when
 /// the picture changes while Claude compacts, when a line's seconds stand or
 /// a long command pushes them out of the pane, when the line of a short chat
@@ -2445,6 +2454,7 @@ fn an_animation_plays_beside_what_claude_does() {
     let place: Place = Place::new("chat_anim", &["main.rs"]);
     let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
+    let runs_tests = |program: &Program<AppState>| talk(program, &session).rsplit('\n').next().is_some_and(|line| line.starts_with("- [tool_running] Bash `cargo test cargo test"));
     assert!(shown_anim(&program, &session).is_none() && !is_there(&program, &session, CHAT.doing_line), "Claude waits");
     say(&mut program, "Work");
     until(&mut program, |program| says_claude_thinks(program, &session));
@@ -2455,12 +2465,14 @@ fn an_animation_plays_beside_what_claude_does() {
     let [talk, line, area] = ends(&program);
     assert!((line.1 - talk.1).abs() < 0.5 && line.0 > talk.0 + 20.0 && line.1 < area.1 - 100.0, "right under the last words, not at the pane's bottom: {talk:?} {line:?} {area:?}");
 
-    // A tool's line is words alone, as tall as the line with a picture.
+    // A tool has its own line in the chat: the one under it is as tall as with a
+    // picture, and says nothing in the first second.
     let before_tool: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
-    until(&mut program, |program| doing_words(program, &session).starts_with("Bash: cargo test cargo test"));
-    assert!(shown_anim(&program, &session).is_none(), "a tool's line has no animation");
-    assert_eq!(ends(&program)[1], line, "the line is as tall");
+    until(&mut program, runs_tests);
+    assert!(shown_anim(&program, &session).is_none() && doing_words(&program, &session).is_empty() && doing_time(&program, &session).is_empty(), "no animation, no words");
+    let [_, under_tool, _] = ends(&program);
+    assert!((under_tool.1 - under_tool.0 - (line.1 - line.0)).abs() < 0.5 && under_tool.0 > line.0, "the line is as tall, and under the tool's: {line:?} {under_tool:?}");
     // The animation's time stands while it is hidden: a minute of the tool
     // later it is still this turn's.
     for _ in 0..60 {
@@ -2548,17 +2560,130 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(zoom > 1.1, "the chat is zoomed: {zoom}");
     assert!((line.1 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "zoomed: {talk:?} {line:?} {area:?}");
 
-    // A command too wide for the pane, a second after it began: the pane cuts
-    // its words, and how long it has run stands right after them.
+    // A second after a command began, the line says how long it has run: under
+    // the words of the command's own line, in the pane.
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "long", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
-    until(&mut program, |program| doing_words(program, &session).starts_with("Bash: cargo test cargo test"));
+    until(&mut program, runs_tests);
     std::thread::sleep(Duration::from_millis(1100));
     frame(&mut program);
-    let (words, time, row): (RectEpx, RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing), place_of(&program, &session, CHAT.doing_time), place_of(&program, &session, CHAT.doing_line));
-    assert!(doing_time(&program, &session).ends_with('s'), "a second later the line says so: {:?}", doing_time(&program, &session));
-    assert!(words.w > Epx(300.0) && (time.x.0 - (words.x.0 + words.w.0) - 8.0 * zoom).abs() < 1.0, "the time is right after the words: {words:?} {time:?}");
-    assert!(time.h == words.h, "and as large as they are: {words:?} {time:?}");
-    assert!(time.w > Epx::ZERO && time.x.0 + time.w.0 <= row.x.0 + row.w.0 - 16.0 * zoom + 0.5, "and in the pane: {time:?} {row:?}");
+    assert!(["1s", "2s"].contains(&doing_time(&program, &session).as_str()), "{:?}", doing_time(&program, &session));
+    let (time, area): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing_time), place_of(&program, &session, CHAT.talk_area));
+    let ui: &PageUi = chat_ui(&program, &session);
+    let command: RectEpx = ui.draws.iter().rev().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { ui.page.rich(*rich).text().starts_with("Bash cargo test").then_some(*rect) } else { None }).expect("the command's line");
+    assert!((time.x - command.x).0.abs() < zoom && time.y >= command.bottom() && time.bottom() < area.bottom(), "{command:?} {time:?} {area:?}");
+}
+
+/// What each item in `session`'s chat has for a bullet, from the first on:
+/// "runs", a ring that turns; "worked", a green dot; "failed", a red one; "•".
+///
+/// Red here when a ring stands still.
+#[track_caller]
+fn bullets(program: &Program<AppState>, session: &str) -> Vec<&'static str> {
+    let ui: &PageUi = chat_ui(program, session);
+    let bullet_of = |item: usize| -> &'static str {
+        let Some(row) = ui.runtime.bullet_row(&ui.page, CHAT.talk, item) else { return "•" };
+        let shown: NodeId = ui.page.descendants(row).find(|node| *node != row).expect("the template's box");
+        if ui.page.nodes[shown.index()].kind == Kind::Image {
+            assert!(ui.runtime.is_picture_moving(shown), "the ring turns");
+            return "runs";
+        }
+        let [red, green, ..]: [u8; 4] = ui.runtime.resolved().get(&ui.page, shown, prop::COLOR).expect("its color").0;
+        if green > red { "worked" } else { "failed" }
+    };
+    (0..talk(program, session).lines().filter(|line| line.starts_with("- ")).count()).map(bullet_of).collect()
+}
+
+/// What a command wrote, opened while another command still runs, stays open as
+/// that one ends, and a press closes it.
+///
+/// Red when it closes by itself, or when the chat's last words are cut off or
+/// stand there twice.
+#[test]
+fn what_a_command_wrote_stays_open_as_another_ends() {
+    let place: Place = Place::new("chat_open_beside", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let uses = |id: &str, command: &str| json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } }] } });
+    let used = |id: &str, wrote: &str| json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": wrote }] } });
+    say(&mut program, "Check it");
+    claude.say(uses("toolu_01aaaaaa", "build"));
+    claude.say(uses("toolu_01bbbbbb", "check"));
+    claude.say(uses("toolu_01cccccc", "wait"));
+    claude.say(used("toolu_01bbbbbb", "one\ntwo ✓"));
+    until(&mut program, |program| talk(program, &session).contains("[show 2 lines]"));
+    frames(&mut program);
+    let folded: String = talk(&program, &session);
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    let opened: String = talk(&program, &session);
+    assert!(opened.contains("- [tool_worked] Bash `check`\n\n  ``` [Hide](<") && opened.ends_with("\n  one\n  two ✓\n  ```\n- [tool_running] Bash `wait`"), "{opened}");
+
+    claude.say(used("toolu_01aaaaaa", ""));
+    until(&mut program, |program| talk(program, &session).contains("- [tool_worked] Bash `build`"));
+    assert_eq!(talk(&program, &session), opened.replace("[tool_running] Bash `build`", "[tool_worked] Bash `build`"));
+    claude.say(used("toolu_01cccccc", ""));
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    frames(&mut program);
+    assert_eq!(talk(&program, &session), opened.replace("tool_running", "tool_worked"));
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    assert_eq!(talk(&program, &session), folded.replace("tool_running", "tool_worked"), "a press closes it");
+}
+
+/// Each tool Claude uses has a line in the chat from its start on, with a ring
+/// that turns where a list has its bullet. Once the tool ended, the ring is a
+/// green dot, or a red one when it failed: the line stays where it is, also when
+/// a tool that began before it still runs. A new window shows the dots too. One
+/// that ran as its `claude` ended says that it was stopped.
+///
+/// Red when a command shows only once it ended, when a line goes up or down as
+/// another tool ends, when a ring turns on beside a command that ended, and when
+/// a failed command has a green dot.
+#[test]
+fn a_tool_has_a_ring_until_it_ended_then_a_dot() {
+    let place: Place = Place::new("chat_dots", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let uses = |id: &str, command: &str| json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } }] } });
+    let used = |id: &str, is_error: bool| json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": "", "is_error": is_error }] } });
+    say(&mut program, "Check it");
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Both:\n\n- the build\n- the tests" }] } }));
+    claude.say(uses("t1", "build"));
+    claude.say(uses("t2", "test"));
+    until(&mut program, |program| talk(program, &session).ends_with("- the tests\n\n- [tool_running] Bash `build`\n- [tool_running] Bash `test`"));
+    frames(&mut program);
+    assert_eq!(bullets(&program, &session), ["•", "•", "runs", "runs"]);
+    let line = |program: &Program<AppState>, words: &str| {
+        let ui: &PageUi = chat_ui(program, &session);
+        ui.draws.iter().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { (ui.page.rich(*rich).text() == words).then_some(*rect) } else { None }).unwrap_or_else(|| panic!("no {words}"))
+    };
+    let test: RectEpx = line(&program, "Bash test");
+
+    claude.say(used("t2", false));
+    until(&mut program, |program| talk(program, &session).ends_with("\n\n- [tool_running] Bash `build`\n- [tool_worked] Bash `test`"));
+    frames(&mut program);
+    assert_eq!(bullets(&program, &session), ["•", "•", "runs", "worked"]);
+    assert_eq!(line(&program, "Bash test"), test, "it stays where it is");
+    claude.say(used("t1", true));
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    frames(&mut program);
+    assert_eq!(bullets(&program, &session), ["•", "•", "failed", "worked"]);
+    assert_eq!(line(&program, "Bash test"), test);
+
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Again." }] } }));
+    claude.say(uses("t3", "build"));
+    until(&mut program, |program| talk(program, &session).ends_with("\n\nAgain.\n\n- [tool_running] Bash `build`"));
+    claude.end("out of memory");
+    until(&mut program, |program| talk(program, &session).ends_with("\n\n- [tool_failed] Bash `build`: stopped\n\n*Claude Code ended: out of memory*"));
+
+    let outcomes: Vec<Option<ToolOutcome>> = pieces(&place, &session).iter().filter(|piece| piece.by == Author::Tool).map(|piece| piece.outcome).collect();
+    assert_eq!(outcomes, [Some(ToolOutcome::Worked), Some(ToolOutcome::Failed), Some(ToolOutcome::Failed)], "as they ended");
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !talk(program, &session).is_empty());
+    frames(&mut again);
+    assert_eq!(bullets(&again, &session), ["•", "•", "worked", "failed", "failed"]);
 }
 
 /// The line that says what Claude does is part of the chat: it moves up and
@@ -2656,7 +2781,7 @@ fn a_press_on_the_lines_a_command_wrote_shows_them() {
     let before: f32 = scrolled(&program);
     press_link(&mut program);
     let unfolded: String = talk(&program, &session);
-    assert!(unfolded.contains("- Bash `check`\n\n  ``` [Hide](</") && unfolded.contains("\n  check 18\n  ```"), "{unfolded}");
+    assert!(unfolded.contains("- [tool_worked] Bash `check`\n\n  ``` [Hide](</") && unfolded.contains("\n  check 18\n  ```"), "{unfolded}");
     assert!((scrolled(&program) - before).abs() < 1.0 && is_there(&program, &session, CHAT.to_end), "it unfolds down from where it is: {before} {}", scrolled(&program));
     press(&mut program, &session, CHAT.to_end);
     settle(&mut program);
