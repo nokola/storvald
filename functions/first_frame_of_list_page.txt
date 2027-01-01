@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit a2e06aeed380f4023f2aa20cfcae34f00914aa4a: instructions by function, 17297660 in all.
+# `first_frame_of_list_page` at commit 9c2297a42a073c92dff0d33cfaa4ac7b95ae92eb: instructions by function, 17297660 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -324,7 +324,7 @@
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-142 0x0000000005244680
+142 0x0000000005245680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 129 <gogo_ui::runtime::Runtime>::glide_in_place

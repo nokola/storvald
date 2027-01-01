@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit a2e06aeed380f4023f2aa20cfcae34f00914aa4a: instructions by function, 198424199 in all.
+# `long_line_letter_typed` at commit 9c2297a42a073c92dff0d33cfaa4ac7b95ae92eb: instructions by function, 198424192 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -56,7 +56,7 @@
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124079 __memcmp_avx2_movbe
+124072 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113036 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -353,7 +353,7 @@
 66 <turbodot::pages::PageStack>::one_and_other_slots
 66 clock_gettime@@GLIBC_2.17
 66 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
-64 0x0000000005244680
+64 0x0000000005245680
 64 <fontique::collection::Collection>::generic_families
 64 core::ptr::drop_glue::<parley::style::TextStyle<()>>
 64 floorf

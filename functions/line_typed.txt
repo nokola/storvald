@@ -1,4 +1,4 @@
-# `line_typed` at commit a2e06aeed380f4023f2aa20cfcae34f00914aa4a: instructions by function, 522859 in all.
+# `line_typed` at commit 9c2297a42a073c92dff0d33cfaa4ac7b95ae92eb: instructions by function, 522859 in all.
 # A function's own code only: what it calls is counted at the called function.
 67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -429,7 +429,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x0000000005244680
+24 0x0000000005245680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::ast::AstValue>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>

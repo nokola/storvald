@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit a2e06aeed380f4023f2aa20cfcae34f00914aa4a: instructions by function, 8785018 in all.
+# `dock_bar_step` at commit 9c2297a42a073c92dff0d33cfaa4ac7b95ae92eb: instructions by function, 8785004 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -98,7 +98,7 @@
 824 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#26}>
 702 gogo_ui::layout::written_rows_kind
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-462 __memcmp_avx2_movbe
+448 __memcmp_avx2_movbe
 429 <gogo_ui::page::Placement>::write
 414 gogo_ui::layout::list_is_row
 410 <gogo_ui::runtime::Runtime>::frame_retained
