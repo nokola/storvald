@@ -15,8 +15,9 @@ use storvald::chat_page::{ChatPage, DRAFT_FILE_NAME};
 use storvald::claude_anims::{AT_WORK, COMPACTING, ClaudeAnim, LATE_AT_NIGHT};
 use storvald::claude_code::ProgramStart;
 use storvald::pane_kind::guest_path;
-use storvald::programs::{FromProgram, OsPrograms, Programs};
+use storvald::programs::{FromProgram, OsPrograms, Programs, shell_in};
 use storvald::project_page::ProjectPage;
+use storvald::run_code::Shell;
 use storvald::sessions::chat_path;
 use storvald::terminal::terminal_path;
 use storvald::side_rows::{List, RowKey};
@@ -2759,7 +2760,9 @@ fn run_over_commands_types_them_into_a_terminal_beside() {
     press(&mut program, &session, CHAT.prompt);
     answer(&mut program, &session, &claude, "```powershell\ncd web\n```\n\nthen\n\n```bash\n$ ls\na.txt\n```");
     run_last(&mut program, 2);
-    assert_eq!(shell.take_heard(), "\x03cd web\r");
+    // Ctrl+E and Ctrl+U in `bash` and its like, Ctrl+C in PowerShell.
+    let empties_line: &str = if Shell::of(&shell_in(&place.folder).program) == Shell::Unix { "\x05\x15" } else { "\x03" };
+    assert_eq!(shell.take_heard(), format!("{empties_line}cd web\r"));
     run_last(&mut program, 3);
     let heard: String = shell.take_heard();
     assert!(heard.starts_with("cd ") && heard.contains("Moon Lander'") && heard.ends_with(" && ls\r"), "{heard}");
