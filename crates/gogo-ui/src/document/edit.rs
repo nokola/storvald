@@ -965,7 +965,7 @@ mod tests {
 
         fn at(scroll: Epx) -> ViewPlace<'static> {
             ViewPlace {
-                measure: Measure { width: Epx(200.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: Epx(8.0), code_font_size: None, rule_height: Epx(1.0), list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0, controls: crate::code_block::ControlsRooms::default() },
+                measure: Measure { width: Epx(200.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: Epx(8.0), code_font_size: None, rule_height: Epx(1.0), list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0, controls: crate::text_template::ControlsRooms::default() },
                 task_checks: &[],
                 font: None,
                 bullet: "•",

@@ -568,7 +568,7 @@ pub trait HandlerName: Clone {
     ///
     /// Returns `None` for no such name, and for an event that carries no
     /// value of the variant's type.
-    fn from_code_event(name: &str, kind: &crate::input::EventKind, code: crate::code_block::CodeBlock) -> Option<Self> {
+    fn from_code_event(name: &str, kind: &crate::input::EventKind, code: crate::text_template::CodeBlock) -> Option<Self> {
         let _ = (name, kind, code);
         None
     }
@@ -8353,7 +8353,7 @@ impl Runtime {
                 }
             };
             if !page.code_block_templates.is_empty() && page.documents[at].is_code_templates_owed() {
-                let templates: Vec<crate::document::CodeTemplate> = crate::code_block::templates_of(page, kept.node);
+                let templates: Vec<crate::document::CodeTemplate> = crate::text_template::templates_of(page, kept.node);
                 page.documents[at].set_code_templates(templates);
             }
             let colors = kept.colors.as_ref().map(|colors| crate::document::color_bars::LineColors { colors: colors.clone(), behind: self.color_behind(page, kept.node) });

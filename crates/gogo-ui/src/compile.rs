@@ -4,10 +4,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-mod code_block;
 mod dock;
 mod drop_down;
 mod menu;
+mod text_template;
 mod title_bar;
 mod toolbar;
 

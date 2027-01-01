@@ -1,10 +1,10 @@
 //! What the `template CodeBlock` lines of a `Document` become: a `repeat`
-//! each, whose hidden row holds the template's boxes (`crate::code_block`).
+//! each, whose hidden row holds the template's boxes (`crate::text_template`).
 
 use super::Compiler;
 use super::dock::made;
 use crate::ast::{AstItem, AstNode, AstValue};
-use crate::code_block::{CodeBlockTemplate, MOST_TEMPLATES};
+use crate::text_template::{CodeBlockTemplate, MOST_TEMPLATES};
 use crate::page::{NO_NODE, NO_STR, NodeId, StrId};
 use crate::syntax::Syntax;
 

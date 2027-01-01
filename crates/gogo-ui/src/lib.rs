@@ -23,7 +23,7 @@ mod build_files;
 pub(crate) mod document;
 pub mod syntax;
 pub mod choice;
-pub mod code_block;
+pub mod text_template;
 pub mod color;
 pub mod compile;
 pub mod completion;
@@ -81,7 +81,7 @@ pub mod zoom;
 
 pub use access::{AccessAsk, AccessCaret, AccessId, AccessLine, AccessNode, AccessPoint, AccessNumber, AccessPlace, AccessRole, AccessValue, ReadAt};
 pub use choice::{Choice, PickName};
-pub use code_block::{CodeBlock, CodeBlockTemplate};
+pub use text_template::{CodeBlock, CodeBlockTemplate};
 pub use document::{ReadText, TextReader};
 pub use syntax::{CodeColors, CodeWord, ColorInLine, ColorsInLine, LineState, Syntax};
 pub use compile::{CompileOptions, Compiled, PlacingLine, WordLine, WordLines, compile, compile_with};

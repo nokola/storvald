@@ -29,7 +29,7 @@ use std::cmp::Ordering;
 use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
-use crate::code_block::{ControlsRoom, ControlsRooms, MOST_TEMPLATES};
+use crate::text_template::{ControlsRoom, ControlsRooms, MOST_TEMPLATES};
 use crate::document::letter_widths::LetterWidths;
 use crate::document::tops::{BlockTops, FarEpx};
 use crate::draw::{Draw, Side, TextAlign};
@@ -944,9 +944,9 @@ impl DocumentView {
 
     /// The block of code at `index` among all blocks, for a handler; `None`
     /// for a block that is none.
-    pub(crate) fn code_block(&self, index: usize) -> Option<crate::code_block::CodeBlock> {
+    pub(crate) fn code_block(&self, index: usize) -> Option<crate::text_template::CodeBlock> {
         let language: &str = (index < self.blocks.len()).then(|| self.blocks.language_of(index))??;
-        Some(crate::code_block::CodeBlock { language: language.to_string(), text: self.blocks.block(index).1.text().to_string() })
+        Some(crate::text_template::CodeBlock { language: language.to_string(), text: self.blocks.block(index).1.text().to_string() })
     }
 
     /// The place among all blocks of the block of code `index`, counted among

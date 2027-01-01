@@ -42,7 +42,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::code_block::ControlsRoom;
+use crate::text_template::ControlsRoom;
 use crate::locale::Locale;
 use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, ClipText, Layout, PropValue};

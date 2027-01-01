@@ -22,7 +22,7 @@ use crate::page::{Kind, NO_NODE, NodeId, Page};
 /// Nodes a host's text places itself, not its layout: the Checks of a
 /// Markdown text's tasks on a Label or a Document (docs/todo-richtext.md
 /// RT25), cloned from one template, or the rows of a Document's `template
-/// CodeBlock` (`crate::code_block`).
+/// CodeBlock` (`crate::text_template`).
 ///
 /// Needed apart from a repeat's rows: they sit last in their host's
 /// paint chain, so they are drawn and hit under it, clipped with it and

@@ -924,7 +924,7 @@ pub struct ValueFollow {
     pub step: f32,
 }
 
-pub use crate::code_block::CodeBlockTemplate;
+pub use crate::text_template::CodeBlockTemplate;
 pub use crate::dock::{DockBarWord, DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
 pub use crate::menu::MenuInfo;
@@ -4031,7 +4031,7 @@ pub struct Page {
     pub splitters: Vec<SplitBar>,
     /// Every `template CodeBlock` of the page's Documents, in the file's
     /// order: what shows over each of a text's blocks of code
-    /// (`crate::code_block`).
+    /// (`crate::text_template`).
     pub code_block_templates: Vec<CodeBlockTemplate>,
     /// Every `Dock`, in the file's order: the layout its file writes, and
     /// the pools of boxes it makes the person's from (`crate::dock`).
