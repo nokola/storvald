@@ -57,7 +57,7 @@ mod more_windows;
 use more_windows::MoreWindow;
 mod when_inside;
 mod window_pictures;
-use window_pictures::{FramePlan, WindowPictures};
+use window_pictures::{FramePlan, WindowPictures, has_8_bits_a_channel};
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
 ///
@@ -187,9 +187,8 @@ struct Gfx {
 /// at no cost, and on OpenGL a pass that does not clear may first read the
 /// whole old picture into it.
 fn clear_window_unless_pages_cover_it(ui: &UiRenderer, size: WholeSizePx, background: wgpu::Color) -> wgpu::LoadOp<wgpu::Color> {
-    let is_8_bit: bool = matches!(ui.target_format(), wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm);
     // A picture of an outer program may be larger than the pages.
-    if cfg!(target_os = "android") || !is_8_bit || ui.screen() != size || !ui.is_every_pixel_opaque() {
+    if cfg!(target_os = "android") || !has_8_bits_a_channel(ui) || ui.screen() != size || !ui.is_every_pixel_opaque() {
         return wgpu::LoadOp::Clear(background);
     }
     // SAFETY: an opaque box is drawn over every pixel. Blending takes what was
@@ -271,10 +270,14 @@ impl Gfx {
         renderer.render_surface_pictures(&self.core.device, &mut encoder, &mut |place, target| {
             program.draw_gpu_surface(place, target);
         });
-        let FramePlan { paint, damage, flashes }: FramePlan = self.pictures.plan_frame(renderer, self.core.surface.as_ref(), picture, program.debug_painting());
-        // For the parts of a picture too: it is one the pages cover, and a
-        // clear is of all of it.
-        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(renderer, size, background);
+        let FramePlan { paint, damage, flashes }: FramePlan = self.pictures.plan_frame(renderer, self.core.surface.as_ref(), picture, background, program.debug_painting());
+        let begins_with: wgpu::LoadOp<wgpu::Color> = match &paint {
+            ChangedParts::Whole => clear_window_unless_pages_cover_it(renderer, size, background),
+            // SAFETY: the picture keeps what was painted into it
+            // (`WindowPictures::plan_frame` names parts of no other one), and no
+            // pixel of it was left out of that.
+            ChangedParts::Parts(_) => wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+        };
         let mut pass = encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("present"),
@@ -290,13 +293,18 @@ impl Gfx {
         if size != screen {
             pass.set_viewport(0.0, 0.0, screen.w as f32, screen.h as f32, 0.0, 1.0);
         }
-        match (paint, begins_with) {
-            (ChangedParts::Parts(parts), wgpu::LoadOp::DontCare(_)) => renderer.render_parts(&mut pass, &parts, &mut |place, target| {
-                program.draw_gpu_surface(place, target);
-            }),
+        match paint {
+            ChangedParts::Parts(parts) => {
+                if !renderer.is_every_pixel_opaque() {
+                    renderer.fill_parts(&self.core.device, &self.core.queue, &mut pass, &parts, background);
+                }
+                renderer.render_parts(&mut pass, &parts, &mut |place, target| {
+                    program.draw_gpu_surface(place, target);
+                });
+            }
             // A `draw=gpu` Surface is of a page of the program (the stickers
             // page's layer): the program has that page draw it.
-            _ => renderer.render_with(&mut pass, &mut |place, pass| {
+            ChangedParts::Whole => renderer.render_with(&mut pass, &mut |place, pass| {
                 program.draw_gpu_surface(place, pass);
             }),
         }

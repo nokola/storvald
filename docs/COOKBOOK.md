@@ -7573,7 +7573,8 @@ Each part that a frame paints anew flashes pink for half a
 second. A ring that turns should flash where the ring is. When the whole window
 flashes, look for:
 
-- a page that leaves a pixel see-through: give the page's root a
+- a page that leaves a pixel free, in a program whose
+  `StartOptions::background` is see-through: give the page's root a
   `background=` with no transparency;
 - a large box that changes: a picture behind everything that moves, an
   `opacity` on the root;

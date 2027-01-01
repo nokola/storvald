@@ -55,6 +55,9 @@ What changed in Storvald for the people who use it, newest first.
   page of your own: a picture that fills its box now reaches the box beside it at every size.
 - **Fixed: a circle in the middle of another was a pixel off** at sizes such as 125 % and 150 %, in
   every gogo page. One that moves glides now, where it went from pixel to pixel.
+- **An app of your own with a canvas or a 3D world that fills its window repaints only what changed
+  over it**, on Windows. One small button that pulses there made the graphics card paint all of it
+  in every frame.
 - **F12 turns on debug mode**: the parts of a window that Storvald repaints flash. A `.gogo` file
   and a terminal keep F12 for themselves. An app of your own has the same with
   `host.nav.set_debug_painting(…)`, or started with `--debug-flash-repaints`.

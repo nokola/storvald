@@ -97,6 +97,21 @@ pub(super) fn present(queue: &wgpu::Queue, frame: wgpu::SurfaceTexture, damage: 
     queue.present_with_damage(frame, &rects[..parts.len().max(1)]);
 }
 
+/// Whether the parts of a picture can be painted, and the rest left as it is:
+/// `ui`'s pages cover every pixel, or `background` under them does, which is
+/// then put under each part (`UiRenderer::fill_parts`).
+///
+/// Gotcha: never in a picture with more than 8 bits a channel, where the color
+/// of a clear and the one of a box are not the same.
+fn can_paint_parts(ui: &UiRenderer, background: wgpu::Color) -> bool {
+    has_8_bits_a_channel(ui) && (ui.is_every_pixel_opaque() || background.a >= 1.0)
+}
+
+/// Whether the pictures `ui` draws into hold 8 bits a channel.
+pub(super) fn has_8_bits_a_channel(ui: &UiRenderer) -> bool {
+    matches!(ui.target_format(), wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm)
+}
+
 impl WindowPictures {
     /// Plans how the frame `ui` prepared gets into `texture`, and notes that
     /// it is there: the caller paints and presents it.
@@ -106,11 +121,13 @@ impl WindowPictures {
     /// `surface`: the one `texture` is a picture of; `None` for a picture of
     /// an outer program.
     ///
+    /// `background`: the color behind the pages.
+    ///
     /// Gotcha: a picture is painted whole when it is new here (the window's
-    /// first frames, a new size), and when the pages leave a pixel of the
-    /// window see-through: a part is painted over what is there.
-    pub fn plan_frame(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture, debug: DebugPainting) -> FramePlan {
-        let mut plan: FramePlan = match self.plan_parts(ui, surface.filter(|_| !debug.repaint_everything), texture) {
+    /// first frames, a new size), and when what is behind the window shows
+    /// through the pages (`can_paint_parts`).
+    pub fn plan_frame(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture, background: wgpu::Color, debug: DebugPainting) -> FramePlan {
+        let mut plan: FramePlan = match self.plan_parts(ui, surface.filter(|_| !debug.repaint_everything), texture, background) {
             Some(plan) => plan,
             // Nobody notes what the pictures show now.
             None => {
@@ -160,7 +177,7 @@ impl WindowPictures {
     /// `plan_frame`, with no debug view.
     ///
     /// Returns `None` where it cannot be known what a picture shows.
-    fn plan_parts(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture) -> Option<FramePlan> {
+    fn plan_parts(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture, background: wgpu::Color) -> Option<FramePlan> {
         // A picture of an outer program may be larger than the pages.
         let is_as_large: bool = (ui.screen().w, ui.screen().h) == (texture.width(), texture.height());
         if !is_as_large || !surface.is_some_and(keeps_pixels) {
@@ -178,7 +195,7 @@ impl WindowPictures {
             Some(at) => self.pictures.remove(at),
             None => WindowPicture { id, shows: FrameCells::default() },
         };
-        let paint: ChangedParts = if ui.is_every_pixel_opaque() { self.cells.changed_since(&picture.shows) } else { ChangedParts::Whole };
+        let paint: ChangedParts = if can_paint_parts(ui, background) { self.cells.changed_since(&picture.shows) } else { ChangedParts::Whole };
         std::mem::swap(&mut picture.shows, &mut self.cells);
         if self.pictures.len() >= MOST_PICTURES {
             self.pictures.remove(0);
@@ -263,7 +280,8 @@ mod tests {
     const BOX_BGRA: [u8; 4] = [10, 200, 250, 255];
 
     /// A window of this process that is never shown, with a page of one color
-    /// and a box of 30 px on it. It has no event loop.
+    /// and a box of 30 px on it: the color is the page's own box, or the one
+    /// behind the page. It has no event loop.
     struct HiddenWindow {
         hwnd: isize,
         /// `None` once dropped: it goes before its window.
@@ -271,6 +289,7 @@ mod tests {
         device: wgpu::Device,
         queue: wgpu::Queue,
         size: WholeSizePx,
+        has_page_box: bool,
         ui: UiRenderer,
         pictures: WindowPictures,
         page: gogo_ui::Page,
@@ -292,7 +311,7 @@ mod tests {
             let adapter: wgpu::Adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })).expect("this test needs a GPU adapter with Direct3D 12");
             let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device of that adapter");
             let ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Bgra8Unorm, None);
-            let mut window = HiddenWindow { hwnd, surface: Some(surface), device, queue, size: SIZE, ui, pictures: WindowPictures::default(), page: gogo_ui::compile("View page { }", &|_| None).page, text: gogo_text::TextEngine::without_fonts() };
+            let mut window = HiddenWindow { hwnd, surface: Some(surface), device, queue, size: SIZE, has_page_box: true, ui, pictures: WindowPictures::default(), page: gogo_ui::compile("View page { }", &|_| None).page, text: gogo_text::TextEngine::without_fonts() };
             window.resize(SIZE);
             window
         }
@@ -310,22 +329,33 @@ mod tests {
             let size: WholeSizePx = self.size;
             let square = |rect: RectEpx, [blue, green, red, alpha]: [u8; 4]| Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA([red, green, blue, alpha]), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA([0; 4]) };
             let draws: [Draw; 2] = [square(RectEpx::new(0.0, 0.0, size.w as f32, size.h as f32), PAGE_BGRA), square(RectEpx::new(at[0] as f32, at[1] as f32, 30.0, 30.0), BOX_BGRA)];
-            self.ui.prepare(&self.device, &self.queue, &draws, PxPerEpx(1.0), size, &self.page, &mut self.text);
+            let draws: &[Draw] = &draws[usize::from(!self.has_page_box)..];
+            let [blue, green, red, _]: [f64; 4] = PAGE_BGRA.map(|part| f64::from(part) / 255.0);
+            let background = wgpu::Color { r: red, g: green, b: blue, a: 1.0 };
+            self.ui.prepare(&self.device, &self.queue, draws, PxPerEpx(1.0), size, &self.page, &mut self.text);
             let surface: &wgpu::Surface<'static> = self.surface.as_ref().expect("a surface");
             let shown: wgpu::SurfaceTexture = match surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(shown) | wgpu::CurrentSurfaceTexture::Suboptimal(shown) => shown,
                 other => panic!("{other:?}"),
             };
-            let plan: FramePlan = self.pictures.plan_frame(&self.ui, Some(surface), &shown.texture, debug);
+            let plan: FramePlan = self.pictures.plan_frame(&self.ui, Some(surface), &shown.texture, background, debug);
             let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
             {
                 let view: wgpu::TextureView = shown.texture.create_view(&Default::default());
-                // SAFETY: every pixel is painted, now or in a frame before.
-                let load: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() });
+                let load: wgpu::LoadOp<wgpu::Color> = match &plan.paint {
+                    ChangedParts::Whole if !self.ui.is_every_pixel_opaque() => wgpu::LoadOp::Clear(background),
+                    // SAFETY: every pixel is painted, now or in a frame before.
+                    _ => wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+                };
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
                 match &plan.paint {
                     ChangedParts::Whole => self.ui.render(&mut pass),
-                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts, &mut |_, _| {}),
+                    ChangedParts::Parts(parts) => {
+                        if !self.ui.is_every_pixel_opaque() {
+                            self.ui.fill_parts(&self.device, &self.queue, &mut pass, parts, background);
+                        }
+                        self.ui.render_parts(&mut pass, parts, &mut |_, _| {});
+                    }
                 }
                 self.ui.debug_render_flashes(&self.device, &self.queue, &mut pass, &plan.flashes);
             }
@@ -362,7 +392,8 @@ mod tests {
 
     /// A box that moves over a page, painted in a real window's pictures by
     /// the parts that changed: each picture shows the frame whole, after the
-    /// window got another size too.
+    /// window got another size too. The same for a page with no box of its own,
+    /// over the color behind it.
     ///
     /// Needed because the parts not painted are what Windows and wgpu left in
     /// the picture. Red when either clears a picture between two frames, or
@@ -372,9 +403,13 @@ mod tests {
     #[ignore = "makes a hidden window, needs a GPU"]
     fn a_window_painted_by_its_changed_parts_shows_each_frame() {
         let mut window = HiddenWindow::new();
-        for frame in 0..40_u32 {
+        for frame in 0..60_u32 {
             if frame == 20 {
                 window.resize(WholeSizePx::new(640, 420));
+            }
+            if frame == 40 {
+                window.has_page_box = false;
+                window.resize(SIZE);
             }
             let at: [u32; 2] = [20 + frame % 7 * 90, 30 + frame % 5 * 80];
             let (plan, pixels): (FramePlan, Vec<[u8; 4]>) = window.show_frame(at, DebugPainting::default());
@@ -383,6 +418,28 @@ mod tests {
             assert_eq!((plan.paint == ChangedParts::Whole, plan.damage == ChangedParts::Whole), (is_new, is_new), "frame {frame}: {:?}", plan.paint);
             assert_eq!(window.first_wrong(&pixels, at), None, "frame {frame}, painted {:?}", plan.paint);
         }
+    }
+
+    /// A page that leaves a strip free is painted by its parts over a solid
+    /// color, and whole over a see-through one and in a picture of more than 8
+    /// bits a channel: there the strip would keep an older frame.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_page_is_painted_by_its_parts_over_a_solid_color() {
+        let gpu: crate::gpu::Gpu = crate::gpu::Gpu::new().expect("this test needs a GPU adapter");
+        let page: gogo_ui::Page = gogo_ui::compile("View page { }", &|_| None).page;
+        let color = Color_Straight_Srgb_4xU8_RGBA(BOX_BGRA);
+        let can = |format: wgpu::TextureFormat, height: f32, alpha: f64| -> bool {
+            let mut ui: UiRenderer = UiRenderer::new(&gpu.device, format, None);
+            let page_color = Draw::Quad { rect: RectEpx::new(0.0, 0.0, SIZE.w as f32, height), color, corner: Epx(0.0), border: Epx(0.0), border_color: color };
+            ui.prepare(&gpu.device, &gpu.queue, &[page_color], PxPerEpx(1.0), SIZE, &page, &mut gogo_text::TextEngine::without_fonts());
+            can_paint_parts(&ui, wgpu::Color { a: alpha, ..wgpu::Color::BLACK })
+        };
+        let (format, height): (wgpu::TextureFormat, f32) = (wgpu::TextureFormat::Bgra8Unorm, SIZE.h as f32);
+        assert!(can(format, height, 1.0) && can(format, height, 0.0), "the page covers all of it");
+        assert!(can(format, height - 10.0, 1.0), "the color behind the page fills the strip");
+        assert!(!can(format, height - 10.0, 0.5), "what was there shows through it");
+        assert!(!can(wgpu::TextureFormat::Rgba16Float, height, 1.0));
     }
 
     /// The parts a frame painted anew flash, each for half a second, and leave

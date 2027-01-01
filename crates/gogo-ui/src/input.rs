@@ -5170,8 +5170,12 @@ impl Input {
         rt.moving_scrolls.clear();
         rt.moving_scrolls.extend(self.presses.iter().filter(|press| press.panning).filter_map(|press| press.scroll));
         rt.moving_scrolls.extend(self.flings.iter().map(|fling| fling.scroll));
-        rt.moving_scrolls.extend(self.bar_drag.map(|drag| drag.node));
-        rt.moving_scrolls.extend(self.page_scroll.map(|scroll| scroll.node));
+        if let Some(drag) = &self.bar_drag {
+            rt.moving_scrolls.push(drag.node);
+        }
+        if let Some(scroll) = &self.page_scroll {
+            rt.moving_scrolls.push(scroll.node);
+        }
     }
 
     /// One sample of one pointer against its own press (`press`: `None`

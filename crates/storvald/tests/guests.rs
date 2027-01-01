@@ -657,8 +657,16 @@ fn a_files_window_is_there_after_a_start_on_another_tab() {
     let [WindowsAsk::OpenPaneWindow { id, options, .. }] = asks.as_slice() else { panic!("one window: {asks:?}") };
     assert_eq!(options.size, SizeEpx::new(400.0, 300.0));
     assert!(program.is_pane_window_shown(*id));
+    // Its page reads the file on a thread.
     let mut shown: Option<String> = None;
-    program.with_page(|_: &mut ShellPage, host| _ = host.with_every_page(|_: &mut FilePage, host| shown = host.ui.source_of(FILE.code).map(str::to_string)));
+    for _ in 0..500 {
+        program.with_page(|_: &mut ShellPage, host| _ = host.with_every_page(|_: &mut FilePage, host| shown = host.ui.source_of(FILE.code).map(str::to_string)));
+        if shown.as_deref().is_some_and(|text| !text.is_empty()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        frame(&mut program);
+    }
     assert_eq!(shown.as_deref(), Some("one\n"), "the window shows the file");
     assert_eq!(place.programs.started.lock().unwrap().len(), 1, "the terminal behind Rover's tab waits");
 

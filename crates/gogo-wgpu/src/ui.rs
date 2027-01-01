@@ -124,6 +124,11 @@ fn mark_quad(rect: [f32; 4], mark: Mark, color: [f32; 4], thickness: f32) -> Qua
     Quad { rect, color, border_color: [0.0; 4], params: [thickness, c[0], KIND_MARK, c[1]], uv: [a[0], a[1], b[0], b[1]], rot: NO_ROT, wedge: NO_WEDGE, turn: NO_TURN, eye: NO_EYE }
 }
 
+/// The quad of a box across `rect` (device px) in `color` alone.
+fn flat_quad(rect: [f32; 4], color: [f32; 4]) -> Quad {
+    Quad { rect, color, border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot: NO_ROT, wedge: NO_WEDGE, turn: NO_TURN, eye: NO_EYE }
+}
+
 const NO_ROT: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
 const NO_WEDGE: [f32; 4] = [0.0, 0.0, 0.0, -1.0];
 const NO_TURN: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
@@ -596,6 +601,9 @@ pub struct UiRenderer {
     // `quads`, and the batches before the cuts.
     cut_quads: Vec<(u32, Pieces)>,
     whole_batches: Vec<Batch>,
+    /// The one quad `fill_parts` draws, and what it was written for: its
+    /// color and the screen's size. `None` before the first call.
+    parts_fill: Option<(wgpu::Buffer, Option<(wgpu::Color, [f32; 2])>)>,
     /// `render_parts`' scratch: the pixels each of `batches` may touch.
     batch_touches: Vec<AreaPx>,
     /// The quads the GPU buffer holds: `prepare_pages` writes the buffer
@@ -802,6 +810,7 @@ impl UiRenderer {
             leaves_out_hidden: true,
             cut_quads: Vec::new(),
             whole_batches: Vec::new(),
+            parts_fill: None,
             batch_touches: Vec::new(),
             quads_written: Vec::new(),
             quad_writes: 0,
@@ -2808,7 +2817,7 @@ impl UiRenderer {
     ///
     /// Gotcha: a part is painted over what is there, not cleared first. Where
     /// the frame lets something through (`is_every_pixel_opaque`), the old
-    /// picture shows.
+    /// picture shows: call `fill_parts` before.
     ///
     /// `draw_gpu` is what `render_with` takes. It is called once for each part
     /// that reaches into the Surface, with the scissor and
@@ -2835,6 +2844,41 @@ impl UiRenderer {
         self.draw_calls = parts.iter().map(|part| self.record(pass, &self.pipelines, false, Some(&mut *draw_gpu), Some(shared(*part, whole)))).sum();
     }
 
+    /// Fills `parts` with `color`, for `render_parts` to paint over: what a
+    /// clear of the pass is for a whole frame.
+    ///
+    /// Needed where the frame lets something through (`is_every_pixel_opaque`),
+    /// as a page does whose `Surface draw=gpu` fills the window. Without it the
+    /// old picture shows there, and a clear is of all of the picture.
+    ///
+    /// Gotcha: for a target of 8 bits a channel, and a `color` with no
+    /// transparency: the old picture shows through another.
+    ///
+    /// Allocates a buffer at the first call, and none after it.
+    pub fn fill_parts(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, parts: &[[u32; 4]], color: wgpu::Color) {
+        let size: [f32; 2] = [self.screen.w as f32, self.screen.h as f32];
+        let (buffer, written) = self.parts_fill.get_or_insert_with(|| (Self::make_quad_buffer(device, 1), None));
+        if *written != Some((color, size)) {
+            *written = Some((color, size));
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&flat_quad([0.0, 0.0, size[0], size[1]], [color.r, color.g, color.b, color.a].map(|part| part as f32))));
+        }
+        let buffer: wgpu::Buffer = buffer.clone();
+        self.begin_flat_quads(pass, &buffer);
+        for &[x, y, w, h] in parts {
+            pass.set_scissor_rect(x, y, w, h);
+            pass.draw(0..6, 0..1);
+        }
+    }
+
+    /// Readies `pass` to draw the quads in `buffer`, each in one color.
+    fn begin_flat_quads(&self, pass: &mut wgpu::RenderPass<'_>, buffer: &wgpu::Buffer) {
+        pass.set_pipeline(&self.pipelines.plain);
+        pass.set_bind_group(0, &self.screen_bind, &[]);
+        pass.set_bind_group(1, &self.textures[ATLAS as usize].bind_group, &[]);
+        pass.set_bind_group(2, &self.gradients.bind_group, &[]);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+    }
+
     /// Paints each of `flashes` over what `pass` shows, in one see-through
     /// color: x, y, width, height in device pixels, and how strong, 0 to 1.
     ///
@@ -2846,18 +2890,11 @@ impl UiRenderer {
         if flashes.is_empty() {
             return;
         }
-        let quads: Vec<Quad> = flashes
-            .iter()
-            .map(|(area, strength)| Quad { rect: area.map(|edge| edge as f32), color: [1.0, 0.0, 0.6, strength.clamp(0.0, 1.0)], border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot: NO_ROT, wedge: NO_WEDGE, turn: NO_TURN, eye: NO_EYE })
-            .collect();
+        let quads: Vec<Quad> = flashes.iter().map(|(area, strength)| flat_quad(area.map(|edge| edge as f32), [1.0, 0.0, 0.6, strength.clamp(0.0, 1.0)])).collect();
         let buffer: wgpu::Buffer = Self::make_quad_buffer(device, quads.len());
         queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&quads));
         pass.set_scissor_rect(0, 0, self.screen.w, self.screen.h);
-        pass.set_pipeline(&self.pipelines.plain);
-        pass.set_bind_group(0, &self.screen_bind, &[]);
-        pass.set_bind_group(1, &self.textures[ATLAS as usize].bind_group, &[]);
-        pass.set_bind_group(2, &self.gradients.bind_group, &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
+        self.begin_flat_quads(pass, &buffer);
         pass.draw(0..6, 0..quads.len() as u32);
     }
 

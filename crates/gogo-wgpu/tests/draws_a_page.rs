@@ -1996,6 +1996,8 @@ struct Painter {
 
 impl Painter {
     const SIZE: WholeSizePx = WholeSizePx::new(1000, 700);
+    /// The color behind the page: 51, 102 and 204 of 255.
+    const BACKGROUND: wgpu::Color = wgpu::Color { r: 0.2, g: 0.4, b: 0.8, a: 1.0 };
 
     fn new(kept_count: usize) -> Painter {
         let (device, queue) = device();
@@ -2058,7 +2060,7 @@ impl Painter {
         *kept_shows = shows;
         for (picture, changed) in [(&*kept, &changed), (&self.own, &ChangedParts::Whole)] {
             let view: wgpu::TextureView = picture.create_view(&Default::default());
-            let load: wgpu::LoadOp<wgpu::Color> = if *changed == ChangedParts::Whole { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+            let load: wgpu::LoadOp<wgpu::Color> = if *changed == ChangedParts::Whole { wgpu::LoadOp::Clear(Painter::BACKGROUND) } else { wgpu::LoadOp::Load };
             let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
             let mut call_count: usize = 0;
             {
@@ -2076,7 +2078,12 @@ impl Painter {
                 };
                 match changed {
                     ChangedParts::Whole => self.ui.render_with(&mut pass, &mut draw_gpu),
-                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts, &mut draw_gpu),
+                    ChangedParts::Parts(parts) => {
+                        if !self.ui.is_every_pixel_opaque() {
+                            self.ui.fill_parts(&self.device, &self.queue, &mut pass, parts, Painter::BACKGROUND);
+                        }
+                        self.ui.render_parts(&mut pass, parts, &mut draw_gpu);
+                    }
                 }
             }
             assert!(call_count <= 1, "the code of one Surface ran {call_count} times for {changed:?}");
@@ -2095,7 +2102,9 @@ impl Painter {
 /// code draws something else.
 ///
 /// Needed because a part that is missed stays on screen as it was: half of a
-/// moved card, or a ring that stopped.
+/// moved card, or a ring that stopped. The later half of the frames has no box
+/// behind its things, as a page over a canvas: the color behind the page shows
+/// between them, and a part that is not filled first keeps what moved away.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
@@ -2233,6 +2242,9 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
         let white = Color_Straight_Srgb_4xU8_RGBA([255; 4]);
         let image = |x: f32, image: ImageKey| Draw::Image { rect: RectEpx::new(x, 300.0, 40.0, 40.0), image, tint: white, fit: Fit::Distort, window: None, sampling: Sampling::Smooth };
         let mut draws: Vec<Draw> = vec![Draw::Quad { rect: RectEpx::new(0.0, 0.0, 1000.0, 700.0), color: Color_Straight_Srgb_4xU8_RGBA([20, 22, 30, 255]), corner: Epx(0.0), border: Epx(0.0), border_color: white }];
+        if frame >= 200 {
+            draws.clear();
+        }
         // The Surfaces are between the things: over some and under the others.
         let (under, over): (&[Vec<Draw>], &[Vec<Draw>]) = things.split_at(things.len() / 2);
         draws.extend(under.iter().flatten().cloned());

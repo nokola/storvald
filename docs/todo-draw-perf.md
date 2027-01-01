@@ -56,6 +56,7 @@ sub-line.
 | DP9: F12 turns on a debug mode in Storvald | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | the view of DP8 is out of reach in Storvald |
 | DP10: Frames that are the same as the one before are not painted | P2 | <span style='color:red'>TODO</span> | DESIGN | a page that asks for frames and shows nothing new costs a repaint |
 | DP11: Phones, macOS and Linux | P1 | <span style='color:red'>TODO</span> | ASKED | they repaint the whole window, as today |
+| DP12: A page with a canvas that fills the window repaints only what changed | P1 | <span style='color:lightgreen'>DONE</span> | MEASURE | one small button that pulses over FanRust's canvas repaints the whole window in every frame |
 
 ## P1 — first
 
@@ -412,3 +413,30 @@ sub-line.
   - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
     each against the same screen painted whole. 11 are equal to the pixel; on
     the first one an ad strip comes meanwhile, in the old build too.
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP12: A page with a canvas that fills the window repaints only what changed.**
+  Found 2027-01-01 with FanRust on a Galaxy S24, built with the changed parts of
+  DP11. Its brush list is open and only the button "all colors" pulses: 3 % of
+  the screen changes, and the GPU does as much as with the whole window painted
+  (298 and 295 thousand clocks a frame). `WindowPictures::plan_frame` paints a
+  frame whole when the pages leave a pixel see-through, and a `Surface draw=gpu`
+  counts as see-through: nobody knows what its code draws.
+  USER SEES: a phone that gets warm and a battery that empties while one small
+  thing moves over a canvas or a 3D world. The same on Windows today.
+  Fix: fill each changed part with the color behind the pages first, as the
+  clear does for a whole frame, then paint it.
+  Check: random frames without a page's own box, by pixels; the S24 again.
+  MEASURE, confidence high.
+  - DONE 2027-01-01: `UiRenderer::fill_parts` puts the color behind the pages
+    under each part, and TurboDot paints by parts unless that color is
+    see-through, or the window's picture has more than 8 bits a channel. On
+    Windows at once; on phones, macOS and Linux with DP11.
+    - MEASURED on the S24, FanRust's brush list open and one button pulsing: 293
+      thousand GPU clocks a frame before, 113 now. Strokes and lists that scroll
+      cost what they did: they change most of the window.
+    - Right to the pixel: 200 random frames without a page's own box; a hidden
+      window on Direct3D 12, Vulkan and OpenGL; 12 screens of FanRust on the S24
+      and 12 on the OnePlus (the button that pulses and the ad strip aside). Each
+      check was seen red: parts not filled, and a page that leaves pixels free
+      painted whole.
+    - Not looked at: a window with more than 8 bits a channel stays painted whole.
