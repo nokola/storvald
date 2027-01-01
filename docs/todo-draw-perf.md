@@ -326,6 +326,35 @@ sub-line.
     asked for: code says which part of a picture changed, and the GPU loads
     and copies only the changed part (`GL_QCOM_tiled_rendering`, an area for a
     Vulkan pass): the 4.2 ms of a frame with nothing new are that.
+  - The user, 2026-12-31, from an article: "On mobile GPUs (Adreno, Mali,
+    PowerVR, Apple Silicon), LoadOp::Load forces the GPU to copy the previous
+    framebuffer from system RAM back into tile memory, which can cost more
+    bandwidth than redrawing a simple scene from scratch." And: "Merging dozens
+    of tiny dirty rects into one bounding box (or falling back to a full-frame
+    LoadOp::Clear redraw when dirty area exceeds ~50% of the viewport) avoids
+    per-rect draw call overhead. Crates like damage-rects handle rect
+    accumulation and area-threshold fallback out of the box."
+    - There already: eight rectangles at most, the cheapest pairs joined first,
+      and the whole window from half of it on (`MOST_PARTS`, `WHOLE_FROM_SHARE`
+      in `crates/gogo-wgpu/src/cells.rs`). A whole frame loads nothing.
+    - MEASURED 2026-12-31: a simple page, one color with a button and one
+      number, on the OnePlus A0001 (OpenGL ES, Adreno 330). The GPU's time a
+      frame, its clock held at 330 MHz: left alone it goes from 200 to 578 MHz,
+      and the simple page then looked slower than the page of text.
+
+      | | Whole window | One number changes | Nothing changes |
+      |---|---|---|---|
+      | Page of text | 10.5 ms | 6.9 ms | 4.2 ms |
+      | Simple page | 9.5 ms | 7.2 ms | 4.8 ms |
+
+      So the changed parts win there too. wgpu's copy to the window takes 4 to 5
+      ms of each frame. A pass that loads the old picture and paints little takes
+      about 2.4 ms, and a whole one 4.7 (simple) to 6.3 ms (text). Calculated
+      from that, the two cost the same with 50 to 60 % of the window changed:
+      `WHOLE_FROM_SHARE` stays at half. Not measured: a page with about half of it
+      changed, a newer phone, Apple's GPUs.
+    - `damage-rects` is not needed: it gathers and joins rectangles, as `Parts`
+      does, and ours come from comparing frames.
   - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
     each against the same screen painted whole. 11 are equal to the pixel; on
     the first one an ad strip comes meanwhile, in the old build too.
