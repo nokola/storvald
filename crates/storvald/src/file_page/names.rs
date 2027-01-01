@@ -228,7 +228,8 @@ impl FilePage {
     /// with none.
     pub(super) fn go_to_name_at_caret(&mut self, host: &mut Host<AppState>) -> bool {
         if self.names.found.is_none() {
-            return false;
+            // A page's file just opened: its first compile still runs.
+            return self.has_preview;
         }
         if let Some(leads_to) = self.name_at_caret(host).or_else(|| self.word_at_caret(host)) {
             self.go_to(host, leads_to);

@@ -21,7 +21,7 @@ use storvald::ui::settings_page::NAMES as SETTINGS;
 use storvald::ui::settings_window_page::NAMES as SETTINGS_WINDOW_PAGE;
 use turbodot::gogo::{Key, Mods, NodeId, PointEpx, RectEpx, Side, SizeEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{Program, WindowId, WindowsAsk};
+use turbodot::{Layout, Program, WindowId, WindowsAsk};
 
 /// Presses Ctrl+P, types `letters`, and lets the box find every project's
 /// files.
@@ -222,14 +222,25 @@ fn ctrl_p_shows_in_the_window_it_is_pressed_in() {
     program.key(Key::Char('p'), Mods::CTRL);
     frames(&mut program);
     type_letters(&mut program, "c.txt");
-    let mut row: Option<RectEpx> = None;
-    program.with_page(|_: &mut ShellPage, host| _ = host.with_every_page(|_: &mut GoToPage, host| row = host.ui.rows(GO_TO.rows).first().map(|row| host.ui.layout().expect("laid out").rect(*row))));
-    tap_at(&mut program, row.expect("c.txt is listed").center());
+    // The box's rows, each with its place. None: the box does not show.
+    let rows = |program: &mut Program<AppState>| -> Option<Vec<(ItemKey, RectEpx)>> {
+        let mut rows: Option<Vec<(ItemKey, RectEpx)>> = None;
+        program.with_page(|_: &mut ShellPage, host| {
+            _ = host.with_every_page(|_: &mut GoToPage, host| {
+                let layout: Layout<'_> = host.ui.layout().expect("laid out");
+                rows = Some(host.ui.rows(GO_TO.rows).iter().map(|row| (host.ui.row_key(*row).expect("a row of a file").clone(), layout.rect(*row))).collect());
+            });
+        });
+        rows
+    };
+    let listed: Vec<(ItemKey, RectEpx)> = rows(&mut program).expect("the box shows");
+    tap_at(&mut program, listed.first().expect("c.txt is listed").1.center());
     frames(&mut program);
+    assert_eq!(rows(&mut program), None, "a press of the first of {listed:?} goes to that file");
     assert_eq!(page(&program).folder(), rover, "Rover's tab stays");
     show_project(&mut program, &place.folder);
-    frames(&mut program);
-    assert!(page(&program).open_files().contains(&"c.txt".to_string()), "{:?}", page(&program).open_files());
+    // The file is read on a thread.
+    until(&mut program, |program| page(program).open_files().contains(&"c.txt".to_string()));
     assert_eq!(window_of(&program, "c.txt"), window_of(&program, "a.txt"));
 }
 
