@@ -55,7 +55,7 @@ sub-line.
 | DP8: A view that flashes what is repainted | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | nobody sees that a page repaints too much |
 | DP9: F12 turns on a debug mode in Storvald | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | the view of DP8 is out of reach in Storvald |
 | DP10: Frames that are the same as the one before are not painted | P2 | <span style='color:red'>TODO</span> | DESIGN | a page that asks for frames and shows nothing new costs a repaint |
-| DP11: Phones, macOS and Linux | P1 | <span style='color:red'>TODO</span> | ASKED | they repaint the whole window, as today |
+| DP11: Phones, macOS and Linux | P1 | <span style='color:lightgreen'>DONE</span> | ASKED | they repaint the whole window, as today |
 | DP12: A page with a canvas that fills the window repaints only what changed | P1 | <span style='color:lightgreen'>DONE</span> | MEASURE | one small button that pulses over FanRust's canvas repaints the whole window in every frame |
 
 ## P1 — first
@@ -292,7 +292,7 @@ sub-line.
 
 ## P3 — later
 
-- P1 · <span style='color:red'>TODO</span> · **DP11: Phones, macOS and Linux.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP11: Phones, macOS and Linux.**
   A phone's GPU draws in tiles in its own memory and has to load the old
   picture first, so painting less may gain nothing there. To be measured
   against DP3's numbers.
@@ -437,6 +437,10 @@ sub-line.
     picture's age. So the pictures do come back, one of
     them after more than the six frames that are kept. That is right on screen.
     The test now checks a Mac's pixels alone, and its note lists each frame.
+  - GitHub's Mac is green, 2027-01-01 (`440fde2e`): every pixel it read was
+    right, and 154 of 180 frames were painted by their changed parts. macOS
+    handed out 4 textures in 4 memories, each its own, so the fork has nothing
+    to look through. Such a layer is in no window: nobody tried a Mac's window.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **DP12: A page with a canvas that fills the window repaints only what changed.**
   Found 2027-01-01 with FanRust on a Galaxy S24, built with the changed parts of
