@@ -35,21 +35,23 @@ style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, paddi
     when menu_opened background=$pick
 }
 
-// A button over a block of code: no higher than a block of one line, and
-// darker than the block's plate, which has the color of a `ChatTool`.
-style CodeTool extends=ChatTool, height=22, background=$back
+// A button over a block of code: with its `margin=5`, as high as a block of one
+// line, and darker than the block's plate, which has the color of a `ChatTool`.
+style CodeTool extends=ChatTool, height=23, background=$back
 
 // Claude does something: the line that says what is under the last words, and
 // the words end higher by its height.
 arrangement working
 when working {
     doingLine.visibility = visible
-    talk.padding_bottom = 56
+    talk.padding_bottom = 80
 }
 
 View chatPage background=$back {
     Layers width=fill, height=fill {
         Column chat width=fill, height=fill, on:zoom=ChatZoomed {
+            // Ctrl+F, over what was said.
+            FindBar find placeholder="Find in session", visibility=gone, on:asked=Find
             Layers talkArea width=fill, height=fill {
                 // `overlay=true`: what was said asks for no room, so a question or
                 // a longer message under it takes of its room.
@@ -58,26 +60,26 @@ View chatPage background=$back {
                     // the pane's height (`ChatPage::after_layout`).
                     // `clip_contents=true`: Claude's line is scrolled out of view.
                     Layers width=fill, height=hug, clip_contents=true {
-                        Document talk width=fill, height=hug, max_height=1, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
+                        Document talk width=fill, height=hug, max_height=1, padding=16, padding_bottom=40, font_size=14, font_color=$ink, text_theme=ChatText,
                             accessibility_name="Chat",
                             on:run_activate=LinkPressed {
                             // Commands (`bash` and `pwsh` too) run in a terminal beside
                             // the chat. Other code is there to copy alone. `width=`:
                             // "Copied" fits too (`ChatPage::say_copied`).
                             template CodeBlock for_type=sh {
-                                Row halign=right, valign=top, margin=4, spacing=4 {
+                                Row halign=right, valign=top, margin=5, spacing=4 {
                                     Button copyCode .CodeTool, width=54, text="Copy", on:activate=CopyCode
                                     Button runCode .CodeTool, text="Run", on:activate=RunCode
                                 }
                             }
                             template CodeBlock for_type=powershell {
-                                Row halign=right, valign=top, margin=4, spacing=4 {
+                                Row halign=right, valign=top, margin=5, spacing=4 {
                                     Button copyCode .CodeTool, width=54, text="Copy", on:activate=CopyCode
                                     Button runCode .CodeTool, text="Run", on:activate=RunCode
                                 }
                             }
                             template CodeBlock {
-                                Row halign=right, valign=top, margin=4, spacing=4 {
+                                Row halign=right, valign=top, margin=5, spacing=4 {
                                     Button copyCode .CodeTool, width=54, text="Copy", on:activate=CopyCode
                                 }
                             }
@@ -86,7 +88,9 @@ View chatPage background=$back {
                         // (`arrangement working`). It moves as they are scrolled
                         // (`ChatPage::after_layout`). As tall with a tool's line as with
                         // an animation, so what was said does not move between the two.
-                        Row doingLine width=fill, height=40, valign=bottom, spacing=8, padding_left=16, padding_right=16, padding_bottom=12, visibility=gone {
+                        // `padding_left=`: it starts under the words of a list's item,
+                        // `Bash cargo test`, and not under Claude's own.
+                        Row doingLine width=fill, height=64, valign=bottom, spacing=8, padding_left=38, padding_right=16, padding_bottom=36, visibility=gone {
                             // While Claude thinks, writes or compacts: an animation, whose
                             // picture code picks (`src/claude_anims.rs`), and its words in
                             // the picture's color. `padding_top=`: most pictures stand on a

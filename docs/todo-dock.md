@@ -60,8 +60,8 @@ sub-line.
 | DK15: No drop above everything | P3 | <span style='color:orange'>LATER</span> the user 2026-12-15: "not needed yet" | DESIGN | a pane across the whole top takes several drags, or cannot be made |
 | DK16: A click in another group does not say which pane is in use | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-16 | SILENT-DROP | with two groups, a click on the other group's picked tab, or inside its pane, leaves Storvald's tree on the file of the group before |
 | DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
-| DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:red'>TODO</span> - waits for the user's go | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
-| DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:red'>TODO</span> - waits for the user's go | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
+| DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:red'>TODO</span> - the user said go 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
+| DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:red'>TODO</span> - the user said go 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
 
 ## What others do
 
@@ -599,6 +599,8 @@ sub-line.
   chat closed leaves "Press a file to open it here." in the middle, and the file
   keeps its width. The file closed in place of it: the chat takes the room.
   Which of the two happens depends on which one was there first.
+  - GO 2027-01-01, the user: "yes", to "When the last file in a group closes,
+    should the empty group close too if other files are open beside it?"
   - PROPOSED 2026-12-31 (Claude; waits for the user's go): an emptied `Tabs` goes
     as any other group does, when another group shows panes of its `repeat`.
     Its room goes by DK17's rule. The group that is left is the `Tabs` from
@@ -613,6 +615,8 @@ sub-line.
   beside, also for a pane that keeps its width (`RoomSharing::keeps_size`).
   USER SEES: "Project", 300 wide, dragged to the right of a chat: the mark covers
   half of the chat, and the tree is that wide.
+  - GO 2027-01-01, the user: "yes", to "Should the Project pane keep its width
+    when you drag it beside a chat?"
   - PROPOSED 2026-12-31 (Claude; waits for the user's go): a pane that keeps its
     width takes that width with it, at most half of the pane beside it. The
     mark shows that width while it is dragged.

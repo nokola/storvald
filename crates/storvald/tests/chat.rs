@@ -25,7 +25,7 @@ use storvald::ui::chat_page;
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::{PlatformAsk, Program};
 use turbodot::updates::RunningProgram;
-use turbodot::gogo::{ImageKey, Key, Kind, Mods, MouseCursor, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue, prop};
+use turbodot::gogo::{Draw, ImageKey, Key, Kind, Mods, MouseCursor, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue, prop};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of a chat's page.
@@ -2714,6 +2714,9 @@ fn run_over_commands_types_them_into_a_terminal_beside() {
     let over = |program: &Program<AppState>, block: usize, words: &str| button_over_code(chat_ui(program, &session), block, words);
     assert!(over(&program, 0, "Copy").is_some() && over(&program, 1, "Copy").is_some() && over(&program, 1, "Run").is_none(), "Rust does not run in a shell");
 
+    let one_line: RectEpx = { let ui: &PageUi = chat_ui(&program, &session); ui.layout().expect("laid out").rect(ui.runtime.code_block_row(&ui.page, CHAT.talk, 1).expect("a row")) };
+    let beside: RectEpx = over(&program, 1, "Copy").expect("it shows");
+    assert!((one_line.center().y - beside.center().y).0.abs() < 0.5, "in the middle of a block of one line: {beside:?} in {one_line:?}");
     let copy: RectEpx = over(&program, 0, "Copy").expect("it shows");
     tap_at(&mut program, copy.center());
     let text: Option<String> = std::iter::from_fn(|| program.take_platform_ask()).find_map(|ask| if let PlatformAsk::CopyText { text } = ask { Some(text) } else { None });
@@ -2791,6 +2794,87 @@ fn run_in_a_guest_chat_runs_in_the_chats_own_project() {
     frames(&mut program);
     let terminal: String = guest_path(&place.folder, &terminal_path(program.app().terminals[0].id));
     assert_eq!(page(&program).open_files(), [guest, terminal]);
+}
+
+/// The animation beside what Claude does starts where the words of a command's
+/// line do, and the chat has empty room under it. What Claude says, and the
+/// person, start further left.
+///
+/// Red when the animation stands at the edge of what Claude says, or close to the
+/// box to write in.
+#[test]
+fn claudes_line_starts_under_the_words_of_a_command() {
+    let place: Place = Place::new("chat_line_place", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Checking." }, { "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "check" } }] } }));
+    claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "ok" }] } }));
+    until(&mut program, |program| talk(program, &session).contains("[show 1 line]") && says_claude_thinks(program, &session));
+    frames(&mut program);
+    let ui: &PageUi = chat_ui(&program, &session);
+    let start_of = |words: &str| ui.draws.iter().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { ui.page.rich(*rich).text().starts_with(words).then_some(rect.x) } else { None }).unwrap_or_else(|| panic!("no {words}"));
+    let (anim, talk): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.claude_anim), place_of(&program, &session, CHAT.talk));
+    assert!((anim.x - start_of("Bash")).0.abs() < 1.0, "{anim:?} {:?}", start_of("Bash"));
+    assert!(anim.x > start_of("Checking") + Epx(15.0), "further right than what Claude says");
+    assert!(talk.bottom() - anim.bottom() >= Epx(30.0), "room under it: {anim:?} {talk:?}");
+}
+
+/// Ctrl+F in a chat shows "Find in session", over what was said: it goes to a
+/// place of the words typed, and up and down from there. The places are counted
+/// again as Claude goes on, and the view stays. Esc closes the bar, and the box to
+/// write in has the keyboard again.
+///
+/// Red when Ctrl+F does nothing, when the letters land in the message, when a
+/// reply that grows takes the person away from what they found, or when that Esc
+/// asks whether to stop Claude.
+#[test]
+fn ctrl_f_finds_words_in_a_chat() {
+    const CTRL: Mods = Mods { ctrl: true, ..Mods::NONE };
+    let place: Place = Place::new("chat_find", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    answer(&mut program, &session, &claude, &(0..90).map(|row| format!("- Row {row}{}", if row % 30 == 3 { " has the Boss" } else { "" })).collect::<Vec<_>>().join("\n"));
+    press(&mut program, &session, CHAT.prompt);
+    say(&mut program, "More");
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    program.key(Key::Char('f'), CTRL);
+    frames(&mut program);
+    let count = |program: &Program<AppState>| label(program, &session, CHAT.find.count.node());
+    let found = |program: &Program<AppState>| chat_ui(program, &session).selected_source(CHAT.talk).unwrap_or_default().to_string();
+    let scrolled = |program: &Program<AppState>| chat_ui(program, &session).scroll_of(CHAT.talk).y;
+    let end: Epx = scrolled(&program);
+    for letter in "boss".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    frames(&mut program);
+    assert_eq!((typed(&program, &session).as_str(), found(&program).as_str()), ("", "Boss"), "the field has the letters");
+    assert!(count(&program).ends_with(" of 3"), "{}", count(&program));
+    let press_found = |program: &mut Program<AppState>, button: NodeId| {
+        press(program, &session, button);
+        frames(program);
+        count(program)
+    };
+    while count(&program) != "1 of 3" {
+        press_found(&mut program, CHAT.find.back.node());
+    }
+    let first: Epx = scrolled(&program);
+    assert!(first < end - Epx(500.0) && is_there(&program, &session, CHAT.to_end), "further up: {first:?} {end:?}");
+    assert_eq!(press_found(&mut program, CHAT.find.next.node()), "2 of 3");
+    assert!(scrolled(&program) > first);
+    press_found(&mut program, CHAT.find.back.node());
+
+    let before: Epx = scrolled(&program);
+    claude.say(reply("And one more boss.")[0].clone());
+    until(&mut program, |program| count(program).ends_with(" of 4"));
+    assert_eq!((scrolled(&program), found(&program).as_str()), (before, "Boss"), "the view stays");
+
+    assert!(program.back());
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.find.root) && !is_there(&program, &session, CHAT.stop_asked), "Esc closes the bar, and no more");
+    program.key(Key::Char('x'), Mods::NONE);
+    frames(&mut program);
+    assert_eq!(typed(&program, &session), "x", "the box has the keyboard");
 }
 
 /// The rest of a text that opens beside its chat leaves the project's tree as

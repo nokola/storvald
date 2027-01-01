@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use turbodot::gogo::markdown::markdown_words;
 use turbodot::gogo::outlines::motion::Seconds;
 use turbodot::gogo::{Key, WholeSizePx};
-use turbodot::Picture;
+use turbodot::{FindBar, FindBarEvent, Picture};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -219,6 +219,8 @@ pub struct ChatPage {
     /// The "Copy" over a block of code that says "Copied", and for how many
     /// seconds more.
     copied: Option<(NodeId, f32)>,
+    /// Finds words in what was said (Ctrl+F).
+    find: FindBar,
 }
 
 impl ChatPage {
@@ -226,7 +228,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copied: None }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copied: None, find: FindBar::new(NAMES.find) }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -323,6 +325,7 @@ impl ChatPage {
         if !more.is_empty() {
             self.shown += more.len();
             host.ui.append_markdown(NAMES.talk, &more);
+            self.find.text_changed();
         }
         host.ui.set_visible(NAMES.nothing_said, self.shown == 0);
         self.end.keep(host.ui, NAMES.talk, !more.is_empty() || look != self.look);
@@ -860,11 +863,12 @@ impl Page<AppState> for ChatPage {
         self.ask_to_stop(host, false);
     }
 
-    /// Any key after the first Esc: it takes away what that one asked, and does
-    /// what it does otherwise.
-    fn shortcut(&mut self, host: &mut Host<AppState>, _key: Key, _mods: Mods) -> bool {
+    /// Ctrl+F finds words in what was said, F3 goes to the next place of them.
+    /// Any key after the first Esc takes away what that one asked, and does what
+    /// it does otherwise.
+    fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         self.ask_to_stop(host, false);
-        false
+        self.find.shortcut(host, NAMES.talk, key, mods)
     }
 
     fn picture_pasted(&mut self, host: &mut Host<AppState>, picture: Picture) {
@@ -886,6 +890,10 @@ impl Page<AppState> for ChatPage {
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
         if self.is_large_shown {
             self.close_large(host);
+            return Back::Stay;
+        }
+        if self.find.close(host, NAMES.talk) {
+            host.focus(NAMES.prompt);
             return Back::Stay;
         }
         match &self.chat {
@@ -918,6 +926,7 @@ impl Page<AppState> for ChatPage {
         if std::mem::take(&mut self.is_unfolding) {
             self.end.let_go();
         }
+        self.find.after_layout(host, NAMES.talk);
         // `layout.rect` is in sizes on screen, a size written on a box in
         // sizes as the file writes them: the chat's zoom is between them.
         let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.talk);
@@ -1069,6 +1078,11 @@ impl Page<AppState> for ChatPage {
                     host.focus(NAMES.prompt);
                 }
             }
+            Handler::Find => {
+                if self.find.handle(host, NAMES.talk, &event) == FindBarEvent::Closed {
+                    host.focus(NAMES.prompt);
+                }
+            }
             Handler::CopyCode(code) => {
                 host.platform.copy_text(&code.text);
                 self.say_copied(host, event.node);
@@ -1091,6 +1105,7 @@ impl Page<AppState> for ChatPage {
                 let session: String = self.session.clone();
                 if let Some(pressed) = cut_text::show_rest(host, NAMES.talk, &self.folder, &session, &chat_path(&session), &address) {
                     self.is_unfolding = pressed == Pressed::InPlace;
+                    self.find.text_changed();
                     return;
                 }
                 let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());

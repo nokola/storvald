@@ -68,6 +68,10 @@ What changed in Storvald for the people who use it, newest first.
   code has Copy.
 - **In a gogo page of your own, the blocks of code in a `Document` can have such buttons**: write
   them in `template CodeBlock for_type=sh { … }`. The code of a press gets the block's text.
+- **Ctrl+F in a chat finds words in what was said**, as in a file: Up and Down, or Enter and
+  Shift+Enter, go from one place to the next.
+- **A chat has empty room under its last line**, and the animation beside what Claude does starts
+  further right than Claude's words, so you see it at once.
 - **"23 more lines" in a chat opens at the right of the chat**, never under it. The project's tree
   stays as it is: no folder opens in Files.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a
