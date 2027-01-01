@@ -440,6 +440,32 @@ fn a_page_that_shows_tasks_takes_a_save() {
     assert_eq!(checks(&shown), 2);
 }
 
+/// The boxes over a text's blocks of code after saves that add a box before
+/// them, one among them, and a template.
+#[cfg(feature = "markdown")]
+#[test]
+fn a_page_with_boxes_over_code_takes_a_save() {
+    let mut shown = Shown::new("View root {\n    Column col {\n        Document talk width=300, height=300 {\n            template CodeBlock for_type=sh {\n                Row halign=right, valign=top {\n                    Button copy text=\"Copy\"/_, width=50, height=20, on:activate=CopyCode\n                }\n            }\n        }\n    }\n}\n");
+    let talk = shown.code("talk");
+    shown.rt.set_markdown(&mut shown.page, talk, "```sh\nls\n```\n\n```sh\npwd\n```\n\n```rust\nfn main() {}\n```\n");
+    shown.frame();
+    let words = |shown: &Shown, words: &str| -> usize { shown.draws.iter().filter(|draw| matches!(draw, Draw::Text { text, .. } if shown.page.str(*text) == words)).count() };
+    assert_eq!(words(&shown, "Copy"), 2);
+    for (old, new, copies, runs) in [
+        ("        Document talk", "        Label head text=\"Talk\"/_\n        Document talk", 2, 0),
+        ("                    Button copy", "                    Button run text=\"Run\"/_, width=40, height=20, on:activate=RunCode\n                    Button copy", 2, 2),
+        ("            template CodeBlock for_type=sh {", "            template CodeBlock {\n                Button copy halign=right, text=\"Copy\"/_, width=50, height=20, on:activate=CopyCode\n            }\n            template CodeBlock for_type=sh {", 3, 2),
+        ("                    Button run text=\"Run\"/_, width=40, height=20, on:activate=RunCode\n", "", 3, 0),
+        ("            template CodeBlock {\n                Button copy halign=right, text=\"Copy\"/_, width=50, height=20, on:activate=CopyCode\n            }\n", "", 2, 0),
+    ] {
+        assert_eq!(shown.edit(old, new), Ok(true), "{new}");
+        assert_eq!((words(&shown, "Copy"), words(&shown, "Run")), (copies, runs), "after {new:?}");
+    }
+    shown.rt.set_markdown(&mut shown.page, talk, "```sh\nls\n```\n");
+    shown.frame();
+    assert_eq!(words(&shown, "Copy"), 1);
+}
+
 #[test]
 fn a_press_the_program_has_no_code_for_yet_shows() {
     let mut shown = Shown::new(PAGE);

@@ -107,6 +107,38 @@ fn a_rich_text_filled_and_written_again_allocates_nothing() {
     assert_eq!(rt.text_of(&page, words), Some("Saved to notes.md just now"));
 }
 
+/// A Document scrolled past blocks of code with buttons over them, back and
+/// forth: no allocation once as many were in view as ever are.
+///
+/// Red when a row of buttons is laid out into tables of its own each frame, or
+/// a block that comes into view makes a row though one is free.
+#[cfg(feature = "markdown")]
+#[test]
+fn a_scroll_past_code_with_buttons_allocates_nothing() {
+    let compiled = gogo_ui::compile("View v {\n Document talk height=300 {\n  template CodeBlock {\n   Row halign=right, spacing=4 {\n    Button copy text=\"Copy\", on:activate=CopyCode\n    Button run text=\"Run\", on:activate=RunCode\n   }\n  }\n }\n}", &|_: &str| None::<String>);
+    assert!(!gogo_ui::has_errors(&compiled.diags), "{:#?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let talk: NodeId = page.find("talk").expect("talk");
+    let mut rt: Runtime = Runtime::new(&page);
+    let text: String = (0..30).map(|at| format!("Step {at}:\n\n```sh\nmake {at}\n```\n\n")).collect();
+    rt.set_markdown(&mut page, talk, &text);
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 300.0);
+    let mut kept: KeptFrame = KeptFrame::default();
+    let mut draws: Vec<Draw> = Vec::new();
+    let mut frame_at = |y: f32| {
+        rt.set_scroll(talk, gogo_ui::PointEpx { x: gogo_ui::Epx::ZERO, y: gogo_ui::Epx(y) });
+        kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
+    };
+    for round in 0..3 {
+        for step in 0..100 {
+            let count: usize = allocations(|| frame_at(step as f32 * 10.0));
+            // The first two rounds lay every block out, make the rows and the
+            // room for a jump back to the top.
+            assert!(round < 2 || count == 0, "round {round}, step {step}: {count} allocations");
+        }
+    }
+}
+
 /// A page with a sentence (`text=rich"…"`) draws a steady frame with no
 /// allocation, and builds the sentence again for a `Run`'s new format
 /// with none, once it has been built in each format before.

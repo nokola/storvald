@@ -18,6 +18,7 @@ use storvald::pane_kind::guest_path;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::sessions::chat_path;
+use storvald::terminal::terminal_path;
 use storvald::side_rows::{List, RowKey};
 use storvald::zoom_parts;
 use storvald::ui::chat_page;
@@ -2200,6 +2201,13 @@ fn a_chat_is_drawn() {
     draw(&mut program, "chat_commands.png");
     press_last_link(&mut program, &session);
     draw(&mut program, "chat_unfolded.png");
+    // "Copy" and "Run" over code: one line, several, a long one, and no shell's.
+    answer(&mut program, &session, &place.programs.chat(0), "Push it:\n\n```sh\ngit push origin main\n```\n\nThen publish:\n\n```powershell\ncd ../wgpu   # the fork\ncargo publish -p turbodot-wgpu-core-deps-apple -p turbodot-wgpu-core-deps-emscripten -p turbodot-wgpu-core-deps-linux-android-bsd\n```\n\nIt holds:\n\n```rust\nfn main() {\n    println!(\"Hello\");\n}\n```");
+    press(&mut program, &session, CHAT.to_end);
+    draw(&mut program, "chat_code.png");
+    let copy: RectEpx = (0..20).filter_map(|block| button_over_code(chat_ui(&program, &session), block, "Copy")).last().expect("it shows");
+    tap_at(&mut program, copy.center());
+    draw(&mut program, "chat_code_copied.png");
     drop(program);
 
     // Pictures: one in the talk, two in the message that is written.
@@ -2668,6 +2676,121 @@ fn a_press_on_the_lines_a_command_wrote_shows_them() {
     runs(&mut program, "toolu_01cccccc", "test", 40);
     press_link(&mut program);
     assert_eq!(page(&program).open_files(), [chat, said("test-cccccc.txt")], "the next one takes its place");
+}
+
+/// Where the button `words` lies over the block of code `block` of what was
+/// said, from 0. `None` for a block without one.
+fn button_over_code(ui: &PageUi, block: usize, words: &str) -> Option<RectEpx> {
+    let layout = ui.layout().expect("laid out");
+    let row: RectEpx = layout.rect(ui.runtime.code_block_row(&ui.page, CHAT.talk, block)?);
+    (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.text_of(*node) == Some(words)).map(|node| layout.rect(node)).find(|button| button.h > Epx::ZERO && row.contains(button.center()))
+}
+
+/// Has the chat's Claude answer `words`, and lets what was said settle.
+fn answer(program: &mut Program<AppState>, session: &str, claude: &ChatProgram, words: &str) {
+    say(program, "Go on");
+    reply(words).into_iter().for_each(|line| claude.say(line));
+    until(program, |program| talk(program, session).ends_with(words) && is_at_rest(program));
+    frames(program);
+}
+
+/// Each block of code in a chat has "Copy" in its corner, which puts its text on
+/// the clipboard and says so for a moment. Commands have "Run" too: it types them
+/// into a terminal beside the chat, each once the one before it worked. The next
+/// "Run" types into the same terminal while nothing runs there, from the
+/// project's folder again.
+///
+/// Red when a press does nothing, when a double click runs commands twice, when
+/// each press opens one more terminal, or when commands go to one in which
+/// another runs, to the end of what the person began to type, or to the folder
+/// the last block went to.
+#[test]
+fn run_over_commands_types_them_into_a_terminal_beside() {
+    let place: Place = Place::new("chat_run", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    assert!(claude.arg_after("--append-system-prompt").is_some_and(|told| told.contains("\"Run\" types them into ")), "Claude knows of the button");
+    answer(&mut program, &session, &claude, "Push it:\n\n```sh\n# The fork\ngit push origin main   # now\n```\n\nIt has:\n\n```rust\nfn main() {}\n```");
+    let over = |program: &Program<AppState>, block: usize, words: &str| button_over_code(chat_ui(program, &session), block, words);
+    assert!(over(&program, 0, "Copy").is_some() && over(&program, 1, "Copy").is_some() && over(&program, 1, "Run").is_none(), "Rust does not run in a shell");
+
+    let copy: RectEpx = over(&program, 0, "Copy").expect("it shows");
+    tap_at(&mut program, copy.center());
+    let text: Option<String> = std::iter::from_fn(|| program.take_platform_ask()).find_map(|ask| if let PlatformAsk::CopyText { text } = ask { Some(text) } else { None });
+    assert_eq!(text.as_deref(), Some("# The fork\ngit push origin main   # now"), "as it was written");
+    assert_eq!(over(&program, 0, "Copied"), Some(copy), "no other width: the code stays where it is");
+    until(&mut program, |program| over(program, 0, "Copy") == Some(copy));
+
+    let run: PointEpx = over(&program, 0, "Run").expect("it shows").center();
+    let chat_before: RectEpx = place_of(&program, &session, CHAT.talk);
+    tap_at(&mut program, run);
+    let shell: ConsoleProgram = place.programs.console(0);
+    until(&mut program, |_| shell.has_heard("git push origin main\r"));
+    frames(&mut program);
+    assert_eq!(shell.take_heard(), "git push origin main\r");
+    let terminal: String = terminal_path(program.app().terminals[0].id);
+    assert_eq!((page(&program).open_files(), page(&program).temporary_files().len()), (&[chat_path(&session), terminal.clone()][..], 0));
+    let pane_of_terminal = |program: &Program<AppState>| rect(program, content(program).row_for_key(PROJECT.panes, &ItemKey::from(&*terminal)).expect("its pane"));
+    assert!(place_of(&program, &session, CHAT.talk).w > Epx(100.0) && pane_of_terminal(&program).x >= chat_before.x + Epx(100.0), "side by side");
+    program.key(Key::Char('y'), Mods::NONE);
+    assert_eq!(shell.take_heard(), "y", "what the command asks is answered there");
+
+    // The person began a line: it goes, and the commands run alone. Each press
+    // is a double click.
+    let run_last = |program: &mut Program<AppState>, block: usize| {
+        std::thread::sleep(Duration::from_millis(510));
+        let at: PointEpx = over(program, block, "Run").expect("it shows").center();
+        tap_at(program, at);
+        tap_at(program, at);
+        frames(program);
+    };
+    press(&mut program, &session, CHAT.prompt);
+    answer(&mut program, &session, &claude, "```powershell\ncd web\n```\n\nthen\n\n```bash\n$ ls\na.txt\n```");
+    run_last(&mut program, 2);
+    assert_eq!(shell.take_heard(), "\x03cd web\r");
+    run_last(&mut program, 3);
+    let heard: String = shell.take_heard();
+    assert!(heard.starts_with("cd ") && heard.contains("Moon Lander'") && heard.ends_with(" && ls\r"), "{heard}");
+    run_last(&mut program, 3);
+    assert_eq!(shell.take_heard(), "ls\r", "it is there by now");
+    program.key(Key::Enter, Mods::NONE);
+    shell.take_heard();
+    run_last(&mut program, 3);
+    assert!(shell.take_heard().starts_with("cd "), "the person may have gone elsewhere");
+
+    // One runs there: the next one has a terminal of its own.
+    place.programs.at_work.lock().unwrap().push(program.app().terminals[0].pid().expect("it runs"));
+    run_last(&mut program, 3);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2 && place.programs.console(1).has_heard("ls\r"));
+    assert_eq!(shell.take_heard(), "");
+}
+
+/// "Run" in a chat that is a guest in another project's page opens the terminal
+/// there, beside the chat, and runs the commands in the chat's own project.
+///
+/// Red when the commands run in the other project's folder, or the terminal
+/// opens where the person does not see it.
+#[test]
+fn run_in_a_guest_chat_runs_in_the_chats_own_project() {
+    let place: Place = Place::new("chat_run_guest", &["main.rs"]);
+    let rover: PathBuf = place.folder.with_file_name("Rover");
+    std::fs::create_dir_all(rover.join(".git")).expect("the folder can be made");
+    let (mut program, session) = with_chat(&place);
+    answer(&mut program, &session, &place.programs.chat(0), "```sh\ncargo run\n```");
+    show_project(&mut program, &rover);
+    show_project(&mut program, &place.folder);
+    let_go_over(&mut program, &chat_path(&session), &rover);
+    let guest: String = guest_path(&place.folder, &chat_path(&session));
+    let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from(&*guest)).expect("the guest has a pane");
+    let ui: &PageUi = program.child_page_ui_in(&[shown_box(&program), PROJECT.open_files.at(pane).content]).expect("its page");
+    let run: PointEpx = button_over_code(ui, 0, "Run").expect("it shows").center();
+    tap_at(&mut program, run);
+    let shell: ConsoleProgram = place.programs.console(0);
+    until(&mut program, |_| shell.has_heard("cargo run\r"));
+    assert_eq!(shell.start.folder.file_name(), place.folder.file_name());
+    frames(&mut program);
+    let terminal: String = guest_path(&place.folder, &terminal_path(program.app().terminals[0].id));
+    assert_eq!(page(&program).open_files(), [guest, terminal]);
 }
 
 /// The rest of a text that opens beside its chat leaves the project's tree as

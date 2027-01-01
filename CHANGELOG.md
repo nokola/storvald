@@ -63,6 +63,11 @@ What changed in Storvald for the people who use it, newest first.
   `host.nav.set_debug_painting(…)`, or started with `--debug-flash-repaints`.
 - **A command in a chat takes two lines**: what Claude runs it for, then how it starts. What it wrote
   is behind "show 53 lines" at the end: up to 20 lines open under the command, more beside the chat.
+- **Copy and Run stand in the corner of the commands Claude gives you** in a chat. Run types them into
+  a terminal beside the chat, in the project's folder, and stops at the first one that fails. Other
+  code has Copy.
+- **In a gogo page of your own, the blocks of code in a `Document` can have such buttons**: write
+  them in `template CodeBlock for_type=sh { … }`. The code of a press gets the block's text.
 - **"23 more lines" in a chat opens at the right of the chat**, never under it. The project's tree
   stays as it is: no folder opens in Files.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a

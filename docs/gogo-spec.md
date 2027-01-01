@@ -2354,7 +2354,15 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   triple click a block, a shift click moves the end), a finger's long
   press with two handles; a pressed Document has the keyboard (Ctrl+A,
   a copy). Its selection is two places in the text code wrote
-  (`Runtime::selected_places`); `selection_color=` paints it.
+  (`Runtime::selected_places`); `selection_color=` paints it. A
+  `template CodeBlock [for_type=<word>] { … }` line in its body holds the
+  boxes that lie over each block of code of its Markdown (design:
+  docs/todo-claude.md, CL102): one template a language, one with no
+  `for_type=` for the rest, no `$params`, 8 at most (G9023). gogo makes a
+  copy for each block in view and lays it out in the block's plate after
+  the text (`crate::code_block`); the block's lines fold before its
+  `halign=right` boxes. A handler in it carries the block
+  (`Handler::CopyCode(CodeBlock)`), not a row.
 - **`Toolbar`** — a row of tools (design: docs/todo-storvald-masterplan.md
   MP26). It lays its children out as a `Row` does and takes a Row's
   words; a child with no `valign=` sits in the middle of its height. The

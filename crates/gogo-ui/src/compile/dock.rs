@@ -86,7 +86,7 @@ fn inside(n: &AstNode) -> impl Iterator<Item = &AstNode> {
 }
 
 /// A line the build writes, as if it stood where `at` does.
-fn made(at: &AstNode, word: &str, name: Option<String>, props: Vec<AstProp>, children: Vec<AstNode>) -> AstNode {
+pub(super) fn made(at: &AstNode, word: &str, name: Option<String>, props: Vec<AstProp>, children: Vec<AstNode>) -> AstNode {
     AstNode { type_word: word.to_string(), name, props, children: children.into_iter().map(AstItem::Node).collect(), line: at.line, origin: at.origin, ..AstNode::default() }
 }
 

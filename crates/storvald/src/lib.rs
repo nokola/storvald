@@ -83,7 +83,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use turbodot::inside::GuestEnd;
 use turbodot::{AppHost, IntoPage, Program, Waker, WheelStep, ZoomPart};
@@ -144,6 +144,7 @@ pub mod preview_page;
 pub mod programs;
 pub mod remote_control;
 pub mod rinko_pipes;
+pub mod run_code;
 pub mod run_command;
 pub mod rust_handlers;
 pub mod project_files;
@@ -194,12 +195,13 @@ use open_tabs::{OpenProject, OpenTabs};
 use own_build::OwnBuild;
 use programs::{Programs, shell_in};
 use quiet_build::QuietBuild;
+use run_code::Shell;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, UpdatesFrom, write_whole};
 use shell_page::ShellPage;
 use system_set::{write_plugin, write_rules};
 use terminal::{Begin, Terminal};
-use turbodot::gogo::{EventKind, SizeEpx};
+use turbodot::gogo::{CodeBlock, EventKind, SizeEpx};
 use typed_gogo::{Texts, TypedGogo};
 use turbodot::updates::{self, Release, ReleasePart, RunningProgram, UpdateCheck};
 use update::{OwnProgram, Releases, RulesAndSkills};
@@ -216,6 +218,9 @@ pub const NO_CLAUDE_NOTE: &str = "Claude Code is not installed.";
 
 /// How long after the last turn of the wheel a zoom level is written.
 const ZOOM_KEPT_AFTER_SEC: f32 = 0.3;
+
+/// Two presses within this time are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// Where a session of Claude Code shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +281,9 @@ pub struct AppState {
     pub terminals: Vec<Arc<Terminal>>,
     /// The number of the next one.
     next_terminal: u32,
+    /// When "Run" over a block of commands was pressed last, and the terminal
+    /// that got them.
+    ran_code: Option<(Instant, u32)>,
     /// The chats that were opened, of every project.
     ///
     /// Needed here, not in a chat's page: one goes on while its tab is
@@ -477,6 +485,30 @@ impl AppState {
         self.next_terminal += 1;
         self.terminals.push(terminal.clone());
         terminal
+    }
+
+    /// Types the commands of the block `code` of a chat into a terminal of the
+    /// project in `project`, in its folder (`run_code::what_to_type`): the one
+    /// that did this before, when nothing runs in it, else a new one.
+    ///
+    /// Gotcha: the second press of a double click types nothing, or the
+    /// commands would run twice.
+    ///
+    /// Returns its number; `None` when the block has nothing to run.
+    pub fn run_code(&mut self, project: &Path, code: &CodeBlock) -> Option<u32> {
+        if let Some((_, terminal)) = self.ran_code.filter(|(at, id)| at.elapsed() < DOUBLE_CLICK && self.terminals_of(project).any(|terminal| terminal.id == *id)) {
+            return Some(terminal);
+        }
+        let start: ProgramStart = shell_in(project);
+        let shell: Shell = Shell::of(&start.program);
+        let has_started_any = |terminal: &Terminal| terminal.pid().zip(self.programs.as_ref()).is_some_and(|(pid, programs)| programs.has_started_any(pid));
+        let before: Option<Arc<Terminal>> = self.terminals_of(project).find(|terminal| terminal.title == run_code::TITLE && terminal.session.is_none() && !has_started_any(terminal)).cloned();
+        let may_be_elsewhere: bool = before.as_ref().is_some_and(|terminal| terminal.may_have_left_folder());
+        let commands: String = run_code::what_to_type(&code.text, shell, may_be_elsewhere.then_some(&*start.folder))?;
+        let terminal: Arc<Terminal> = before.unwrap_or_else(|| self.open_terminal(project, Begin::with(start), run_code::TITLE, None));
+        terminal.type_commands(&commands, run_code::leaves_folder(&code.text));
+        self.ran_code = Some((Instant::now(), terminal.id));
+        Some(terminal.id)
     }
 
     /// Brings back the terminals that were open as Storvald was closed. None of
@@ -1367,7 +1399,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     // constructor, and with it last run's project, its chats and its live run,
     // which each hand state's waker to a thread.
     let make_app = move |waker: Waker| {
-        let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), file_typing_count: 0, own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note, tree_notes: Vec::new(), closed_guests: Vec::new() };
+        let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker, terminals: Vec::new(), next_terminal: 0, ran_code: None, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), file_typing_count: 0, own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note, tree_notes: Vec::new(), closed_guests: Vec::new() };
         app.bring_terminals_back();
         app
     };

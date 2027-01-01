@@ -14,8 +14,9 @@ use storvald::{AppState, WINDOW_SIZE_EPX};
 use storvald::claude_code::ProgramStart;
 use storvald::kept_terminals::{KeptText, OpenTerminal};
 use storvald::pane_kind::guest_path;
-use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
+use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs, shell_in};
 use storvald::project_page::ProjectPage;
+use storvald::run_code::{Shell, what_to_type};
 use storvald::settings::Accent;
 use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
@@ -1361,4 +1362,45 @@ fn the_project_pane_in_its_own_window_follows_its_project_behind_another_tab() {
         assert!(started.elapsed() < Duration::from_secs(10), "the pane's window follows the project: {now:?}");
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// The PC's own shell runs what "Run" over a block of commands types: one
+/// command after another until one fails, a loop as it is written, and nothing
+/// of a line the person began before.
+///
+/// Red when a shell of this system reads the typed line in another way than
+/// `run_code` takes it to.
+#[test]
+fn the_shell_of_this_pc_runs_a_block_of_commands() {
+    let folder: std::path::PathBuf = std::env::temp_dir().join(format!("storvald_run_code_it's_{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("inner")).expect("the folder can be made");
+    let start: ProgramStart = shell_in(&folder);
+    let shell: Shell = Shell::of(&start.program);
+    let programs: Arc<dyn Programs> = Arc::new(OsPrograms::default());
+    let terminal: Arc<Terminal> = Terminal::new(folder.clone(), OpenTerminal::default(), Begin::with(start));
+    terminal.fit(&programs, &Waker::for_test(|| {}), SizeEpx::new(1600.0, 800.0), PxPerEpx(1.0), 1.0);
+    let count = |line: &str| terminal.text().lines().filter(|shown| shown.trim() == line).count();
+    let wait = |line: &str| {
+        let started: std::time::Instant = std::time::Instant::now();
+        while count(line) == 0 {
+            assert!(started.elapsed() < Duration::from_secs(60), "no {line} in:\n{}", terminal.text());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let run = |block: &str, back_to: Option<&std::path::Path>| terminal.type_commands(&what_to_type(block, shell, back_to).expect("there are commands"), false);
+    // Typed before it runs: its first words.
+    run("echo is-there # not this", None);
+    wait("is-there");
+    "echo begun-and-".chars().for_each(|letter| terminal.key(Key::Char(letter), Mods::NONE));
+    run("echo first\necho \\\n  second\ncd missing\necho never", None);
+    wait("second");
+    let (words, all): (&str, &str) = if shell == Shell::Unix { ("for name in a b; do\n  echo got-$name\ndone", "echo in-${PWD##*/}") } else { ("foreach ($name in 'a', 'b') {\n  echo got-$name\n}", "echo \"in-$(Split-Path -Leaf $PWD)\"") };
+    run("cd inner", None);
+    run(words, None);
+    wait("got-b");
+    run(all, Some(&folder));
+    wait(&format!("in-{}", folder.file_name().expect("a name").to_string_lossy()));
+    assert_eq!(["is-there", "first", "second", "never", "got-a", "got-b"].map(count), [1, 1, 1, 0, 1, 1], "{}", terminal.text());
+    terminal.close();
+    let _ = std::fs::remove_dir_all(&folder);
 }

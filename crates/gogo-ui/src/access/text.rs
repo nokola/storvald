@@ -109,6 +109,10 @@ impl Reader<'_> {
                 let id: AccessId = self.part_id(node, (shown.index, words.text().len() as u32, origin.x.0.to_bits()));
                 self.nodes.push(AccessNode { rect: self.rect_of_block(view, shown), level, ..self.part(id, node, parent, role, name) });
             }
+            // The buttons over a block of code, after the code.
+            if shown.kind == BlockKind::Code && let Some(row) = self.rt.row_over_code(node, shown.index) {
+                self.read(row, Some(parent), false);
+            }
             if place < self.nodes.len() {
                 let rect: RectEpx = self.rect_of_block(view, shown);
                 self.add_links(node, words, place, shown.index, |link| rect.y < link.bottom() && link.y < rect.bottom());

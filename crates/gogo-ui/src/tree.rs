@@ -21,7 +21,8 @@ use crate::page::{Kind, NO_NODE, NodeId, Page};
 
 /// Nodes a host's text places itself, not its layout: the Checks of a
 /// Markdown text's tasks on a Label or a Document (docs/todo-richtext.md
-/// RT25), cloned from one template.
+/// RT25), cloned from one template, or the rows of a Document's `template
+/// CodeBlock` (`crate::code_block`).
 ///
 /// Needed apart from a repeat's rows: they sit last in their host's
 /// paint chain, so they are drawn and hit under it, clipped with it and
@@ -33,7 +34,8 @@ pub(crate) struct TextPlaced {
     pub(crate) host: NodeId,
     /// Whether they sit in the host's layout chain too (a Label's).
     pub(crate) is_laid_out: bool,
-    /// The template they were cloned from (`Page::task_templates`).
+    /// The template they were cloned from: one of `Page::task_templates`, or
+    /// the row of a `template CodeBlock`.
     pub(crate) template: NodeId,
     /// Every node cloned for the host from the template, kept for reuse:
     /// node `i` holds the text's task `i`.
@@ -41,6 +43,16 @@ pub(crate) struct TextPlaced {
     /// The nodes that show, `start..end` of `nodes`: a Label's tasks all,
     /// a Document's in its shown blocks.
     pub(crate) shown: (u32, u32),
+    /// For the rows of a `template CodeBlock`, beside `nodes`: the block of the
+    /// text each lies over. Empty for Checks.
+    pub(crate) blocks: Vec<u32>,
+}
+
+impl TextPlaced {
+    /// The rows of a `template CodeBlock` that show; none for Checks.
+    pub(crate) fn shown_code_rows(&self) -> &[NodeId] {
+        if self.blocks.is_empty() { &[] } else { &self.nodes[self.shown.0 as usize..self.shown.1 as usize] }
+    }
 }
 
 /// See the module doc.
@@ -263,10 +275,10 @@ impl PlacedTree {
         self.write_paint_order();
     }
 
-    /// Whether `node` is one its host's text places (a task's Check).
-    #[inline]
-    pub(crate) fn is_text_placed(&self, node: NodeId) -> bool {
-        self.is_text_placed.get(node.index()).copied().unwrap_or(false)
+    /// Whether `node` is one its host's text places (a task's Check), or is
+    /// in one (a button of a `template CodeBlock`).
+    pub(crate) fn is_in_text_placed(&self, node: NodeId) -> bool {
+        !self.is_text_placed.is_empty() && std::iter::successors(Some(node), |at| Some(self.parent(*at))).take_while(|at| *at != NO_NODE).any(|at| self.is_text_placed.get(at.index()).copied().unwrap_or(false))
     }
 
     /// `relink_text_placed` without the paint order.

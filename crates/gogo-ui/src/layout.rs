@@ -42,6 +42,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::code_block::ControlsRoom;
 use crate::locale::Locale;
 use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, ClipText, Layout, PropValue};
@@ -4328,6 +4329,54 @@ impl LayoutCache {
     /// one placed it.
     pub(crate) fn toolbar_cut(&self, toolbar: NodeId) -> Option<u32> {
         self.tables.toolbar_cuts.iter().find(|(node, _)| *node == toolbar).map(|(_, cut)| *cut)
+    }
+
+    /// The room the boxes in `row`, the hidden row of a `template CodeBlock`,
+    /// take of a block of code.
+    ///
+    /// Needed before the layout, which asks a Document how tall its blocks
+    /// are.
+    pub(crate) fn room_of_controls(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, row: NodeId) -> ControlsRoom {
+        let n: usize = self.tables.memo.len().max(page.nodes.len());
+        self.tables.memo.resize_with(n, Vec::new);
+        // The row is in no layout, so no run forgets its measures.
+        for node in res.tree.all_subtree(row) {
+            self.tables.memo[node.index()].clear();
+        }
+        let lay = Lay::new(page, res, text, std::mem::take(&mut self.tables));
+        let mut room: ControlsRoom = ControlsRoom::default();
+        for child in lay.sizing_children(row) {
+            let (w, h): (Epx, Epx) = lay.child_extent(child, None);
+            if lay.placement(child).halign == Align::End {
+                room.right = room.right.max(w);
+            }
+            room.height = room.height.max(h);
+        }
+        self.tables = lay.into_tables();
+        room
+    }
+
+    /// Lays out `node`, which no layout places (`tree::TextPlaced`), and all
+    /// in it in `room`, a rectangle on the page, and writes what each shows
+    /// into `rects`.
+    ///
+    /// Needed for the boxes over a block of code, whose place is known after
+    /// the layout. Call it after this frame's `run`, which makes the tables as
+    /// long as the page is.
+    pub(crate) fn place_apart(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, node: NodeId, room: RectEpx, rects: &mut [RectEpx]) {
+        let mut lay = Lay::new(page, res, text, std::mem::take(&mut self.tables));
+        for under in res.tree.all_subtree(node) {
+            lay.rects[under] = RectEpx::ZERO;
+            lay.is_placed[under.index()] = false;
+        }
+        lay.put(node, room);
+        lay.place_children(node, room);
+        (self.pans[node.index()], self.parts[node.index()], self.rects[node.index()]) = (PointEpx::ZERO, room, room);
+        lay.show_under(node, NO_NODE, true, &mut self.pans, &mut self.parts, &mut self.rects);
+        self.tables = lay.into_tables();
+        for under in res.tree.all_subtree(node) {
+            rects[under.index()] = self.rects[under.index()];
+        }
     }
 
     /// The switch: off = every run is the full road (for the equivalence

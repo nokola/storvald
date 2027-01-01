@@ -204,6 +204,10 @@ struct State {
     /// The person typed into it: only then are its lines worth keeping. A shell
     /// they only looked at would come back with one more greeting each time.
     is_used: bool,
+    /// The person began a line that they did not send yet.
+    is_line_begun: bool,
+    /// The shell may be in another folder than it started in.
+    may_have_left_folder: bool,
     /// Its lines changed since they were kept last (`lines_to_keep`).
     is_keep_due: bool,
     /// A text the program put on the clipboard.
@@ -249,7 +253,8 @@ impl Terminal {
     pub fn new(project: PathBuf, open: OpenTerminal, begin: Begin) -> Arc<Terminal> {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
-        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, grid: LetterGrid::new(PxPerEpx(1.0), 1.0), grid_changed_at: None, run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, writing: Writing::default(), has_pane_size: false, is_reading_again: false };
+        let may_have_left_folder: bool = begin.is_of_earlier_run;
+        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, grid: LetterGrid::new(PxPerEpx(1.0), 1.0), grid_changed_at: None, run: Run::Waits, typed_early: Vec::new(), is_used: false, is_line_begun: false, may_have_left_folder, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, writing: Writing::default(), has_pane_size: false, is_reading_again: false };
         let OpenTerminal { id, title, opened, session } = open;
         Arc::new(Terminal { project, id, title, opened, session, has_typed_claude: AtomicBool::new(false), state: Mutex::new(state), has_news: AtomicBool::new(false) })
     }
@@ -518,6 +523,33 @@ impl Terminal {
     pub fn key(&self, key: Key, mods: Mods) {
         let mut state = self.state();
         let bytes: Vec<u8> = key_bytes(key, mods, state.asked());
+        let does_send: bool = key == Key::Enter;
+        state.is_line_begun = !does_send && (state.is_line_begun || !bytes.is_empty());
+        state.may_have_left_folder |= does_send;
+        state.type_in(bytes);
+    }
+
+    /// Whether its shell may be in another folder than the one it started in:
+    /// the person sent it a line, or commands that go elsewhere were typed.
+    ///
+    /// Needed because no shell says where it is.
+    pub fn may_have_left_folder(&self) -> bool {
+        self.state().may_have_left_folder
+    }
+
+    /// Types `commands`, one line or several, and Enter, for a press on "Run"
+    /// over a block of commands. `leaves_folder`: the shell may be in another
+    /// folder after them.
+    ///
+    /// Ctrl+C comes first where the person began a line: the commands would
+    /// become its end.
+    pub fn type_commands(&self, commands: &str, leaves_folder: bool) {
+        let mut state = self.state();
+        let asked: Asked = state.asked();
+        let mut bytes: Vec<u8> = if std::mem::take(&mut state.is_line_begun) { key_bytes(Key::Char('c'), Mods::CTRL, asked) } else { Vec::new() };
+        bytes.extend(if commands.contains('\n') { paste_bytes(commands, asked) } else { commands.as_bytes().to_vec() });
+        bytes.push(b'\r');
+        state.may_have_left_folder = leaves_folder;
         state.type_in(bytes);
     }
 
@@ -535,6 +567,8 @@ impl Terminal {
             Some(text) => paste_bytes(text, state.asked()),
             None => key_bytes(Key::Char('v'), Mods::CTRL, state.asked()),
         };
+        // Its lines may have been sent already.
+        (state.is_line_begun, state.may_have_left_folder) = (true, true);
         state.type_in(bytes);
     }
 

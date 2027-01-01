@@ -423,6 +423,19 @@ fn a_documents_headings_words_and_links() {
     assert_eq!(fx.ask("doc", AccessAsk::PressLink(id)), [(doc, EventKind::RunActivate(id))]);
 }
 
+/// The buttons a Document puts over a block of code come after the code, and a
+/// press on one is a press with the mouse.
+///
+/// Red when a reader hears the code and no way to copy it.
+#[test]
+fn a_documents_buttons_over_code() {
+    let mut fx = Fx::new("View v {\n Document doc width=fill, height=fill {\n  template CodeBlock for_type=sh {\n   Row halign=right {\n    Button copy text=\"Copy\", on:activate=CopyCode\n    Button run text=\"Run\", on:activate=RunCode\n   }\n  }\n }\n}");
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&mut fx.page, doc, "Push:\n\n```sh\ngit push\n```\n\nDone.\n");
+    fx.frame();
+    assert_eq!(fx.lines(), ["Document", "  Text \"Push:\"", "  Text \"git push\"", "  Button \"Copy\"", "  Button \"Run\"", "  Text \"Done.\""]);
+}
+
 /// The links of a Label: a `Run` that is pressed. A Label with words alone has
 /// none.
 #[test]

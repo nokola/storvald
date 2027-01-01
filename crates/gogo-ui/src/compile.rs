@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+mod code_block;
 mod dock;
 mod drop_down;
 mod menu;
@@ -8868,6 +8869,13 @@ impl Compiler<'_> {
             return self.node_inner(&rewritten, parent_kind, instance);
         }
 
+        // A Document's `template CodeBlock` lines: what lies over the blocks
+        // of code of its text.
+        if n.type_word == "Document" && Self::has_code_templates(n) {
+            let lines: AstNode = self.document_lines(n);
+            return self.node_inner(&lines, parent_kind, instance);
+        }
+
         // A List's `template` lines: each is made into a widget of its
         // own, and each row with no body places them. The List's node is
         // then built from the rewritten lines.
@@ -8896,7 +8904,7 @@ impl Compiler<'_> {
             return t;
         }
         if n.type_word == "template" {
-            self.error_in(n.origin, "G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
+            self.error_in(n.origin, "G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows (`template CodeBlock` in a `Document`): it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
             return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0), placings: (0, 0), depth: self.widget_depth() };
         }
         // `layout Flow { … }` inside a List: the items' container, spelled
@@ -12519,6 +12527,7 @@ impl Compiler<'_> {
             }
         }
         self.list_docks();
+        self.list_code_templates();
         self.list_splitters();
         self.list_dividers();
         self.list_title_bar();

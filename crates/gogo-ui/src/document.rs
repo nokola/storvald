@@ -29,6 +29,7 @@ use std::cmp::Ordering;
 use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
+use crate::code_block::{ControlsRoom, ControlsRooms, MOST_TEMPLATES};
 use crate::document::letter_widths::LetterWidths;
 use crate::document::tops::{BlockTops, FarEpx};
 use crate::draw::{Draw, Side, TextAlign};
@@ -37,7 +38,7 @@ use crate::layout::{FoundPicture, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, RichId, StrId};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LineBox, LinkId, NO_RICH, RichStr, RichText};
 use crate::runtime::{Resolved, TapPlace};
-use crate::syntax::LineState;
+use crate::syntax::{LineState, Syntax};
 use crate::units::{Epx, PointEpx, RectEpx, SizeEpx};
 
 /// How far an item of a list moves in for each list it is in, in ems of
@@ -257,19 +258,39 @@ pub(crate) struct Measure {
     /// How much larger than written the Document shows (`zoom=`). The lengths
     /// above are at it; what the words' formats and the looks say is not.
     pub(crate) zoom: f32,
+    /// What the boxes of each `template CodeBlock` take of its blocks.
+    pub(crate) controls: ControlsRooms,
+}
+
+/// What is around a block, besides what its kind says: what its words fold
+/// before, left and right.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Around {
+    /// How many lists deep the item is that it belongs to
+    /// (`Blocks::lists_around`).
+    lists: u8,
+    /// For a block of code, the `template CodeBlock` whose boxes lie over it,
+    /// by its place among the Document's.
+    template: Option<u8>,
+}
+
+impl Around {
+    /// Nothing: a line of plain text.
+    pub(crate) const NOTHING: Around = Around { lists: 0, template: None };
 }
 
 impl Measure {
     /// Before the first frame: no height was laid out for it.
-    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), code_font_size: None, rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0), zoom: 1.0 };
+    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), code_font_size: None, rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0), zoom: 1.0, controls: [ControlsRoom { right: Epx(0.0), height: Epx(0.0) }; MOST_TEMPLATES] };
 
     /// The measures of the text of Document `node`, whose blocks look as
     /// `looks` says, laid out `width` wide: its font and size, the room
     /// between its blocks and in them.
     ///
     /// Needed so its view and a layout that asks how tall its words are
-    /// (`hug_height`) lay its blocks out alike.
-    pub(crate) fn of(page: &Page, res: &Resolved, node: NodeId, looks: &BlockLooks, width: Epx) -> Measure {
+    /// (`hug_height`) lay its blocks out alike. `controls`: as its view has
+    /// them (`DocumentView::controls_rooms`).
+    pub(crate) fn of(page: &Page, res: &Resolved, node: NodeId, looks: &BlockLooks, controls: ControlsRooms, width: Epx) -> Measure {
         let font_size: Epx = res.text_size(page, node);
         let zoom: f32 = res.zoom_of(node);
         Measure {
@@ -283,25 +304,31 @@ impl Measure {
             list_indent: looks.list_indent.map_or(font_size * LIST_INDENT_EM, |indent| indent * zoom),
             table_pad: looks.table.padding.map_or(font_size * TABLE_PAD_EM, |padding| padding * zoom),
             zoom,
+            controls,
         }
     }
 
     /// How far a block of `kind` moves in from the text's left, its plate
-    /// too, for the `lists` around it (`Blocks::lists_around`): as far as the
-    /// words of the item it belongs to.
-    fn list_room(&self, kind: BlockKind, lists: u8) -> Epx {
+    /// too, for the lists `around` it: as far as the words of the item it
+    /// belongs to.
+    fn list_room(&self, kind: BlockKind, around: Around) -> Epx {
         match kind {
             // An item's own words move in by its own depth, and a table's
             // columns take the text's whole width.
             BlockKind::ListItem { .. } | BlockKind::TableRow { .. } => Epx::ZERO,
-            _ => self.list_indent * f32::from(lists),
+            _ => self.list_indent * f32::from(around.lists),
         }
     }
 
+    /// What the boxes of the `template CodeBlock` over a block take of it;
+    /// nothing for a block with none.
+    fn controls_over(&self, around: Around) -> ControlsRoom {
+        around.template.map_or(ControlsRoom::default(), |template| self.controls[usize::from(template)])
+    }
+
     /// How far a block of `kind`'s words move in from the text's left.
-    /// `lists`: as `list_room`.
-    fn indent(&self, kind: BlockKind, lists: u8) -> Epx {
-        self.list_room(kind, lists) + match kind {
+    fn indent(&self, kind: BlockKind, around: Around) -> Epx {
+        self.list_room(kind, around) + match kind {
             BlockKind::ListItem { depth, .. } => self.list_indent * f32::from(depth.max(1)),
             BlockKind::Quote(depth) => self.font_size * QUOTE_INDENT_EM * f32::from(depth.max(1)),
             BlockKind::Code => self.code_pad,
@@ -320,19 +347,20 @@ impl Measure {
     }
 
     /// The width a block of `kind`'s words fold at; `None` when they do not.
-    /// `lists`: as `list_room`.
-    fn fold_width(&self, kind: BlockKind, lists: u8) -> Option<Epx> {
-        self.is_folded().then(|| self.words_width(kind, lists))
+    fn fold_width(&self, kind: BlockKind, around: Around) -> Option<Epx> {
+        self.is_folded().then(|| self.words_width(kind, around))
     }
 
-    /// The width a block of `kind`'s words have. `lists`: as `list_room`.
+    /// The width a block of `kind`'s words have: for a block of code, up to
+    /// the buttons at its right side, which take half of it at most.
     ///
     /// Needed on the measures, not on a view: a layout asks a Document
     /// that hugs its words how tall they are at the width it offers
     /// (`hug_height`), before its view laid them out at any width.
-    pub(crate) fn words_width(&self, kind: BlockKind, lists: u8) -> Epx {
+    pub(crate) fn words_width(&self, kind: BlockKind, around: Around) -> Epx {
         let right: Epx = if kind == BlockKind::Code { self.code_pad } else { Epx::ZERO };
-        (self.width - self.indent(kind, lists) - right).max(Epx(1.0))
+        let width: Epx = self.width - self.indent(kind, around) - right;
+        (width - self.controls_over(around).right.min(width / 2.0)).max(Epx(1.0))
     }
 }
 
@@ -460,6 +488,51 @@ pub(crate) struct ViewPlace<'a> {
     pub(crate) is_numbered: bool,
 }
 
+/// A `template CodeBlock` of a Document, as its view uses it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CodeTemplate {
+    /// The `repeat` the build made of it, and its hidden row.
+    pub(crate) repeat: NodeId,
+    pub(crate) row: NodeId,
+    /// What `for_type=` says; `None` for the blocks the others leave.
+    language: Option<Box<str>>,
+    /// The language that word colors as (`Syntax::of_tag`).
+    syntax: Syntax,
+}
+
+impl CodeTemplate {
+    pub(crate) fn new(repeat: NodeId, row: NodeId, language: Option<&str>) -> CodeTemplate {
+        CodeTemplate { repeat, row, language: language.map(Box::from), syntax: language.map_or(Syntax::None, Syntax::of_tag) }
+    }
+
+    /// The one of `templates` for a block of code in `language`: for that
+    /// word, else for another word of the same language (`sh` and `bash`),
+    /// else the one with no `for_type=`.
+    ///
+    /// Returns its place among them.
+    fn place_for(templates: &[CodeTemplate], language: &str) -> Option<u8> {
+        let of_word = || templates.iter().position(|template| template.language.as_deref().is_some_and(|word| word.eq_ignore_ascii_case(language)));
+        let of_language = || {
+            let syntax: Syntax = Syntax::of_tag(language);
+            templates.iter().position(|template| syntax != Syntax::None && template.syntax == syntax)
+        };
+        let of_the_rest = || templates.iter().position(|template| template.language.is_none());
+        of_word().or_else(of_language).or_else(of_the_rest).map(|place| place as u8)
+    }
+}
+
+/// A block of code in view that has a `template CodeBlock`
+/// (`DocumentView::shown_code_blocks`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ShownCodeBlock {
+    /// Its place among all blocks.
+    pub(crate) block: usize,
+    /// The template's place among `DocumentView::code_templates`.
+    pub(crate) template: usize,
+    /// The whole block, from the text's left and `shown_from`.
+    pub(crate) plate: RectEpx,
+}
+
 /// What `DocumentView::lay_out` did.
 pub(crate) struct LaidOut {
     /// The offset that keeps what shows at the top of the view where it
@@ -569,6 +642,15 @@ pub(crate) struct DocumentView {
     pub(crate) is_still: bool,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
+    /// The Document's `template CodeBlock` lines; `None` until they are read
+    /// from the page.
+    code_templates: Option<Vec<CodeTemplate>>,
+    /// Each block of code with a template: the block, and the template's place
+    /// among `code_templates`, in the order of the text.
+    code_blocks: Vec<(u32, u8)>,
+    /// What the templates' boxes take of their blocks this frame
+    /// (`Runtime::measure_code_controls`).
+    pub(crate) controls_rooms: ControlsRooms,
     pub(crate) shown: Vec<ShownBlock>,
     /// `shown` of the frame before, kept so a frame allocates nothing.
     shown_before: Vec<ShownBlock>,
@@ -741,6 +823,9 @@ impl DocumentView {
             top_block: None,
             is_still: false,
             looks: BlockLooks::GOGO,
+            code_templates: None,
+            code_blocks: Vec::new(),
+            controls_rooms: ControlsRooms::default(),
             shown: Vec::new(),
             shown_before: Vec::new(),
             free: Vec::new(),
@@ -810,7 +895,64 @@ impl DocumentView {
         self.task_places.clear();
         self.task_blocks.clear();
         self.task_checks_key = (crate::page::NO_NODE, 0);
+        self.code_templates = None;
         self
+    }
+
+    /// Whether the Document's `template CodeBlock` lines were not read yet.
+    pub(crate) fn is_code_templates_owed(&self) -> bool {
+        self.code_templates.is_none()
+    }
+
+    /// Takes the Document's `template CodeBlock` lines, and finds the one of
+    /// each block of code.
+    pub(crate) fn set_code_templates(&mut self, templates: Vec<CodeTemplate>) {
+        self.code_templates = Some(templates);
+        let before: Vec<(u32, u8)> = std::mem::take(&mut self.code_blocks);
+        self.find_code_blocks();
+        if self.code_blocks != before {
+            self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
+            self.is_guess_owed = true;
+            self.is_read = true;
+        }
+    }
+
+    /// The Document's `template CodeBlock` lines.
+    pub(crate) fn code_templates(&self) -> &[CodeTemplate] {
+        self.code_templates.as_deref().unwrap_or(&[])
+    }
+
+    /// Lists the blocks of code that have a template (`code_blocks`).
+    fn find_code_blocks(&mut self) {
+        self.code_blocks.clear();
+        let Some(templates) = self.code_templates.as_deref().filter(|templates| !templates.is_empty()) else { return };
+        self.code_blocks.extend(self.blocks.code_blocks().filter_map(|(block, language)| CodeTemplate::place_for(templates, language).map(|template| (block as u32, template))));
+    }
+
+    /// What is around block `index`.
+    fn around(&self, index: usize) -> Around {
+        Around { lists: self.blocks.lists_around(index), template: self.code_blocks.binary_search_by_key(&(index as u32), |(block, _)| *block).ok().map(|at| self.code_blocks[at].1) }
+    }
+
+    /// Each block of code in view that has a template, in the order of the
+    /// text.
+    pub(crate) fn shown_code_blocks(&self) -> impl Iterator<Item = ShownCodeBlock> + '_ {
+        let blocks: &[(u32, u8)] = &self.code_blocks;
+        let shown: &[ShownBlock] = if blocks.is_empty() { &[] } else { &self.shown };
+        shown.iter().filter(|shown| shown.kind == BlockKind::Code).filter_map(|shown| blocks.binary_search_by_key(&shown.index, |(block, _)| *block).ok().map(|at| ShownCodeBlock { block: shown.index as usize, template: usize::from(blocks[at].1), plate: shown.plate }))
+    }
+
+    /// The block of code at `index` among all blocks, for a handler; `None`
+    /// for a block that is none.
+    pub(crate) fn code_block(&self, index: usize) -> Option<crate::code_block::CodeBlock> {
+        let language: &str = (index < self.blocks.len()).then(|| self.blocks.language_of(index))??;
+        Some(crate::code_block::CodeBlock { language: language.to_string(), text: self.blocks.block(index).1.text().to_string() })
+    }
+
+    /// The place among all blocks of the block of code `index`, counted among
+    /// those alone.
+    pub(crate) fn place_of_code_block(&self, index: usize) -> Option<u32> {
+        self.blocks.code_blocks().nth(index).map(|(block, _)| block as u32)
     }
 
     /// The blocks to read a new text into, emptied, and the map of where
@@ -884,6 +1026,7 @@ impl DocumentView {
                 };
             self.is_laid_out[index] = is_kept;
         }
+        self.find_code_blocks();
         self.is_guess_owed = true;
         self.is_read = true;
     }
@@ -920,7 +1063,7 @@ impl DocumentView {
     /// view, as last laid out: where a text's rows are (`edit::DocumentRows`).
     pub(crate) fn rows_look(&self) -> (StrId, Epx, Epx, Epx) {
         // Before the first lay-out nothing folds.
-        if self.measure == Measure::NONE { (NO_STR, crate::layout::DEFAULT_FONT_SIZE, UNFOLDED_WIDTH, UNFOLDED_WIDTH) } else { (self.measure.font, self.measure.font_size, self.measure.words_width(BlockKind::Line, 0), self.view_height) }
+        if self.measure == Measure::NONE { (NO_STR, crate::layout::DEFAULT_FONT_SIZE, UNFOLDED_WIDTH, UNFOLDED_WIDTH) } else { (self.measure.font, self.measure.font_size, self.measure.words_width(BlockKind::Line, Around::NOTHING), self.view_height) }
     }
 
     /// Whether its lines fold at its width: with `wrap=true`, and in a Markdown
@@ -1662,7 +1805,7 @@ impl DocumentView {
             && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
         {
             let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size * at.measure.zoom, is_centered: false, image: shown.image, corner: shown.corner, task: None };
-            return crate::rich::picture_box_size(&line_box, at.measure.fold_width(kind, self.blocks.lists_around(index))).h;
+            return crate::rich::picture_box_size(&line_box, at.measure.fold_width(kind, self.around(index))).h;
         }
         if let BlockKind::TableRow { .. } = kind {
             return at.measure.font_size * GUESS_LINE_EM + self.row_frame(index, &at.measure);
@@ -1673,11 +1816,11 @@ impl DocumentView {
             _ => at.measure.font_size,
         };
         let line: Epx = size * GUESS_LINE_EM;
-        let per_line: usize = (at.measure.words_width(kind, self.blocks.lists_around(index)) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
+        let per_line: usize = (at.measure.words_width(kind, self.around(index)) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
         let lines_of = |letters: usize| letters.div_ceil(per_line).max(1);
         match kind {
             BlockKind::Rule => at.measure.rule_height,
-            BlockKind::Code => line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + at.measure.code_pad * 2.0,
+            BlockKind::Code => (line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + at.measure.code_pad * 2.0).max(at.measure.controls_over(self.around(index)).height),
             _ => line * lines_of(rich.text().len()) as f32,
         }
     }
@@ -1708,9 +1851,9 @@ impl DocumentView {
             // An empty line is one line tall.
             SizeEpx { w: Epx::ZERO, h: text.measure(" ", at.measure.font_size, None, at.font).h }
         } else {
-            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, at.measure.fold_width(kind, self.blocks.lists_around(index)), at.font)
+            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, at.measure.fold_width(kind, self.around(index)), at.font)
         };
-        if kind == BlockKind::Code { SizeEpx { h: size.h + at.measure.code_pad * 2.0, ..size } } else { size }
+        if kind == BlockKind::Code { SizeEpx { h: (size.h + at.measure.code_pad * 2.0).max(at.measure.controls_over(self.around(index)).height), ..size } } else { size }
     }
 
     /// How tall this view's text is laid out in `at`, its blocks one by one
@@ -1983,12 +2126,12 @@ impl DocumentView {
             let row: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.row_width(index), h: height };
             return (row, row);
         }
-        let lists: u8 = self.blocks.lists_around(index);
-        let list_room: Epx = self.measure.list_room(kind, lists);
+        let around: Around = self.around(index);
+        let list_room: Epx = self.measure.list_room(kind, around);
         let plate: RectEpx = RectEpx { x: list_room, y: top, w: (self.measure.width - list_room).max(Epx::ZERO), h: height };
         let pad: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
-        let width: Epx = self.widths.get(index).copied().unwrap_or_else(|| self.measure.words_width(kind, lists));
-        let words: RectEpx = RectEpx { x: self.measure.indent(kind, lists), y: top + pad, w: width, h: (height - pad * 2.0).max(Epx::ZERO) };
+        let width: Epx = self.widths.get(index).copied().unwrap_or_else(|| self.measure.words_width(kind, around));
+        let words: RectEpx = RectEpx { x: self.measure.indent(kind, around), y: top + pad, w: width, h: (height - pad * 2.0).max(Epx::ZERO) };
         (words, plate)
     }
 
@@ -2417,7 +2560,7 @@ pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Optio
     let is_numbered: bool = res.bool(page, node, PropKey::LineNumbers).unwrap_or(false) && view.blocks.kind(0) == BlockKind::Line;
     let gutter: Epx = if is_numbered { line_number_width(line_number_digits(view.blocks.len()), font_size, font, text) } else { Epx::ZERO };
     let at: ViewPlace<'_> = ViewPlace {
-        measure: Measure::of(page, res, node, &view.looks, if width < UNFOLDED_WIDTH { (width - gutter).max(Epx::ZERO) } else { width }),
+        measure: Measure::of(page, res, node, &view.looks, view.controls_rooms, if width < UNFOLDED_WIDTH { (width - gutter).max(Epx::ZERO) } else { width }),
         task_checks: &[],
         font,
         bullet: if view.looks.bullet == NO_STR { BULLET } else { &page.strings[view.looks.bullet] },
@@ -2935,7 +3078,7 @@ mod tests {
         let at: ViewPlace<'_> = ViewPlace {
             task_checks: &[],
             is_numbered: false,
-            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, code_font_size: None, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0 },
+            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, code_font_size: None, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0, controls: ControlsRooms::default() },
             font: None,
             bullet: BULLET,
             caret: None,
@@ -2985,7 +3128,7 @@ mod tests {
             ViewPlace {
                 task_checks: &[],
             is_numbered: false,
-                measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, code_font_size: None, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0 },
+                measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, code_font_size: None, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0, controls: ControlsRooms::default() },
                 font: None,
                 bullet: BULLET,
                 caret: None,

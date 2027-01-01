@@ -924,6 +924,7 @@ pub struct ValueFollow {
     pub step: f32,
 }
 
+pub use crate::code_block::CodeBlockTemplate;
 pub use crate::dock::{DockBarWord, DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
 pub use crate::menu::MenuInfo;
@@ -3882,6 +3883,8 @@ pub struct StaticPage {
     pub box_labels: &'static [NodeId],
     /// See `Page::splitters`.
     pub splitters: &'static [SplitBar],
+    /// See `Page::code_block_templates`.
+    pub code_block_templates: &'static [CodeBlockTemplate],
     /// See `Page::docks`.
     pub docks: &'static [DockPlan],
     pub dock_parts: &'static [DockPart],
@@ -4026,6 +4029,10 @@ pub struct Page {
     /// where a stack is split and where a pointer lands, and so a pane
     /// finds its bar with no walk of the page.
     pub splitters: Vec<SplitBar>,
+    /// Every `template CodeBlock` of the page's Documents, in the file's
+    /// order: what shows over each of a text's blocks of code
+    /// (`crate::code_block`).
+    pub code_block_templates: Vec<CodeBlockTemplate>,
     /// Every `Dock`, in the file's order: the layout its file writes, and
     /// the pools of boxes it makes the person's from (`crate::dock`).
     pub docks: Vec<DockPlan>,
@@ -4471,6 +4478,7 @@ impl Page {
             drop_downs: s.drop_downs.to_vec(),
             box_labels: s.box_labels.to_vec(),
             splitters: s.splitters.to_vec(),
+            code_block_templates: s.code_block_templates.to_vec(),
             docks: s.docks.to_vec(),
             dock_parts: s.dock_parts.to_vec(),
             dock_panes: s.dock_panes.to_vec(),
@@ -4795,6 +4803,7 @@ impl Page {
             || self.drop_downs.iter().any(|drop_down| drop_down.node >= first)
             || self.box_labels.iter().any(|node| *node >= first)
             || self.splitters.iter().any(|split| split.bar >= first)
+            || self.code_block_templates.iter().any(|template| template.document >= first)
             || self.docks.iter().any(|plan| plan.dock >= first)
             || self.behaviors.iter().any(|behavior| behavior.root >= first)
             || self.drivers.iter().any(|driver| driver.node >= first)

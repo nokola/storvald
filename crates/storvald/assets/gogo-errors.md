@@ -4106,6 +4106,42 @@ List files width=fill, height=fill, row_height=24 {
 }
 ```
 
+## G9023 — `template CodeBlock` rules
+
+A Document has one kind of template, `template CodeBlock`: the boxes that
+lie over each block of code of its text.
+
+- The line says what code the template is for, and no more:
+  `for_type=sh`, the word a text has after the three backticks. A word
+  with a sign stands in quotes: `for_type="c++"`.
+- One template a language. `sh`, `bash` and `zsh` are one language.
+- One template with no `for_type=`, for the code the others leave.
+- It holds boxes. A look goes on a box in it, and so does a `when`; the
+  looks of the block itself are the text theme's `code_block`.
+- It takes no `$` names: no line places a block of code, so none can give
+  them a value. A handler in the template gets the block.
+- At most 8 in one Document, and none in a Document in a `repeat`'s row.
+
+Wrong: the padding is no word of the template's line.
+
+```gogo error=G9023
+Document talk width=fill, height=fill {
+    template CodeBlock for_type=sh, padding=4 {
+        Button copy halign=right, valign=top, text="Copy", on:activate=CopyCode
+    }
+}
+```
+
+Right: the room around the button is the button's.
+
+```gogo
+Document talk width=fill, height=fill {
+    template CodeBlock for_type=sh {
+        Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+    }
+}
+```
+
 ## G9021 — `Tree` rules
 
 A `Tree` is a List whose rows sit at levels, and its own rules are

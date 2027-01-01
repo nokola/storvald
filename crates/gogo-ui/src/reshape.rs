@@ -368,14 +368,16 @@ impl<'a> SameNodes<'a> {
 
     /// The template of a repeat is the same as a whole, or refused: each row
     /// is a copy of it, and the program's code finds a row's parts by their
-    /// place in it (`RepeatNames::at`).
+    /// place in it (`RepeatNames::at`). Not a `template CodeBlock`'s, whose
+    /// rows no code names: a changed one is new as a whole.
     #[cfg(feature = "hot-reload")]
     fn match_templates(&mut self) -> Result<(), ShapeChange> {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
         for repeat in &fresh.repeats {
             let was: NodeId = self.old_of[repeat.node];
             let Some(had) = old.repeats.iter().find(|had| had.node == was) else { continue };
-            if !self.match_template(had.template, repeat.template)? {
+            let is_over_code: bool = fresh.code_block_templates.iter().any(|template| template.repeat == repeat.node);
+            if !self.match_template(had.template, repeat.template)? && !is_over_code {
                 return Err(ShapeChange::Row { repeat: fresh.str(fresh.nodes[repeat.node].name).to_string() });
             }
         }
@@ -476,6 +478,10 @@ impl<'a> SameNodes<'a> {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
         for node in old.declared_nodes().filter(|node| self.fresh_of[*node] == NO_NODE) {
             let was: &Node = &old.nodes[node];
+            // A `template CodeBlock`'s: no code makes its rows.
+            if old.code_block_templates.iter().any(|template| template.repeat == node) {
+                continue;
+            }
             if is_held_with_no_name(was.kind) || (is_held_by_code(was.kind) && is_own_name(old.str(was.name))) {
                 return Err(ShapeChange::Gone { kind: was.kind, name: old.str(was.name).to_string() });
             }
@@ -681,6 +687,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         drop_downs,
         box_labels,
         splitters,
+        code_block_templates,
         docks,
         dock_parts,
         dock_panes,
@@ -758,6 +765,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
     drop_downs.iter_mut().for_each(|info| [&mut info.node, &mut info.list, &mut info.scroll].into_iter().for_each(put));
     box_labels.iter_mut().for_each(put);
     splitters.iter_mut().for_each(|split| [&mut split.bar, &mut split.before, &mut split.after, &mut split.stack].into_iter().for_each(put));
+    code_block_templates.iter_mut().for_each(|template| [&mut template.document, &mut template.repeat].into_iter().for_each(put));
     docks.iter_mut().for_each(|dock| [&mut dock.dock, &mut dock.groups, &mut dock.rows, &mut dock.columns, &mut dock.bars, &mut dock.windows].into_iter().for_each(put));
     dock_parts.iter_mut().for_each(|part| put(&mut part.empty));
     dock_panes.iter_mut().for_each(|pane| put(&mut pane.node));

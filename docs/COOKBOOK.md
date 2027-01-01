@@ -6141,6 +6141,43 @@ Handler::LinkPressed(link) => {
 
 ---
 
+## How do I put a Copy button on a block of code?
+
+Write a `template CodeBlock` in the Document that shows the text. Its boxes
+lie over each block of code, and a handler in it gets the block:
+
+```gogo
+View chatPage {
+    Document reply width=fill, height=fill, padding=12 {
+        template CodeBlock for_type=sh {
+            Row halign=right, valign=top, margin=4, spacing=6 {
+                Button copy text="Copy", on:activate=CopyCode
+                Button run text="Run", on:activate=RunCode
+            }
+        }
+        template CodeBlock {
+            Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+        }
+    }
+}
+```
+
+```rust partial
+Handler::CopyCode(code) => host.platform.copy_text(&code.text),
+// `run_in_shell`: your program's own.
+Handler::RunCode(code) => self.run_in_shell(&code.text),
+```
+
+- **`for_type=sh`** is for the blocks that open with three backticks and
+  `sh`, `bash` or `zsh`. The template with no `for_type=` is for every other
+  block of code.
+- **`halign=right`** keeps the code out from under the buttons: its lines fold
+  before them.
+- **Run only what the person pressed.** The text may come from elsewhere, and
+  a command can delete files: show it, and let the person start it.
+
+---
+
 ## How do I let the reader tick a task?
 
 A task in Markdown (`- [ ] buy milk`) shows as a `Check`. With no

@@ -3422,7 +3422,8 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   place from a node. A name written in a row and outside one is refused
   where the build writes the page's code (one name, one variant). In a
   `List`'s or a `Tree`'s row it carries the row's key in place of the
-  number ("List", "Tree").
+  number ("List", "Tree"), and in a Document's `template CodeBlock` the
+  block of code.
 - **A repeat's name knows its rows.** The build writes `NAMES.tasks` as a
   `RepeatNames` that holds the names of one row: a row that is a widget
   gives that widget's names (`RepeatNames<TaskRowNames>`), any other row
@@ -6510,6 +6511,40 @@ host.frame(0.0);
   a web page's or a mail's;
   `Runtime::link_url(&page, readme, LinkId(0))` reads it (in TurboDot,
   `host.ui.link_url(NAMES.readme, link)`).
+- **Boxes over its blocks of code**: a `template CodeBlock` holds what
+  lies over each block of code of a Markdown text, such as a button that
+  copies it. gogo makes a copy for each block in view:
+
+  ```gogo
+  Document talk width=fill, height=fill {
+      template CodeBlock for_type=sh {
+          Row halign=right, valign=top, margin=4, spacing=6 {
+              Button copy text="Copy", on:activate=CopyCode
+              Button run text="Run", on:activate=RunCode
+          }
+      }
+      template CodeBlock {
+          Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+      }
+  }
+  ```
+
+  - **`for_type=`** is the word after the three backticks. Every word of a
+    language counts: `for_type=sh` serves `bash` and `zsh` too. A template
+    with no `for_type=` serves each block the others leave, and one with no
+    word. A block with no template has nothing over it.
+  - **A handler gets the block**: `Handler::RunCode(code)`, a
+    `gogo_ui::CodeBlock` with `code.language` (`sh`, as the text has it)
+    and `code.text` (its lines, with no line end after the last). Two
+    templates may name one handler, as `CopyCode` here.
+  - **The boxes lie in the block's plate**, at their `halign=` and
+    `valign=`. The code's lines fold before the boxes with `halign=right`,
+    so no letter is under a button, and a block is never lower than its
+    boxes are.
+  - **A block that is a link has none**: a press anywhere on it is the
+    link's.
+  - The mistakes are build error `G9023`. A test finds a block's boxes with
+    `Runtime::code_block_row(&page, talk, 0)`.
 - **The reader selects its words with the mouse**: a press and a drag.
   A double click selects a word, a triple click its block (in a table,
   its cell), a shift click moves the selection's end there. Two quick

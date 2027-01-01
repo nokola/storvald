@@ -169,7 +169,8 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
 /// The test `every_word_offered_is_taken` holds it to what the compiler takes.
 fn held_by(kind: Kind) -> (&'static [&'static str], bool) {
     match kind {
-        Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider | Kind::Splitter | Kind::ChildPage | Kind::AdBanner | Kind::Run | Kind::Seat | Kind::Gap | Kind::Skip | Kind::Slider | Kind::Input | Kind::Document | Kind::MenuItem => (&[], false),
+        Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider | Kind::Splitter | Kind::ChildPage | Kind::AdBanner | Kind::Run | Kind::Seat | Kind::Gap | Kind::Skip | Kind::Slider | Kind::Input | Kind::MenuItem => (&[], false),
+        Kind::Document => (&["template"], false),
         Kind::Label => (&["Run"], false),
         Kind::Choice => (&["Radio"], true),
         Kind::DropDown => (&["Radio", "Divider"], false),
@@ -417,7 +418,10 @@ impl<'a> Rows<'a> {
             }
             "template" => {
                 self.push_kinds();
-                self.push_lines(&["when", "transition"]);
+                // `template CodeBlock` is no box of its own.
+                if self.spot.block_head(1) != Some("Document") {
+                    self.push_lines(&["when", "transition"]);
+                }
                 // Where the tabs of a pane's window sit in its bar.
                 if self.is_in_docks_title_bar() {
                     self.push_lines(&["PaneTabs"]);

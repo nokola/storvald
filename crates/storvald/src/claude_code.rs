@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::needed::program_on_pc;
+use crate::programs::shell_in;
+use crate::run_code;
 
 /// One session of Claude Code that runs now, started anywhere: by Storvald,
 /// in a terminal, in another editor.
@@ -300,7 +302,8 @@ const IN_LINES: [&str; 13] = [
 pub fn session_in_chat(claude: &Path, folder: &Path, conversation: Conversation<'_>, name: Option<&str>, settings: Option<&Path>, plugin: Option<&Path>) -> ProgramStart {
     let mut start: ProgramStart = session_in_terminal(claude, folder, conversation, name, settings, plugin);
     let after: Vec<String> = std::mem::take(&mut start.args);
-    start.args = IN_LINES.iter().map(ToString::to_string).chain(after).collect();
+    let of_run: [String; 2] = ["--append-system-prompt".to_string(), run_code::note_for_claude(&shell_in(folder).program)];
+    start.args = IN_LINES.iter().map(ToString::to_string).chain(of_run).chain(after).collect();
     start
 }
 

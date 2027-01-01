@@ -552,6 +552,27 @@ pub trait HandlerName: Clone {
         None
     }
 
+    /// The handler names written in a Document's `template CodeBlock`: their
+    /// variant carries the block of code first
+    /// (`Handler::CopyCode(CodeBlock)`), so `from_name` and `from_event` make
+    /// none of them, `from_code_event` does.
+    ///
+    /// Needed so an engine that keeps the variants by name knows which
+    /// ones to make at each event, with the block the event's node is over
+    /// (`Runtime::code_block_of`).
+    const TAKES_CODE: &'static [&'static str] = &[];
+
+    /// Variant for a handler name written in a Document's `template
+    /// CodeBlock`, with the block of code first and the value `kind` carries
+    /// when the variant takes one.
+    ///
+    /// Returns `None` for no such name, and for an event that carries no
+    /// value of the variant's type.
+    fn from_code_event(name: &str, kind: &crate::input::EventKind, code: crate::code_block::CodeBlock) -> Option<Self> {
+        let _ = (name, kind, code);
+        None
+    }
+
     /// The handler names of a `Tabs` (`on:change=`, `on:close=`) and of
     /// every `on:` line inside a `Tab`: their variant carries the tab
     /// first (`Handler::TabClosed(Tab)`), so `from_name`, `from_event`
@@ -1726,7 +1747,7 @@ pub struct Runtime {
     tasks_owed: Vec<NodeId>,
     /// A host's Checks show or hide since the placed tree was built: the
     /// next resolve builds it again.
-    is_text_placed_moved: bool,
+    pub(crate) is_text_placed_moved: bool,
     /// `sentence_words` when the Markdown was last read: another count
     /// reads every Markdown Label again.
     #[cfg(feature = "markdown")]
@@ -2597,8 +2618,16 @@ impl Runtime {
         let by = |page: &Page, info: &RepeatInfo| -> Option<String> { (info.by != NO_STR).then(|| page.str(info.by).to_string()) };
         let mut made: Vec<(NodeId, usize)> = Vec::new();
         let mut carried: Vec<CarriedPool<'a>> = Vec::new();
-        for (pi, pool) in pools.iter().enumerate() {
-            let (Some(was), Some(is)) = (old_page.repeats.iter().find(|r| r.node == pool.repeat), new_page.repeats.iter().find(|r| r.node == pool.repeat)) else {
+        for pool in pools {
+            let (was, is) = (old_page.repeats.iter().find(|r| r.node == pool.repeat), new_page.repeats.iter().find(|r| r.node == pool.repeat));
+            // The rows of a `template CodeBlock` that is gone, or holds other
+            // boxes now: no code knows them, and the next frame makes new ones
+            // (`seat_code_rows`).
+            let is_over_code: bool = old_page.code_block_templates.iter().any(|template| template.repeat == pool.repeat);
+            if is_over_code && was.map(|was| was.template) != is.map(|is| is.template) {
+                continue;
+            }
+            let (Some(was), Some(is)) = (was, is) else {
                 return Err(Why::Shape(ShapeChange::Row { repeat: name_of(pool.repeat) }));
             };
             if was.keyed != is.keyed || by(old_page, was) != by(new_page, is) {
@@ -2610,18 +2639,16 @@ impl Runtime {
             // The same order of repeats as before: the rows of a List
             // with several repeats are listed in it (`list_rows`).
             let at: usize = self.pool_of(new_page, pool.repeat);
-            debug_assert_eq!(at, pi, "a repeat's rows are kept at the place they had");
+            made.extend(pool.slots.iter().map(|root| (*root, carried.len())));
             carried.push(CarriedPool { from: pool, to: at, was: *was, is: *is });
-            made.extend(pool.slots.iter().map(|root| (*root, pi)));
         }
         made.sort_unstable();
-        for (root, pi) in made {
-            let repeat: NodeId = pools[pi].repeat;
-            let info: RepeatInfo = *new_page.repeats.iter().find(|r| r.node == repeat).expect("found above");
+        for (root, at) in made {
+            let CarriedPool { to, is, .. } = carried[at];
             new_page.land_next_row_at(root);
-            self.grow_pool(new_page, pi, &info);
-            if self.pools[pi].slots.last() != Some(&root) {
-                return Err(Why::Shape(ShapeChange::Row { repeat: name_of(repeat) }));
+            self.grow_pool(new_page, to, &is);
+            if self.pools[to].slots.last() != Some(&root) {
+                return Err(Why::Shape(ShapeChange::Row { repeat: name_of(is.node) }));
             }
         }
         if new_page.is_reshaped() {
@@ -2858,7 +2885,7 @@ impl Runtime {
                     for i in 0..rects.len() {
                         // A node its host's text places glides with its
                         // host (`move_text_placed_with_hosts`).
-                        if self.last_rects[i] != rects[i] && !self.resolved.tree.is_text_placed(NodeId::from_index(i)) {
+                        if self.last_rects[i] != rects[i] && !self.resolved.tree.is_in_text_placed(NodeId::from_index(i)) {
                             let node: NodeId = NodeId::from_index(i);
                             // The node's own pose-pair rule times its
                             // share, duration 0 snaps (GPAR72); a node of
@@ -2908,8 +2935,8 @@ impl Runtime {
         }
     }
 
-    /// Moves each shown node a host's text places (a task's Check) by as
-    /// much as its host's glide moves the host this frame.
+    /// Moves each shown node a host's text places (a task's Check), with what
+    /// it holds, by as much as its host's glide moves the host this frame.
     ///
     /// Needed so a task's Check stays in its line while its Label or its
     /// Document glides: the Check is placed where the layout puts its
@@ -2919,7 +2946,7 @@ impl Runtime {
             let Some(&(_, _, laid, ..)) = self.rect_tweens.iter().find(|tween| tween.0 == group.host) else { continue };
             let (dx, dy): (Epx, Epx) = (rects[group.host.index()].x - laid.x, rects[group.host.index()].y - laid.y);
             let shown: &[NodeId] = group.nodes.get(group.shown.0 as usize..group.shown.1 as usize).unwrap_or(&[]);
-            for node in shown {
+            for node in shown.iter().flat_map(|node| self.resolved.tree.subtree(*node)) {
                 let rect: &mut RectEpx = &mut rects[node.index()];
                 rect.x += dx;
                 rect.y += dy;
@@ -6450,6 +6477,16 @@ impl Runtime {
         self.pools[pi].slots[slot as usize]
     }
 
+    /// One more row of the counted `repeat`, which shows nowhere yet.
+    ///
+    /// Needed for a `template CodeBlock`, whose rows a text places.
+    pub(crate) fn make_row(&mut self, page: &mut Page, repeat: NodeId) -> NodeId {
+        let pool: usize = self.pool_of(page, repeat);
+        let info: RepeatInfo = *page.repeats.iter().find(|r| r.node == repeat).expect("the build lists a template's rows as a repeat");
+        let slot: u32 = self.grow_pool(page, pool, &info);
+        self.pools[pool].slots[slot as usize]
+    }
+
     /// Shows the rows `rows` of a counted `repeat`, and no others.
     pub(crate) fn show_rows(&mut self, page: &Page, repeat: NodeId, rows: &[NodeId]) {
         let pi: usize = self.pool_of(page, repeat);
@@ -8311,6 +8348,10 @@ impl Runtime {
                     page.documents.len() - 1
                 }
             };
+            if !page.code_block_templates.is_empty() && page.documents[at].is_code_templates_owed() {
+                let templates: Vec<crate::document::CodeTemplate> = crate::code_block::templates_of(page, kept.node);
+                page.documents[at].set_code_templates(templates);
+            }
             let colors = kept.colors.as_ref().map(|colors| crate::document::color_bars::LineColors { colors: colors.clone(), behind: self.color_behind(page, kept.node) });
             let view: &mut crate::document::DocumentView = &mut page.documents[at];
             if view.set_looks(looks) | view.set_colors(colors) {
@@ -8514,7 +8555,8 @@ impl Runtime {
             let placed_at: Epx = res.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
             let mut statics_bottom: Option<Epx> = None;
             for child in res.children(page, node) {
-                if page.nodes[child].kind == Kind::Run || res.gone(page, child) {
+                // Nor the hidden rows of its `template CodeBlock` lines.
+                if page.nodes[child].kind == Kind::Run || res.gone(page, child) || view.code_templates().iter().any(|template| template.repeat == child) {
                     continue;
                 }
                 let bottom: Epx = rects[child].bottom() + placed_at - inner.y;
@@ -8542,8 +8584,8 @@ impl Runtime {
             let gutter: Epx = if is_numbered { crate::document::line_number_room(view, view.blocks.len(), font_size, font_name, text) } else { Epx::ZERO };
             view.gutter = gutter;
             let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
-            let measure: crate::document::Measure = crate::document::Measure::of(page, res, node, &looks, if is_folded { inner.w } else { crate::document::UNFOLDED_WIDTH });
-            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line, 0);
+            let measure: crate::document::Measure = crate::document::Measure::of(page, res, node, &looks, view.controls_rooms, if is_folded { inner.w } else { crate::document::UNFOLDED_WIDTH });
+            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line, crate::document::Around::NOTHING);
             // Out while the view lays out, as the folder is.
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
@@ -8832,7 +8874,7 @@ impl Runtime {
                 Some(group) => group,
                 None if count == 0 => continue,
                 None => {
-                    self.text_placed.push(TextPlaced { host, is_laid_out: page.nodes[host].kind == Kind::Label, template, nodes: Vec::new(), shown: (0, 0) });
+                    self.text_placed.push(TextPlaced { host, is_laid_out: page.nodes[host].kind == Kind::Label, template, nodes: Vec::new(), shown: (0, 0), blocks: Vec::new() });
                     self.text_placed.len() - 1
                 }
             };
@@ -8937,7 +8979,7 @@ impl Runtime {
     /// tree too.
     fn show_text_placed(&mut self, host: NodeId, template: NodeId, shown: (u32, u32)) {
         let mut is_moved: bool = false;
-        for group in self.text_placed.iter_mut().filter(|group| group.host == host) {
+        for group in self.text_placed.iter_mut().filter(|group| group.host == host && group.blocks.is_empty()) {
             let now: (u32, u32) = if group.template == template { shown } else { (0, 0) };
             if group.shown != now {
                 group.shown = now;
@@ -8945,9 +8987,15 @@ impl Runtime {
             }
         }
         if is_moved {
-            self.resolved.tree.relink_text_placed(host, &self.text_placed);
-            self.resolve_changes.has_rebuilt_tree = true;
+            self.relink_text_placed(host);
         }
+    }
+
+    /// Takes what `text_placed` says shows on `host` into this frame's placed
+    /// tree.
+    pub(crate) fn relink_text_placed(&mut self, host: NodeId) {
+        self.resolved.tree.relink_text_placed(host, &self.text_placed);
+        self.resolve_changes.has_rebuilt_tree = true;
     }
 
     /// The formats of Markdown on `node`, a Label or a Document: gogo's
@@ -10864,6 +10912,9 @@ impl Runtime {
         }
         if !self.document_sources.is_empty() {
             self.read_documents(page);
+            if !page.code_block_templates.is_empty() {
+                self.measure_code_controls(page, text);
+            }
         }
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
@@ -10895,18 +10946,19 @@ impl Runtime {
         }
         self.is_hover_owed |= self.is_mouse_over && (is_scrolled || are_rows_changed || is_again);
         if is_again {
-            self.resolve_retained(page);
-            self.build_sentences(page, text);
-            #[cfg(feature = "markdown")]
-            if !self.markdown_sources.is_empty() {
-                self.write_markdowns(page, text);
-            }
-            rects.clear();
-            rects.extend_from_slice(self.layout_retained(page, viewport, text));
-            self.retained_draw.forget();
+            self.resolve_and_lay_out_again(page, viewport, text, rects);
         }
         if !page.documents.is_empty() {
             self.lay_out_documents(page, text, rects.as_mut_slice());
+            if !page.code_block_templates.is_empty() {
+                // More blocks of code came into view than did before: the new
+                // rows get their looks, and show in this frame.
+                if self.seat_code_rows(page) {
+                    self.resolve_and_lay_out_again(page, viewport, text, rects);
+                    self.lay_out_documents(page, text, rects.as_mut_slice());
+                }
+                self.place_code_rows(page, text, rects.as_mut_slice());
+            }
         }
         self.lay_out_fields(page, text, rects);
         // A page with no sentence has no box in a line and no link: one
@@ -10957,6 +11009,22 @@ impl Runtime {
         self.find_surface_asks(page, rects);
         self.zooms.rest();
         self.dirty = false;
+    }
+
+    /// Resolves and lays out the page once more in this frame, after a step of
+    /// the frame road changed what the first resolve read. The frame is then
+    /// drawn whole: the draw that follows the changes of one resolve would miss
+    /// the first one's.
+    fn resolve_and_lay_out_again(&mut self, page: &mut Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>) {
+        self.resolve_retained(page);
+        self.build_sentences(page, text);
+        #[cfg(feature = "markdown")]
+        if !self.markdown_sources.is_empty() {
+            self.write_markdowns(page, text);
+        }
+        rects.clear();
+        rects.extend_from_slice(self.layout_retained(page, viewport, text));
+        self.retained_draw.forget();
     }
 
     /// Shows the scroll bars of each box this frame's resolve found at

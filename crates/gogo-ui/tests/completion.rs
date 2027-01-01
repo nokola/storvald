@@ -481,6 +481,7 @@ fn shortest(word: &str, kind: Kind) -> &str {
         "TreeItem" => "TreeItem y",
         "Tab" => "Tab y",
         "Pane" => "Pane p title=\"P\"",
+        "template" if kind == Kind::Document => "template CodeBlock { Button y text=\"Copy\", on:activate=CopyCode }",
         "template" => "template More height=20",
         // The sentence must name it: an empty line stands for it here.
         "Run" => "",
@@ -543,6 +544,16 @@ fn room_in(kind: Kind) -> String {
         Kind::Repeat => in_column("repeat all by $item.id {\n%\n}"),
         kind => in_column(&format!("{} x {{\n%\n}}", kind.word())),
     }
+}
+
+/// In a Document's `template CodeBlock` the list offers boxes, and no `when`,
+/// which the compiler refuses there.
+#[test]
+fn a_template_over_code_is_offered_boxes() {
+    let words = |source: &str| -> Vec<String> { offered_in(source).0.expect("a list").rows.iter().map(|row| row.word.clone()).collect() };
+    let over_code: Vec<String> = words("View v {\n Document d {\n  template CodeBlock for_type=sh {\n   |\n  }\n }\n}");
+    assert!(over_code.iter().any(|word| word == "Button") && !over_code.iter().any(|word| word == "when"), "{over_code:?}");
+    assert_eq!(words("View v {\n Document d {\n  te|\n }\n}").first().map(String::as_str), Some("template"));
 }
 
 /// Every word that the list offers for a line of every box is put there, and

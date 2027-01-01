@@ -394,15 +394,25 @@ impl<'a> Reader<'a> {
             Tag::CodeBlock(kind) => {
                 self.is_item_open = false;
                 let lists: u8 = self.lists_around();
-                self.out.push_block_in_lists(BlockKind::Code, lists);
                 self.base = Base::Code;
                 self.is_in_code_block = true;
                 self.is_newline_owed = false;
-                (self.code_syntax, self.code_link) = match kind {
-                    // In a file's text a link's name is a `Run`'s.
-                    CodeBlockKind::Fenced(info) => (Syntax::of_tag(info.split_whitespace().next().unwrap_or("")), Some(info).filter(|info| self.names.is_none() && fence_link(info).is_some())),
-                    _ => (Syntax::None, None),
+                let info: CowStr<'a> = match kind {
+                    CodeBlockKind::Fenced(info) => info,
+                    CodeBlockKind::Indented => "".into(),
                 };
+                let language: &str = info.split_whitespace().next().unwrap_or("");
+                self.code_syntax = Syntax::of_tag(language);
+                // In a file's text a link's name is a `Run`'s.
+                let is_link: bool = self.names.is_none() && fence_link(&info).is_some();
+                // A press anywhere on a block that is a link follows it: no box
+                // of a `template CodeBlock` lies over one.
+                if is_link {
+                    self.out.push_block_in_lists(BlockKind::Code, lists);
+                } else {
+                    self.out.push_code_block(language, lists);
+                }
+                self.code_link = is_link.then_some(info);
                 self.code_state = LineState::default();
             }
             Tag::HtmlBlock => {

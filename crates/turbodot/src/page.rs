@@ -1990,6 +1990,10 @@ enum NameUse<H> {
     /// made at each event, with the key of the row the event's node is
     /// in.
     TakesKey,
+    /// A handler written in a Document's `template CodeBlock`, whose variant
+    /// carries the block of code first (`Handler::CopyCode(CodeBlock)`):
+    /// made at each event, with the block the event's node is over.
+    TakesCode,
     NoHandler,
     /// Name of a node inside a widget (`volume/thumb`): event's handler
     /// is named by a node above it.
@@ -2010,6 +2014,7 @@ impl<H: HandlerName> HandlerTable<H> {
             None if H::TAKES_ROW.contains(&&**string) => NameUse::TakesRow,
             None if H::TAKES_TAB.contains(&&**string) => NameUse::TakesTab,
             None if H::TAKES_KEY.contains(&&**string) => NameUse::TakesKey,
+            None if H::TAKES_CODE.contains(&&**string) => NameUse::TakesCode,
             None if string.contains('/') => NameUse::InsideWidget,
             None => NameUse::NoHandler,
         }));
@@ -2032,6 +2037,7 @@ impl<H: HandlerName> HandlerTable<H> {
             Some(NameUse::TakesRow) => ui.runtime.row_of(&ui.page, event.node).and_then(|row| H::from_row_event(ui.page.str(name), &event.kind, row)),
             Some(NameUse::TakesTab) => ui.runtime.tab_of(&ui.page, event.node).and_then(|(place, key)| H::from_tab_event(ui.page.str(name), &event.kind, place, key)),
             Some(NameUse::TakesKey) => ui.runtime.item_key(&ui.page, event.node).cloned().and_then(|key| H::from_key_event(ui.page.str(name), &event.kind, key)),
+            Some(NameUse::TakesCode) => ui.runtime.code_block_of(&ui.page, event.node).and_then(|code| H::from_code_event(ui.page.str(name), &event.kind, code)),
             Some(NameUse::TakesValue) | None => H::from_event(ui.page.str(name), &event.kind),
             Some(NameUse::NoHandler) | Some(NameUse::InsideWidget) => None,
         }

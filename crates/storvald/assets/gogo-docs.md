@@ -260,6 +260,7 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 - **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link of its own text goes to `on:run_activate=`, then a web address opens in the browser. A link on the line that opens a block of code, after its language, makes the whole block that link. A link in a Label that stands in it is the Label's: its `Run` hears the press, `on:activate=`. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **A long line** of plain text or code goes on past the edge, and the text scrolls sideways. `wrap=true` folds it. Markdown always folds.
+- **Buttons over code**: `template CodeBlock for_type=sh { … }` puts boxes over each block of shell commands, and one with no `for_type=` over every other block. The code's lines end before boxes with `halign=right`. A handler in it gets the block: `Handler::CopyCode(code)` has `code.text` and `code.language`.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
 
@@ -2967,6 +2968,7 @@ List people width=240, height=120 {
 
 - `for_type=folder`, first on the line, makes it the template of the rows with `type=folder`: one template for each sort of row.
 - `for_layout=Column` makes it the one while the rows lie that way.
+- `template CodeBlock` in a Document is what lies over each block of code of its text: a `Copy` button. `for_type=sh` makes it the one for shell commands.
 - `template More` in a Toolbar is the "…" button for the tools that don't fit.
 
 <!-- line text_theme, state text_theme, property text_theme, part h1, part h2, part h3, part h4, part h5, part h6, part code, part link, part quote, part code_block, part quote_bar, part rule, part list, part picture, part table, part task -->
@@ -11514,6 +11516,40 @@ Handler::LinkPressed(link) => {
   the block in its place, write the longer text and call
   `host.ui.runtime.keep_view_still(NAMES.sample)`: what the reader pressed stays
   where it is.
+
+<!-- question How do I put a Copy button on a block of code? -->
+Write a `template CodeBlock` in the Document that shows the text. Its boxes
+lie over each block of code, and a handler in it gets the block:
+
+```gogo
+View chatPage {
+    Document reply width=fill, height=fill, padding=12 {
+        template CodeBlock for_type=sh {
+            Row halign=right, valign=top, margin=4, spacing=6 {
+                Button copy text="Copy", on:activate=CopyCode
+                Button run text="Run", on:activate=RunCode
+            }
+        }
+        template CodeBlock {
+            Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+        }
+    }
+}
+```
+
+```rust partial
+Handler::CopyCode(code) => host.platform.copy_text(&code.text),
+// `run_in_shell`: your program's own.
+Handler::RunCode(code) => self.run_in_shell(&code.text),
+```
+
+- **`for_type=sh`** is for the blocks that open with three backticks and
+  `sh`, `bash` or `zsh`. The template with no `for_type=` is for every other
+  block of code.
+- **`halign=right`** keeps the code out from under the buttons: its lines fold
+  before them.
+- **Run only what the person pressed.** The text may come from elsewhere, and
+  a command can delete files: show it, and let the person start it.
 
 <!-- question How do I let the reader tick a task? -->
 A task in Markdown (`- [ ] buy milk`) shows as a `Check`. With no

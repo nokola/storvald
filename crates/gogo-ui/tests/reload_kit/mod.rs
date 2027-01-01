@@ -65,6 +65,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         drop_downs: leak(&page.drop_downs),
         box_labels: leak(&page.box_labels),
         splitters: leak(&page.splitters),
+        code_block_templates: leak(&page.code_block_templates),
         docks: leak(&page.docks),
         dock_parts: leak(&page.dock_parts),
         dock_panes: leak(&page.dock_panes),

@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 
 use turbodot::ChildPageBoxId;
 use turbodot::gogo::dock::OutsidePane;
-use turbodot::gogo::{ImageKey, Key, Mods, Side};
+use turbodot::gogo::{CodeBlock, ImageKey, Key, Mods, Side};
 use turbodot::prelude::*;
 
 use crate::ai_files::{AiFiles, AiFolders, path_text};
@@ -2695,9 +2695,13 @@ impl ProjectPage {
     /// Opens the file at `path`, at `line` when there is one, picks its row and
     /// gives it the keyboard: where a name in another file leads.
     pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: Option<PlaceToShow>) {
-        if !self.open_files.contains(&path) && !self.can_open(&path) {
-            return;
+        if self.open_files.contains(&path) || self.can_open(&path) {
+            self.go_to_pane(host, path, line);
         }
+    }
+
+    /// `go_to` for a pane that is known to be there to open.
+    fn go_to_pane(&mut self, host: &mut Host<AppState>, path: String, line: Option<PlaceToShow>) {
         let has_page: bool = self.files_with_page.contains(&path);
         // A page made now takes it as it is made.
         self.keyboard_due = (!has_page).then(|| path.clone());
@@ -2720,10 +2724,14 @@ impl ProjectPage {
     /// the file opens in another group of tabs, or in a new one when there is
     /// none.
     pub fn go_beside(&mut self, host: &mut Host<AppState>, beside: &str, path: String, line: Option<PlaceToShow>) {
-        let is_open: bool = self.open_files.contains(&path);
-        if !is_open && !self.can_open(&path) {
-            return;
+        if self.open_files.contains(&path) || self.can_open(&path) {
+            self.go_to_pane_beside(host, beside, path, line);
         }
+    }
+
+    /// `go_beside` for a pane that is known to be there to open.
+    fn go_to_pane_beside(&mut self, host: &mut Host<AppState>, beside: &str, path: String, line: Option<PlaceToShow>) {
+        let is_open: bool = self.open_files.contains(&path);
         // The group used last is that of `beside`.
         let is_behind: bool = ProjectPage::box_of(host, &path).is_some_and(|(pane, _)| host.ui.is_new_pane_beside(pane));
         let other: Option<String> = self.shown_beside(host, beside).filter(|_| !is_open);
@@ -2732,10 +2740,20 @@ impl ProjectPage {
             // Now that one is, and a new pane opens in it.
             host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(other)));
         }
-        self.go_to(host, path.clone(), line);
+        self.go_to_pane(host, path.clone(), line);
         if must_move {
             self.move_beside(host, &path, beside);
         }
+    }
+
+    /// Runs the commands of the block `code` in a terminal beside the pane at
+    /// `pane`, a chat of the project in `of` (`AppState::run_code`), and gives
+    /// it the keyboard: a command may ask something.
+    pub fn run_code_beside_pane_of(&mut self, host: &mut Host<AppState>, of: &Path, pane: &str, code: &CodeBlock) {
+        let Some(terminal) = host.app.run_code(of, code) else { return };
+        let path: String = self.path_here(of, &terminal_path(terminal));
+        self.go_to_pane_beside(host, &self.path_here(of, pane), path.clone(), None);
+        self.keep_file(host, &path);
     }
 
     /// The pane that shows in another group of tabs than the one at
