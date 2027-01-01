@@ -63,6 +63,7 @@ sub-line.
 | DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
 | DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
 | DK20: A row of "Project" dragged out becomes a tab where it is dropped | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | ASKED | dragging a file, a terminal or `New terminal` out of "Project" does nothing |
+| DK21: A row dragged out of the window goes along with its title | P2 | <span style='color:red'>TODO</span>: waits for the user's pick | ASKED | over the desktop the row's name stays at the window's edge, and nothing shows at the mouse until one lets go |
 
 ## What others do
 
@@ -700,3 +701,16 @@ sub-line.
       becomes one of them. The mark shows it.
     - Checks, each seen red: `the_label_of_a_drag_stays_in_the_window`,
       `a_drag_that_ends_in_nothing_opens_nothing`. Not tried: macOS and Linux.
+- P2 · <span style='color:red'>TODO</span>: waits for the user's pick · **DK21: A row dragged out of the window goes along with its title.**
+  The user, 2027-01-01: "when you drag row out, make sure to drag with the
+  title".
+  USER SEES today: inside Storvald the row's name follows the mouse. Over the
+  desktop the name stays at the window's edge, and the new window comes only
+  once one lets go. A tab dragged out is a window at once, held by its title.
+  - PROPOSED 2027-01-01 (Claude; waits for the user's pick). (1), recommended: as
+    a tab does. Once the mouse leaves Storvald's windows, a window with the
+    row's tab opens under it, held by the title. Back over the panes it is
+    see-through and the mark shows. Esc takes it away. A terminal, a session and
+    `Create` start only when one lets go, so Esc leaves nothing behind. (2): the
+    small plate with the name alone goes along over the desktop.
+  - Another reading: the name did not show inside the window. Asked.
