@@ -355,6 +355,22 @@ sub-line.
       changed, a newer phone, Apple's GPUs.
     - `damage-rects` is not needed: it gathers and joins rectangles, as `Parts`
       does, and ours come from comparing frames.
+  - The user, 2026-12-31: "is this damage-aware surface presentation something we
+    can add to our turbodot-wgpu to speed up compositor/drawing even further?
+    https://github.com/gogpu/wgpu/issues/150"
+    - There already. Official wgpu 31 has `Queue::present_with_damage` for Vulkan
+      and for OpenGL over EGL; our fork's change 11 adds Direct3D 12. TurboDot
+      names the changed parts on Windows since 31.0.4, and everywhere else with
+      the version that waits for 31.0.5. Apple has no such call, nor has OpenGL on
+      Windows.
+    - PROPOSED 2026-12-31 (Claude; waits for the user's go): what it does not
+      save is wgpu's own copy to the window on OpenGL, 4 to 5 ms a frame on the
+      OnePlus. With `EGL_KHR_partial_update` a program says before it draws which
+      part of the window it will change, and the GPU loads and stores that alone;
+      `present` then copies that part. The OnePlus lists the extension, and not
+      `EGL_KHR_swap_buffers_with_damage`. It would be change 13 of the fork, in
+      `wgpu-hal/src/gles/egl.rs`; a phone without it copies all, as today.
+      Check: the 12 screens of FanRust by pixels, and the table above again.
   - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
     each against the same screen painted whole. 11 are equal to the pixel; on
     the first one an ad strip comes meanwhile, in the old build too.
