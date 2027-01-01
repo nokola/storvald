@@ -8,7 +8,7 @@ text_theme Reader spacing=12 {
     code_block background=#F2F2F2, corner_radius=6, padding=10, font_size=13
 }
 
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_color=#FFD27A
 }
 
@@ -26,5 +26,5 @@ View notesPage {
 ```
 
 - **To use it**: `text_theme=Reader` on a Label or a Document, `theme text_theme=Reader` in a box for all texts in it, or `theme { text_theme = Reader }` for the page. The nearest one counts.
-- **`extends=`** starts from another one.
+- **`text_theme Night .Reader`** starts from Reader: it has Reader's words, and its own count more.
 - **For a dark page**: `theme dark { text_theme = Night }`. Give it another name than the variant's.

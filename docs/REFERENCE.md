@@ -308,12 +308,15 @@ A named property bag applied with `.Name`; local properties override. Style
 children may only be `when` responses and `transition` rules. `style=X` as a
 property is a build error (G2001: `style=` is not a property).
 
-**Inheritance**: `style Warn extends=ToolButton, background=#AA0000 { ... }` —
-single inheritance; the parent's props and when/transition blocks apply first, the
-child's override per key (the same last-writer rule as listing two styles on
-a node). Chains work across `uses` imports; the parent name resolves in the
-current scope (widget-local shadows document-level). Cycles and unknown
-parents are build errors.
+**A style starts from others** the way a box takes them, with their names
+after its own: `style Warn .ToolButton, background=#AA0000 { ... }`. Their
+props and when/transition blocks apply first, and the style's own override
+them per key. `style Warn .ToolButton .Loud` starts from two, and the later
+one counts more: it looks as a box that says `.ToolButton .Loud` does. Those
+may start from others themselves, and lie in a file this one `uses`; a name is
+looked for in the current scope (widget-local shadows document-level). An
+unknown name (G5002) and a style that starts from itself (G3006) are build
+errors.
 
 #### Checked styles: `for=`
 
@@ -351,9 +354,9 @@ Fader vol .ThinFader value=50
 - The target must be reachable **where the style is written** (`uses` the
   declaring file); a widget that takes no input and declares no `$value`
   is not a target (style its nodes by name).
-- **`extends=` compatibility**: same-target chains and `for=` over a plain
-  base are fine; a plain style can't extend a `for=` base (it would inherit
-  slot paths it can't check), and cross-target chains error.
+- **What a `for=` style starts from**: a style with the same `for=`, or a
+  plain one. A plain style can't start from a `for=` style (it would take slot
+  paths it can't check), nor one from a style for another kind (G3006).
 - **Application gate**: wearing a `for=Fader` style on anything but a Fader
   is an error. A built-in kind takes a `for=` style with no ceremony:
   `for=Button` checks the states the style names (a Button has no slots, so
@@ -419,10 +422,10 @@ and a file's `rich"…"` text in Reader's looks.
   a word (`font_color=$accent`) follows the variant too.
 - **Each word replaces gogo's look for its part**; a word not written
   keeps gogo's (`MarkdownFormats`, under Markdown).
-- **`extends=Reader`** starts a text theme from Reader's words:
-  `text_theme Night extends=Reader { h2 font_color=#80B0FF }`. The nearer
-  block's word wins. The parent may be written below, or in a file the
-  page `uses`.
+- **A text theme starts from others** as a style does:
+  `text_theme Night .Reader { h2 font_color=#80B0FF }` has Reader's words,
+  and its own win. Reader may be written below, or in a file the page
+  `uses`.
 - **A bullet is a mark**, as gogo's own `•` is: shown as written in every
   language, with no translation key (`bullet="o"/ring` does not build).
 - **A Label shows its text whole**, as one rich text: its headings, code,
@@ -445,7 +448,7 @@ and a file's `rich"…"` text in Reader's looks.
 | `picture` | a picture (`![words](address)`) | `max_width`, `max_height`, `corner_radius`, `halign` (a Document's: where a picture alone in its paragraph sits) |
 | `table` | a table (a Document's) | `border_color` (its lines), `header_background` (behind its head row), `padding` (around a cell's words) |
 | `task` | a task's `Check` (`- [ ]`, `- [x]`) | a style for `Check` (`task .TaskCheck`: the tasks' Checks wear it over the page's `theme { Check … }`), `size` (its side; gogo's: 0.8 of the text's size) |
-| the `text_theme` line | the room between blocks (a Document's) | `extends`, `spacing` |
+| the `text_theme` line | the room between blocks (a Document's) | `spacing` |
 
 **A text theme is never named like a theme variant.** `theme dark {
 text_theme = … }` picks a text theme for the dark variant; a text theme
@@ -469,8 +472,8 @@ page.gogo:1: error G6007: text theme `dark` takes the name of a theme variant �
   `text_theme=` that names no text theme, is no name, or sits in a
   `when`: a state does not build a text again), `G6009` (a part that
   does not exist, a word its part does not read, a part or a word twice,
-  a value its part cannot read), `G6010` (an `extends=` that names no
-  text theme, or comes back to its block), `G6011` (no name, or a name
+  a value its part cannot read), `G6010` (one that starts from a
+  name that is no text theme, or from itself), `G6011` (no name, or a name
   declared twice).
 
 You can now restyle every heading, link and code block of an app from
@@ -6172,12 +6175,12 @@ host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
 ```
 
 - Every word comes from the style: a link that is also bold is a style
-  of the file, `style BoldLink extends=Link, font_weight=bold`.
+  of the file, `style BoldLink .Link, font_weight=bold`.
 - A build writes `enum TextStyle` for a page with styles that give text
   a format: a style with no `for=` and at least one of `font`,
   `font_size`, `font_color`, `background`, `bold`, `italic` and
   `underline`. Its other words are not read.
-- A style's `extends=` parent gives the words the style does not
+- A style it starts from gives the words the style does not
   write. Its `when` blocks are not read: code's text has no states.
 - `host.ui.style_format(TextStyle::Link)` reads a style's words as they
   are now: a copy, which a theme change leaves as it is. A host of its

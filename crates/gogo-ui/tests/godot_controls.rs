@@ -1155,13 +1155,13 @@ fn slot_path_fences() {
     assert!(gogo_ui::has_errors(&diags(&format!("{FADER_SRC}style X for=Fader {{ when dragging slot.track.height=2 }}\nView v {{ Fader f .X 100x24 }}"))));
 }
 
-/// `extends=` carries slot writes down the chain like props — the
+/// A style that starts from another carries slot writes down the chain like props — the
 /// child's write to the same region wins; dropping the parent's would
 /// un-style every wearer of the derived style silently.
 #[test]
-fn extends_carries_slot_writes_and_the_child_wins() {
+fn a_style_carries_slot_writes_of_the_one_it_starts_from() {
     let src = format!("{FADER_SRC}style Thin for=Fader, slot.track.height=4, slot.thumb.size=8
-style Flat for=Fader, extends=Thin, slot.track.height=6
+style Flat .Thin, for=Fader, slot.track.height=6
 View v {{ Fader f .Flat 200x24 }}");
     let fx = Fx::new(&src);
     assert_eq!(fx.rect("f/track").h, Epx(6.0), "the child's write wins");

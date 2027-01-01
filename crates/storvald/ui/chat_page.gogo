@@ -37,7 +37,7 @@ style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, paddi
 
 // A button over a block of code: with its `margin=5`, as high as a block of one
 // line, and darker than the block's plate, which has the color of a `ChatTool`.
-style CodeTool extends=ChatTool, height=23, background=$back
+style CodeTool .ChatTool, height=23, background=$back
 
 // Claude does something: the line that says what is under the last words, and
 // the words end higher by its height.

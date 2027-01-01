@@ -659,3 +659,10 @@ sub-line.
     hears a pane window's (`show_outside_pane_landing`, `drop_outside_pane`).
     Check: a file, a terminal and `New terminal` dropped at a side of a chat
     each open there; a drag that ends outside opens nothing.
+  - GO 2027-01-01, the user: "build as you suggest love the on:drag_out idea so
+    it's reusable and fits with current struture well. Esc acncels the drag
+    operation. Letting go outside the panes - should we have it create a window
+    with a tab?"
+  - Claude to the question: yes, outside Storvald's windows, as a tab dragged out
+    gets one. Inside the window, over the tree it came from or the title bar,
+    nothing happens, so a person can change their mind.

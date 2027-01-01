@@ -895,20 +895,20 @@ fn retired_state_spelling_names_the_fix() {
 
 /// `_for_style_tests` 3930-3951 (`fstyle.extends-same-ok`,
 /// `fstyle.err-extends-plain-from-for`, `fstyle.err-extends-cross`,
-/// `fstyle.extends-for-from-plain-ok`): the `extends=` matrix for `for=`
+/// `fstyle.extends-for-from-plain-ok`): styles that start from others, and `for=`
 /// styles — same control ok, a plain style may not inherit slot paths, a
 /// `for=` style may not inherit another control's slots, a `for=` style
 /// may extend a plain one.
 #[test]
-#[ignore = "GP40: `style X extends=` and `for=` styles not ported (Fader fixture: G0063 on its slot. anim lane, GP32)"]
-fn for_style_extends_matrix() {
-    let same = build(&with_fader("style BaseF for=Fader, slot.track.height=4\nstyle ThinF for=Fader, extends=BaseF, slot.thumb.size=6\nFader f .ThinF 100x24"));
+#[ignore = "GP40: `style X .Y` and `for=` styles not ported (Fader fixture: G0063 on its slot. anim lane, GP32)"]
+fn for_style_starts_from_matrix() {
+    let same = build(&with_fader("style BaseF for=Fader, slot.track.height=4\nstyle ThinF .BaseF, for=Fader, slot.thumb.size=6\nFader f .ThinF 100x24"));
     assert!(same.diags.is_empty(), "{:#?}", same.diags);
-    let plain = errors(&with_fader("style BaseF for=Fader, slot.track.height=4\nstyle Derived extends=BaseF, opacity=0.9\nFader f 100x24"));
+    let plain = errors(&with_fader("style BaseF for=Fader, slot.track.height=4\nstyle Derived .BaseF, opacity=0.9\nFader f 100x24"));
     assert!(plain.iter().any(|d| d.message.contains("inherits slot paths")), "{plain:#?}");
-    let cross = errors(&with_fader("style SliderThin for=Slider, slot.track.height=2\nstyle FaderThin for=Fader, extends=SliderThin\nFader f 100x24"));
+    let cross = errors(&with_fader("style SliderThin for=Slider, slot.track.height=2\nstyle FaderThin .SliderThin, for=Fader\nFader f 100x24"));
     assert!(cross.iter().any(|d| d.message.contains("another control's slots")), "{cross:#?}");
-    let from_plain = build(&with_fader("style PlainBase opacity=0.95\nstyle ForF for=Fader, extends=PlainBase, slot.track.height=4\nFader f .ForF 100x24"));
+    let from_plain = build(&with_fader("style PlainBase opacity=0.95\nstyle ForF .PlainBase, for=Fader, slot.track.height=4\nFader f .ForF 100x24"));
     assert!(from_plain.diags.is_empty(), "{:#?}", from_plain.diags);
 }
 

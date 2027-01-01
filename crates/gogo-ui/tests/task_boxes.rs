@@ -121,7 +121,7 @@ fn a_labels_tasks_show_with_no_bullet() {
 
 /// A text theme's `task` line names the style of its tasks' Checks: the
 /// build makes one hidden Check for each style named, which a theme that
-/// `extends=` it shares, and gogo's for a theme with none. Each template
+/// one it starts from it shares, and gogo's for a theme with none. Each template
 /// is a node of the page that never shows.
 ///
 /// Red when the `task` line's style is dropped, a theme does not take its
@@ -134,7 +134,7 @@ style TaskCheck for=Check, background=#FF0000
 text_theme Reader {
     task .TaskCheck size=14
 }
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_weight=regular
 }
 text_theme Plain {

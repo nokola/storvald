@@ -190,6 +190,8 @@ fn the_page_transitions_a_file_can_name() {
 fn the_names_a_file_has() {
     assert_eq!(words(&offered("Button a .|")), ["Big", "Quiet"], "those for its kind, then those for any");
     assert_eq!(words(&offered("Panel a .|")), ["Card", "Quiet"]);
+    assert_eq!(words(&offered_in(&format!("text_theme Small {{\nh1 font_size=9\n}}\nstyle Big .|, width=9\n{}", PAGE.replace('%', ""))).0), ["Card", "Quiet"], "what a style starts from: not itself");
+    assert_eq!(words(&offered_in(&format!("text_theme Small {{\nh1 font_size=9\n}}\ntext_theme Night .|\n{}", PAGE.replace('%', ""))).0), ["Small"], "a text theme starts from text themes");
     assert_eq!(words(&offered("Button a on:activate=go(|")), ["open", "base"]);
     assert_eq!(words(&offered("Button a on:activate=play(fa|")), ["fade"]);
     assert_eq!(words(&offered("Button a on:activate=|")), ["play", "go", "toggle"], "no signal: nothing to emit");

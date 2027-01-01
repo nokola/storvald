@@ -159,8 +159,9 @@ struct StyleDef {
     transitions: Vec<AstNode>,
     /// `style X for=Slider`: the one control type the style may dress.
     for_target: Option<String>,
-    /// `style X extends=Y`: the parent whose props/whens come first.
-    extends: Option<String>,
+    /// `style X .Y .Z`: the styles it starts from, whose props/whens come
+    /// first, as they stand on its line.
+    starts_from: Vec<String>,
     /// `slot.<name>.<prop>=` writes for a `for=<control>` target —
     /// checked at the declaration (customization spec §3.4), delivered to each
     /// wearer's slot node as its body builds (baked per instance,
@@ -169,17 +170,17 @@ struct StyleDef {
     line: u32,
 }
 
-/// A `text_theme Reader extends=Base, spacing=12 { h2 font_size=22 }`
-/// block as written, kept until `finish` (`place_text_themes`).
+/// A `text_theme Reader .Base, spacing=12 { h2 font_size=22 }` block as
+/// written, kept until `finish` (`place_text_themes`).
 ///
-/// Needed apart from the page's tables: a block may extend one written
+/// Needed apart from the page's tables: a block may start from one written
 /// below it or in another file, so its words are merged only once every
 /// block is known.
 #[derive(Clone)]
 struct TextThemeAst {
     name: String,
-    /// `extends=Base`: the parent's name, and the line that names it.
-    extends: Option<(String, u32)>,
+    /// `.Base`: the text themes it starts from, as they stand on its line.
+    starts_from: Vec<String>,
     /// Each part's words as written, in order; the words on the block's
     /// own line (`spacing=`) are `TextPart::Text`'s.
     words: Vec<(TextPart, AstProp)>,
@@ -1060,6 +1061,38 @@ fn part_in_words(part: TextPart) -> (&'static str, &'static str) {
     }
 }
 
+/// A style, or a text theme, and all it starts from, however far: the nearest
+/// first, so the first word found is the one that counts. `named_by`: what one
+/// names on its line (`style C .A .B`), of which the last counts most, as on a
+/// box that says `.A .B`.
+///
+/// One that two others start from is there twice.
+///
+/// Returns the way from `start` to one that comes back to itself, which is its
+/// last, as an error.
+fn nearest_first<T: Clone + PartialEq>(start: &T, named_by: &impl Fn(&T) -> Vec<T>) -> Result<Vec<T>, Vec<T>> {
+    fn visit<T: Clone + PartialEq>(at: &T, named_by: &impl Fn(&T) -> Vec<T>, way: &mut Vec<T>, found: &mut Vec<T>) -> Result<(), Vec<T>> {
+        let is_back: bool = way.contains(at);
+        way.push(at.clone());
+        if is_back {
+            return Err(std::mem::take(way));
+        }
+        found.push(at.clone());
+        named_by(at).iter().rev().try_for_each(|next| visit(next, named_by, way, found))?;
+        way.pop();
+        Ok(())
+    }
+    let mut found: Vec<T> = Vec::new();
+    visit(start, named_by, &mut Vec::new(), &mut found)?;
+    Ok(found)
+}
+
+/// `nearest_first` for the text theme `index` of `themes`, by their places. One
+/// that names no text theme is left out.
+fn text_themes_from(themes: &[TextThemeAst], index: usize) -> Result<Vec<usize>, Vec<usize>> {
+    nearest_first(&index, &|at| themes[*at].starts_from.iter().filter_map(|name| themes.iter().position(|theme| theme.name == *name)).collect())
+}
+
 fn suggest(word: &str, candidates: &[String]) -> String {
     let mut ranked: Vec<(usize, &String)> = Vec::new();
     for c in candidates {
@@ -1543,7 +1576,7 @@ pub struct Compiler<'a> {
     text_themes: Vec<TextThemeAst>,
     /// Each text theme's Check template, by the theme's name
     /// (`make_task_templates`): the one its `task` line's style gives,
-    /// its parent's through `extends=`, else gogo's.
+    /// that of a text theme it starts from, else gogo's.
     task_template_of: Vec<(String, NodeId)>,
     /// The names of the `theme <variant> { }` blocks read, each with its
     /// line: a text theme may not take one (G6007).
@@ -3031,8 +3064,8 @@ impl<'a> Compiler<'a> {
 
     /// Builds the hidden Checks a text's tasks (`- [ ]`, `- [x]`) are
     /// cloned from (`Page::task_templates`): gogo's, first, then one for
-    /// each style a text theme's `task` line names, its parent's through
-    /// `extends=`. Each is a Check as a line of the file would make it,
+    /// each style a text theme's `task` line names, its own or one of a text
+    /// theme it starts from. Each is a Check as a line of the file would make it,
     /// so a page's `theme { Check .AppCheck }` restyles it too.
     ///
     /// Needed once the root is placed and before `finish`: a template is
@@ -3042,22 +3075,14 @@ impl<'a> Compiler<'a> {
     fn make_task_templates(&mut self) {
         let root: NodeId = NodeId::new(0);
         let gogo: NodeId = self.task_template(None, root);
-        // Each theme's style: its own, else the nearest parent's.
+        // Each theme's style: its own, else the nearest one's it starts from.
         let mut of_theme: Vec<(String, NodeId)> = Vec::with_capacity(self.text_themes.len());
         let mut made: Vec<(String, NodeId)> = Vec::new();
         for index in 0..self.text_themes.len() {
-            let mut at: Option<usize> = Some(index);
-            let mut steps: usize = 0;
-            let mut style: Option<(String, u32, u16)> = None;
-            while let Some(block) = at.filter(|_| steps < self.text_themes.len()) {
+            let style: Option<(String, u32, u16)> = text_themes_from(&self.text_themes, index).unwrap_or_default().into_iter().find_map(|block| {
                 let theme: &TextThemeAst = &self.text_themes[block];
-                if let Some((name, line)) = &theme.task_style {
-                    style = Some((name.clone(), *line, theme.origin));
-                    break;
-                }
-                at = theme.extends.as_ref().and_then(|(parent, _)| self.text_themes.iter().position(|other| other.name == *parent));
-                steps += 1;
-            }
+                theme.task_style.as_ref().map(|(name, line)| (name.clone(), *line, theme.origin))
+            });
             let template: NodeId = match style {
                 None => gogo,
                 Some((name, line, origin)) => match made.iter().find(|(had, _)| *had == name) {
@@ -3776,7 +3801,7 @@ impl<'a> Compiler<'a> {
         self.styles.insert(name, def);
     }
 
-    /// Reads a `text_theme Reader extends=Base, spacing=12 { h2
+    /// Reads a `text_theme Reader .Base, spacing=12 { h2
     /// font_size=22 }` block: checks each line inside names a part of a
     /// text and each word is one its part takes, and keeps the block for
     /// `place_text_themes`.
@@ -3790,26 +3815,15 @@ impl<'a> Compiler<'a> {
             return;
         };
         if self.text_themes.iter().any(|theme| theme.name == name) {
-            self.error_in(n.origin, "G6011", n.line, format!("text theme `{name}` is declared twice — one block a name; a look that starts from it is a block of its own: `text_theme Other extends={name} {{ … }}`"));
+            self.error_in(n.origin, "G6011", n.line, format!("text theme `{name}` is declared twice — one block a name; a look that starts from it is a block of its own: `text_theme Other .{name} {{ … }}`"));
             return;
         }
-        if let Some(style) = n.styles.first() {
-            self.error_in(n.origin, "G6009", n.line, format!("`.{style}` on a `text_theme` line — a text theme wears no style; its parts' looks are its lines (`h2 font_size=22`)"));
-        }
         if let Some(arg) = n.args.first() {
-            self.error_in(n.origin, "G6009", n.line, format!("`{}` on a `text_theme` line — the line takes a name, `extends=` and `spacing=`", spell(arg)));
+            self.error_in(n.origin, "G6009", n.line, format!("`{}` on a `text_theme` line — the line takes a name, `.Name` of a text theme it starts from, and `spacing=`", spell(arg)));
         }
-        let mut extends: Option<(String, u32)> = None;
         let mut words: Vec<(TextPart, AstProp)> = Vec::new();
         let mut task_style: Option<(String, u32)> = None;
         for p in &n.props {
-            if p.key == "extends" {
-                match &p.value {
-                    AstValue::Ident { word, opacity: None, pos: None } => extends = Some((word.clone(), p.line)),
-                    other => self.error_in(p.origin, "G6010", p.line, format!("`extends=` takes a text theme's name: `extends=Reader`, not `{}`", spell(other))),
-                }
-                continue;
-            }
             self.text_theme_word(TextPart::Text, p, &mut words);
         }
         let mut parts_seen: Vec<TextPart> = Vec::new();
@@ -3851,7 +3865,7 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        self.text_themes.push(TextThemeAst { name, extends, words, task_style, line: n.line, origin: self.origin });
+        self.text_themes.push(TextThemeAst { name, starts_from: n.styles.clone(), words, task_style, line: n.line, origin: self.origin });
     }
 
     /// Keeps one word of a text theme's line if `part` takes it, once.
@@ -3863,7 +3877,7 @@ impl<'a> Compiler<'a> {
         if !PropKey::from_word(&p.key).is_some_and(|key| takes.contains(&key)) {
             let list: Vec<String> = takes.iter().map(|key| format!("`{}`", key.word())).collect();
             let message: String = match part {
-                TextPart::Text => format!("`{}=` on a `text_theme` line — the line takes `extends=` and {}; a part's look goes on the part's own line inside: `h2 font_size=22`", p.key, list.join(", ")),
+                TextPart::Text => format!("`{}=` on a `text_theme` line — the line takes {} and the `.Name` of a text theme it starts from; a part's look goes on the part's own line inside: `h2 font_size=22`", p.key, list.join(", ")),
                 _ => format!("`{}=` is no word of a text theme's `{}` — it takes {}", p.key, part.word(), list.join(", ")),
             };
             self.error_in(p.origin, "G6009", p.line, message);
@@ -3894,7 +3908,7 @@ impl<'a> Compiler<'a> {
         Some(name)
     }
 
-    /// One style block's definition (`for=`/`extends=` pulled, `when`/
+    /// One style block's definition (`for=` pulled, `when`/
     /// `transition` children collected) — shared by page-level `style`
     /// lines and a widget's scoped ones (GP32).
     fn style_def(&mut self, name: &str, n: &AstNode) -> StyleDef {
@@ -3923,16 +3937,6 @@ impl<'a> Compiler<'a> {
                     None => self.error_in(fp.origin, "G3006", fp.line, format!("unknown kind `{word}` — `for=` names a built-in kind (`for=Button`) or a widget the file declares or `uses`")),
                 },
                 None => self.error_in(fp.origin, "G3006", fp.line, format!("`for=` names a kind (`for=Button`), not `{}`", spell(&fp.value))),
-            }
-        }
-        // `extends=Base`: the parent's props and whens come first, this
-        // style's win — resolved (with cycle/target checks) where worn.
-        let mut extends: Option<String> = None;
-        if let Some(i) = props.iter().position(|p| p.key == "extends") {
-            let ep = props.remove(i);
-            match ep.value.as_ident() {
-                Some(word) => extends = Some(word.to_string()),
-                None => self.error_in(ep.origin, "G3006", ep.line, format!("`extends=` takes a style name (`style Warning extends=Base, …`), not `{}`", spell(&ep.value))),
             }
         }
         for p in &props {
@@ -3981,7 +3985,7 @@ impl<'a> Compiler<'a> {
             }
             props = kept;
         }
-        let mut def = StyleDef { props, for_target, extends, slot_props, line: n.line, ..Default::default() };
+        let mut def = StyleDef { props, for_target, starts_from: n.styles.clone(), slot_props, line: n.line, ..Default::default() };
         for item in &n.children {
             match item {
                 AstItem::Node(c) if c.type_word == "when" => def.whens.push(c.clone()),
@@ -4153,61 +4157,63 @@ impl<'a> Compiler<'a> {
         self.style_scopes.iter().rev().find_map(|s| s.get(name)).or_else(|| self.styles.get(name))
     }
 
-    /// A style with its `extends=` chain folded in: the parent's props
-    /// and whens first, the child's after (later wins on lookup). The
-    /// chain is judged here, where the style is worn — an unknown parent,
-    /// a cycle, and a `for=` mismatch across the chain all refuse.
+    /// A style with all it starts from folded in (`style Warn .Base`): the
+    /// props and whens of those first, its own after (later wins on lookup).
+    /// Judged here, where the style is worn: a name that is no style, one that
+    /// comes back to itself, and a `for=` mismatch all refuse.
     fn resolve_style(&mut self, name: &str, line: u32) -> Option<StyleDef> {
-        let Some(mut def) = self.find_style(name).cloned() else {
-            let mut pool: Vec<String> = self.styles.keys().cloned().collect();
-            for s in &self.style_scopes {
-                pool.extend(s.keys().cloned());
-            }
-            let hint = suggest(name, &pool);
-            let tail = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
-            self.error("G5002", line, format!("unknown style `.{name}`{tail}"));
+        let Some(own) = self.find_style(name).cloned() else {
+            self.error("G5002", line, self.unknown_style(name));
             return None;
         };
-        let mut chain: Vec<String> = vec![name.to_string()];
-        let mut merged = def.clone();
-        while let Some(parent_name) = def.extends.clone() {
-            if chain.contains(&parent_name) {
-                self.error("G3006", def.line, format!("style `{name}` extends itself — the chain: {} → {parent_name}", chain.join(" → ")));
+        if own.starts_from.is_empty() {
+            return Some(own);
+        }
+        let named_by = |style: &String| self.find_style(style).map(|def| def.starts_from.clone()).unwrap_or_default();
+        let order: Vec<String> = match nearest_first(&name.to_string(), &named_by) {
+            Ok(order) => order,
+            Err(chain) => {
+                self.error("G3006", own.line, format!("style `{}` starts from itself: {}", chain[chain.len() - 1], chain.join(" → ")));
                 return None;
             }
-            let Some(parent) = self.find_style(&parent_name).cloned() else {
-                self.error("G5002", def.line, format!("`extends={parent_name}` names no style"));
+        };
+        let mut merged = StyleDef { for_target: own.for_target.clone(), line: own.line, ..Default::default() };
+        // The farthest one first: a nearer one's word comes after, and wins.
+        for other in order.iter().rev() {
+            let Some(def) = self.find_style(other).cloned() else {
+                let at: u32 = order.iter().filter_map(|style| self.find_style(style)).find(|def| def.starts_from.contains(other)).map_or(own.line, |def| def.line);
+                self.error("G5002", at, self.unknown_style(other));
                 return None;
             };
-            match (&merged.for_target, &parent.for_target) {
+            match (&own.for_target, &def.for_target) {
                 (None, Some(t)) => {
-                    self.error("G3006", def.line, format!("plain style `{name}` extends `{parent_name}`, which is `for={t}` — it inherits words it can't check; give `{name}` the same `for=`"));
+                    self.error("G3006", own.line, format!("plain style `{name}` starts from `{other}`, which is `for={t}` — it takes words it can't check; give `{name}` the same `for=`"));
                     return None;
                 }
                 (Some(a), Some(b)) if a != b => {
-                    self.error("G3006", def.line, format!("`{name}` is for {a} but extends `{parent_name}`, which is for {b} — another kind's words"));
+                    self.error("G3006", own.line, format!("`{name}` is for {a} but starts from `{other}`, which is for {b} — another kind's words"));
                     return None;
                 }
                 _ => {}
             }
-            let mut props = parent.props.clone();
-            props.extend(merged.props);
-            merged.props = props;
-            // Slot writes ride the chain like props: parent first, so
-            // the child's write to the same region wins the later read.
-            let mut slot_props = parent.slot_props.clone();
-            slot_props.extend(merged.slot_props);
-            merged.slot_props = slot_props;
-            let mut whens = parent.whens.clone();
-            whens.extend(merged.whens);
-            merged.whens = whens;
-            let mut transitions = parent.transitions.clone();
-            transitions.extend(merged.transitions);
-            merged.transitions = transitions;
-            chain.push(parent_name.clone());
-            def = parent;
+            merged.props.extend(def.props);
+            merged.slot_props.extend(def.slot_props);
+            merged.whens.extend(def.whens);
+            merged.transitions.extend(def.transitions);
         }
         Some(merged)
+    }
+
+    /// What the build says of a `.name` that no style has, with the nearest
+    /// name there is.
+    fn unknown_style(&self, name: &str) -> String {
+        let mut pool: Vec<String> = self.styles.keys().cloned().collect();
+        for s in &self.style_scopes {
+            pool.extend(s.keys().cloned());
+        }
+        let hint = suggest(name, &pool);
+        let tail = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
+        format!("unknown style `.{name}`{tail}")
     }
 
     // ----- grid structure (E8/GPAR99) ---------------------------------
@@ -7505,21 +7511,23 @@ impl Compiler<'_> {
                 continue;
             }
             let mut words: Words = Vec::new();
-            // The style first, then its parents: a word already taken is
-            // the nearer style's, as where the style is worn.
-            let mut next: Option<&StyleDef> = Some(def);
-            let mut steps: usize = 0;
-            while let Some(style) = next {
+            // The style first, then those it starts from: a word already
+            // taken is the nearer style's, as where the style is worn.
+            let take = |style: &StyleDef, words: &mut Words| {
                 for prop in &style.props {
                     let Some(key) = text_word(&prop.key) else { continue };
                     if !words.iter().any(|(taken, _, _)| *taken == key) {
                         words.push((key, prop.value.clone(), prop.line));
                     }
                 }
-                steps += 1;
-                // A chain that comes back to a style is reported where
-                // the style is worn; here it stops.
-                next = style.extends.as_deref().filter(|_| steps <= self.styles.len()).and_then(|parent| self.styles.get(parent));
+            };
+            take(def, &mut words);
+            if !def.starts_from.is_empty() {
+                // One that comes back to itself is reported where it is worn.
+                let named_by = |style: &String| self.styles.get(style).map(|def| def.starts_from.clone()).unwrap_or_default();
+                for other in nearest_first(name, &named_by).unwrap_or_default().iter().skip(1) {
+                    self.styles.get(other).into_iter().for_each(|style| take(style, &mut words));
+                }
             }
             if !words.is_empty() {
                 found.push((name.clone(), words));
@@ -7550,10 +7558,10 @@ impl Compiler<'_> {
     }
 
     /// Keeps each `text_theme` block in the page (`Page::text_themes`),
-    /// its `extends=` parents' words merged in, and checks every
+    /// the words of those it starts from merged in, and checks every
     /// `text_theme=` names one.
     ///
-    /// Needed at `finish`: a block may extend one written below it or in
+    /// Needed at `finish`: a block may start from one written below it or in
     /// another file, and a node may pick one declared after it.
     ///
     /// Refuses a text theme named like a theme variant (G6007): `theme
@@ -7575,7 +7583,7 @@ impl Compiler<'_> {
             }
         }
         // Each block's own words compiled once, so a word that does not
-        // compile is reported once, however many blocks extend its block.
+        // compile is reported once, however many blocks start from its block.
         let mut compiled: Vec<Vec<(TextPart, Prop)>> = Vec::with_capacity(themes.len());
         for theme in &themes {
             let mut own: Vec<(TextPart, Prop)> = Vec::with_capacity(theme.words.len());
@@ -7586,30 +7594,23 @@ impl Compiler<'_> {
             }
             compiled.push(own);
         }
-        let parent_of: Vec<Option<usize>> = themes.iter().map(|theme| theme.extends.as_ref().and_then(|(parent, _)| themes.iter().position(|other| other.name == *parent))).collect();
+        let from: Vec<Result<Vec<usize>, Vec<usize>>> = (0..themes.len()).map(|index| text_themes_from(&themes, index)).collect();
         for (index, theme) in themes.iter().enumerate() {
-            let Some((parent, line)) = &theme.extends else { continue };
             let outer: u16 = self.enter_origin(theme.origin);
-            if parent_of[index].is_none() {
+            for other in theme.starts_from.iter().filter(|other| !themes.iter().any(|theme| theme.name == **other)) {
                 let pool: Vec<String> = themes.iter().map(|other| other.name.clone()).collect();
-                let hint: String = suggest(parent, &pool);
+                let hint: String = suggest(other, &pool);
                 let tail: String = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
-                self.error("G6010", *line, format!("`extends={parent}` names no text theme{tail}"));
-            } else {
-                // A chain that comes back to this block: reported once, at
-                // the first of its blocks by name.
-                let mut chain: Vec<usize> = vec![index];
-                let mut at: Option<usize> = parent_of[index];
-                while let Some(next) = at.filter(|next| !chain.contains(next)) {
-                    chain.push(next);
-                    at = parent_of[next];
-                }
-                let is_first: bool = chain.iter().all(|other| themes[*other].name >= theme.name);
-                if at == Some(index) && is_first {
-                    let mut names: Vec<&str> = chain.iter().map(|other| themes[*other].name.as_str()).collect();
-                    names.push(&theme.name);
-                    self.error("G6010", *line, format!("`extends=` comes back to `{}`: {} — a text theme cannot start from itself", theme.name, names.join(" → ")));
-                }
+                self.error("G6010", theme.line, format!("`.{other}` names no text theme{tail}"));
+            }
+            // A round that comes back to this block: reported once, at the
+            // first of its blocks by name.
+            if let Err(round) = &from[index]
+                && round.last() == Some(&index)
+                && round.iter().all(|other| themes[*other].name >= theme.name)
+            {
+                let names: Vec<&str> = round.iter().map(|other| themes[*other].name.as_str()).collect();
+                self.error("G6010", theme.line, format!("text theme `{}` starts from itself: {}", theme.name, names.join(" → ")));
             }
             self.origin = outer;
         }
@@ -7617,19 +7618,15 @@ impl Compiler<'_> {
         let mut order: Vec<usize> = (0..themes.len()).collect();
         order.sort_by(|a, b| themes[*a].name.cmp(&themes[*b].name));
         for index in order {
-            // The block first, then its parents: a word already taken is
-            // the nearer block's, as with styles.
+            // The block first, then those it starts from: a word already
+            // taken is the nearer block's, as with styles.
             let mut words: Vec<(TextPart, Prop)> = Vec::new();
-            let mut at: Option<usize> = Some(index);
-            let mut steps: usize = 0;
-            while let Some(block) = at.filter(|_| steps < themes.len()) {
-                for (part, prop) in &compiled[block] {
+            for block in from[index].iter().flatten() {
+                for (part, prop) in &compiled[*block] {
                     if !words.iter().any(|(had, word)| had == part && word.key == prop.key) {
                         words.push((*part, *prop));
                     }
                 }
-                steps += 1;
-                at = parent_of[block];
             }
             let mut parts: [(u32, u32); TextPart::COUNT] = [(0, 0); TextPart::COUNT];
             for part in TextPart::ALL {

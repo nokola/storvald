@@ -1550,7 +1550,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
 - **Which panes a person drags**: `can_drag=`, `can_drag_pane_to_new_window=`
-- **Of a style**: `for=`, `extends=`
+- **Of a style**: `for=`
 
 ## Events
 
@@ -2946,7 +2946,17 @@ style ToolButton min_height=36 {
 Button paintButton .ToolButton text="Paint"
 ```
 
-It can hold `when`, how the box looks while it is pressed or picked, and `transition`, how long that change takes. With `extends=` it starts from another style.
+It can hold `when`, how the box looks while it is pressed or picked, and `transition`, how long that change takes.
+
+A style starts from others as a box does, with their names after its own. What it says itself counts more, and of two others the later one:
+
+```gogo
+style Base min_height=36, corner_radius=6
+style Warn .Base, background=danger {
+    when held background=alpha(danger, 0.7)
+}
+Button deleteButton .Warn text="Delete"
+```
 
 <!-- line template, state template -->
 What each row looks like, written once: `template ListItem` in a List, `template TreeItem` in a Tree, `template Tab` in a Tabs or a Dock. The row's own line gives what differs, by the template's `$` names.
@@ -2981,7 +2991,7 @@ text_theme Reader spacing=12 {
     code_block background=#F2F2F2, corner_radius=6, padding=10, font_size=13
 }
 
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_color=#FFD27A
 }
 
@@ -2999,7 +3009,7 @@ View notesPage {
 ```
 
 - **To use it**: `text_theme=Reader` on a Label or a Document, `theme text_theme=Reader` in a box for all texts in it, or `theme { text_theme = Reader }` for the page. The nearest one counts.
-- **`extends=`** starts from another one.
+- **`text_theme Night .Reader`** starts from Reader: it has Reader's words, and its own count more.
 - **For a dark page**: `theme dark { text_theme = Night }`. Give it another name than the variant's.
 
 <!-- line theme, state theme -->
@@ -4047,19 +4057,6 @@ View page page_transition=zipper {
 - For a mirrored item `rotate.y`, `rotate` and `translate.x` go the other way.
 - The point of [`pivot_page=`](pivot_page.md) or [`pivot_item=`](pivot_item.md) is as far from the right edge as it is written from the left. A box's own `pivot=` stays as it is.
 - The same word makes rows slide in from the left and from the right in turns: `translate.x from=-60, to=0`.
-
-<!-- property extends, step extends -->
-What a `style` starts from: all of that style, with its `when` and `transition`. What the new one says itself counts more.
-
-```gogo
-style Base min_height=36, corner_radius=6
-style Warn extends=Base, background=danger {
-    when held background=alpha(danger, 0.7)
-}
-Button deleteButton .Warn text="Delete"
-```
-
-The other style can be in a file that this one `uses`, and can start from another one itself.
 
 <!-- property field_of_view, step field_of_view -->
 On a `page_transition`: how wide the camera sees the boxes the block turns with `rotate.x` and `rotate.y`, in degrees from 1 to 170. A wide one turns deep, a narrow one almost flat. 57 when not written, as on Windows Phone.
@@ -11177,7 +11174,7 @@ text_theme Reader spacing=12 {
 }
 
 // The dark look's own: warm headings, quotes upright.
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_color=#FFD27A
     h2 font_color=#FFD27A
     quote italic=false
@@ -11212,7 +11209,7 @@ View textPage background=surface {
   table or a drawing in a block of code lines up. The build puts the
   file into the program. The tour uses Roboto Mono (SIL Open Font
   License 1.1: ship its `OFL.txt` with it).
-- **`extends=Reader`** starts from Reader's words; the nearer block's
+- **`.Reader`** after the name starts from Reader's words; the nearer block's
   word wins.
 - **The nearest pick wins**: the page's `theme { text_theme = … }`, a
   box's `theme text_theme=…` line, a Label's or a Document's own

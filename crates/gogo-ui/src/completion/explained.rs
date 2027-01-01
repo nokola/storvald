@@ -352,7 +352,6 @@ words! {
     "commit_on_enter" => "`true`: Enter sends the text, Shift+Enter starts a line.",
     "keys" => "The keys that do the same: `F2`.",
     "for" => "The kind of box it is for.",
-    "extends" => "What it starts from: it changes only what it says itself.",
 }
 
 words! {

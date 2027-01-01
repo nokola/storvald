@@ -140,7 +140,7 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **A window's title bar**: `action=`, `show_under_system_title_bar_macos_linux=`
 - **Which panes a person drags**: `can_drag=`, `can_drag_pane_to_new_window=`
-- **Of a style**: `for=`, `extends=`
+- **Of a style**: `for=`
 
 ## Events
 

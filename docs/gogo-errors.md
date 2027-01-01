@@ -1954,7 +1954,8 @@ Label info text="rotate me"
 
 The style/theme bookkeeping family: `for=` must come first and name a
 built-in kind or a widget that takes input or declares `$value`,
-`extends=` names another style (never itself), a subtree
+a style starts from another style (`style Warn .Base`), never from itself nor
+from one for another kind, a subtree
 `theme` line goes inside a node's body (top level uses a block), and a
 `theme { Kind … }` entry carries props only — no name, no `on:` wiring,
 no placement, no duplicates.
@@ -2888,9 +2889,10 @@ and `rule` take `color`, and `width` or `height`; `list` takes `indent` and `bul
 `picture` takes `max_width`, `max_height`, `corner_radius` and
 `halign`; `table` takes `border_color`, `header_background` and
 `padding`; `task` takes `size`. The
-`text_theme` line itself takes `extends=` and `spacing=`. A part that
+`text_theme` line itself takes `spacing=`, and the `.Name` of a text theme it
+starts from. A part that
 does not exist, a word its part does not read, a part or a word written
-twice, a style, or a value its part cannot read (`padding=8x4`, a
+twice, or a value its part cannot read (`padding=8x4`, a
 `bullet=` that is no text) is refused: it would give no text a look. A
 bullet with a translation key is refused too: a bullet is a mark, shown
 as written in every language.
@@ -2919,12 +2921,12 @@ View page {
 }
 ```
 
-## G6010 — a text theme's `extends=` names no text theme, or comes back to it
+## G6010 — a text theme starts from a name that is no text theme, or from itself
 
-`extends=Base` starts a text theme from another's words. The parent is
-a text theme of the build, written above or below; a chain that comes
-back to the block it started from (`A extends=B`, `B extends=A`) has no
-words to start from. A chain is reported once.
+`text_theme Night .Base` starts a text theme from another's words. Base is a
+text theme of the build, written above or below. Two that start from each other
+(`text_theme A .B`, `text_theme B .A`) have no words to start from: that is
+reported once.
 
 Wrong:
 
@@ -2933,7 +2935,7 @@ text_theme Reader {
     h1 font_size=28
 }
 
-text_theme Night extends=Raeder {
+text_theme Night .Raeder {
     h1 font_color=#E0E0E0
 }
 
@@ -2949,7 +2951,7 @@ text_theme Reader {
     h1 font_size=28
 }
 
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_color=#E0E0E0
 }
 
@@ -2962,7 +2964,7 @@ View page {
 
 A Label or a Document picks a text theme by its name, so a block has
 one, and one block holds a name. A second look that starts from it is a
-block of its own: `text_theme Night extends=Reader { … }`.
+block of its own: `text_theme Night .Reader { … }`.
 
 Wrong:
 

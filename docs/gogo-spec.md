@@ -361,7 +361,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   block is refused too — variants live at the top of the file.
   **Built-in default: `font_size = 15`** (D88): a document that declares no
   font_size behaves exactly as if it declared 15 epx.
-- **`text_theme <Name> [extends=<Name>] [spacing=<len>] { <part> <words> … }`**
+- **`text_theme <Name> [.<Name> …] [spacing=<len>] { <part> <words> … }`**
   (decided 2026-12-13) — the looks of a rich text's parts, at the top of
   a file: one line a part, from a closed list (`h1` to `h6`, `code`,
   `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`,
@@ -375,8 +375,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   with `text_theme = <Name>` in a `theme { }` block (every Label and
   Document; a variant's block picks for that variant), a subtree's
   `theme text_theme=<Name>` line, or a Label's or a Document's own
-  `text_theme=<Name>`; the nearest pick wins. `extends=` merges the
-  parent's words under the block's own (G6010). Read when a text is
+  `text_theme=<Name>`; the nearest pick wins. `.<Name>` merges that
+  text theme's words under the block's own (G6010; decided 2027-01-01, as for
+  a style). Read when a text is
   built, so a `when` does not pick one (G6008). A text theme is never
   named like a theme variant (G6007): `theme dark { text_theme = … }`
   must read one way. A Label's or a Document's part `Run`s (`Run h1`)
@@ -421,8 +422,10 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     APPLICATION site ("Button has no state 'busy' — states here: ..."), and a
     plain custom state landing cleanly on exactly one widget draws the add-for=
     advisory (two-plus distinct clean types = deliberately generic, advisory silent).
-    `extends=`: same-target chains and for=-over-plain are fine; plain-over-for= and
-    cross-target chains error.
+    A style starts from others with `.<Name>` after its own name, as a node takes
+    them, the later one over the earlier (decided 2027-01-01, in place of
+    `extends=`). One with the same target or none is fine; plain from for= and
+    cross-target error.
 - **`widget Name $param=default, ..., rootProp=... { <single root node> }`** — a
   reusable component. On the declaration line: `$x=v` declares a parameter (defaults
   required in v1); bare `k=v` bakes a property onto the root. A `.Style` on this
@@ -2594,8 +2597,7 @@ kind ships but only Grid's `cols=`/`areas=`, Gradient's `stops=`,
 `border_dash=`, an Arc's `dash=` and an Image's `window=` accept
 one), raw/multiline strings, `Slider orientation=` (no consumer yet),
 `Gradient resolution=`, true ellipses.
-(Style single inheritance shipped as `extends=`; multi-parent composition
-stays out. Named slots and `repeat` list templating shipped too: see
+(A style starts from others: `style Warn .Base .Loud`. Named slots and `repeat` list templating shipped too: see
 Resolver-defined vocabulary.)
 
 ## Example

@@ -4128,7 +4128,7 @@ pub struct Page {
     /// words of each part of `text_themes` (`TextThemeDef::parts`).
     pub style_format_words: std::borrow::Cow<'static, [(PropKey, Value)]>,
     /// The file's text themes (`text_theme Reader { … }`), by name, each
-    /// with its `extends=` parent's words merged in. Borrowed from the
+    /// with the words of those it starts from merged in. Borrowed from the
     /// build's page.
     pub text_themes: std::borrow::Cow<'static, [TextThemeDef]>,
     /// The hidden Checks a text's tasks are cloned from: gogo's first,
@@ -4302,8 +4302,8 @@ impl TextPart {
 }
 
 /// A text theme of the page's file (`text_theme Reader { h2 font_size=22
-/// }`): the looks it gives each part of a rich text, its `extends=`
-/// parent's words merged in by the build.
+/// }`): the looks it gives each part of a rich text, the words of those it
+/// starts from (`text_theme Night .Reader`) merged in by the build.
 ///
 /// Needed so the looks of Markdown's parts, and of the same parts in a
 /// file's `rich"…"` text, are written once for an app: `theme {

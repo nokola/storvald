@@ -41,7 +41,7 @@ style ThinSlider for=Slider, slot.track.height=2, slot.thumb.size=12 {
 }
 
 // extends= compatibility (§2.1): for=Slider may extend for=Slider — fully selected.
-style ThinSliderDark for=Slider, extends=ThinSlider, slot.thumb.background=$text0
+style ThinSliderDark .ThinSlider, for=Slider, slot.thumb.background=$text0
 
 // Plain style on the button family — shipped machinery, untouched.
 style AppButton background=#00000000 {

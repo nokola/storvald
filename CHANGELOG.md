@@ -516,6 +516,9 @@ What changed in Storvald for the people who use it, newest first.
   took. When most of the window changes, a frame takes about a third of the time it took. The same
   holds for every app made with gogo, on phones too: where one number changes on a page of text, an
   old OnePlus takes a third less time for a frame.
+- **Breaking: a gogo style starts from another as a box does.** Write
+  `style Warn .ToolButton, background=#AA0000` in place of `extends=ToolButton`, and name two to
+  start from both: the later one counts more. The same on a `text_theme` line.
 - **Breaking, for an app whose code draws in a `Surface`: the code says when its drawing changed.**
   gogo repaints only the parts of a window that changed, and cannot see what your code draws. A
   page with a `Surface draw=gpu` implements `ui::<file>::SurfaceChanges`, one function for each

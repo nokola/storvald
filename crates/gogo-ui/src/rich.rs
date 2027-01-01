@@ -93,7 +93,7 @@ impl TextFormat {
     /// Needed so code's text follows the theme: the page reads the style's
     /// words when the rich text is written (`Runtime::set_rich`) and again
     /// when the theme variant changes. Every word comes from the style; a
-    /// link that is also bold is a style of the file that extends it.
+    /// link that is also bold is a style of the file that starts from it.
     pub fn of_style(style: impl TextStyleName) -> TextFormat {
         TextFormat { style: Some(style.id()), ..TextFormat::PLAIN }
     }

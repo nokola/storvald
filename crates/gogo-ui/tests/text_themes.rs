@@ -135,16 +135,16 @@ View v {
     assert_eq!(size_and_bold(fx.label_format("inside", "Title")), (Some(Epx(18.0)), false));
 }
 
-/// `extends=` starts a text theme from another's words, written above or
+/// `.Base` starts a text theme from another's words, written above or
 /// below it: the nearer block's word wins, the parent's others stay.
 ///
 /// Red when a parent's words are lost, or a parent's word beats the
 /// child's.
 #[test]
-fn extends_takes_the_parents_words_and_the_nearer_wins() {
+fn a_text_theme_starts_from_another_and_the_nearer_word_wins() {
     let mut fx: Fx = Fx::new(
         r#"
-text_theme Child extends=Base {
+text_theme Child .Base {
     h1 font_size=30
 }
 text_theme Base {
@@ -156,6 +156,17 @@ View v {
 }
 "#,
     );
+    fx.show("notes", MARKDOWN);
+    let title: TextFormat = fx.label_format("notes", "Title");
+    assert_eq!((title.font_size, title.is_italic), (Some(Epx(30.0)), true));
+    assert_eq!(fx.label_format("notes", "why").color, Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)));
+}
+
+/// A text theme that starts from two has the words of both, and of a word both
+/// have the later one's.
+#[test]
+fn a_text_theme_starts_from_two() {
+    let mut fx: Fx = Fx::new("text_theme Large {\n    h1 font_size=40, italic=true\n}\ntext_theme Red {\n    h1 font_size=30\n    link font_color=#FF0000\n}\ntext_theme Both .Large .Red { }\nView v {\n    Label notes text_theme=Both\n}\n");
     fx.show("notes", MARKDOWN);
     let title: TextFormat = fx.label_format("notes", "Title");
     assert_eq!((title.font_size, title.is_italic), (Some(Epx(30.0)), true));
@@ -463,7 +474,8 @@ fn a_text_themes_line_out_of_shape_is_refused() {
         ("text_theme T { h1 font_weight=bold\n h1 italic=true }", "written twice"),
         ("text_theme T { h1 font_weight=bold, font_weight=regular }", "written twice"),
         ("text_theme T { $x = 1 }", "in a text theme"),
-        ("text_theme T .Big { h1 font_weight=bold }", "wears no style"),
+        ("text_theme T Big { h1 font_weight=bold }", "`.Name` of a text theme"),
+        ("text_theme T extends=Big { h1 font_weight=bold }", "`.Name` of a text theme"),
         ("text_theme T { h1 Big font_weight=bold }", "its words and nothing else"),
         ("text_theme T { code_block padding=8x4 }", "takes one length"),
         ("text_theme T { quote_bar width=fill }", "takes one length"),
@@ -478,18 +490,18 @@ fn a_text_themes_line_out_of_shape_is_refused() {
     assert!(message(&format!("text_theme T {{ h7 font_weight=bold }}{view}"), "G6009").contains("h1"), "suggests a part");
 }
 
-/// An `extends=` that names no text theme, or comes back to its block, is
+/// A text theme that starts from a name that is none, or from itself, is
 /// refused once (G6010).
 ///
 /// Red when one builds, or a chain is reported at each of its blocks.
 #[test]
-fn an_extends_that_names_no_text_theme_or_comes_back_is_refused() {
+fn a_text_theme_starts_from_no_unknown_one_and_not_from_itself() {
     let view: &str = "\nView v { Label l }";
-    assert_eq!(codes(&format!("text_theme Reader {{ h1 font_weight=bold }}\ntext_theme T extends=Raeder {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
-    assert_eq!(codes(&format!("text_theme A extends=B {{ h1 font_weight=bold }}\ntext_theme B extends=A {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
-    assert!(message(&format!("text_theme A extends=B {{ h1 font_weight=bold }}\ntext_theme B extends=A {{ h1 font_weight=bold }}{view}"), "G6010").contains("A → B → A"));
-    assert_eq!(codes(&format!("text_theme A extends=A {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
-    assert_eq!(codes(&format!("text_theme A extends=\"B\" {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert_eq!(codes(&format!("text_theme Reader {{ h1 font_weight=bold }}\ntext_theme T .Raeder {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert_eq!(codes(&format!("text_theme A .B {{ h1 font_weight=bold }}\ntext_theme B .A {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert!(message(&format!("text_theme A .B {{ h1 font_weight=bold }}\ntext_theme B .A {{ h1 font_weight=bold }}{view}"), "G6010").contains("A → B → A"));
+    assert_eq!(codes(&format!("text_theme A .A {{ h1 font_weight=bold }}{view}")), vec!["G6010"]);
+    assert_eq!(codes(&format!("style Big font_size=30\ntext_theme T .Big {{ h1 font_weight=bold }}{view}")), vec!["G6010"], "a style is no text theme");
 }
 
 /// A text theme with no name, or one declared twice, is refused (G6011).
@@ -527,7 +539,7 @@ text_theme Day {
     quote_bar color=$bar
     list bullet="-"
 }
-text_theme Night extends=Day {
+text_theme Night .Day {
     list bullet="+"
 }
 theme {

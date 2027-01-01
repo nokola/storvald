@@ -824,7 +824,7 @@ Changed 2026-08-31 (areas/for= port round — GPAR74/81/90/99, GP39 closed):
   lint) and the Tiles fences. Layout reads `row_span=`/`row_height=` and
   spreads spanned-cell deficits (the shipped `_base_sizes`).
 - `for=` on styles is checked: first on the line, a control kind, and the
-  wearer must BE that kind; `extends=` chains fold parent props/whens
+  wearer must BE that kind; a style's `.Other` folds in that one's props/whens
   under the child's with cycle/unknown/`for=`-matrix errors.
 - The `for=` widget-host contract (D276) is in: hosts are Button/Radio/
   Check, the five contract breaks refuse, widget-line props bake onto the

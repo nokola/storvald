@@ -647,11 +647,11 @@ fn cookbook_hidden_holds_space() {
 // ------------------------------------------------------------ _extends_tests
 
 /// `_extends_tests` 2986-2997 (extends.ok, inherits, overrides): a style
-/// that `extends=` another inherits its props and overrides the ones it
-/// re-states.
+/// that starts from another (`style Warn .BaseLook`) has its props and
+/// overrides the ones it re-states.
 #[test]
-fn extends_inherits_and_overrides() {
-    let c = ok("style BaseLook min_height=36, background=#112233FF\nstyle Warn extends=BaseLook, background=#AA0000FF\nView v { Button b .Warn }\n");
+fn a_style_starts_from_another_and_overrides() {
+    let c = ok("style BaseLook min_height=36, background=#112233FF\nstyle Warn .BaseLook, background=#AA0000FF\nView v { Button b .Warn }\n");
     let b = c.page.find("b").unwrap();
     assert_eq!(c.page.nodes[b.index()].placement.min_height, Epx(36.0), "inherited");
     assert_eq!(c.page.prop(b, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0xAA, 0, 0, 0xFF]))), "overridden");
@@ -661,8 +661,8 @@ fn extends_inherits_and_overrides() {
 /// state-overridden): a three-level chain keeps the inherited `when`
 /// responses and the deepest override of a shared one wins.
 #[test]
-fn extends_three_level_chain_with_whens() {
-    let c = ok("style A min_height=20 { when hovered background=#22222200 }\nstyle B extends=A, min_width=30 { when held background=#11111100 }\nstyle C extends=B { when held background=#33333300 }\nView v { Button b .C }\n");
+fn a_style_of_three_levels_with_whens() {
+    let c = ok("style A min_height=20 { when hovered background=#22222200 }\nstyle B .A, min_width=30 { when held background=#11111100 }\nstyle C .B { when held background=#33333300 }\nView v { Button b .C }\n");
     let b = c.page.find("b").unwrap();
     let pl = c.page.nodes[b.index()].placement;
     assert_eq!((pl.min_width, pl.min_height), (Epx(30.0), Epx(20.0)));
@@ -674,22 +674,45 @@ fn extends_three_level_chain_with_whens() {
     assert_eq!(bg, Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x33, 0x33, 0x33, 0]))), "the deepest held response wins");
 }
 
-/// `_extends_tests` 3023-3028 (extends.err-cycle, err-unknown-parent,
-/// err-not-a-name): a cycle, an unknown parent and a non-name value are
-/// load errors.
+/// A style that starts from two looks as a box that takes both: what both say
+/// is the later one's, with what that one starts from itself, and the style's
+/// own words win over either.
+///
+/// Red when the first of two counts more, or one of them is left out.
 #[test]
-fn extends_errors() {
-    assert!(gogo_ui::has_errors(&compile("style A extends=B\nstyle B extends=A\nView v { Button x .A }", &|_| None).diags), "cycle");
-    assert!(gogo_ui::has_errors(&compile("style A extends=Nope\nView v { Button x .A }", &|_| None).diags), "unknown parent");
-    assert!(gogo_ui::has_errors(&compile("style A extends=12\nView v { Button x .A }", &|_| None).diags), "not a name");
+fn a_style_starts_from_two_as_a_box_takes_two() {
+    let styles: &str = "style Base min_height=20, min_width=10\nstyle Tall .Base, min_height=50\nstyle Wide .Base, min_width=90 { when held background=#11111100 }\nstyle Both .Tall .Wide, opacity=0.5\n";
+    let c = ok(&format!("{styles}View v {{ Button one .Both\n Button two .Tall .Wide, opacity=0.5\n Button other .Wide .Tall\n Button plain .Base }}\n"));
+    let size = |name: &str| {
+        let placement = c.page.nodes[c.page.find(name).unwrap().index()].placement;
+        (placement.min_width, placement.min_height)
+    };
+    assert_eq!(size("one"), (Epx(90.0), Epx(20.0)));
+    assert_eq!((size("two"), size("other")), (size("one"), (Epx(10.0), Epx(50.0))));
+    let whens = |name: &str| c.page.nodes[c.page.find(name).unwrap().index()].whens.1;
+    assert!(whens("one") == whens("two") && whens("one") > whens("plain"), "Wide's `when held` too");
+    assert_eq!(c.page.prop(c.page.find("one").unwrap(), PropKey::Opacity), Some(Value::VNum(0.5)));
 }
 
-/// `_extends_tests` 3031-3038 (extends.across-uses): a local style extends
+/// `_extends_tests` 3023-3028 (extends.err-cycle, err-unknown-parent): a
+/// style that starts from itself, and from an unknown one, are load errors.
+#[test]
+fn a_style_starts_from_no_unknown_one_and_not_from_itself() {
+    let error = |styles: &str| {
+        let diags = compile(&format!("{styles}\nView v {{ Button x .A }}"), &|_| None).diags;
+        diags.into_iter().map(|diag| format!("{}:{} {}", diag.code, diag.line, diag.message)).collect::<Vec<String>>().join("; ")
+    };
+    assert_eq!(error("style A .B\nstyle B .A"), "G3006:1 style `A` starts from itself: A → B → A");
+    assert!(error("style A .B\nstyle B .Nope").starts_with("G5002:2 unknown style `.Nope`"), "{}", error("style A .B\nstyle B .Nope"));
+    assert!(!error("style B min_height=9\nstyle A extends=B").is_empty(), "no word of a style");
+}
+
+/// `_extends_tests` 3031-3038 (extends.across-uses): a local style starts from
 /// one brought in with `uses`.
 #[test]
-fn extends_across_uses() {
+fn a_style_starts_from_one_of_another_file() {
     let loader = |path: &str| if path == "fixtures/theme_inc.gogo" { Some("// Shared include for view_test.gogo (exercises `uses` + theme + style merge).\n$swatchTest = #EB6428FF\nstyle TestPanel spacing=8\n".to_string()) } else { None };
-    let c = compile("uses \"fixtures/theme_inc.gogo\"\nstyle Local extends=TestPanel, min_height=99\nView v { Column c .Local }\n", &loader);
+    let c = compile("uses \"fixtures/theme_inc.gogo\"\nstyle Local .TestPanel, min_height=99\nView v { Column c .Local }\n", &loader);
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let col = c.page.find("c").unwrap();
     assert_eq!(c.page.nodes[col.index()].placement.min_height, Epx(99.0));

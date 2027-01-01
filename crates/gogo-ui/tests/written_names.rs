@@ -30,7 +30,7 @@ theme dark {
     $accent = #102030
 }
 style Wide width=200
-style Wider extends=Wide, height=300
+style Wider .Wide, height=300
 widget Tile $label="", $tint=red {
     style Inner padding=4
     Panel .Inner, background=$tint {
@@ -107,7 +107,7 @@ fn each_kind_of_name_leads_to_its_line() {
     assert!(!has_errors(&diags), "{diags:#?}");
     let cases: &[(&str, &str, &str)] = &[
         ("uses \"look.gogo\"", "look.gogo", "look.gogo -> file look.gogo"),
-        ("extends=Wide", "Wide", "Wide -> :5 Wide"),
+        ("Wider .Wide", ".Wide", ".Wide -> :5 Wide"),
         ("Panel .Inner", ".Inner", ".Inner -> :8 Inner"),
         ("background=$tint", "$tint", "$tint -> :7 $tint"),
         ("Badge title", "Badge", "Badge -> look.gogo:11 Badge"),
@@ -230,12 +230,23 @@ fn a_file_with_a_mistake_has_its_names() {
     assert_eq!(names.colors().value("accent"), Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x5B8CFF)));
 }
 
+/// On the line of a text theme `.Body` is a text theme, and on any other line a
+/// style.
+#[test]
+fn a_text_theme_leads_to_the_one_it_starts_from() {
+    let source: &str = "uses \"look.gogo\"\ntext_theme Loud .Body, spacing=9 { }\nView v { Label a .Card }\n";
+    let (names, diags) = names_of(source);
+    assert!(!has_errors(&diags), "{diags:#?}");
+    assert_eq!(leads(&names, source, "Loud .Body", ".Body").as_deref(), Some(".Body -> look.gogo:8 Body"));
+    assert_eq!(leads(&names, source, "a .Card", ".Card").as_deref(), Some(".Card -> look.gogo:7 Card"));
+}
+
 /// A name is found in the line it leads to, as a word of its own.
 ///
 /// Red when `Wide` is found in `Wider`, or `$a` in `$accent`.
 #[test]
 fn a_name_is_found_as_a_whole_word() {
-    assert_eq!(name_in_line("style Wider extends=Wide, width=300", "Wide"), Some(20..24));
+    assert_eq!(name_in_line("style Wider .Wide, width=300", "Wide"), Some(13..17));
     assert_eq!(name_in_line("    $accent = $a", "$a"), Some(14..16));
     assert_eq!(name_in_line("    $accent = 1", "$acc"), None);
 }

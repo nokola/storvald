@@ -518,13 +518,12 @@ impl<'a> WordInLine<'a> {
                 let is_at_its_line: bool = line[end..].trim_start().starts_with('=');
                 Some(WordInLine { bytes: start..end, name, says: Says::Name(NameKind::Value), is_at_its_line })
             }
-            CodeWord::Style => Some(WordInLine { bytes: start - 1..end, name: text, says: Says::Name(NameKind::Style), is_at_its_line: false }),
+            CodeWord::Style => Some(WordInLine { bytes: start - 1..end, name: text, says: Says::Name(if head == "text_theme" { NameKind::TextTheme } else { NameKind::Style }), is_at_its_line: false }),
             // The first word of a line: a widget, or the lane of an anim
             // (`title.opacity from=0`).
             CodeWord::Kind => box_of_path().or_else(|| whole(Says::Name(NameKind::Widget))),
             CodeWord::Property => box_of_path(),
             CodeWord::Value => match key? {
-                "extends" => whole(Says::Name(if head == "text_theme" { NameKind::TextTheme } else { NameKind::Style })),
                 "text_theme" => whole(Says::Name(NameKind::TextTheme)),
                 "for" => whole(Says::Name(NameKind::Widget)),
                 "anim" => whole(Says::Name(NameKind::Anim)),

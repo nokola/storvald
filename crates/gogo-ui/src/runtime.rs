@@ -10220,8 +10220,8 @@ impl Runtime {
     /// ones code writes.
     ///
     /// Reads the style's text words (`font`, `font_size`, `font_color`,
-    /// `background`, `bold`, `italic`, `underline`), its `extends=`
-    /// parent's first; its `when` blocks are not read. Allocates only the
+    /// `background`, `bold`, `italic`, `underline`), those of a style it
+    /// starts from first; its `when` blocks are not read. Allocates only the
     /// first time a font is named.
     pub fn style_format<S: TextStyleName>(&mut self, page: &Page, style: S) -> TextFormat {
         self.style_format_by_name(page, style.id())

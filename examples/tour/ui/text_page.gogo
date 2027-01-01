@@ -26,7 +26,7 @@ text_theme Reader spacing=12 {
 }
 
 // The dark look's own: warm headings, quotes upright.
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_color=#FFD27A
     h2 font_color=#FFD27A
     quote italic=false

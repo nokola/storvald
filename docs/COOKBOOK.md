@@ -5780,7 +5780,7 @@ text_theme Reader spacing=12 {
 }
 
 // The dark look's own: warm headings, quotes upright.
-text_theme Night extends=Reader {
+text_theme Night .Reader {
     h1 font_color=#FFD27A
     h2 font_color=#FFD27A
     quote italic=false
@@ -5815,7 +5815,7 @@ View textPage background=surface {
   table or a drawing in a block of code lines up. The build puts the
   file into the program. The tour uses Roboto Mono (SIL Open Font
   License 1.1: ship its `OFL.txt` with it).
-- **`extends=Reader`** starts from Reader's words; the nearer block's
+- **`.Reader`** after the name starts from Reader's words; the nearer block's
   word wins.
 - **The nearest pick wins**: the page's `theme { text_theme = … }`, a
   box's `theme text_theme=…` line, a Label's or a Document's own

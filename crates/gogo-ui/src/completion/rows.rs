@@ -63,11 +63,9 @@ fn words_of(key: &str) -> Vec<String> {
     }
 }
 
-/// The names that `key=` takes on a line that starts with `head`.
-fn names_of(key: &str, head: Option<&str>) -> Option<NameKind> {
+/// The names that `key=` takes.
+fn names_of(key: &str) -> Option<NameKind> {
     Some(match key {
-        "extends" if head == Some("text_theme") => NameKind::TextTheme,
-        "extends" => NameKind::Style,
         "text_theme" => NameKind::TextTheme,
         "anim" => NameKind::Anim,
         "page_transition" => NameKind::PageTransition,
@@ -78,7 +76,7 @@ fn names_of(key: &str, head: Option<&str>) -> Option<NameKind> {
 
 /// Whether what `key=` takes is one of a few words or names.
 pub(super) fn is_one_of_few(key: &str) -> bool {
-    key == "for" || !words_of(key).is_empty() || names_of(key, None).is_some()
+    key == "for" || !words_of(key).is_empty() || names_of(key).is_some()
 }
 
 /// Whether `key=` takes a color.
@@ -509,11 +507,10 @@ impl<'a> Rows<'a> {
         let block: Option<&str> = self.spot.block_head(0);
         match head {
             "style" => {
-                self.push_properties(["for", "extends"]);
+                self.push_properties(["for"]);
                 self.properties_of_line(self.spot.line());
             }
             "text_theme" => {
-                self.push_properties(["extends"]);
                 self.push_properties(TextPart::Text.words().iter().map(|key| key.word()));
             }
             "transition" => {
@@ -577,7 +574,7 @@ impl<'a> Rows<'a> {
         for word in words_of(own) {
             self.push_word(&word, "", explained(sort, own), CompletionSort::Word);
         }
-        match names_of(own, self.spot.head()) {
+        match names_of(own) {
             Some(NameKind::Box) => return self.seats(own),
             // A block's name alone: no `$value` stands for one.
             Some(NameKind::PageTransition) => {
@@ -667,9 +664,18 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The styles the line may wear: those for its kind, then those for any.
+    /// The styles the line may wear: those for its kind, then those for any. On
+    /// the line of a style or a text theme, the others it may start from.
     fn styles(&mut self) {
         let Some(head) = self.spot.head() else { return };
+        if let "style" | "text_theme" = head {
+            let own: Option<&str> = self.spot.line().get(1).map(|word| word.text);
+            let others: Vec<&Name> = self.names(if head == "style" { NameKind::Style } else { NameKind::TextTheme });
+            for other in others.into_iter().filter(|other| own != Some(&*other.name)) {
+                self.push_word(&other.name, self.names.file_of(other), "", CompletionSort::Name);
+            }
+            return;
+        }
         let styles: Vec<&Name> = self.names(NameKind::Style);
         let (own, others): (Vec<&Name>, Vec<&Name>) = styles.into_iter().filter(|style| style.says == head || style.says.is_empty()).partition(|style| style.says == head);
         for style in own.into_iter().chain(others) {

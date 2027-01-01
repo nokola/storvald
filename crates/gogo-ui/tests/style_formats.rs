@@ -5,7 +5,7 @@ use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::rich::{RichText, TextFormat};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, KeptFrame, NodeId, Page, Runtime, StrId, TextStyleName, compile};
 
-/// Styles that give text a format, one that extends another, and two the
+/// Styles that give text a format, one that starts from another, and two the
 /// page keeps no format for: one for a control, one with no text word.
 const PAGE: &str = r#"
 $accent = #2060FF
@@ -13,7 +13,7 @@ theme dark { $accent = #8AB4F8 }
 style Link font_color=$accent, underline=true
 style Loud font_color=accent
 style Heading font_size=20, font_weight=bold
-style Title extends=Heading, italic=true, font_size=24
+style Title .Heading, italic=true, font_size=24
 style Note background=#FFF4C0, margin=4
 style Pressed for=Button, font_color=#FF0000
 style Gap margin=8
@@ -41,7 +41,7 @@ fn style(page: &Page, name: &str) -> Style {
 }
 
 /// A style's text words make the format: its color from the theme, in the
-/// shown variant; a style it extends gives the words it does not write;
+/// shown variant; a style it starts from gives the words it does not write;
 /// a word that is not a text word is left out.
 ///
 /// Red when a word is lost, the variant is not read, or a parent's word
