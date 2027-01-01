@@ -291,6 +291,8 @@ pub mod import;
 pub mod build_threads;
 #[cfg(feature = "live")]
 pub mod live;
+#[cfg(feature = "ui")]
+mod debug_painting;
 #[cfg(feature = "window")]
 pub mod device;
 #[cfg(feature = "window")]
@@ -437,6 +439,8 @@ pub use gpu::{DEPTH_FORMAT, Gpu, depth_attachment, depth_buffer};
 pub use picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 #[cfg(feature = "ui")]
 pub use app::{App, AppHost, AppPlatform};
+#[cfg(feature = "ui")]
+pub use debug_painting::DebugPainting;
 #[cfg(feature = "ui")]
 pub use device_facts::{DeviceFacts, DeviceRef, FixedDeviceFacts, LocalDate, Os};
 pub use gogo_ui::{MotionSetting, MotionSettings, OsMotion, PageTransitionTuning};

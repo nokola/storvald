@@ -2946,6 +2946,9 @@ pub(crate) enum Request<A> {
     /// What a tool turns on top of the blocks' numbers
     /// (`Nav::set_page_transition_tuning`).
     PageTransitionTuning(crate::PageTransitionTuning),
+    /// How windows are painted while somebody looks for a mistake
+    /// (`Nav::set_debug_painting`).
+    DebugPainting(crate::DebugPainting),
     /// Window `name` to open with the page `make` gives, or to come to the
     /// front when it is open (`Nav::show_window`).
     ShowWindow { asker: Option<PageId>, name: WindowName, options: WindowOptions, make: MakePage<A> },
@@ -3009,6 +3012,9 @@ pub struct Nav<A = ()> {
     /// What a tool turns on top of the `page_transition` blocks' numbers
     /// (`Program::set_page_transition_tuning`).
     pub(crate) page_transition_tuning: crate::PageTransitionTuning,
+    /// How windows are painted while somebody looks for a mistake
+    /// (`Program::set_debug_painting`).
+    pub(crate) debug_painting: crate::DebugPainting,
     /// While a page's handler hears `on:pane_from_outside=`: the page the
     /// panes are of, and the keys of their rows there
     /// (`Host::with_page_of_outside_panes`). `None` at every other time.
@@ -3025,7 +3031,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), accent: None, motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), panes_from_outside: None }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), accent: None, motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), debug_painting: crate::DebugPainting::default(), panes_from_outside: None }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -3472,6 +3478,24 @@ impl<A: 'static> Nav<A> {
         self.motion_settings
     }
 
+    /// Shows how the program's windows are painted (`DebugPainting`), as
+    /// `Program::set_debug_painting` does, once the running function returns.
+    ///
+    /// Needed by a debug view of the program, turned on and off while it runs:
+    ///
+    /// ```ignore
+    /// host.nav.set_debug_painting(DebugPainting { flash_repaints: true, ..host.nav.debug_painting() });
+    /// ```
+    pub fn set_debug_painting(&mut self, painting: crate::DebugPainting) {
+        self.requests.push(Request::DebugPainting(painting));
+    }
+
+    /// How the program's windows are painted: the last one carried out, not
+    /// one asked for in the running function.
+    pub fn debug_painting(&self) -> crate::DebugPainting {
+        self.debug_painting
+    }
+
     /// Turns two numbers of every `page_transition` block the program
     /// plays, on top of what the blocks write, as
     /// `Program::set_page_transition_tuning` does, once the running
@@ -3561,7 +3585,7 @@ mod tests {
         use crate::same_layout::assert_same_layout;
         assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
         assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
-        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, accent, motion_settings, page_transition_tuning, panes_from_outside });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, accent, motion_settings, page_transition_tuning, debug_painting, panes_from_outside });
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]

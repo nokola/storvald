@@ -15,12 +15,11 @@
 //! under a perspective camera (the WP7 turnstile), and a
 //! `TextStretch` maps one glyph's ink box onto its rect.
 
-use crate::cells::{Drawn, FrameCells, mix, number_of};
+use crate::cells::{Drawn, FrameCells, mix, new_content, number_of};
 use crate::hidden::{AreaPx, BigQuad, Pieces, around, is_all_hidden, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
 use crate::textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Mark, Sampling, TextAlign, area_px_box, curve_px_box, cut_path, line_px_box, stroke_px};
@@ -395,11 +394,6 @@ struct Texture {
     content: Option<u64>,
 }
 
-/// A number for texels that had none (`Texture::content`).
-fn new_content() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
 
 /// The texture a `Surface draw=gpu` is drawn into before the frame's
 /// pass, where a viewport cannot show the drawing: the Surface is turned
@@ -2780,6 +2774,32 @@ impl UiRenderer {
         }));
         self.batch_touches = batch_touches;
         self.draw_calls = parts.iter().map(|part| self.record(pass, &self.pipelines, false, None, Some(shared(*part, whole)))).sum();
+    }
+
+    /// Paints each of `flashes` over what `pass` shows, in one see-through
+    /// color: x, y, width, height in device pixels, and how strong, 0 to 1.
+    ///
+    /// Needed by a host's debug view of what a frame painted anew. Call it
+    /// after the frame, in its pass.
+    ///
+    /// Allocates a buffer in each call.
+    pub fn debug_render_flashes(&self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, flashes: &[([u32; 4], f32)]) {
+        if flashes.is_empty() {
+            return;
+        }
+        let quads: Vec<Quad> = flashes
+            .iter()
+            .map(|(area, strength)| Quad { rect: area.map(|edge| edge as f32), color: [1.0, 0.0, 0.6, strength.clamp(0.0, 1.0)], border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot: NO_ROT, wedge: NO_WEDGE, turn: NO_TURN, eye: NO_EYE })
+            .collect();
+        let buffer: wgpu::Buffer = Self::make_quad_buffer(device, quads.len());
+        queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&quads));
+        pass.set_scissor_rect(0, 0, self.screen.w, self.screen.h);
+        pass.set_pipeline(&self.pipelines.plain);
+        pass.set_bind_group(0, &self.screen_bind, &[]);
+        pass.set_bind_group(1, &self.textures[ATLAS as usize].bind_group, &[]);
+        pass.set_bind_group(2, &self.gradients.bind_group, &[]);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..6, 0..quads.len() as u32);
     }
 
     /// For tests: `render` with EVERY batch through `fs_main`.

@@ -19,6 +19,7 @@ mod changelog;
 mod chat;
 mod command;
 mod create;
+mod debug_mode;
 mod error_catalog_copy;
 mod examples;
 mod file_menu;

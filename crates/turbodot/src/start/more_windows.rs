@@ -979,7 +979,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let stamp: u64 = self.ui.program.picture_stamp_of_turn();
         let more: &MoreWindow = &self.more_windows[self.more_in_turn?];
         let is_surface_new: bool = gfx.needs_configure || gfx.core.surface.is_none() || !gfx.is_surface_colored;
-        if !(more.is_picture_due || more.frames_drawn == 0 || is_page_moving || more.was_moving || is_screen_changed || is_surface_new || more.picture_stamp != stamp) {
+        if !(more.is_picture_due || gfx.pictures.is_flashing() || more.frames_drawn == 0 || is_page_moving || more.was_moving || is_screen_changed || is_surface_new || more.picture_stamp != stamp) {
             return Some(());
         }
         // Where the title bar its Dock draws is now: Windows asks at each
@@ -1115,6 +1115,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&self.ui.program, &frame.texture, self.options.background);
         gfx.core.queue.submit([encoder.finish()]);
         window_pictures::present(&gfx.core.queue, frame, &damage);
+        if gfx.pictures.is_flashing() {
+            self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), FRAMES_AFTER_INPUT_SECS);
+        }
         Some(())
     }
 
@@ -1129,7 +1132,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn is_picture_due_in_turn(&self, stamp: u64, is_moving: bool, is_screen_changed: bool) -> bool {
         let Some(more) = self.more_in_turn.map(|at| &self.more_windows[at]) else { return true };
         let is_surface_new: bool = self.gfx.as_ref().is_none_or(|gfx| gfx.needs_configure || gfx.core.surface.is_none() || !gfx.is_surface_colored);
-        more.is_picture_due || more.frames_drawn == 0 || is_moving || more.was_moving || is_screen_changed || is_surface_new || more.picture_stamp != stamp
+        // A flash on it (`DebugPainting`) has to fade.
+        let is_flashing: bool = self.gfx.as_ref().is_some_and(|gfx| gfx.pictures.is_flashing());
+        more.is_picture_due || is_flashing || more.frames_drawn == 0 || is_moving || more.was_moving || is_screen_changed || is_surface_new || more.picture_stamp != stamp
     }
 }
 
@@ -1480,6 +1485,53 @@ mod tests {
             (from.x - 16..from.x + size.width as i32).contains(&corner.x) && (from.y - 16..from.y + size.height as i32).contains(&corner.y)
         });
         assert!(is_on_a_screen, "a place no screen shows is not taken: {corner:?}");
+    }
+
+    /// The flash of a part painted anew (`DebugPainting::flash_repaints`) fades
+    /// with nobody at the program, in its first window and in a second one.
+    /// Then the program rests.
+    ///
+    /// Red when no frame comes after the one that flashed: the color stays on
+    /// the window; and when the fading flashes again: the program never rests.
+    #[test]
+    #[ignore = "opens two real windows and needs a GPU"]
+    fn a_flash_fades_and_the_program_rests() {
+        let debug_painting = crate::DebugPainting { repaint_everything: false, flash_repaints: true };
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, window_size: Some(SizeEpx::new(480.0, 600.0)), debug_painting, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, test_program(), NoHooks);
+        #[cfg(target_os = "windows")]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        #[cfg(not(target_os = "windows"))]
+        let mut event_loop: EventLoop<()> = EventLoop::builder().build().expect("an event loop");
+        pump(&mut event_loop, &mut app, "the first window's pictures", |app| app.frames_drawn >= 3);
+        let tools: WindowOptions = WindowOptions { title: "Tools".to_string(), size: SizeEpx::new(400.0, 500.0), stays_over: StaysOver::Opener, remembers_place: false, held_at: None };
+        assert!(app.ui.program.with_page::<FileOnlyPage>(|_, host| host.nav.show_window(TOOLS, tools, || FileOnlyPage::new(&ui::loop_test_page::PAGE))));
+        pump(&mut event_loop, &mut app, "the second window's picture", |app| app.more_windows.first().is_some_and(|more| more.frames_drawn >= 1));
+        // Whether the first window and the second flash.
+        let flashing = |app: &Loop<(), NoHooks>| (app.gfx.as_ref().is_some_and(|gfx| gfx.pictures.is_flashing()), app.more_windows[0].surface.pictures.is_flashing());
+        // Until both rest, with no frame asked for; then a while more.
+        let mut rest = |app: &mut Loop<(), NoHooks>, what: &str| {
+            let (started, mut last): (Instant, (u64, Instant)) = (Instant::now(), (0, Instant::now()));
+            while last.1.elapsed() < Duration::from_millis(400) {
+                assert!(started.elapsed() < Duration::from_secs(20), "{what}: frames never stop, flashing {:?}", flashing(app));
+                let _ = event_loop.pump_app_events(Some(Duration::from_millis(20)), app);
+                if app.frames_drawn != last.0 {
+                    last = (app.frames_drawn, Instant::now());
+                }
+            }
+            assert_eq!(flashing(app), (false, false), "{what}");
+        };
+        rest(&mut app, "after the start");
+        let id: crate::WindowId = app.more_windows[0].id;
+        for window in [crate::WindowId::FIRST, id] {
+            let before: (u64, u64) = (app.frames_drawn, app.more_windows[0].frames_drawn);
+            assert_eq!(app.ui.program.in_window(window, |program| program.with_page::<FileOnlyPage>(|_, host| host.ui.set_text(ui::loop_test_page::NAMES.words, "Changed"))), Some(true));
+            app.ask_for_frame();
+            rest(&mut app, "after a change");
+            let drawn: (u64, u64) = (app.frames_drawn - before.0, app.more_windows[0].frames_drawn - before.1);
+            // Half a second of frames of the window that changed.
+            assert!(if window == id { drawn.1 } else { drawn.0 } > 10, "window {window:?} drew {drawn:?} frames");
+        }
     }
 
     /// A page opens a second window: the loop makes a real one, draws the

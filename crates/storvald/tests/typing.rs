@@ -1357,7 +1357,7 @@ fn alt_left_goes_back_to_before_a_jump() {
 }
 
 /// The name of a picture leads to the picture, and one that no file has leads
-/// nowhere. F12 in a file with no names is left to others.
+/// nowhere. F12 in a file with no names is left to debug mode.
 ///
 /// Red when the link is there with no file behind it.
 #[test]
@@ -1376,7 +1376,9 @@ fn a_pictures_name_leads_to_the_picture() {
     assert_eq!(open.open_files(), ["menu.gogo", "dot.svg"]);
     open.show("notes.txt");
     open.press("notes.txt", FILE.code);
-    assert!(!open.program.shortcut(Key::F(12), Mods::NONE));
+    assert!(open.program.shortcut(Key::F(12), Mods::NONE));
+    frames_asked_for(&mut open.program);
+    assert!(open.program.debug_painting().flash_repaints);
 }
 
 /// A bar of its color lies under each color of a `.gogo` file, also under a

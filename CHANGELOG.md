@@ -46,6 +46,9 @@ What changed in Storvald for the people who use it, newest first.
   page of your own: a picture that fills its box now reaches the box beside it at every size.
 - **Fixed: a circle in the middle of another was a pixel off** at sizes such as 125 % and 150 %, in
   every gogo page. One that moves glides now, where it went from pixel to pixel.
+- **F12 turns on debug mode**: the parts of a window that Storvald repaints flash. A `.gogo` file
+  and a terminal keep F12 for themselves. An app of your own has the same with
+  `host.nav.set_debug_painting(…)`, or started with `--debug-flash-repaints`.
 - **"23 more lines" in a chat opens at the right of the chat**, never under it. The project's tree
   stays as it is: no folder opens in Files.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a

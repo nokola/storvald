@@ -51,9 +51,9 @@ sub-line.
 | DP4: Windows paints only the dirty rectangles | P1 | <span style='color:red'>TODO</span> | ASKED | a turning ring costs as much as a window full of changes |
 | DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:red'>TODO</span> PENDING - the user's pick of the words | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
 | DP6: gogo warns where the file does not say who tells of a change | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of the words | DESIGN | a page is slow and nothing says why |
-| DP7: `debug_` start option: always repaint everything | P2 | <span style='color:red'>TODO</span> | ASKED | no quick way to tell whether a wrong pixel is a dirty rectangle's fault |
-| DP8: A view that flashes what is repainted | P2 | <span style='color:red'>TODO</span> | ASKED | nobody sees that a page repaints too much |
-| DP9: F12 turns on a debug mode in Storvald | P2 | <span style='color:red'>TODO</span> | ASKED | the view of DP8 is out of reach in Storvald |
+| DP7: `debug_` start option: always repaint everything | P2 | <span style='color:lightgreen'>DONE</span> | ASKED | no quick way to tell whether a wrong pixel is a dirty rectangle's fault |
+| DP8: A view that flashes what is repainted | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | nobody sees that a page repaints too much |
+| DP9: F12 turns on a debug mode in Storvald | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | the view of DP8 is out of reach in Storvald |
 | DP10: Frames that are the same as the one before are not painted | P2 | <span style='color:red'>TODO</span> | DESIGN | a page that asks for frames and shows nothing new costs a repaint |
 | DP11: Phones, macOS and Linux | P3 | <span style='color:orange'>LATER</span> | DESIGN | they repaint the whole window, as today |
 
@@ -157,16 +157,31 @@ sub-line.
   changed. Use <explain how to do in code or refer to some gogo function
   etc>"".
 
-- P2 · <span style='color:red'>TODO</span> · **DP7: `debug_` start option: always repaint everything.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **DP7: `debug_` start option: always repaint everything.**
   The user, 2026-12-31: "I agree - let's name it debug_something_something so
   that it's clear itos for debugging only."
+  - DONE 2026-12-31: `StartOptions::debug_painting`, a `DebugPainting` with
+    `repaint_everything` and `flash_repaints`; on the command line
+    `--debug-repaint-everything` and `--debug-flash-repaints`. While the
+    program runs: `host.nav.set_debug_painting(…)`.
 
-- P2 · <span style='color:red'>TODO</span> · **DP8: A view that flashes what is repainted.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 · **DP8: A view that flashes what is repainted.**
   The user, 2026-12-31: "I like the flash view when repainted."
+  - Built 2026-12-31: each part a frame paints anew is pink for half a second.
+    The whole window flashes where a frame paints all of it, so until DP4's
+    turbodot-wgpu is in, each change does. A page with a `Surface draw=gpu` or
+    a picture the program draws into flashes on and on: its fading asks for
+    frames, and each counts as a change.
+  - Checks: `the_parts_painted_anew_flash_and_leave_nothing`,
+    `a_flash_fades_and_the_program_rests`.
 
-- P2 · <span style='color:red'>TODO</span> · **DP9: F12 turns on a debug mode in Storvald.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 · **DP9: F12 turns on a debug mode in Storvald.**
   The user, 2026-12-31: "Add a debug mode in Storvald, enabled with F12 once
   we have the flag".
+  - Built 2026-12-31: F12 has the repaints flash in all of Storvald's windows,
+    and a line at the bottom says how to leave. F12 stays what it was in a
+    `.gogo` file (to where a name is written), in a terminal and in an app that
+    runs live. Check: `f12_turns_debug_mode_on_and_off`.
 
 - P2 · <span style='color:red'>TODO</span> · **DP10: Frames that are the same as the one before are not painted.**
   Falls out of DP4: a frame with no dirty rectangle.

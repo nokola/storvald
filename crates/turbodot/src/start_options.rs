@@ -85,6 +85,9 @@ pub struct StartOptions {
     pub updates_from: Option<crate::Release>,
     /// Who draws the window's frames (`--draw-with gpu|cpu-then-gpu`).
     pub draw_with: DrawWith,
+    /// How the windows are painted while somebody looks for a mistake
+    /// (`--debug-repaint-everything`, `--debug-flash-repaints`).
+    pub debug_painting: crate::DebugPainting,
     /// The checks a dev run turns on.
     pub tests: StartTests,
 }
@@ -155,6 +158,7 @@ impl StartOptions {
             draw_with: flag_value(args, "--draw-with").as_deref().and_then(DrawWith::named).unwrap_or_default(),
             hears_earlier_runs: shot.is_none(),
             shot,
+            debug_painting: crate::DebugPainting { repaint_everything: has_flag(args, "--debug-repaint-everything"), flash_repaints: has_flag(args, "--debug-flash-repaints") },
             tests: StartTests {
                 panic: has_flag(args, "--panic-test"),
                 known_bad_driver: has_flag(args, "--known-bad-driver-test"),
@@ -184,7 +188,7 @@ impl Default for StartOptions {
     /// at the screen's density, the engine's backends with GL's debug
     /// calls on and no features of the app's, the CPU drawing until the
     /// GPU's first frame on Windows, no shot, earlier runs heard, updates from
-    /// nowhere and no checks.
+    /// nowhere, no debug painting and no checks.
     fn default() -> StartOptions {
         StartOptions {
             title: "TurboDot".to_string(),
@@ -200,6 +204,7 @@ impl Default for StartOptions {
             hears_earlier_runs: true,
             updates_from: None,
             draw_with: DrawWith::default(),
+            debug_painting: crate::DebugPainting::default(),
             tests: StartTests::default(),
         }
     }

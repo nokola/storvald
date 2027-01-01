@@ -13,11 +13,20 @@
 //! others' turns (`keeps_pixels`): turbodot-wgpu asks for that from 31.0.4 on.
 //! Anywhere else each frame is painted whole.
 
+use std::time::{Duration, Instant};
+
 use gogo_wgpu::{ChangedParts, FrameCells, Parts, UiRenderer};
+
+use crate::DebugPainting;
 
 /// The most pictures kept. A window has fewer; those of its last size are
 /// among them for a while.
 const MOST_PICTURES: usize = 6;
+
+/// How long a part flashes, and how strong it starts
+/// (`DebugPainting::flash_repaints`).
+const FLASH_TIME: Duration = Duration::from_millis(500);
+const FLASH_STRENGTH: f32 = 0.35;
 
 /// The pictures of one window (`Gfx::pictures`).
 #[derive(Default)]
@@ -29,11 +38,32 @@ pub(super) struct WindowPictures {
     /// The cells of the frame being planned. Kept so that a frame allocates
     /// nothing for them.
     cells: FrameCells,
+    /// `None` while nobody asks to see what is painted anew.
+    flashes: Option<Box<Flashes>>,
 }
 
 struct WindowPicture {
     id: u64,
     shows: FrameCells,
+}
+
+/// The parts of a window that flash (`DebugPainting::flash_repaints`).
+#[derive(Default)]
+struct Flashes {
+    /// What the last frame showed, without the flashes over it.
+    shown: FrameCells,
+    /// Each part, and when a frame painted it.
+    parts: Vec<([u32; 4], Instant)>,
+}
+
+impl Flashes {
+    /// Notes that a frame painted `part` anew at `now`: it flashes in place of
+    /// the older ones under it.
+    fn add(&mut self, part: [u32; 4], now: Instant) {
+        let [x, y, w, h] = part;
+        self.parts.retain(|([old_x, old_y, old_w, old_h], _)| !(x <= *old_x && y <= *old_y && x + w >= old_x + old_w && y + h >= old_y + old_h));
+        self.parts.push((part, now));
+    }
 }
 
 /// How a frame gets into a picture, and onto the screen with it.
@@ -42,10 +72,12 @@ pub(super) struct FramePlan {
     pub paint: ChangedParts,
     /// The parts of the screen that change, for `present`.
     pub damage: ChangedParts,
+    /// What to paint over the frame, for `UiRenderer::debug_render_flashes`.
+    pub flashes: Vec<([u32; 4], f32)>,
 }
 
 impl FramePlan {
-    const WHOLE: FramePlan = FramePlan { paint: ChangedParts::Whole, damage: ChangedParts::Whole };
+    const WHOLE: FramePlan = FramePlan { paint: ChangedParts::Whole, damage: ChangedParts::Whole, flashes: Vec::new() };
 }
 
 /// Shows `frame`, the picture a frame was painted into, and tells Windows
@@ -77,15 +109,64 @@ impl WindowPictures {
     /// Gotcha: a picture is painted whole when it is new here (the window's
     /// first frames, a new size), and when the pages leave a pixel of the
     /// window see-through: a part is painted over what is there.
-    pub fn plan_frame(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture) -> FramePlan {
+    pub fn plan_frame(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture, debug: DebugPainting) -> FramePlan {
+        let mut plan: FramePlan = match self.plan_parts(ui, surface.filter(|_| !debug.repaint_everything), texture) {
+            Some(plan) => plan,
+            // Nobody notes what the pictures show now.
+            None => {
+                self.pictures.clear();
+                FramePlan::WHOLE
+            }
+        };
+        if debug.flash_repaints {
+            self.flash(ui, &mut plan);
+        } else {
+            self.flashes = None;
+        }
+        plan
+    }
+
+    /// Whether a part of the window flashes: the next frame has it fainter, or
+    /// gone.
+    pub fn is_flashing(&self) -> bool {
+        self.flashes.as_ref().is_some_and(|flashes| !flashes.parts.is_empty())
+    }
+
+    /// Has the parts flash that `plan` paints because the pages changed there.
+    ///
+    /// Gotcha: a part painted because a flash on it fades does not flash again,
+    /// or none would ever end.
+    ///
+    /// Mechanism: what lies under a flash is counted as unknown in the picture
+    /// that gets it, so that picture's next turn paints it clean.
+    fn flash(&mut self, ui: &UiRenderer, plan: &mut FramePlan) {
+        let now: Instant = Instant::now();
+        let flashes: &mut Flashes = self.flashes.get_or_insert_default();
+        let mut shows = FrameCells::default();
+        ui.fill_frame_cells(&mut shows);
+        match (shows.changed_since(&flashes.shown), &plan.paint) {
+            (ChangedParts::Parts(parts), _) if parts.is_empty() => {}
+            (ChangedParts::Parts(parts), ChangedParts::Parts(_)) => parts.iter().for_each(|part| flashes.add(*part, now)),
+            _ => flashes.add([0, 0, ui.screen().w, ui.screen().h], now),
+        }
+        flashes.shown = shows;
+        flashes.parts.retain(|(_, since)| now - *since < FLASH_TIME);
+        plan.flashes = flashes.parts.iter().map(|(part, since)| (*part, FLASH_STRENGTH * (1.0 - (now - *since).as_secs_f32() / FLASH_TIME.as_secs_f32()))).collect();
+        if let Some(picture) = self.pictures.last_mut() {
+            plan.flashes.iter().for_each(|(part, _)| picture.shows.forget(*part));
+        }
+    }
+
+    /// `plan_frame`, with no debug view.
+    ///
+    /// Returns `None` where it cannot be known what a picture shows.
+    fn plan_parts(&mut self, ui: &UiRenderer, surface: Option<&wgpu::Surface<'static>>, texture: &wgpu::Texture) -> Option<FramePlan> {
         // A picture of an outer program may be larger than the pages.
-        if (ui.screen().w, ui.screen().h) != (texture.width(), texture.height()) {
-            return FramePlan::WHOLE;
+        let is_as_large: bool = (ui.screen().w, ui.screen().h) == (texture.width(), texture.height());
+        if !is_as_large || !surface.is_some_and(keeps_pixels) {
+            return None;
         }
-        if !surface.is_some_and(keeps_pixels) {
-            return FramePlan::WHOLE;
-        }
-        let Some(id) = number_on(texture, self.last_id + 1) else { return FramePlan::WHOLE };
+        let id: u64 = number_on(texture, self.last_id + 1)?;
         self.last_id = self.last_id.max(id);
         ui.fill_frame_cells(&mut self.cells);
         let known: Option<usize> = self.pictures.iter().position(|picture| picture.id == id);
@@ -103,7 +184,7 @@ impl WindowPictures {
             self.pictures.remove(0);
         }
         self.pictures.push(picture);
-        FramePlan { paint, damage }
+        Some(FramePlan { paint, damage, flashes: Vec::new() })
     }
 }
 
@@ -169,7 +250,6 @@ fn number_on(_texture: &wgpu::Texture, _next: u64) -> Option<u64> {
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use std::num::NonZeroIsize;
-    use std::time::Duration;
 
     use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, PxPerEpx, RectEpx, WholeSizePx};
     use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
@@ -178,6 +258,107 @@ mod tests {
     use super::*;
 
     const SIZE: WholeSizePx = WholeSizePx::new(700, 500);
+    /// The page's color and the box's, as the window's pictures hold them.
+    const PAGE_BGRA: [u8; 4] = [90, 60, 20, 255];
+    const BOX_BGRA: [u8; 4] = [10, 200, 250, 255];
+
+    /// A window of this process that is never shown, with a page of one color
+    /// and a box of 30 px on it. It has no event loop.
+    struct HiddenWindow {
+        hwnd: isize,
+        /// `None` once dropped: it goes before its window.
+        surface: Option<wgpu::Surface<'static>>,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        size: WholeSizePx,
+        ui: UiRenderer,
+        pictures: WindowPictures,
+        page: gogo_ui::Page,
+        text: gogo_text::TextEngine,
+    }
+
+    impl HiddenWindow {
+        fn new() -> HiddenWindow {
+            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+            descriptor.backends = wgpu::Backends::DX12;
+            let instance = wgpu::Instance::new(descriptor);
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            // SAFETY: a plain window of Windows' own class, destroyed when
+            // this is dropped, on the same thread.
+            let hwnd: isize = unsafe { CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_POPUP, 0, 0, SIZE.w as i32, SIZE.h as i32, 0, 0, 0, std::ptr::null()) };
+            let handle = Win32WindowHandle::new(NonZeroIsize::new(hwnd).expect("a window"));
+            // SAFETY: the window outlives the surface.
+            let surface: wgpu::Surface<'static> = unsafe { instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle { raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())), raw_window_handle: RawWindowHandle::Win32(handle) }) }.expect("a surface");
+            let adapter: wgpu::Adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })).expect("this test needs a GPU adapter with Direct3D 12");
+            let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device of that adapter");
+            let ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Bgra8Unorm, None);
+            let mut window = HiddenWindow { hwnd, surface: Some(surface), device, queue, size: SIZE, ui, pictures: WindowPictures::default(), page: gogo_ui::compile("View page { }", &|_| None).page, text: gogo_text::TextEngine::without_fonts() };
+            window.resize(SIZE);
+            window
+        }
+
+        fn resize(&mut self, size: WholeSizePx) {
+            self.size = size;
+            let config = wgpu::SurfaceConfiguration { usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, format: wgpu::TextureFormat::Bgra8Unorm, color_space: wgpu::SurfaceColorSpace::Auto, width: size.w, height: size.h, present_mode: wgpu::PresentMode::Fifo, desired_maximum_frame_latency: 2, alpha_mode: wgpu::CompositeAlphaMode::Opaque, view_formats: Vec::new() };
+            assert!(crate::start::configure_surface(&self.device, self.surface.as_ref().expect("a surface"), &config));
+        }
+
+        /// Shows a frame with the box at `at`, painted as its plan says.
+        ///
+        /// Returns the plan, and the picture's pixels, four bytes each.
+        fn show_frame(&mut self, at: [u32; 2], debug: DebugPainting) -> (FramePlan, Vec<[u8; 4]>) {
+            let size: WholeSizePx = self.size;
+            let square = |rect: RectEpx, [blue, green, red, alpha]: [u8; 4]| Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA([red, green, blue, alpha]), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA([0; 4]) };
+            let draws: [Draw; 2] = [square(RectEpx::new(0.0, 0.0, size.w as f32, size.h as f32), PAGE_BGRA), square(RectEpx::new(at[0] as f32, at[1] as f32, 30.0, 30.0), BOX_BGRA)];
+            self.ui.prepare(&self.device, &self.queue, &draws, PxPerEpx(1.0), size, &self.page, &mut self.text);
+            let surface: &wgpu::Surface<'static> = self.surface.as_ref().expect("a surface");
+            let shown: wgpu::SurfaceTexture = match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(shown) | wgpu::CurrentSurfaceTexture::Suboptimal(shown) => shown,
+                other => panic!("{other:?}"),
+            };
+            let plan: FramePlan = self.pictures.plan_frame(&self.ui, Some(surface), &shown.texture, debug);
+            let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
+            {
+                let view: wgpu::TextureView = shown.texture.create_view(&Default::default());
+                // SAFETY: every pixel is painted, now or in a frame before.
+                let load: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
+                match &plan.paint {
+                    ChangedParts::Whole => self.ui.render(&mut pass),
+                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts),
+                }
+                self.ui.debug_render_flashes(&self.device, &self.queue, &mut pass, &plan.flashes);
+            }
+            let buffer: wgpu::Buffer = crate::start::copy_frame_to_buffer(&self.device, &mut encoder, &shown.texture, size.w, size.h);
+            self.queue.submit([encoder.finish()]);
+            present(&self.queue, shown, &plan.damage);
+            buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(10)) }).expect("the GPU answers within ten seconds");
+            let bytes = buffer.slice(..).get_mapped_range().expect("the read is mapped");
+            let rows = bytes.chunks(bytes.len() / size.h as usize);
+            let pixels: Vec<[u8; 4]> = rows.flat_map(|row| row[..size.w as usize * 4].as_chunks::<4>().0.to_vec()).collect();
+            (plan, pixels)
+        }
+
+        /// The first pixel of `pixels` that is not the page's or the box's at
+        /// `at`, whichever is there.
+        fn first_wrong(&self, pixels: &[[u8; 4]], at: [u32; 2]) -> Option<(u32, u32)> {
+            let wrong: usize = pixels.iter().enumerate().position(|(i, pixel)| {
+                let (x, y): (u32, u32) = (i as u32 % self.size.w, i as u32 / self.size.w);
+                let is_in_box: bool = (at[0]..at[0] + 30).contains(&x) && (at[1]..at[1] + 30).contains(&y);
+                *pixel != if is_in_box { BOX_BGRA } else { PAGE_BGRA }
+            })?;
+            Some((wrong as u32 % self.size.w, wrong as u32 / self.size.w))
+        }
+    }
+
+    impl Drop for HiddenWindow {
+        fn drop(&mut self) {
+            self.surface = None;
+            // SAFETY: the window `new` made, on this thread.
+            unsafe { DestroyWindow(self.hwnd) };
+        }
+    }
 
     /// A box that moves over a page, painted in a real window's pictures by
     /// the parts that changed: each picture shows the frame whole, after the
@@ -187,81 +368,67 @@ mod tests {
     /// the picture. Red when either clears a picture between two frames, or
     /// when two pictures are taken for one: the box is then seen in several
     /// places.
-    ///
-    /// The window has no event loop and is never shown.
     #[test]
     #[ignore = "makes a hidden window, needs a GPU and turbodot-wgpu 31.0.4"]
     fn a_window_painted_by_its_changed_parts_shows_each_frame() {
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::DX12;
-        let instance = wgpu::Instance::new(descriptor);
-        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        // SAFETY: a plain window of Windows' own class, destroyed below, after
-        // its surface is gone.
-        let hwnd: isize = unsafe { CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_POPUP, 0, 0, SIZE.w as i32, SIZE.h as i32, 0, 0, 0, std::ptr::null()) };
-        let handle = Win32WindowHandle::new(NonZeroIsize::new(hwnd).expect("a window"));
-        // SAFETY: the window outlives the surface.
-        let surface: wgpu::Surface<'static> = unsafe { instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle { raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())), raw_window_handle: RawWindowHandle::Win32(handle) }) }.expect("a surface");
-        let adapter: wgpu::Adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })).expect("this test needs a GPU adapter with Direct3D 12");
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device of that adapter");
-
-        let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Bgra8Unorm, None);
-        let mut pictures = WindowPictures::default();
-        let page: gogo_ui::Page = gogo_ui::compile("View page { }", &|_| None).page;
-        let mut text = gogo_text::TextEngine::without_fonts();
-        let square = |rect: RectEpx, color: [u8; 4]| Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA(color), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA(color) };
-        let mut by_parts: usize = 0;
+        let mut window = HiddenWindow::new();
         for frame in 0..40_u32 {
-            // A size more on the way: new pictures.
-            let size = if frame < 20 { SIZE } else { WholeSizePx::new(640, 420) };
-            if frame % 20 == 0 {
-                let config = wgpu::SurfaceConfiguration { usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, format: wgpu::TextureFormat::Bgra8Unorm, color_space: wgpu::SurfaceColorSpace::Auto, width: size.w, height: size.h, present_mode: wgpu::PresentMode::Fifo, desired_maximum_frame_latency: 2, alpha_mode: wgpu::CompositeAlphaMode::Opaque, view_formats: Vec::new() };
-                assert!(crate::start::configure_surface(&device, &surface, &config));
+            if frame == 20 {
+                window.resize(WholeSizePx::new(640, 420));
             }
             let at: [u32; 2] = [20 + frame % 7 * 90, 30 + frame % 5 * 80];
-            let whole = RectEpx::new(0.0, 0.0, size.w as f32, size.h as f32);
-            let draws: [Draw; 2] = [square(whole, [20, 60, 90, 255]), square(RectEpx::new(at[0] as f32, at[1] as f32, 30.0, 30.0), [250, 200, 10, 255])];
-            ui.prepare(&device, &queue, &draws, PxPerEpx(1.0), size, &page, &mut text);
-            let shown = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(shown) | wgpu::CurrentSurfaceTexture::Suboptimal(shown) => shown,
-                other => panic!("frame {frame}: {other:?}"),
-            };
-            let FramePlan { paint, damage }: FramePlan = pictures.plan_frame(&ui, Some(&surface), &shown.texture);
-            assert_eq!(paint == ChangedParts::Whole, frame % 20 < 3, "frame {frame}: {paint:?}");
-            assert_eq!(damage == ChangedParts::Whole, frame % 20 < 3, "frame {frame}: {damage:?}");
-            let mut encoder: wgpu::CommandEncoder = device.create_command_encoder(&Default::default());
-            {
-                let view: wgpu::TextureView = shown.texture.create_view(&Default::default());
-                // SAFETY: every pixel is painted, now or in a frame before.
-                let load: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() });
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
-                match &paint {
-                    ChangedParts::Whole => ui.render(&mut pass),
-                    ChangedParts::Parts(parts) => {
-                        by_parts += 1;
-                        ui.render_parts(&mut pass, parts);
-                    }
-                }
-            }
-            let buffer: wgpu::Buffer = crate::start::copy_frame_to_buffer(&device, &mut encoder, &shown.texture, size.w, size.h);
-            queue.submit([encoder.finish()]);
-            present(&queue, shown, &damage);
-            buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(10)) }).expect("the GPU answers within ten seconds");
-            let bytes = buffer.slice(..).get_mapped_range().expect("the read is mapped");
-            let row_bytes: usize = bytes.len() / size.h as usize;
-            for y in 0..size.h {
-                for x in 0..size.w {
-                    let i: usize = y as usize * row_bytes + x as usize * 4;
-                    let is_in_box: bool = (at[0]..at[0] + 30).contains(&x) && (at[1]..at[1] + 30).contains(&y);
-                    let want: [u8; 4] = if is_in_box { [10, 200, 250, 255] } else { [90, 60, 20, 255] };
-                    assert_eq!(bytes[i..i + 4], want, "frame {frame} at {x},{y}, painted {paint:?}");
-                }
-            }
+            let (plan, pixels): (FramePlan, Vec<[u8; 4]>) = window.show_frame(at, DebugPainting::default());
+            // The three pictures of a size are new once.
+            let is_new: bool = frame % 20 < 3;
+            assert_eq!((plan.paint == ChangedParts::Whole, plan.damage == ChangedParts::Whole), (is_new, is_new), "frame {frame}: {:?}", plan.paint);
+            assert_eq!(window.first_wrong(&pixels, at), None, "frame {frame}, painted {:?}", plan.paint);
         }
-        assert_eq!(by_parts, 34);
-        drop(surface);
-        // SAFETY: the window made above, on this thread.
-        unsafe { DestroyWindow(hwnd) };
+    }
+
+    /// The parts a frame painted anew flash, each for half a second, and leave
+    /// nothing behind. A frame that changes nothing adds no flash, and with
+    /// everything repainted the whole window flashes.
+    ///
+    /// Red when the picture under a flash counts as clean: the color stays on
+    /// the window.
+    #[test]
+    #[ignore = "makes a hidden window, needs a GPU and turbodot-wgpu 31.0.4"]
+    fn the_parts_painted_anew_flash_and_leave_nothing() {
+        const FLASH: DebugPainting = DebugPainting { repaint_everything: false, flash_repaints: true };
+        let mut window = HiddenWindow::new();
+        let whole: [u32; 4] = [0, 0, SIZE.w, SIZE.h];
+        for _ in 0..4 {
+            window.show_frame([20, 30], DebugPainting::default());
+        }
+        let parts = |plan: &FramePlan| -> Vec<[u32; 4]> { plan.flashes.iter().map(|(part, _)| *part).collect() };
+        // All of it once, as the view is turned on.
+        assert_eq!(parts(&window.show_frame([20, 30], FLASH).0), [whole]);
+        std::thread::sleep(FLASH_TIME);
+        let (plan, pixels): (FramePlan, Vec<[u8; 4]>) = window.show_frame([20, 30], FLASH);
+        assert!(plan.flashes.is_empty() && !window.pictures.is_flashing());
+        assert_eq!(window.first_wrong(&pixels, [20, 30]), None, "the flash is gone");
+
+        let (plan, pixels): (FramePlan, Vec<[u8; 4]>) = window.show_frame([50, 30], FLASH);
+        assert_eq!(parts(&plan), [[0, 0, 128, 128]], "the box moved within one cell");
+        assert_eq!(window.first_wrong(&pixels, [50, 30]), Some((0, 0)), "the part has the flash's color");
+        assert_eq!(pixels[300], PAGE_BGRA, "and the rest has not");
+        let strength: f32 = plan.flashes[0].1;
+        let (plan, _): (FramePlan, Vec<[u8; 4]>) = window.show_frame([50, 30], FLASH);
+        assert_eq!(parts(&plan), [[0, 0, 128, 128]], "no change, no flash more");
+        assert!(plan.flashes[0].1 < strength, "it fades");
+        std::thread::sleep(FLASH_TIME);
+        for picture in 0..3 {
+            let (_, pixels): (FramePlan, Vec<[u8; 4]>) = window.show_frame([50, 30], FLASH);
+            assert_eq!(window.first_wrong(&pixels, [50, 30]), None, "picture {picture}");
+        }
+
+        let everything = DebugPainting { repaint_everything: true, ..FLASH };
+        let (plan, _): (FramePlan, Vec<[u8; 4]>) = window.show_frame([20, 30], everything);
+        assert_eq!((plan.paint == ChangedParts::Whole, parts(&plan)), (true, vec![whole]));
+        // Turned off in the middle of a flash.
+        for picture in 0..3 {
+            let (_, pixels): (FramePlan, Vec<[u8; 4]>) = window.show_frame([20, 30], DebugPainting::default());
+            assert_eq!(window.first_wrong(&pixels, [20, 30]), None, "picture {picture}");
+        }
     }
 }

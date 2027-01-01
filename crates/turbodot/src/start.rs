@@ -269,7 +269,7 @@ impl Gfx {
         renderer.render_surface_pictures(&self.core.device, &mut encoder, &mut |place, target| {
             program.draw_gpu_surface(place, target);
         });
-        let FramePlan { paint, damage }: FramePlan = self.pictures.plan_frame(renderer, self.core.surface.as_ref(), picture);
+        let FramePlan { paint, damage, flashes }: FramePlan = self.pictures.plan_frame(renderer, self.core.surface.as_ref(), picture, program.debug_painting());
         // For the parts of a picture too: it is one the pages cover, and a
         // clear is of all of it.
         let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(renderer, size, background);
@@ -296,6 +296,7 @@ impl Gfx {
                 program.draw_gpu_surface(place, pass);
             }),
         }
+        renderer.debug_render_flashes(&self.core.device, &self.core.queue, &mut pass, &flashes);
         drop(pass);
         (encoder, damage)
     }
@@ -1065,6 +1066,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     pub fn new(device: Arc<dyn Device>, options: StartOptions, mut program: Program<A>, hooks: H) -> Loop<A, H> {
         // Pages read the loop's device (`host.device`).
         program.set_device(device.clone());
+        program.set_debug_painting(options.debug_painting);
         let ui: Ui<A> = Ui::new(program);
         let takes_touch_from_device: bool = device.has_touch_log();
         {
@@ -2998,6 +3000,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let submit_start = Instant::now();
         let submit_allocs_at: u64 = alloc_count::allocations();
         let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&self.ui.program, target.texture(), self.options.background);
+        if gfx.pictures.is_flashing() {
+            self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), FRAMES_AFTER_INPUT_SECS);
+        }
         let frame: Option<wgpu::SurfaceTexture> = match target {
             FrameTarget::Outer(picture) => {
                 if let Some(outer) = self.outer.as_mut() {

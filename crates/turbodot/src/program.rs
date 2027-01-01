@@ -654,6 +654,17 @@ impl<A: App> Program<A> {
         self.nav.motion_settings
     }
 
+    /// Shows how the program's windows are painted (`DebugPainting`), from the
+    /// next frame on. As `Nav::set_debug_painting`, from outside a page.
+    pub fn set_debug_painting(&mut self, painting: crate::DebugPainting) {
+        self.nav.debug_painting = painting;
+    }
+
+    /// How the program's windows are painted (`set_debug_painting`).
+    pub fn debug_painting(&self) -> crate::DebugPainting {
+        self.nav.debug_painting
+    }
+
     /// Turns two numbers of every `page_transition` block the program
     /// plays, on top of what the blocks write, now: how far apart the
     /// items start, and how wide the camera sees a box that turns. Every
@@ -5231,6 +5242,7 @@ impl<A: App> Program<A> {
             Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
             Request::Accent(color) => self.set_accent(color),
             Request::MotionSettings(settings) => self.set_motion_settings(settings),
+            Request::DebugPainting(painting) => self.set_debug_painting(painting),
             Request::PageTransitionTuning(tuning) => self.set_page_transition_tuning(tuning),
             Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
             Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),

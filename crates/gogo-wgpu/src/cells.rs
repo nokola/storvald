@@ -12,6 +12,8 @@
 //!
 //! No GPU here, so tests check it as numbers.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use gogo_ui::WholeSizePx;
 
 use crate::hidden::{AreaPx, around, shared, size_px};
@@ -126,6 +128,12 @@ impl Parts {
     }
 }
 
+/// A number that no other call gives: what made it is like nothing else.
+pub(crate) fn new_content() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// One number made of `value` and what `before` was made of. Not the same for
 /// the two the other way round.
 pub(crate) fn mix(before: u64, value: u64) -> u64 {
@@ -215,6 +223,16 @@ impl FrameCells {
                 }
             }
         }
+    }
+
+    /// Counts what shows in `area` as unlike any frame: whatever is compared
+    /// with these cells is painted anew there.
+    ///
+    /// Needed by a host that painted something of its own over the frame, as
+    /// a debug view does.
+    pub fn forget(&mut self, area: [u32; 4]) {
+        let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
+        self.add(area, whole, Drawn::Other(new_content()));
     }
 
     /// Which parts of a picture that shows `before` to paint, so that it
@@ -322,6 +340,16 @@ mod tests {
         let clipped = |height: u32| frame(|cells| cells.add(at, [0, 0, 1280, height], Drawn::Other(1)));
         assert_eq!(*parts(&clipped(210), &clipped(212)), [[128, 128, 128, 128]]);
         assert!(parts(&clipped(600), &clipped(700)).is_empty(), "the clip's side is in other cells");
+    }
+
+    /// A part something was painted over is painted anew, by a frame that
+    /// shows the same.
+    #[test]
+    fn a_forgotten_part_is_painted_anew() {
+        let frame: FrameCells = frame(|_| {});
+        let mut shown: FrameCells = frame.clone();
+        shown.forget([300, 10, 30, 30]);
+        assert_eq!(*parts(&frame, &shown), [[256, 0, 128, 128]]);
     }
 
     /// Changes all over are few parts that do not overlap and hold them all;

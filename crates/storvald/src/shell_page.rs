@@ -30,6 +30,7 @@
 
 use std::path::{Path, PathBuf};
 
+use turbodot::DebugPainting;
 use turbodot::gogo::{Diagnostic, Key, Mods};
 use turbodot::gogo::reload::{Refused, Why};
 use turbodot::prelude::*;
@@ -301,6 +302,16 @@ impl ShellPage {
         let shown: Vec<PathBuf> = host.app.tabs.shown.clone();
         host.nav.show_child_page(NAMES.go_to, GO_TO_KEY, move || GoToPage::new(shown));
         host.ui.set_visible(NAMES.go_to, true);
+    }
+
+    /// Debug mode: each part of a window that Storvald repaints flashes, and a
+    /// line at the bottom says so.
+    ///
+    /// Needed to see that a small change repaints little: a part that flashes
+    /// with nothing new in it costs the graphics card for nothing.
+    fn set_debug_mode(&mut self, host: &mut Host<AppState>, is_on: bool) {
+        host.nav.set_debug_painting(DebugPainting { flash_repaints: is_on, ..host.nav.debug_painting() });
+        host.ui.set_visible(NAMES.debug_mode, is_on);
     }
 
     /// Hides the Ctrl+P box. Returns false when it does not show.
@@ -735,7 +746,15 @@ impl Page<AppState> for ShellPage {
     /// Ctrl+P: a file of any open project by letters of its name. Asked while
     /// Home is in use, or two projects show and none has the keyboard: else the
     /// page of the project takes the key first (`ProjectPage::shortcut`).
+    ///
+    /// F12: debug mode on or off. In a `.gogo` file the key goes to where the
+    /// name at the caret is written (`FilePage::shortcut`), and a terminal and
+    /// an app that runs live keep it for their program.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        if key == Key::F(12) && mods == Mods::NONE {
+            self.set_debug_mode(host, !host.nav.debug_painting().flash_repaints);
+            return true;
+        }
         let is_go_to: bool = is_go_to_key(key, mods) && self.question.is_none();
         if is_go_to {
             self.open_go_to(host);

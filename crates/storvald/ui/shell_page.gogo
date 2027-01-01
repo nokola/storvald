@@ -160,6 +160,10 @@ View shellPage background=$space {
                 }
             }
         }
+        // Debug mode (F12), in all of Storvald's windows.
+        Row debugMode width=fill, padding=6, padding_left=14, background=$side, visibility=gone {
+            Label text="Debug mode: repainted parts flash. Press F12 to leave.", font_size=13, font_color=$ink, valign=center
+        }
         // At the first start after a crash, until its cross is pressed.
         Row crashed width=fill, spacing=12, padding=6, padding_left=14, padding_right=10, background=$side, visibility=gone {
             Label text="Storvald crashed last time", font_size=13, font_color=$ink, valign=center
