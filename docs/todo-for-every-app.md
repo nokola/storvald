@@ -47,6 +47,7 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
 | EA14: A terminal box | P3 | <span style='color:orange'>LATER</span> | large | No terminal in another app: a crate of its own |
 | EA15: `host.settings`: the app's own type, written a moment after its last change | P3 | <span style='color:red'>TODO</span> | medium | Each app reads, writes and times its settings file by hand |
 | EA16: Storvald says at its next start that it crashed | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small | Storvald is gone, and opens as if nothing was: `crash.txt` is found by who knows of it |
+| EA17: Zeroed memory costs a fill by hand in an app that counts its allocations | P3 | <span style='color:red'>TODO</span> proposal | small | A large buffer of zeros, such as a picture's, takes longer to make, and each of its pages is in memory at once |
 
 ## P1 — first
 
@@ -195,6 +196,17 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
     then closed did not crash and says nothing; the panics of one run follow
     each other in the note, the first on top (they overwrote each other). Test
     `a_crash_leaves_its_note`.
+
+- P3 · <span style='color:red'>TODO</span> proposal · **EA17: Zeroed memory costs a fill by hand in an app that counts its allocations.**
+  `turbodot::alloc_count::CountingAlloc`, the allocator of Storvald and FanRust,
+  has no `alloc_zeroed` of its own. Rust then takes plain memory and writes the
+  zeros, for every `vec![0; n]`. The system hands out large memory that is zero
+  already, and only counts a page once it is written.
+  Found 2027-01-01 by reading, while FanRust's undo got another way to pack;
+  nothing measured.
+  USER SEES: nothing by name; a new 2 MB buffer costs a fill of 2 MB.
+  Proposed: `alloc_zeroed` with the same counts that passes on to the system's.
+  Check: time `vec![0; 2 MB]` before and after, on the PC and the OnePlus.
 
 ## In neither, for Storvald or anyone
 
