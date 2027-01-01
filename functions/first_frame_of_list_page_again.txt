@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 2b17081380f2c04b674afeb11b72313633bd1d02: instructions by function, 8468261 in all.
+# `first_frame_of_list_page_again` at commit 7217e55a3823136e5472b6cb6d6cf5b6e45eea7e: instructions by function, 8469085 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -13,9 +13,9 @@
 131283 <gogo_ui::layout::Lay>::size_at_flag'2
 111503 <gogo_ui::layout::Lay>::place_stack'2
 109789 <gogo_ui::runtime::Resolved>::gone_by_id
+82228 <gogo_ui::layout::Lay>::stack_min'2
+81999 <gogo_ui::layout::Lay>::stack_min
 81856 _int_malloc
-81826 <gogo_ui::layout::Lay>::stack_min'2
-81591 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 69513 <gogo_ui::runtime::Resolved>::kind_default_of
 63189 gogo_ui::runtime::declared_value
@@ -27,7 +27,7 @@
 44384 <gogo_ui::layout::Lay>::main_min
 40292 gogo_ui::runtime::ladder_node::<false>
 39592 <gogo_ui::layout::Lay>::bare_image_in_column
-39575 <gogo_ui::tree::PlacedTree>::build
+39581 <gogo_ui::tree::PlacedTree>::build
 39099 gogo_ui::layout::star_split
 35148 <gogo_ui::runtime::Resolved>::font
 33293 gogo_ui::runtime::ladder_motion_and_seat
@@ -124,7 +124,7 @@
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
-168 0x0000000005241680
+168 0x0000000005244680
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 167 <gogo_ui::runtime::Runtime>::compose_motion
@@ -161,7 +161,7 @@
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
