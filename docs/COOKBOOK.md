@@ -7559,6 +7559,41 @@ REFERENCE "Host API" lists what a reload keeps and what it refuses.
 
 ---
 
+## How do I see what my page repaints?
+
+A window paints only the parts that changed since its last frame. A small
+change that repaints the whole window costs battery, and makes a graphics card
+work for nothing. Start your program with a flag that shows it:
+
+```sh
+cargo run -- --debug-flash-repaints
+```
+
+Each part that a frame paints anew flashes pink for half a
+second. A ring that turns should flash where the ring is. When the whole window
+flashes, look for:
+
+- a page that leaves a pixel see-through: give the page's root a
+  `background=` with no transparency;
+- a large box that changes: a picture behind everything that moves, an
+  `opacity` on the root;
+- a `Surface` whose code answers `true` in `has_<name>_changed`, or hands over
+  `Pixels::Changed`, in frames where nothing changed.
+
+A change of more than half of the window paints all of it: that is cheaper than
+many parts.
+
+A pixel that is wrong, and right with `--debug-repaint-everything`, was left out
+by a frame that should have painted it. That is a mistake in gogo or in a
+`has_<name>_changed`, not in your page.
+
+Both can be switched while the program runs, for a debug key of your own:
+`host.nav.set_debug_painting(DebugPainting { flash_repaints: true, ..Default::default() })`.
+On Windows, a window that Direct3D 12 draws paints by parts; any other window is
+painted whole.
+
+---
+
 ## How do I find out what's wrong?
 
 Build. An error reports the file, the line, a code and the message, which

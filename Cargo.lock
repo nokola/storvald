@@ -5569,9 +5569,9 @@ dependencies = [
 
 [[package]]
 name = "turbodot-wgpu"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b6bee26b142d4ec61c39b5fdb7e43deb73d03fca96e5d4285b8383f0dd6efad"
+checksum = "fa4ee4a22b36f527d1a6d65ffdfb27e0648bc8827df39858db9675cdbd2036ad"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.4",
@@ -5599,9 +5599,9 @@ dependencies = [
 
 [[package]]
 name = "turbodot-wgpu-core"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c575489858ed2482eeed23d4ec70123bec0f91e8b3b4288c5596eeb8eafa553"
+checksum = "97132877d6371f82bfa6f03eba853198da584f946396896760f6b78edd48f0f6"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -5634,45 +5634,45 @@ dependencies = [
 
 [[package]]
 name = "turbodot-wgpu-core-deps-apple"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c2cc0a5701d5210ed0e4d8c9af1af1d39f35cb03d80c9dc430ddc26172c4293"
+checksum = "9ef97e7904971a2ad49068a2715c50c89fc72f0e43ca799e41aa39cf549270ca"
 dependencies = [
  "turbodot-wgpu-hal",
 ]
 
 [[package]]
 name = "turbodot-wgpu-core-deps-emscripten"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fd43db179a3b1940c77848e6450150a47b09ad5c3d30234a6e7479fa7d4ab54"
+checksum = "44b111146ca5896da12101c0be990e0b7a512f86fc84eaa726c786684bc9365d"
 dependencies = [
  "turbodot-wgpu-hal",
 ]
 
 [[package]]
 name = "turbodot-wgpu-core-deps-linux-android-bsd"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b6d44fada97876a483afc1a64895c44657609a265c3daa6b9b7f13d84d73fc9"
+checksum = "989f9a4deccf56b5b8b9f749e34779c4b49f9806c2bd970d731103cef45915ba"
 dependencies = [
  "turbodot-wgpu-hal",
 ]
 
 [[package]]
 name = "turbodot-wgpu-core-deps-windows"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "534be6ee829f9f9e0bd96171b8cbb57f0bac66fa9260e08e5cdf205f13a13ce7"
+checksum = "d0ce922b75009ff32dcf0091711d45f18d0c629f6a5b69f60b04a012c4cdc3a6"
 dependencies = [
  "turbodot-wgpu-hal",
 ]
 
 [[package]]
 name = "turbodot-wgpu-hal"
-version = "31.0.3"
+version = "31.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4440bad343f821d397c380390bc8e603afbd4777e3730fb9915f399a2a136fe"
+checksum = "914805a5b1cfc7deb0c91ff1f43f5dcd4390d4e0e4f2156ea668a31fc16539ba"
 dependencies = [
  "android_system_properties",
  "arrayvec",

@@ -10,7 +10,7 @@
 //! is kept here as `FrameCells`, under a number written on the picture itself.
 //!
 //! On Direct3D 12 alone, and only where a picture keeps its pixels through the
-//! others' turns (`keeps_pixels`): turbodot-wgpu asks for that from 31.0.4 on.
+//! others' turns (`keeps_pixels`): turbodot-wgpu asks for that.
 //! Anywhere else each frame is painted whole.
 
 use std::time::{Duration, Instant};
@@ -369,7 +369,7 @@ mod tests {
     /// when two pictures are taken for one: the box is then seen in several
     /// places.
     #[test]
-    #[ignore = "makes a hidden window, needs a GPU and turbodot-wgpu 31.0.4"]
+    #[ignore = "makes a hidden window, needs a GPU"]
     fn a_window_painted_by_its_changed_parts_shows_each_frame() {
         let mut window = HiddenWindow::new();
         for frame in 0..40_u32 {
@@ -392,7 +392,7 @@ mod tests {
     /// Red when the picture under a flash counts as clean: the color stays on
     /// the window.
     #[test]
-    #[ignore = "makes a hidden window, needs a GPU and turbodot-wgpu 31.0.4"]
+    #[ignore = "makes a hidden window, needs a GPU"]
     fn the_parts_painted_anew_flash_and_leave_nothing() {
         const FLASH: DebugPainting = DebugPainting { repaint_everything: false, flash_repaints: true };
         let mut window = HiddenWindow::new();

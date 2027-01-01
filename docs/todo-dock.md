@@ -59,6 +59,7 @@ sub-line.
 | DK14: A pane in a window of its own | P2 | <span style='color:orange'>LATER</span> the user 2026-12-15: "later" | DESIGN | a pane cannot go to a second monitor |
 | DK15: No drop above everything | P3 | <span style='color:orange'>LATER</span> the user 2026-12-15: "not needed yet" | DESIGN | a pane across the whole top takes several drags, or cannot be made |
 | DK16: A click in another group does not say which pane is in use | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-16 | SILENT-DROP | with two groups, a click on the other group's picked tab, or inside its pane, leaves Storvald's tree on the file of the group before |
+| DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:red'>TODO</span> | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
 
 ## What others do
 
@@ -536,3 +537,27 @@ sub-line.
       tab says the pane its group showed first, a press in a child page
       not handed to its page, a click back in the same file's pane moves
       the tree.
+- P1 · <span style='color:red'>TODO</span> · **DK17: A closed pane's room goes to one neighbor.**
+  The user, 2026-12-31: "if I have 3 panes side-by-side and close one of them,
+  the other 2 get spread proportionally. I'd rather the pane next to it take the
+  available space - either on the right or on the left of it. If there are 2
+  panes next and one is a Project pane, size the other. If 2 Project spaces,
+  either size one of the Project spaces or maybe leave empty? Goal is to keep
+  sizes as I set them, which I usually do for project panes. any ideas lmk"
+  Today each box of a row has either a share of the row (`fill`: files, chats,
+  terminals) or a width (`width=300`: a Project pane). A closed box's room is
+  shared by all `fill` boxes of the row (`Part::prune`, `write_looks` in
+  `crates/gogo-ui/src/dock.rs`).
+  USER SEES: widths they dragged are gone after each close.
+  - PROPOSED 2026-12-31 (Claude; waits for the user's go). One box takes the
+    room, all others keep their width to the pixel. The first that fits:
+    1. the box that gave up room as the closed one opened, when it is still
+       beside it: closing undoes opening;
+    2. the `fill` neighbor on the left, then on the right;
+    3. between two Project panes: the nearest `fill` box of the row. The
+       Project pane in between moves over and keeps its width;
+    4. no `fill` box in the row: the last Project pane takes the room, as
+       today, and has its own width again once a file opens.
+    The same in a column, with heights. A pane dragged away counts as closed.
+    Check: rows of `fill` and sized boxes, one closed, the width of each other
+    box before and after.

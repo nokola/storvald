@@ -48,7 +48,7 @@ sub-line.
 | DP1: Merge the latest official wgpu into our fork | P1 | <span style='color:red'>TODO</span> | ASKED | fixes for NVIDIA windows on Vulkan and for phones are missing |
 | DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust | P1 | <span style='color:red'>TODO</span> | ASKED | older versions, their bugs with them |
 | DP3: The numbers before: OnePlus and PC | P1 | <span style='color:lightgreen'>DONE</span> | MEASURE | nobody can say what the change gained or cost |
-| DP4: Windows paints only the dirty rectangles | P1 | <span style='color:red'>TODO</span> | ASKED | a turning ring costs as much as a window full of changes |
+| DP4: Windows paints only the dirty rectangles | P1 | <span style='color:lightgreen'>DONE</span> | ASKED | a turning ring costs as much as a window full of changes |
 | DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:red'>TODO</span> | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
 | DP6: gogo warns where the file does not say who tells of a change | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | a page is slow and nothing says why |
 | DP7: `debug_` start option: always repaint everything | P2 | <span style='color:lightgreen'>DONE</span> | ASKED | no quick way to tell whether a wrong pixel is a dirty rectangle's fault |
@@ -110,7 +110,7 @@ sub-line.
     A warm phone starts slower by up to 300 ms: measure starts in short
     turns, never one build after the other.
 
-- P1 · <span style='color:red'>TODO</span> · **DP4: Windows paints only the dirty rectangles.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP4: Windows paints only the dirty rectangles.**
   gogo compares a frame's quads with those of the frame before, and paints
   inside the few rectangles that differ. Agreed with the user on
   2026-12-31:
@@ -144,8 +144,8 @@ sub-line.
     Once by hand on 2026-12-31: Storvald's window hovered, scrolled, pressed and
     typed in at random, 3500 frames in five runs, 8 to 12 % of the window
     painted a frame: no pixel differs from the whole frame.
-  - Remaining: turbodot-wgpu 31.0.4 (DP1). Until then TurboDot sees that the
-    window's pictures may lose their pixels, and paints each frame whole.
+  - DONE 2026-12-31: the user published turbodot-wgpu 31.0.4, and Storvald is
+    built with it. Both tests above pass with the published crates.
 
 - P1 · <span style='color:red'>TODO</span> · **DP5: Code says when a Surface gogo cannot see into has changed.**
   The user, 2026-12-31: "we'd have to somehow inform gogo when things change
@@ -294,3 +294,38 @@ sub-line.
   - The user, 2026-12-31: "Also implement dirty rects on all platforms and test
     on oneplus - perf, correctness etc." And: "Before you start on all this,
     wait for my go - let's finish the redraw gpu design above".
+  - DECIDED 2026-12-31 (Claude): one call for every backend, in our wgpu.
+    `SurfaceTexture::age()` says how many presents ago the picture that a
+    frame is given was presented: 1 is the last one, 0 is "nobody knows".
+    TurboDot keeps what the last six frames showed, compares with the frame of
+    that age, and begins the pass with `LoadOp::Load`.
+    - Direct3D 12 and Vulkan: a window's pictures take turns, wgpu counts for
+      each. Vulkan is asked to keep pixels under other windows too
+      (`clipped(false)`).
+    - OpenGL (phones, old PCs): wgpu draws every frame into one picture of its
+      own and copies it at the present, so the age is 1.
+    - Metal: by the texture the layer hands out. Apple does not promise in
+      writing that it keeps its pixels; Flutter paints its changed parts on the
+      same assumption.
+  - BUILT 2026-12-31, not in yet: it waits for a turbodot-wgpu 31.0.5 with
+    `age()`. The published 31.0.4 was made from the commit before it. In tests
+    with hidden windows on Direct3D 12, Vulkan and OpenGL each pixel is right
+    (120 frames each, a new size in the middle). The Metal part compiles and was
+    run nowhere.
+  - MEASURED 2026-12-31 on a OnePlus A0001 (OpenGL ES), the GPU's time a frame:
+
+    | | Whole window | Changed parts |
+    |---|---|---|
+    | A number that changes on a page of text | 10.5 ms | 6 to 7 ms |
+    | The same page, nothing changes | 10.5 ms | 4.2 ms |
+    | FanRust: a stroke | 10.6 ms | 10.7 ms |
+    | FanRust: the brush list scrolls | 12.3 ms | 12.3 ms |
+
+    So a phone gains for small changes alone. In FanRust a stroke changes the
+    canvas's picture, which fills the window. Two ways to gain more, neither
+    asked for: code says which part of a picture changed, and the GPU loads
+    and copies only the changed part (`GL_QCOM_tiled_rendering`, an area for a
+    Vulkan pass): the 4.2 ms of a frame with nothing new are that.
+  - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
+    each against the same screen painted whole. 11 are equal to the pixel; on
+    the first one an ad strip comes meanwhile, in the old build too.

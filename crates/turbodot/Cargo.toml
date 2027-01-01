@@ -219,11 +219,11 @@ ureq = { version = "3.6.1", default-features = false, features = ["rustls", "gzi
 usvg = { version = "0.51.0", default-features = false, optional = true }
 # The engine is the one that picks wgpu's backends: the default set here.
 # turbodot-wgpu is wgpu 31.0.1 with changes to its GL backend (fewer GPU
-# jobs a frame, two crashes fixed) and one to its Direct3D 12 backend (a
-# resized window's last frame is not stretched); its library keeps the
-# name `wgpu`.
+# jobs a frame, two crashes fixed) and two to its Direct3D 12 backend (a
+# resized window's last frame is not stretched, a window's pictures keep their
+# pixels between frames); its library keeps the name `wgpu`.
 # Every crate of a program must name this same wgpu, or their types differ.
-wgpu = { package = "turbodot-wgpu", version = "31.0.3", optional = true }
+wgpu = { package = "turbodot-wgpu", version = "31.0.4", optional = true }
 winit = { version = "0.30.13", optional = true }
 
 # The desktop clipboard (`device::DesktopDevice`); Android's goes through

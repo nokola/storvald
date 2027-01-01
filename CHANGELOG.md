@@ -488,10 +488,10 @@ What changed in Storvald for the people who use it, newest first.
 - **A message you are writing to Claude is there after an update or a restart.** Storvald
   keeps the words of the box a second after your last letter, and puts them back when the chat
   opens. Pictures of a message you did not send are not kept.
-- **Storvald takes less of your graphics card while something moves**: with two projects side by
-  side on a 4K screen, a frame takes about a third of the time. The card painted each background
-  in full before, also under another one, and wiped the whole window first. The same holds for
-  every app made with gogo.
+- **Storvald takes far less of your graphics card while something small moves, on Windows**: it
+  repaints only the parts of a window that changed. Two rings that turn on a 4K screen take a
+  ninth of what they took. When most of the window changes, a frame takes about a third of the
+  time it took, on every system. The same holds for every app made with gogo.
 - **Breaking, for an app whose code draws in a `Surface`: the code says when its drawing changed.**
   gogo repaints only the parts of a window that changed, and cannot see what your code draws. A
   page with a `Surface draw=gpu` implements `ui::<file>::SurfaceChanges`, one function for each
