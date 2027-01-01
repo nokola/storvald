@@ -1387,7 +1387,7 @@ fn the_shell_of_this_pc_runs_a_block_of_commands() {
             std::thread::sleep(Duration::from_millis(5));
         }
     };
-    let run = |block: &str, back_to: Option<&std::path::Path>| terminal.type_commands(&what_to_type(block, shell, back_to).expect("there are commands"), false);
+    let run = |block: &str, back_to: Option<&std::path::Path>| terminal.type_commands(&what_to_type(block, shell, back_to).expect("there are commands"), shell, false);
     // Typed before it runs: its first words.
     run("echo is-there # not this", None);
     wait("is-there");

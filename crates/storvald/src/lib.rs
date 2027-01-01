@@ -506,7 +506,7 @@ impl AppState {
         let may_be_elsewhere: bool = before.as_ref().is_some_and(|terminal| terminal.may_have_left_folder());
         let commands: String = run_code::what_to_type(&code.text, shell, may_be_elsewhere.then_some(&*start.folder))?;
         let terminal: Arc<Terminal> = before.unwrap_or_else(|| self.open_terminal(project, Begin::with(start), run_code::TITLE, None));
-        terminal.type_commands(&commands, run_code::leaves_folder(&code.text));
+        terminal.type_commands(&commands, shell, run_code::leaves_folder(&code.text));
         self.ran_code = Some((Instant::now(), terminal.id));
         Some(terminal.id)
     }

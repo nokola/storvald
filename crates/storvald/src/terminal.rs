@@ -33,6 +33,7 @@ use turbodot::prelude::{Epx, PxPerEpx};
 use crate::claude_code::ProgramStart;
 use crate::kept_terminals::{KeptText, OpenTerminal};
 use crate::programs::{Console, ConsoleSize, FromConsole, HearConsole, Programs};
+use crate::run_code::Shell;
 use crate::terminal_draw::{LetterGrid, PAD, draw, numbered, thumb};
 use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
 use crate::terminal_lines::Lines;
@@ -537,16 +538,19 @@ impl Terminal {
         self.state().may_have_left_folder
     }
 
-    /// Types `commands`, one line or several, and Enter, for a press on "Run"
-    /// over a block of commands. `leaves_folder`: the shell may be in another
-    /// folder after them.
+    /// Types `commands`, one line or several, and Enter into `shell`, for a
+    /// press on "Run" over a block of commands. `leaves_folder`: the shell may
+    /// be in another folder after them.
     ///
-    /// Ctrl+C comes first where the person began a line: the commands would
+    /// Empties the line first where the person began one: the commands would
     /// become its end.
-    pub fn type_commands(&self, commands: &str, leaves_folder: bool) {
+    pub fn type_commands(&self, commands: &str, shell: Shell, leaves_folder: bool) {
         let mut state = self.state();
         let asked: Asked = state.asked();
-        let mut bytes: Vec<u8> = if std::mem::take(&mut state.is_line_begun) { key_bytes(Key::Char('c'), Mods::CTRL, asked) } else { Vec::new() };
+        let mut bytes: Vec<u8> = Vec::new();
+        if std::mem::take(&mut state.is_line_begun) {
+            shell.empties_line_with().iter().for_each(|letter| bytes.extend(key_bytes(Key::Char(*letter), Mods::CTRL, asked)));
+        }
         bytes.extend(if commands.contains('\n') { paste_bytes(commands, asked) } else { commands.as_bytes().to_vec() });
         bytes.push(b'\r');
         state.may_have_left_folder = leaves_folder;

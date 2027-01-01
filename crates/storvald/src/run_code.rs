@@ -37,6 +37,17 @@ impl Shell {
         if self == Shell::Unix { '\\' } else { '`' }
     }
 
+    /// The letters that empty the line a person began, each pressed with Ctrl.
+    ///
+    /// Needed because Ctrl+C reaches a Unix shell as a signal beside what is
+    /// typed: `bash` loses a letter typed right after it, and runs `m` for
+    /// `rm`. Ctrl+E goes to the line's end and Ctrl+U deletes up to there, in
+    /// `bash`, `zsh`, `fish` and a plain `sh`. PowerShell reads Ctrl+C as a
+    /// key like any other, and has no Ctrl+U on Windows.
+    pub fn empties_line_with(self) -> &'static [char] {
+        if self == Shell::Unix { &['e', 'u'] } else { &['c'] }
+    }
+
     /// The command that goes to `folder`.
     fn go_to(self, folder: &Path) -> String {
         let folder: String = folder.display().to_string();
