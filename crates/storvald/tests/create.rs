@@ -39,14 +39,19 @@ fn press_node(program: &mut Program<AppState>, path: &str, node: NodeId) {
 #[track_caller]
 fn press_thing(program: &mut Program<AppState>, path: &str, name: &str) {
     let ui: &PageUi = page_in(program, path);
-    let row: NodeId = ui.rows(CREATE.things).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(name))).unwrap_or_else(|| panic!("no thing `{name}`: {:?}", things(program, path)));
+    let row: NodeId = ui.rows(CREATE.top_things).into_iter().chain(ui.rows(CREATE.other_things)).find(|row| ui.row_key(*row) == Some(&ItemKey::from(name))).unwrap_or_else(|| panic!("no thing `{name}`: {:?}", things(program, path)));
     press_node(program, path, row);
 }
 
-/// The names of the things that show, in their order.
+/// What shows under the field, from the top down: the title of a list, then the
+/// names of its things, for both lists.
 fn things(program: &Program<AppState>, path: &str) -> Vec<String> {
     let ui: &PageUi = page_in(program, path);
-    ui.rows(CREATE.things).into_iter().filter_map(|row| if let Some(ItemKey::Str(name)) = ui.row_key(row) { Some(name.clone()) } else { None }).collect()
+    let name_of = |row: NodeId| if let Some(ItemKey::Str(name)) = ui.row_key(row) { name.clone() } else { panic!("a thing with no name") };
+    let places: [Epx; 4] = [CREATE.top_kind.node(), ui.rows(CREATE.top_things)[0], CREATE.other_kind.node(), ui.rows(CREATE.other_things)[0]].map(|node| ui.layout().expect("laid out").rect(node).y);
+    assert!(places.is_sorted() && places[0] < places[3], "from the top down: {places:?}");
+    let list = |title: NodeId, rows: Vec<NodeId>| std::iter::once(ui.text_of(title).unwrap_or_default().to_string()).chain(rows.into_iter().map(name_of)).collect::<Vec<String>>();
+    [list(CREATE.top_kind.node(), ui.rows(CREATE.top_things)), list(CREATE.other_kind.node(), ui.rows(CREATE.other_things))].concat()
 }
 
 /// What the field says.
@@ -86,7 +91,7 @@ fn a_thing_started_in_create_is_a_chat_in_its_place() {
     frames(&mut program);
     assert_eq!((page(&program).open_files(), page(&program).temporary_files()), (["a.txt", CREATE_PATH, "b.txt"].map(String::from).as_slice(), ["b.txt".to_string()].as_slice()));
     assert_eq!(picked_row(&program), Some(RowKey::Create));
-    assert_eq!(things(&program, CREATE_PATH), ["Menu", "Level", "Character", "Effect"]);
+    assert_eq!(things(&program, CREATE_PATH), ["Game", "Menu", "Level", "Character", "Effect", "App", "Screen", "Icon", "Animation"]);
     let is_off = |program: &Program<AppState>| page_in(program, CREATE_PATH).runtime.disabled(&page_in(program, CREATE_PATH).page, CREATE.start);
     assert!(is_off(&program), "there is nothing to start");
 
@@ -97,8 +102,6 @@ fn a_thing_started_in_create_is_a_chat_in_its_place() {
     // next press.
     type_words(&mut program, "a swamp");
     assert_eq!(words(&program, CREATE_PATH), "Make a level: a swamp");
-    press_node(&mut program, CREATE_PATH, CREATE.app);
-    assert_eq!(things(&program, CREATE_PATH), ["Screen", "Icon", "Animation"]);
     press_thing(&mut program, CREATE_PATH, "Icon");
     assert_eq!(words(&program, CREATE_PATH), "Make an icon: a swamp");
 
@@ -112,10 +115,10 @@ fn a_thing_started_in_create_is_a_chat_in_its_place() {
     type_words(&mut program, "and");
     assert_eq!(page_in(&program, &chat).text_of(chat_page::NAMES.prompt), Some("and"), "the chat has the keyboard");
 
-    // The next one begins anew, on what was picked last.
+    // The next one begins anew.
     tap(&mut program, &RowKey::Create);
     frames(&mut program);
-    assert_eq!((words(&program, CREATE_PATH).as_str(), things(&program, CREATE_PATH).len()), ("", 3));
+    assert_eq!(words(&program, CREATE_PATH), "");
     // Enter starts too, and Shift+Enter is a new line.
     type_words(&mut program, "one");
     program.key(Key::Enter, Mods { shift: true, ..Mods::NONE });
@@ -143,8 +146,6 @@ fn words_typed_in_create_are_not_lost() {
     let ui: &PageUi = page_in(&program, CREATE_PATH);
     assert_eq!((ui.text_of(CREATE.trouble), ui.layout().expect("laid out").rect(CREATE.trouble).h > Epx::ZERO), (Some("Claude Code is not installed."), true));
     assert_eq!((words(&program, CREATE_PATH).as_str(), place.sessions().len()), ("A pause menu", 0));
-    press_node(&mut program, CREATE_PATH, CREATE.app);
-
     assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, CREATE_PATH)));
     frames(&mut program);
     assert!(page(&program).open_files().is_empty());
@@ -157,7 +158,7 @@ fn words_typed_in_create_are_not_lost() {
     let mut again: Program<AppState> = place.start();
     frames(&mut again);
     assert_eq!(page(&again).open_files(), [CREATE_PATH], "the tab is open as it was");
-    assert_eq!((words(&again, CREATE_PATH).as_str(), things(&again, CREATE_PATH).len()), ("A pause menu", 3));
+    assert_eq!(words(&again, CREATE_PATH), "A pause menu");
 }
 
 /// "+ Create" in a tree that lies in another project's page opens there, and the
@@ -204,6 +205,4 @@ fn create_is_drawn() {
     draw(&mut program, "create.png");
     press_thing(&mut program, CREATE_PATH, "Level");
     draw(&mut program, "create_level.png");
-    press_node(&mut program, CREATE_PATH, CREATE.app);
-    draw(&mut program, "create_app.png");
 }

@@ -62,6 +62,7 @@ sub-line.
 | DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
 | DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
 | DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
+| DK20: A row of "Project" dragged out becomes a tab where it is dropped | P2 | <span style='color:red'>TODO</span> | ASKED | dragging a file, a terminal or `New terminal` out of "Project" does nothing |
 
 ## What others do
 
@@ -638,3 +639,23 @@ sub-line.
     for a pane window let go over the Dock. Beside a pane that is too narrow it
     takes half, as before.
     Check, seen red: `a_pane_with_a_width_keeps_it_where_it_is_dropped`.
+- P2 · <span style='color:red'>TODO</span> · **DK20: A row of "Project" dragged out becomes a tab where it is dropped.**
+  The user, 2027-01-01: "something to add: ability to drag file, terminal
+  session, run live, create, New terminal etc etc. out into a tab. I catch
+  myself doing it occasionally. Show a shadow rect with the file name/action
+  name similar ot VS code in this case".
+  USER SEES today: a press opens the thing in the group in use; a drag of the
+  row does nothing, and the place is picked in a second step, by its tab.
+  - PROPOSED 2027-01-01 (Claude; waits for the user's go). While a row is
+    dragged, a small label with its name follows the pointer, and the Dock shows
+    the mark it shows for a tab. Let go, the row's thing opens there and stays
+    open; one that is open already moves there. `New terminal`, `New session` and
+    `Create` make a new one at that place, and the program runs live there.
+    Folders and headings do not drag; Esc, or a drop outside the panes, does
+    nothing.
+    gogo: `on:drag_out=`, which only a `Tabs` has (G0072), on a `Tree` and a
+    `List` too. TurboDot: one call that shows the label and the mark in any page
+    with a Dock that says `on:pane_from_outside=`, which hears the drop as it
+    hears a pane window's (`show_outside_pane_landing`, `drop_outside_pane`).
+    Check: a file, a terminal and `New terminal` dropped at a side of a chat
+    each open there; a drag that ends outside opens nothing.

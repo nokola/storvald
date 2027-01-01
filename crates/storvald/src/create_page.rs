@@ -15,7 +15,7 @@ use crate::new_project::ProjectKind;
 use crate::open_tabs::CreateLeft;
 use crate::project_page::ProjectPage;
 use crate::ui::assets::things;
-use crate::ui::create_page::{Handler, Kind, NAMES, PAGE};
+use crate::ui::create_page::{Handler, NAMES, PAGE};
 use crate::zoom_parts;
 
 /// A thing to make, one tile under the field.
@@ -46,10 +46,13 @@ const APP_THINGS: [Thing; 3] = [
     Thing { name: "Animation", about: "How a list, a button, a page moves", icon: things::ANIMATION, start: "Make an animation: ", example: "a list whose rows slide in one after another" },
 ];
 
-fn things_for(kind: ProjectKind) -> &'static [Thing] {
+/// The two lists of things, each with its title: the one for a project of `kind`
+/// first.
+fn lists_for(kind: ProjectKind) -> [(&'static str, &'static [Thing]); 2] {
+    let (game, app): ((&str, &[Thing]), (&str, &[Thing])) = (("Game", &GAME_THINGS), ("App", &APP_THINGS));
     match kind {
-        ProjectKind::Game => &GAME_THINGS,
-        ProjectKind::App => &APP_THINGS,
+        ProjectKind::Game => [game, app],
+        ProjectKind::App => [app, game],
     }
 }
 
@@ -100,8 +103,12 @@ impl CreatePage {
 
     fn show_things(&self, host: &mut Host<AppState>) {
         let of_thing = |thing: &Thing| Item::Record(vec![("name".to_string(), ItemValue::Str(thing.name.to_string())), ("about".to_string(), ItemValue::Str(thing.about.to_string())), ("icon".to_string(), ItemValue::Picture(thing.icon))]);
-        let items: Vec<Item> = things_for(self.now.kind).iter().map(of_thing).collect();
-        host.ui.set_items(NAMES.things, &items).expect("each thing has a name of its own");
+        let [(top, top_things), (other, other_things)] = lists_for(self.now.kind);
+        host.ui.set_text(NAMES.top_kind, top);
+        host.ui.set_text(NAMES.other_kind, other);
+        let items_of = |things: &[Thing]| things.iter().map(of_thing).collect::<Vec<Item>>();
+        host.ui.set_items(NAMES.top_things, &items_of(top_things)).expect("each thing has a name of its own");
+        host.ui.set_items(NAMES.other_things, &items_of(other_things)).expect("each thing has a name of its own");
     }
 
     /// Follows what the field says now: Start waits for words, what went wrong
@@ -153,10 +160,6 @@ impl Page<AppState> for CreatePage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.words, &self.now.words);
         host.ui.runtime.set_state(NAMES.start, DISABLED, self.now.words.trim().is_empty());
-        host.ui.runtime.pick(NAMES.kind, match self.now.kind {
-            ProjectKind::Game => Kind::Game,
-            ProjectKind::App => Kind::App,
-        });
         self.show_things(host);
     }
 
@@ -183,15 +186,8 @@ impl Page<AppState> for CreatePage {
             // nothing.
             Handler::Words => {}
             Handler::StartPressed => self.start(host),
-            Handler::KindPicked(kind) => {
-                self.now.kind = match kind {
-                    Kind::Game => ProjectKind::Game,
-                    Kind::App => ProjectKind::App,
-                };
-                self.show_things(host);
-                self.keep(host);
-            }
-            Handler::ThingPressed(at) => self.write_sentence(host, &things_for(self.now.kind)[at]),
+            Handler::TopThingPressed(at) => self.write_sentence(host, &lists_for(self.now.kind)[0].1[at]),
+            Handler::OtherThingPressed(at) => self.write_sentence(host, &lists_for(self.now.kind)[1].1[at]),
             Handler::PageZoomed => host.app.take_zoom(zoom_parts::AI_SESSIONS, event.kind),
         }
     }

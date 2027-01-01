@@ -15,6 +15,7 @@ use storvald::new_project::ProjectKind;
 use storvald::new_project_page::{NewProjectPage, PLACE_TITLE};
 use storvald::pane_kind::LIVE_PATH;
 use storvald::settings::Settings;
+use storvald::side_rows::RowKey;
 use storvald::template::RECIPE;
 use storvald::ui::{home_page, new_project_page};
 use storvald::{AppState, run_command};
@@ -208,7 +209,13 @@ fn without_the_template_nothing_is_made() {
     press(&mut program, NEW.create);
     wait(&mut program, |_| place.programs.chats.lock().unwrap().first().is_some_and(|chat| !chat.messages().is_empty()));
     assert!(place.programs.chat(0).messages()[0].contains("Made with: Svelte + TypeScript"));
-    assert_eq!(program.app().tabs.project(&folder).expect("it is open").create.kind, ProjectKind::App, "\"+ Create\" there offers what an app has");
+    assert_eq!(program.app().tabs.project(&folder).expect("it is open").create.kind, ProjectKind::App);
+    // "+ Create" there has an app's things on top, and a game's under them.
+    tap(&mut program, &RowKey::Create);
+    frames(&mut program);
+    let shown: String = program.access_outline();
+    let places: [Option<usize>; 2] = ["Animation", "Character"].map(|thing| shown.find(thing));
+    assert!(places[0].is_some() && places[0] < places[1], "{shown}");
     assert_eq!(std::fs::read_to_string(folder.join(RECIPE)).expect("the recipe is there"), "templates/svelte");
 }
 

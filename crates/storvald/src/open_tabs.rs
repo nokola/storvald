@@ -149,7 +149,7 @@ pub struct OpenProject {
 pub struct CreateLeft {
     /// What to make, as typed so far.
     pub words: String,
-    /// Whose things show under it: a game's or an app's.
+    /// Whose things are on top under it: a game's or an app's.
     pub kind: ProjectKind,
 }
 

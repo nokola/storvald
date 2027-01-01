@@ -41,7 +41,7 @@ loads that a tool wrote from another one (`theme.ogg` from `theme.song`).
 |---|---|---|---|---|
 | TL1: A person starts a thing, never a tool | P1 | <span style='color:red'>TODO</span> - the user's call | DESIGN | nobody knows that Storvald can make a map, or where to begin |
 | TL16: "+ Create" in the tree, and its tab | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | DESIGN | the tree offers a chat and a terminal, and says nothing of what else a person can make |
-| TL17: Things for a game and for an app, both always in view | P2 | <span style='color:red'>TODO</span> - a question; the user decides | DESIGN | the things of the other kind are behind "Game" and "App", and nobody looks there |
+| TL17: Things for a game and for an app, both always in view | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | the things of the other kind are behind "Game" and "App", and nobody looks there |
 | TL2: A file opens in its tool, in a tab | P1 | <span style='color:red'>TODO</span> - the user's call | DESIGN | a map in the tree opens as text, or not at all |
 | TL3: A picture opens to look at, or to paint | P1 | <span style='color:red'>TODO</span> - the user's pick | DESIGN | a press meant to look starts to paint, or painting takes a press more each time |
 | TL4: When a tool saves | P1 | <span style='color:red'>TODO</span> - the user's pick | DESIGN | work is lost, or a try the person did not want is in the file |
@@ -140,12 +140,21 @@ same files.
   Check: from an open project, a chat that makes a level runs after three
   presses, and no Create tab is left.
 
-- P2 · <span style='color:red'>TODO</span> · **TL17: Things for a game and for an app, both always in view.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **TL17: Things for a game and for an app, both always in view.**
   The user, 2027-01-01: "For the "Waht do you want to make?" Screen show both
   Game and App under each other, always visible. for game projects, game is on
   top, for app projects, app is on top - thoughts? concerns and pros/cons?"
   Today `create_page.gogo` has a choice "Game" / "App" over the tiles, and the
   project's kind picks the one it starts with.
+  - GO 2027-01-01, the user: "build it. keep names "Game" and "App". the "for a
+    game" is superfluous".
+  - BUILT 2027-01-01: "Game" with its four things over "App" with its three, all
+    in view in a window of 1100x720. An app that "New App" made has "App" on
+    top. A folder that was opened says nothing of its kind, and has "Game" on
+    top; one where "App" was picked before keeps "App" there. The order stays
+    as it is, so a thing is always at the same place.
+    Checks, each seen red: `a_thing_started_in_create_is_a_chat_in_its_place`,
+    `without_the_template_nothing_is_made`.
 - P1 · <span style='color:red'>TODO</span> · **TL2: A file opens in its tool, in a tab.**
   A press on a file always does the same, whatever is installed. The tab is one
   like any other: it splits, drags, goes into a window of its own, and is in

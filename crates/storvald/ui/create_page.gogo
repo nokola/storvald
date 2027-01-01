@@ -9,10 +9,23 @@ style StartButton for=Button, background=$accent, font_color=#FFFFFF, font_size=
     when disabled opacity=0.4
 }
 
-// A thing to make.
+style KindTitle font_size=14, font_color=$dim
+
+// A thing to make. Two in a row, one in a narrow pane. A press writes how to ask
+// for the thing into the field, and starts nothing.
 style ThingTile for=Button, width=291, background=$side, padding=12, corner_radius=8 {
     when hovered background=$hover
     when held background=$pick
+}
+
+widget ThingLook for=Button, $name="", $about="", $icon="" {
+    Row width=fill, spacing=12 {
+        Image source=$icon, width=28, height=28, valign=center
+        Column width=fill, spacing=2, valign=center {
+            Label text=$name, font_size=15, font_color=$ink
+            Label text=$about, width=fill, clip_text=end, font_size=12, font_color=$dim
+        }
+    }
 }
 
 View createPage background=$back {
@@ -26,25 +39,22 @@ View createPage background=$back {
             Label trouble text="", width=fill, wrap=true, font_size=13, font_color=$warn, visibility=gone
             Button start .StartButton, text="Start with Claude", halign=left, on:activate=StartPressed
             gap 16
-            // Which things show: those of a game or those of an app.
-            Row spacing=2 {
-                choice kind value=game, on:change=KindPicked {
-                    Radio game .ToolPick { Label text="Game", font_size=14, font_color=$ink }
-                    Radio app .ToolPick { Label text="App", font_size=14, font_color=$ink }
+            // What a game and an app are made of, each under its name. The
+            // project's own kind is on top (`src/create_page.rs`).
+            Column width=fill, spacing=8 {
+                Label topKind .KindTitle, text=""
+                Flow width=fill, spacing=10 {
+                    repeat topThings by $item.name {
+                        Button .ThingTile, accessibility_name=$item.name, on:activate=TopThingPressed { ThingLook name=$item.name, about=$item.about, icon=$item.icon }
+                    }
                 }
             }
-            // Two in a row, one in a narrow pane. A press writes how to ask for
-            // the thing into the field, and starts nothing.
-            Flow width=fill, spacing=10 {
-                repeat things by $item.name {
-                    Button thing .ThingTile, accessibility_name=$item.name, on:activate=ThingPressed {
-                        Row width=fill, spacing=12 {
-                            Image source=$item.icon, width=28, height=28, valign=center
-                            Column width=fill, spacing=2, valign=center {
-                                Label text=$item.name, font_size=15, font_color=$ink
-                                Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
-                            }
-                        }
+            gap 4
+            Column width=fill, spacing=8 {
+                Label otherKind .KindTitle, text=""
+                Flow width=fill, spacing=10 {
+                    repeat otherThings by $item.name {
+                        Button .ThingTile, accessibility_name=$item.name, on:activate=OtherThingPressed { ThingLook name=$item.name, about=$item.about, icon=$item.icon }
                     }
                 }
             }
