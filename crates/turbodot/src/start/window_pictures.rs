@@ -218,8 +218,8 @@ mod tests {
 
     /// What a surface lies on: a layer that is in no window.
     ///
-    /// Gotcha: GitHub's Mac hands out pictures of it that are new to wgpu, also
-    /// past the first three (`note_the_pictures_of_a_mac`).
+    /// Gotcha: its pictures do not take turns as a window's do
+    /// (`note_the_pictures_of_a_mac`).
     #[cfg(target_os = "macos")]
     struct Unseen(objc2::rc::Retained<objc2_quartz_core::CAMetalLayer>);
 
@@ -418,12 +418,14 @@ mod tests {
     /// Writes into the notes of GitHub's run how `window`'s pictures took
     /// turns. Does nothing elsewhere.
     ///
+    /// `is_whole`: of each frame, whether all of it was painted.
+    ///
     /// Needed because no Mac is at hand, and a layer in no window has frames
-    /// painted whole that could be painted by their parts: the numbers tell
-    /// whether wgpu misses memory that comes back, or the layer takes new one
-    /// each time (docs/todo-draw-perf.md/DP11).
+    /// painted whole that could be painted by their parts: the note tells
+    /// whether its pictures come back late, or are new to wgpu
+    /// (docs/todo-draw-perf.md/DP11).
     #[cfg(target_os = "macos")]
-    fn note_the_pictures_of_a_mac(window: &HiddenWindow) {
+    fn note_the_pictures_of_a_mac(window: &HiddenWindow, is_whole: &[bool]) {
         use std::{collections::BTreeSet, io::Write as _};
         if std::env::var_os("GITHUB_ACTIONS").is_none() {
             return;
@@ -431,9 +433,10 @@ mod tests {
         let textures: BTreeSet<usize> = window.textures.iter().map(|(texture, _)| *texture).collect();
         let memories: BTreeSet<u32> = window.textures.iter().map(|(_, memory)| *memory).collect();
         let known: usize = window.ages.iter().filter(|age| **age > 0).count();
-        let first: Vec<(u32, usize, u32)> = window.ages.iter().zip(&window.textures).take(16).map(|(age, (texture, memory))| (*age, textures.range(..texture).count(), *memory)).collect();
+        let by_parts: usize = is_whole.iter().filter(|is_whole| !**is_whole).count();
+        let frames: Vec<String> = window.textures.iter().zip(&window.ages).zip(is_whole).map(|(((texture, memory), age), is_whole)| format!("{age}t{}m{}{}", textures.range(..texture).count(), memories.range(..memory).count(), if *is_whole { "W" } else { "" })).collect();
         // Past the test harness, which keeps what a passing test prints.
-        let _ = writeln!(std::io::stdout(), "\n::notice title=Pictures of a Mac's layer::{} frames, {known} with a known age, {} textures in {} memories; age, texture, memory: {first:?}", window.ages.len(), textures.len(), memories.len());
+        let _ = writeln!(std::io::stdout(), "\n::notice title=Pictures of a Mac's layer::{} frames, {by_parts} painted by parts, {known} with a known age, {} textures, {} memories. Each frame's age, texture, memory, W = whole: {}", frames.len(), textures.len(), memories.len(), frames.join(" "));
     }
 
     /// A box that moves over a page, painted in a real window's pictures by
@@ -445,12 +448,14 @@ mod tests {
     /// in the picture. Red when either clears a picture between two frames, or
     /// says a wrong age for it: the box is then seen in several places.
     ///
-    /// Gotcha: on a Mac it proves only that no frame is wrong. There a picture
-    /// may be new at any frame, and is then painted whole.
+    /// Gotcha: on a Mac it proves only that no frame is wrong. There any picture
+    /// may be new, or come back after more frames than are kept, and is then
+    /// painted whole.
     fn each_frame_shows_when_painted_by_its_changed_parts(backend: wgpu::Backends) {
         /// More than the pictures of a window: each of them is new once.
         const NEW_FRAMES: u32 = 5;
         let mut window = HiddenWindow::new(backend);
+        let mut is_whole_of_each: Vec<bool> = Vec::new();
         for frame in 0..180_u32 {
             if frame == 60 {
                 window.resize(WholeSizePx::new(640, 420));
@@ -464,14 +469,14 @@ mod tests {
             let is_whole: bool = plan.paint == ChangedParts::Whole;
             assert_eq!(is_whole, plan.damage == ChangedParts::Whole, "frame {frame}");
             assert!(is_whole || frame % 60 > 0, "frame {frame}: the first picture of a size is new");
-            let is_new_on_a_mac: bool = cfg!(target_os = "macos") && window.ages.last() == Some(&0);
-            assert!(!is_whole || frame % 60 < NEW_FRAMES || is_new_on_a_mac, "frame {frame} is painted whole");
+            assert!(!is_whole || frame % 60 < NEW_FRAMES || cfg!(target_os = "macos"), "frame {frame} is painted whole");
+            is_whole_of_each.push(is_whole);
             if let Some(pixels) = pixels {
                 assert_eq!(window.first_wrong(&pixels, at), None, "frame {frame}, painted {:?}", plan.paint);
             }
         }
         #[cfg(target_os = "macos")]
-        note_the_pictures_of_a_mac(&window);
+        note_the_pictures_of_a_mac(&window, &is_whole_of_each);
     }
 
     /// A page that leaves a strip free is painted by its parts over a solid

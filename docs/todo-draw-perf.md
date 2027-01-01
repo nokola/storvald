@@ -432,6 +432,11 @@ sub-line.
     to look through. The test now writes into the run's notes which one it is,
     and no longer fails over it. USER SEES on a Mac until then: nothing wrong; at
     worst the whole window is painted, as before.
+  - Its second run, the same day: no wrong pixel in the first 15 frames, of which
+    it reads every fourth. The next one was painted whole although wgpu knew its
+    picture's age. So the pictures do come back, one of
+    them after more than the six frames that are kept. That is right on screen.
+    The test now checks a Mac's pixels alone, and its note lists each frame.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **DP12: A page with a canvas that fills the window repaints only what changed.**
   Found 2027-01-01 with FanRust on a Galaxy S24, built with the changed parts of
