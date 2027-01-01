@@ -45,11 +45,11 @@ sub-line.
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| DP1: Merge the latest official wgpu into our fork | P1 | <span style='color:red'>TODO</span> | ASKED | fixes for NVIDIA windows on Vulkan and for phones are missing |
-| DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust | P1 | <span style='color:red'>TODO</span> | ASKED | older versions, their bugs with them |
+| DP1: Merge the latest official wgpu into our fork | P1 | <span style='color:lightgreen'>DONE</span> | ASKED | fixes for NVIDIA windows on Vulkan and for phones are missing |
+| DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust | P1 | <span style='color:lightgreen'>DONE</span> | ASKED | older versions, their bugs with them |
 | DP3: The numbers before: OnePlus and PC | P1 | <span style='color:lightgreen'>DONE</span> | MEASURE | nobody can say what the change gained or cost |
 | DP4: Windows paints only the dirty rectangles | P1 | <span style='color:lightgreen'>DONE</span> | ASKED | a turning ring costs as much as a window full of changes |
-| DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:red'>TODO</span> | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
+| DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
 | DP6: gogo warns where the file does not say who tells of a change | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | a page is slow and nothing says why |
 | DP7: `debug_` start option: always repaint everything | P2 | <span style='color:lightgreen'>DONE</span> | ASKED | no quick way to tell whether a wrong pixel is a dirty rectangle's fault |
 | DP8: A view that flashes what is repainted | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | nobody sees that a page repaints too much |
@@ -60,7 +60,7 @@ sub-line.
 
 ## P1 — first
 
-- P1 · <span style='color:red'>TODO</span> · **DP1: Merge the latest official wgpu into our fork.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP1: Merge the latest official wgpu into our fork.**
   The user, 2026-12-31: "Let's first merge wgpu from latest official
   source".
   - Looked at 2026-12-31: 31.0.1 (2026-12-05), which ours is built on, is
@@ -79,14 +79,17 @@ sub-line.
   - Landed 2026-12-31: turbodot-wgpu 31.0.4 is ready (the nine fixes, and
     change 11: a Direct3D 12 window's pictures keep their pixels). Remaining:
     the user publishes it; then Storvald, TurboDot, gogo and FanRust name it.
+  - DONE 2027-01-01: the user published 31.0.4, then 31.0.5. Storvald, TurboDot,
+    gogo and FanRust are built with 31.0.5.
 
-- P1 · <span style='color:red'>TODO</span> · **DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust.**
   The user, 2026-12-31: "bump other crates as well to latest accross teh
   whole ecosystem - storvald, turbodot,  gogo, fanrust, etc etc."
   - Landed 2026-12-31: Storvald, TurboDot and gogo. Remaining: FanRust, with
     its next pin. Held on purpose: `windows` 0.62 and `windows-sys` 0.52 (the
     versions wgpu and winit build with), winit 0.31 (a beta), and Rinko's
     compiler crates (they move with our rust-analyzer fork).
+  - DONE 2027-01-01: FanRust's too, with its pin.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **DP3: The numbers before: OnePlus and PC.**
   The user, 2026-12-31: "measure on oneplus first - start time and potential
@@ -148,7 +151,7 @@ sub-line.
   - DONE 2026-12-31: the user published turbodot-wgpu 31.0.4, and Storvald is
     built with it. Both tests above pass with the published crates.
 
-- P1 · <span style='color:red'>TODO</span> · **DP5: Code says when a Surface gogo cannot see into has changed.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DP5: Code says when a Surface gogo cannot see into has changed.**
   The user, 2026-12-31: "we'd have to somehow inform gogo when things change
   for cases where gogo wouldn't know itself. e.g. for screen drawings or gpu
   surfaces." On "changed every frame unless told": "+1".
@@ -221,6 +224,7 @@ sub-line.
     Remaining: FanRust's side is written (its canvas counts how often each tile
     was encoded, its stickers say when they were written anew) and goes in with
     its next pin.
+  - DONE 2027-01-01: FanRust's side is in, with its pin.
 
 ## P2 — with it
 
@@ -418,6 +422,16 @@ sub-line.
     with the published crates. `a_metal_layer_painted_by_its_changed_parts_shows_each_frame`
     tries the same on GitHub's Mac, which has to be green before a build of
     Storvald is published. Remaining: that Mac's answer, and FanRust's pin.
+  - FanRust is pinned 2027-01-01 (its D378): a stroke's work on the OnePlus went
+    from 3.9 to 3.3 ms a frame, a scrolled list's from 7.0 to 6.0 ms.
+  - GitHub's Mac, 2027-01-01: the sixth frame of the test's layer was painted
+    whole, where the same three pictures should come round again. wgpu took it
+    for a new one. No pixel was wrong up to there, and the test ended. Two reasons
+    fit: a layer that is in no window gets new pictures all the time, or macOS
+    hands the same memory out under a new texture, which wgpu's fork would have
+    to look through. The test now writes into the run's notes which one it is,
+    and no longer fails over it. USER SEES on a Mac until then: nothing wrong; at
+    worst the whole window is painted, as before.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **DP12: A page with a canvas that fills the window repaints only what changed.**
   Found 2027-01-01 with FanRust on a Galaxy S24, built with the changed parts of

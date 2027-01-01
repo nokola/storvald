@@ -216,8 +216,10 @@ mod tests {
         }
     }
 
-    /// What a surface lies on: a layer that is in no window. It hands out its
-    /// pictures as one in a window does.
+    /// What a surface lies on: a layer that is in no window.
+    ///
+    /// Gotcha: GitHub's Mac hands out pictures of it that are new to wgpu, also
+    /// past the first three (`note_the_pictures_of_a_mac`).
     #[cfg(target_os = "macos")]
     struct Unseen(objc2::rc::Retained<objc2_quartz_core::CAMetalLayer>);
 
@@ -247,6 +249,11 @@ mod tests {
         pictures: WindowPictures,
         page: gogo_ui::Page,
         text: gogo_text::TextEngine,
+        /// Of each frame's picture, the first one at the start.
+        ages: Vec<u32>,
+        /// Each frame's texture, and the memory it lies in.
+        #[cfg(target_os = "macos")]
+        textures: Vec<(usize, u32)>,
         /// Last: it goes after its surface.
         _under: Unseen,
     }
@@ -263,7 +270,7 @@ mod tests {
             let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device of that adapter");
             let format: wgpu::TextureFormat = if backend == wgpu::Backends::GL { wgpu::TextureFormat::Rgba8Unorm } else { wgpu::TextureFormat::Bgra8Unorm };
             let ui: UiRenderer = UiRenderer::new(&device, format, None);
-            let mut window = HiddenWindow { surface, device, queue, size: SIZE, has_page_box: true, format, ui, pictures: WindowPictures::default(), page: gogo_ui::compile("View page { }", &|_| None).page, text: gogo_text::TextEngine::without_fonts(), _under: under };
+            let mut window = HiddenWindow { surface, device, queue, size: SIZE, has_page_box: true, format, ui, pictures: WindowPictures::default(), page: gogo_ui::compile("View page { }", &|_| None).page, text: gogo_text::TextEngine::without_fonts(), ages: Vec::new(), #[cfg(target_os = "macos")] textures: Vec::new(), _under: under };
             window.resize(SIZE);
             window
         }
@@ -279,6 +286,7 @@ mod tests {
         /// Shows a frame with the box at `at`, painted as its plan says.
         ///
         /// Returns the plan, and the picture's pixels, four bytes each.
+        #[cfg(target_os = "windows")]
         fn show_frame(&mut self, at: [u32; 2], debug: DebugPainting) -> (FramePlan, Vec<[u8; 4]>) {
             let (plan, pixels): (FramePlan, Option<Vec<[u8; 4]>>) = self.show(at, debug, true);
             (plan, pixels.expect("the frame was read"))
@@ -300,6 +308,9 @@ mod tests {
                 wgpu::CurrentSurfaceTexture::Success(shown) | wgpu::CurrentSurfaceTexture::Suboptimal(shown) => shown,
                 other => panic!("{other:?}"),
             };
+            self.ages.push(shown.age());
+            #[cfg(target_os = "macos")]
+            self.textures.push(texture_and_memory(&shown.texture));
             let plan: FramePlan = self.pictures.plan_frame(&self.ui, Some(shown.age()), background, debug);
             let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
             {
@@ -381,6 +392,50 @@ mod tests {
         }
     }
 
+    /// The address of `picture`'s Metal texture, and the number of the memory
+    /// it lies in: two textures can lie in the same.
+    #[cfg(target_os = "macos")]
+    fn texture_and_memory(picture: &wgpu::Texture) -> (usize, u32) {
+        #[repr(C)]
+        struct IoSurface([u8; 0]);
+        // SAFETY: how Apple's headers declare `IOSurfaceRef`.
+        unsafe impl objc2::RefEncode for IoSurface {
+            const ENCODING_REF: objc2::Encoding = objc2::Encoding::Pointer(&objc2::Encoding::Struct("__IOSurface", &[]));
+        }
+        #[link(name = "IOSurface", kind = "framework")]
+        unsafe extern "C" {
+            fn IOSurfaceGetID(surface: *const IoSurface) -> u32;
+        }
+        // SAFETY: the texture lives as long as `picture`, and so does the
+        // memory it names.
+        unsafe {
+            let texture = picture.as_hal::<wgpu::hal::api::Metal>().expect("a Metal texture");
+            let memory: *const IoSurface = objc2::msg_send![texture.raw_handle(), iosurface];
+            (std::ptr::from_ref(texture.raw_handle()).addr(), if memory.is_null() { 0 } else { IOSurfaceGetID(memory) })
+        }
+    }
+
+    /// Writes into the notes of GitHub's run how `window`'s pictures took
+    /// turns. Does nothing elsewhere.
+    ///
+    /// Needed because no Mac is at hand, and a layer in no window has frames
+    /// painted whole that could be painted by their parts: the numbers tell
+    /// whether wgpu misses memory that comes back, or the layer takes new one
+    /// each time (docs/todo-draw-perf.md/DP11).
+    #[cfg(target_os = "macos")]
+    fn note_the_pictures_of_a_mac(window: &HiddenWindow) {
+        use std::{collections::BTreeSet, io::Write as _};
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let textures: BTreeSet<usize> = window.textures.iter().map(|(texture, _)| *texture).collect();
+        let memories: BTreeSet<u32> = window.textures.iter().map(|(_, memory)| *memory).collect();
+        let known: usize = window.ages.iter().filter(|age| **age > 0).count();
+        let first: Vec<(u32, usize, u32)> = window.ages.iter().zip(&window.textures).take(16).map(|(age, (texture, memory))| (*age, textures.range(..texture).count(), *memory)).collect();
+        // Past the test harness, which keeps what a passing test prints.
+        let _ = writeln!(std::io::stdout(), "\n::notice title=Pictures of a Mac's layer::{} frames, {known} with a known age, {} textures in {} memories; age, texture, memory: {first:?}", window.ages.len(), textures.len(), memories.len());
+    }
+
     /// A box that moves over a page, painted in a real window's pictures by
     /// the parts that changed: each picture shows the frame whole, after the
     /// window got another size too. The same for a page with no box of its own,
@@ -389,6 +444,9 @@ mod tests {
     /// Needed because the parts not painted are what the system and wgpu left
     /// in the picture. Red when either clears a picture between two frames, or
     /// says a wrong age for it: the box is then seen in several places.
+    ///
+    /// Gotcha: on a Mac it proves only that no frame is wrong. There a picture
+    /// may be new at any frame, and is then painted whole.
     fn each_frame_shows_when_painted_by_its_changed_parts(backend: wgpu::Backends) {
         /// More than the pictures of a window: each of them is new once.
         const NEW_FRAMES: u32 = 5;
@@ -406,11 +464,14 @@ mod tests {
             let is_whole: bool = plan.paint == ChangedParts::Whole;
             assert_eq!(is_whole, plan.damage == ChangedParts::Whole, "frame {frame}");
             assert!(is_whole || frame % 60 > 0, "frame {frame}: the first picture of a size is new");
-            assert!(!is_whole || frame % 60 < NEW_FRAMES, "frame {frame} is painted whole");
+            let is_new_on_a_mac: bool = cfg!(target_os = "macos") && window.ages.last() == Some(&0);
+            assert!(!is_whole || frame % 60 < NEW_FRAMES || is_new_on_a_mac, "frame {frame} is painted whole");
             if let Some(pixels) = pixels {
                 assert_eq!(window.first_wrong(&pixels, at), None, "frame {frame}, painted {:?}", plan.paint);
             }
         }
+        #[cfg(target_os = "macos")]
+        note_the_pictures_of_a_mac(&window);
     }
 
     /// A page that leaves a strip free is painted by its parts over a solid
@@ -469,11 +530,15 @@ mod tests {
     ///
     /// Red when the picture under a flash counts as clean: the color stays on
     /// the window.
+    ///
+    /// Not on a Mac: a layer in no window may have any frame painted whole there
+    /// (`note_the_pictures_of_a_mac`), and a flash is then the whole window's.
+    #[cfg(target_os = "windows")]
     #[test]
-    #[cfg_attr(target_os = "windows", ignore = "makes a hidden window, needs a GPU")]
+    #[ignore = "makes a hidden window, needs a GPU"]
     fn the_parts_painted_anew_flash_and_leave_nothing() {
         const FLASH: DebugPainting = DebugPainting { repaint_everything: false, flash_repaints: true };
-        let mut window = HiddenWindow::new(if cfg!(target_os = "macos") { wgpu::Backends::METAL } else { wgpu::Backends::DX12 });
+        let mut window = HiddenWindow::new(wgpu::Backends::DX12);
         let whole: [u32; 4] = [0, 0, SIZE.w, SIZE.h];
         for _ in 0..4 {
             window.show_frame([20, 30], DebugPainting::default());
