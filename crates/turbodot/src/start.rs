@@ -2409,6 +2409,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// app got the event.
     fn touch_from_winit(&mut self, phase: Phase, window_px: PointPx, id: u64) {
         let tool: Tool = if id == MOUSE_ID { Tool::Mouse } else { Tool::Finger };
+        if id == MOUSE_ID && self.ui.program.is_pane_dragged() {
+            self.tell_window_under_dragged_pane();
+        }
         self.touch(PlatformTouch { phase, finger: id, window_px, time_secs: self.touch_clock.elapsed().as_secs_f64(), pressure: 1.0, tool });
     }
 

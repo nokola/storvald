@@ -61,6 +61,7 @@ pub(super) struct MoreWindow {
     is_hidden: bool,
     /// True while the window is see-through: the pointer holds it over a
     /// place its pane window can land in (`held_pane_window_moved`).
+    #[cfg(target_os = "windows")]
     is_see_through: bool,
 }
 
@@ -81,6 +82,9 @@ fn title_of_pane_window(pane: &str, program: &str) -> String {
 
 /// The name of every window that shows a pane window, for the log.
 const PANE_WINDOW: WindowName = WindowName::new("pane window");
+/// Where the mouse is in a window that opens for a pane let go on the desktop:
+/// on its first tab.
+const NEW_PANE_WINDOW_GRAB_EPX: PointEpx = PointEpx { x: gogo_ui::Epx(60.0), y: gogo_ui::Epx(18.0) };
 
 /// What the pointer is over while it holds a window that shows a pane
 /// window (`under_held_pane_window`).
@@ -469,7 +473,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         };
         let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None, pictures: WindowPictures::default() };
         let title: String = if is_pane_window { self.options.title.clone() } else { options.title };
-        self.more_windows.push(MoreWindow { id, name, title, pane_name: String::new(), kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, is_see_through: false });
+        self.more_windows.push(MoreWindow { id, name, title, pane_name: String::new(), kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, #[cfg(target_os = "windows")] is_see_through: false });
         let at: usize = self.more_windows.len() - 1;
         self.turn_to_more(at);
         if is_pane_window {
@@ -643,6 +647,67 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// No other system moves a window with the pointer.
     #[cfg(not(target_os = "windows"))]
     fn held_window_moved(&mut self, _at: usize) {}
+
+    /// Tells the program which of its windows is under the mouse, which drags
+    /// a pane (`Program::tell_window_under_dragged_pane`), and where on the
+    /// desktop a window opens whose first tab is then under the mouse. Called
+    /// before each sample of that mouse, with any window in turn.
+    ///
+    /// Nothing for a program with no window of its own, which another program
+    /// shows: the program itself knows its one window.
+    ///
+    /// Gotcha: on Linux and macOS, of two windows at the same place the one
+    /// the drag began in counts, then the one opened first: no system there
+    /// says which is on top. On Wayland no window knows its place, and the
+    /// program takes all but the window the drag began in as outside.
+    pub(super) fn tell_window_under_dragged_pane(&mut self) {
+        let windows: Vec<(crate::WindowId, Arc<Window>, gogo_ui::PxPerEpx)> = self.windows_on_screen();
+        let Some(pointer) = self.mouse_on_screen().filter(|_| !windows.is_empty()) else { return };
+        #[cfg(target_os = "windows")]
+        let under: Option<(usize, gogo_ui::PointPx)> = {
+            let of: Vec<&Window> = windows.iter().map(|(_, window, _)| &**window).collect();
+            crate::window_place::topmost_window_at(pointer, &of)
+        };
+        #[cfg(not(target_os = "windows"))]
+        let under: Option<(usize, gogo_ui::PointPx)> = windows.iter().enumerate().find_map(|(at, (_, window, _))| {
+            let (corner, size) = (window.inner_position().ok()?, window.inner_size());
+            let inside: gogo_ui::PointPx = gogo_ui::PointPx::new((pointer.x - corner.x) as f32, (pointer.y - corner.y) as f32);
+            ((0.0..size.width as f32).contains(&inside.x.0) && (0.0..size.height as f32).contains(&inside.y.0)).then_some((at, inside))
+        });
+        let grab: PointPx = NEW_PANE_WINDOW_GRAB_EPX * self.px_per_epx();
+        let at_desktop = gogo_ui::dock::DesktopPoint { x: pointer.x - grab.x.0.round() as i32, y: pointer.y - grab.y.0.round() as i32 };
+        self.ui.program.tell_window_under_dragged_pane(under.map(|(at, inside)| (windows[at].0, inside / windows[at].2)), Some(at_desktop));
+    }
+
+    /// Every window of the program that shows, the one in turn first, each
+    /// with its scale.
+    fn windows_on_screen(&self) -> Vec<(crate::WindowId, Arc<Window>, gogo_ui::PxPerEpx)> {
+        // While another window has the turn, its place among `more_windows`
+        // keeps what is the first one's.
+        let id_of = |at: usize| if self.more_in_turn == Some(at) { crate::WindowId::FIRST } else { self.more_windows[at].id };
+        let in_turn: crate::WindowId = self.more_in_turn.map_or(crate::WindowId::FIRST, |at| self.more_windows[at].id);
+        let others = self.more_windows.iter().enumerate().filter(|(at, more)| !more.is_hidden || self.more_in_turn == Some(*at)).map(|(at, more)| (id_of(at), &more.kept));
+        std::iter::once((in_turn, &self.in_turn)).chain(others).filter_map(|(id, kept)| Some((id, kept.window.clone()?, kept.screen_service.screen().px_per_epx))).collect()
+    }
+
+    /// Where the mouse is on the screen, in the screen's pixels.
+    #[cfg(target_os = "windows")]
+    fn mouse_on_screen(&self) -> Option<winit::dpi::PhysicalPosition<i32>> {
+        crate::window_place::pointer_on_screen()
+    }
+
+    /// As on Windows, from the place of the window in turn, which has the
+    /// mouse. `None` where no window knows its place (Wayland).
+    #[cfg(not(target_os = "windows"))]
+    fn mouse_on_screen(&self) -> Option<winit::dpi::PhysicalPosition<i32>> {
+        let corner = self.in_turn.window.as_ref()?.inner_position().ok()?;
+        // A point of a window that shows a pane window is moved by the pane
+        // window's corner (`moved_for_pane_window`).
+        let moved_by: PointEpx = self.more_in_turn.and_then(|at| self.ui.program.pane_window_view(self.more_windows[at].id)).map_or(PointEpx::ZERO, |view| view.place.origin());
+        let px_per_epx: f32 = self.px_per_epx().0;
+        let inside = |at: f32, moved_by: gogo_ui::Epx| (at - moved_by.0 * px_per_epx).round() as i32;
+        Some(winit::dpi::PhysicalPosition::new(corner.x + inside(self.in_turn.cursor.x.0, moved_by.x), corner.y + inside(self.in_turn.cursor.y.0, moved_by.y)))
+    }
 
     /// Tells the pages of the window that heard of the held window `held`
     /// last that the pointer left it, or let go: their mark goes.

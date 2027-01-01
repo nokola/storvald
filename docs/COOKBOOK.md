@@ -6764,7 +6764,7 @@ with the open ones beside it:
 
 ```gogo
 View deskPage {
-    Dock desk width=fill, height=fill, on:close=PaneClosed {
+    Dock desk width=fill, height=fill, on:close=PaneClosed, on:pane_from_outside=NoteArrived {
         // What each pane's tab shows.
         template Tab $title="", $close_button=visible {
             Row spacing=8, padding=8 {
@@ -6776,8 +6776,15 @@ View deskPage {
         // Where the panes are until the person moves them.
         layout Row {
             Pane list title="Notes", close_button=gone, width=140, min_width=100 {
-                Button trip text="Trip", on:activate=OpenTrip
-                Button toggle text="Summary", on:activate=ToggleSummary
+                Column width=fill, height=fill {
+                    List titles width=fill, height=fill, select=off, on:activate=NotePressed, on:drag_out=NoteDraggedOut {
+                        empty { }
+                        repeat shelf by $item.title {
+                            ListItem title padding=8 { Label words text=$item.title }
+                        }
+                    }
+                    Button toggle text="Summary", on:activate=ToggleSummary
+                }
             }
             Tabs editors {
                 repeat notes by $item.title {
@@ -6833,6 +6840,31 @@ pane:
         }
 ```
 
+A press on a title opens its note behind the tab in use. To let the person
+say where it opens, let them drag the title there: `on:drag_out=` on the
+List hears the drag, `on:pane_from_outside=` on the Dock hears where the
+title was let go.
+
+```rust
+                // Dragged out of the list: its name follows the pointer, and
+                // the Dock shows where the note will open.
+                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title),
+                // Let go over the Dock: the note opens where the mark was.
+                Handler::NoteArrived => {
+                    for pane in host.panes_from_outside() {
+                        let OutsidePane::Row(ItemKey::Str(title)) = pane else { continue };
+                        self.open_note(host, &title);
+                        if let Some(pane) = host.ui.row_for_key(NAMES.desk, &ItemKey::from(title.as_str())) {
+                            host.ui.land_panes_from_outside(&[pane]);
+                        }
+                    }
+                }
+```
+
+Esc ends the drag, and a title let go over the list stays there. A list in
+a page of its own works the same: the Dock's page then asks
+`host.with_page_of_outside_panes` which row came.
+
 No pane closes by itself. The close button and Ctrl+W ask, and the page
 takes the note out of its list:
 
@@ -6873,6 +6905,9 @@ saves:
             host.ui.restore_layout(&host.app.desk_layout);
             self.open = host.app.desk_notes.clone();
             self.show_notes(host);
+            // The list: each title opens its note.
+            let titles: Vec<Item> = ["Trip", "Ideas"].map(|title| Item::Record(vec![("title".to_string(), ItemValue::Str(title.to_string()))])).into();
+            host.ui.set_items(NAMES.shelf, &titles).expect("a title a note");
         }
 
         fn left(&mut self, host: &mut Host<AppState>) {

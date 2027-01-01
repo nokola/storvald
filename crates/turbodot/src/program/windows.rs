@@ -302,7 +302,7 @@ impl<A: App> Program<A> {
             stamp = stamp.wrapping_mul(31).wrapping_add(id.index() as u64 + 1);
             stamp = stamp.wrapping_mul(31).wrapping_add(u64::from(self.stack.get(*id).layouts));
         }
-        stamp
+        stamp ^ self.drag_label_stamp()
     }
 
     /// Says whether the host shows one window alone: a phone, a program

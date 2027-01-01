@@ -505,6 +505,7 @@ List bag select=one {
 - **How high it is**: `height=`, or the room that is left for it. `height=hug` is as high as all its rows. With `max_height=` it grows up to there, then scrolls. In a box that is only as big as what is in it, give the List a height: its rows alone ask for no room.
 - **How many can be picked**: `select=one`, the default, `many`, or `off` for a menu.
 - **A press on a row**, or Enter: `on:change=` if another one is picked, then `on:activate=`. On the List's line they hear all rows, and `Runtime::item_key(&page, event.node)` says which. A Button in a row takes its own press.
+- **A row dragged away**: `on:drag_out=` hears it, with the row's key and where the pointer is. With TurboDot a `Dock` can open the row where it is let go.
 - **The look of a row**: gogo shows the picked one, the pressed one and where the keyboard is. A `when selected`, `when held` or `when focused` of yours takes the place of that one.
 - **From code**: `rt.set_items(&mut page, tasks, &items)` gives the rows. `Runtime::selected_keys` and `Runtime::set_selected` read and write the pick, by the rows' keys. A key with no row yet is picked once its row comes.
 - **A screen reader** says a row's words, "3 of 40", and whether it is picked.
@@ -1058,7 +1059,7 @@ Tree settings width=240, height=160, indent=18 {
 
 The arrow is the file's own: gogo draws none. For rows from the code, write a `repeat` with `by` in place of the `TreeItem` lines.
 
-A press on a row picks it, opens or closes it, and then raises `activate`. The events carry the row's key, not its number, which changes as a row above it opens. A Tree scrolls by itself: never put it in a `Scroll`.
+A press on a row picks it, opens or closes it, and then raises `activate`. The events carry the row's key, not its number, which changes as a row above it opens. `on:drag_out=` hears a row that the person drags away, as in a `List`. A Tree scrolls by itself: never put it in a `Scroll`.
 
 <!-- line View -->
 The page: every other box is inside it. A file that makes a page starts with `View`.
@@ -1699,7 +1700,7 @@ Button file text="Hero", on:activate=ShowFile, on:double_click=KeepFile
 No key raises it: give the keyboard another way to the same thing.
 
 <!-- event drag_out -->
-When the person drags a tab out of its strip: 24 epx or more away from it, with the pointer still down. Where the host moves a window with the pointer (TurboDot on Windows), the tab leaves at the strip's edge, 4 epx out of it with a mouse, so its window is under the pointer at once. With this line, the tabs of a `repeat` can leave the strip. Nothing has moved yet: the code takes the tab out of its own list, and gives what the tab showed another place, such as a window of its own.
+When the person drags a tab out of the strip of a `Tabs`, or a row out of a `List` or a `Tree`. It comes once, with the pointer still down. Nothing has moved yet: your code does what the drag is for.
 
 ```gogo
 Tabs tabs width=fill, height=hug, on:drag_out=TabDraggedOut {
@@ -1714,7 +1715,18 @@ Tabs tabs width=fill, height=hug, on:drag_out=TabDraggedOut {
 }
 ```
 
-The handler carries the tab and where the pointer is, in the page's epx: `Handler::TabDraggedOut(tab, at)`. It comes once, and the drag is over with it.
+A tab leaves 24 epx or more away from its strip. Where the host moves a window with the pointer (TurboDot on Windows), it leaves at the strip's edge, 4 epx out of it with a mouse, so its window is under the pointer at once. The handler carries the tab and where the pointer is, in the page's epx: `Handler::TabDraggedOut(tab, at)`. Take the tab out of your own list, and give what it showed another place, such as a window of its own.
+
+```gogo
+List files width=fill, height=fill, on:activate=FilePressed, on:drag_out=FileDraggedOut {
+    empty { Label nothing text="No files" }
+    repeat paths by $item.path {
+        ListItem file padding=6 { Label words text=$item.path }
+    }
+}
+```
+
+A row leaves once the mouse moves 4 epx, or with a finger that held it still for half a second: `Handler::FileDraggedOut(key, at)`. The row stays in the list, and no `on:activate=` follows. With TurboDot, `host.drag_as_pane(key, "main.rs")` has those words follow the pointer, and the `Dock` the person lets go over opens the file there (`on:pane_from_outside=`).
 
 <!-- event edit -->
 While a value changes and nothing is decided yet: at each letter typed in a field, at each step of a slider's drag. `change` comes once at the end.
@@ -1759,7 +1771,7 @@ Tree files width=240, height=120, on:open=FolderOpened {
 The handler carries the row's key and whether it is open now: `Handler::FolderOpened(key, true)`.
 
 <!-- event pane_from_outside -->
-When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here. With this line the Dock shows its mark under such a window and hears the drop, also where that window is held over a pane of this Dock that has a window of its own. Nothing has moved yet: the page's code takes what came.
+When the person lets go of a pane of another page over this `Dock`: a pane that was dragged out of its own Dock into a window, with that window let go here, or a row of a list that your code drags as a pane. With this line the Dock shows its mark under such a window and hears the drop, also where that window is held over a pane of this Dock that has a window of its own. Nothing has moved yet: the page's code takes what came.
 
 ```gogo
 View page {
@@ -1783,6 +1795,8 @@ In the handler, with TurboDot:
 - This page adds them to its list (`set_items`). Then `host.ui.land_panes_from_outside(&panes)` puts the new panes where the mark was.
 
 A pane the file writes by itself has no row to take away: its page gives what the pane shows, and hides it. Without the line, a pane let go over the Dock stays in its window. Windows only: no other system moves a window with the pointer.
+
+**A row of a list**, on every system: its page calls `host.drag_as_pane(key, "main.rs")` in the handler of `on:drag_out=`. Let go here, the row comes as `OutsidePane::Row(key)`, and this page opens what the key stands for. For a list in this same page, `host.panes_from_outside()` gives it.
 
 <!-- event pointer, event pointer_multi -->
 A press on a box that the code handles itself, from the touch to the lift, at each move: a drawing, a map, a knob. The box needs `interactive=true`.
@@ -12097,7 +12111,7 @@ with the open ones beside it:
 
 ```gogo
 View deskPage {
-    Dock desk width=fill, height=fill, on:close=PaneClosed {
+    Dock desk width=fill, height=fill, on:close=PaneClosed, on:pane_from_outside=NoteArrived {
         // What each pane's tab shows.
         template Tab $title="", $close_button=visible {
             Row spacing=8, padding=8 {
@@ -12109,8 +12123,15 @@ View deskPage {
         // Where the panes are until the person moves them.
         layout Row {
             Pane list title="Notes", close_button=gone, width=140, min_width=100 {
-                Button trip text="Trip", on:activate=OpenTrip
-                Button toggle text="Summary", on:activate=ToggleSummary
+                Column width=fill, height=fill {
+                    List titles width=fill, height=fill, select=off, on:activate=NotePressed, on:drag_out=NoteDraggedOut {
+                        empty { }
+                        repeat shelf by $item.title {
+                            ListItem title padding=8 { Label words text=$item.title }
+                        }
+                    }
+                    Button toggle text="Summary", on:activate=ToggleSummary
+                }
             }
             Tabs editors {
                 repeat notes by $item.title {
@@ -12166,6 +12187,31 @@ pane:
         }
 ```
 
+A press on a title opens its note behind the tab in use. To let the person
+say where it opens, let them drag the title there: `on:drag_out=` on the
+List hears the drag, `on:pane_from_outside=` on the Dock hears where the
+title was let go.
+
+```rust
+                // Dragged out of the list: its name follows the pointer, and
+                // the Dock shows where the note will open.
+                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title),
+                // Let go over the Dock: the note opens where the mark was.
+                Handler::NoteArrived => {
+                    for pane in host.panes_from_outside() {
+                        let OutsidePane::Row(ItemKey::Str(title)) = pane else { continue };
+                        self.open_note(host, &title);
+                        if let Some(pane) = host.ui.row_for_key(NAMES.desk, &ItemKey::from(title.as_str())) {
+                            host.ui.land_panes_from_outside(&[pane]);
+                        }
+                    }
+                }
+```
+
+Esc ends the drag, and a title let go over the list stays there. A list in
+a page of its own works the same: the Dock's page then asks
+`host.with_page_of_outside_panes` which row came.
+
 No pane closes by itself. The close button and Ctrl+W ask, and the page
 takes the note out of its list:
 
@@ -12206,6 +12252,9 @@ saves:
             host.ui.restore_layout(&host.app.desk_layout);
             self.open = host.app.desk_notes.clone();
             self.show_notes(host);
+            // The list: each title opens its note.
+            let titles: Vec<Item> = ["Trip", "Ideas"].map(|title| Item::Record(vec![("title".to_string(), ItemValue::Str(title.to_string()))])).into();
+            host.ui.set_items(NAMES.shelf, &titles).expect("a title a note");
         }
 
         fn left(&mut self, host: &mut Host<AppState>) {

@@ -275,6 +275,12 @@ pub enum OutsidePane {
     Written(NodeId),
 }
 
+impl From<ItemKey> for OutsidePane {
+    fn from(key: ItemKey) -> OutsidePane {
+        OutsidePane::Row(key)
+    }
+}
+
 /// A pane window as a host reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaneWindowLook {
@@ -1370,16 +1376,21 @@ impl Dock {
     /// list would fill the window; and with its rows gone too, no `empty` block
     /// would show.
     ///
+    /// Gotcha: not for the group a pane from outside is to land at
+    /// (`outside_drop`): the page's code makes that pane first, and the place
+    /// the person saw the mark at would be gone.
+    ///
     /// What the box that stands in took of one that keeps its size goes back
     /// now, out of the emptied one's room and its own: that box does not close
     /// any more, which is when it would.
     fn hand_on_emptied_tabs(&mut self, page: &Page) {
         let sharing: RoomSharing<'_> = self.sharing(page);
+        let awaits_pane: Option<u32> = self.outside_drop.and_then(crate::tab_drag::TabDrop::group);
         let mut stand_ins: Vec<StandIn> = Vec::new();
         self.each(&mut |around| {
             let Holds::Split { is_sideways, parts } = &around.holds else { return };
             for part in parts {
-                let Some(home) = part.group().filter(|group| group.tabs.is_empty() && stays(page, group.home)).map(|group| group.home) else { continue };
+                let Some(home) = part.group().filter(|group| group.tabs.is_empty() && stays(page, group.home) && awaits_pane != Some(part.id)).map(|group| group.home) else { continue };
                 let opens_here = |tab: &DockTab| tab.key.is_some() && home_of(page, &page.docks[self.plan], tab.place) == Some(home);
                 let is_other = |other: &Part| -> bool {
                     let has_rows_alone: bool = other.group().is_none_or(|group| !group.tabs.is_empty() && !stays(page, group.home) && group.tabs.iter().all(opens_here) && !sharing.keeps_size(other, *is_sideways));
@@ -2573,8 +2584,36 @@ impl Runtime {
         self.next_pane_window += 1;
         let id: PaneWindowId = PaneWindowId(self.next_pane_window);
         let place: RectEpx = RectEpx { x: self.free_pane_window_corner(), y: Epx::ZERO, w: size.w, h: size.h };
-        self.drop_in_dock(page, dock, what, crate::tab_drag::TabDrop::Window { id, place, held_at });
+        self.drop_in_dock(page, dock, what, crate::tab_drag::TabDrop::Window { id, place, held_at, at_desktop: None });
         Some(id)
+    }
+
+    /// Where the next pane window lands that a pane from outside gets
+    /// (`Runtime::drop_outside_pane_in_window`): as large as the group of
+    /// `dock` the person used last, or its largest one before they used any.
+    /// `rects`: the last frame's.
+    ///
+    /// Returns `None` for a Dock whose line does not say
+    /// `can_drag_pane_to_new_window=true`: it is built with no box for a
+    /// pane window.
+    pub(crate) fn new_pane_window_drop(&mut self, page: &Page, rects: &[RectEpx], dock: NodeId, at_desktop: Option<DesktopPoint>) -> Option<crate::tab_drag::TabDrop> {
+        let at: usize = self.dock_at(page, dock)?;
+        let dock_now: &Dock = &self.docks[at];
+        if page.docks[dock_now.plan].windows == NO_NODE {
+            return None;
+        }
+        let used: Option<NodeId> = dock_now.recent.iter().find_map(|id| dock_now.find(&|part| part.id == *id)).map(|part| part.node).filter(|node| *node != NO_NODE);
+        let mut largest: SizeEpx = SizeEpx { w: Epx::ZERO, h: Epx::ZERO };
+        dock_now.each(&mut |part| {
+            if part.group().is_some() && part.node != NO_NODE && rects[part.node].w.0 * rects[part.node].h.0 > largest.w.0 * largest.h.0 {
+                largest = rects[part.node].size();
+            }
+        });
+        let size: SizeEpx = used.map_or(largest, |node| rects[node].size());
+        self.next_pane_window += 1;
+        let id: PaneWindowId = PaneWindowId(self.next_pane_window);
+        let place: RectEpx = RectEpx { x: self.free_pane_window_corner(), y: Epx::ZERO, w: size.w, h: size.h };
+        Some(crate::tab_drag::TabDrop::Window { id, place, held_at: None, at_desktop })
     }
 
     /// The left edge of the first place beside the page that no pane window

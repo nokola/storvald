@@ -15,6 +15,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::project_page::ProjectPage;
+use crate::side_rows::RowKey;
 use crate::ui::project_tree_page::{Handler, NAMES, PAGE, Theme};
 use crate::zoom_parts;
 
@@ -128,6 +129,27 @@ impl ProjectTreePage {
         self.name_focus_due = Some(NameFocus { row, letters });
     }
 
+    /// The box of its project's page it was made in: says which project the
+    /// tree is of (`ProjectPage::is_home_of_tree`).
+    pub(crate) fn home(&self) -> ChildPageBoxId {
+        self.home
+    }
+
+    /// The person drags the row `key` out of the tree: its name follows the
+    /// mouse, and the panes show where its tab opens
+    /// (`ProjectPage::take_row_from_outside`). Nothing for a folder.
+    fn drag_row(&self, host: &mut Host<AppState>, key: ItemKey) {
+        let mut words: Option<String> = None;
+        host.with_every_page(|project: &mut ProjectPage, host| {
+            if project.is_home_of_tree(host, self.home) {
+                words = RowKey::of(&key).and_then(|row| project.words_of_dragged(&row));
+            }
+        });
+        if let Some(words) = words {
+            host.drag_as_pane(key, &words);
+        }
+    }
+
     /// Whether a field for a name still waits for the layout that shows it.
     pub(crate) fn is_name_focus_due(&self) -> bool {
         self.name_focus_due.is_some()
@@ -231,11 +253,12 @@ impl Page<AppState> for ProjectTreePage {
         self.focus_due(host);
     }
 
-    /// Notes what the person did for the project's page. The zoom alone is
-    /// the tree's own.
+    /// Notes what the person did for the project's page. The zoom is the
+    /// tree's own, and a row's drag starts now, while the mouse is down.
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             Handler::TreeZoomed => host.app.take_zoom(zoom_parts::PROJECT_TREE, event.kind),
+            Handler::RowDraggedOut(key, _) => self.drag_row(host, key),
             heard => host.app.tree_notes.push(TreeNote { home: self.home, what: TreeNoted::Heard(heard, event.kind) }),
         }
     }

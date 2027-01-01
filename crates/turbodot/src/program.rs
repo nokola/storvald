@@ -44,6 +44,8 @@ mod move_page;
 #[cfg(feature = "live")]
 pub(crate) use live_change::BuildMarks;
 mod open_inside;
+mod pane_drag;
+pub(crate) use pane_drag::AskedPaneDrag;
 mod pane_windows;
 mod window_pages;
 pub(crate) use window_pages::WindowPages;
@@ -54,6 +56,8 @@ use crate::windows::WindowId;
 mod same_layout_test;
 #[cfg(all(test, feature = "window"))]
 mod windows_test;
+#[cfg(all(test, feature = "window"))]
+mod pane_drag_test;
 #[cfg(all(test, feature = "window"))]
 pub(crate) mod pane_windows_test;
 
@@ -330,6 +334,8 @@ pub struct Program<A = ()> {
     pub(crate) window: WindowPages,
     /// The program's other windows: each waits here for its turn.
     windows: Windows,
+    /// A row or a tab the person drags as a pane (`Host::drag_as_pane`).
+    pane_drag: Option<Box<pane_drag::PaneDrag>>,
     /// Cached pages: alive, not drawn, waiting for next open.
     cached: Vec<PageId>,
     /// True once page's `KIND` was checked against its picture, by page's
@@ -556,7 +562,7 @@ impl<A: App> Program<A> {
         images.leave_room();
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
-        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), window: WindowPages::new(), windows: Windows::default(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), nav: own(Nav::new()), reload: own(Reloader::off()),
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), window: WindowPages::new(), windows: Windows::default(), pane_drag: None, cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), nav: own(Nav::new()), reload: own(Reloader::off()),
             #[cfg(feature = "live")]
             built,
             tables: built.tables, built_folder: built.folder, page_folder: None, page_file_wake: None, has_symbol_font: false,
@@ -1920,7 +1926,7 @@ impl<A: App> Program<A> {
     /// pointer, to move a window that opened under it
     /// (`WindowOptions::held_at`).
     pub fn cancel_mouse_press(&mut self) {
-        if self.stack.touched_by(MOUSE_ID).is_some() {
+        if self.stack.touched_by(MOUSE_ID).is_some() || self.is_pane_dragged() {
             self.pointer(Touch::mouse(Phase::Cancel, self.window.mouse_at, 0.0, self.window.mouse_buttons));
         }
         self.window.mouse_buttons = Buttons::NONE;
@@ -2288,6 +2294,9 @@ impl<A: App> Program<A> {
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
         }
+        if self.follow_pane_drag(&touch) {
+            return true;
+        }
         let held_by: Option<PageId> = self.stack.touched_by(touch.id);
         // A press no page takes still goes to page whose field holds the
         // text caret, so the field ends its edit.
@@ -2307,7 +2316,13 @@ impl<A: App> Program<A> {
         if has.is_some() && has != had {
             self.take_focus_from_the_rest(id);
         }
+        let dragged_out: Option<NodeId> = events.iter().find(|event| matches!(event.kind, gogo_ui::EventKind::DragOut(_))).map(|event| event.node);
+        self.nav.is_dragged_out = dragged_out.is_some();
         self.hand_events(id, &events);
+        if let Some(row) = dragged_out {
+            self.nav.is_dragged_out = false;
+            self.start_pane_drag(&touch, (id, row));
+        }
         true
     }
 
@@ -3325,7 +3340,8 @@ impl<A: App> Program<A> {
             return false;
         }
         // Nothing beside an open Menu is lit, on any page.
-        let under_mouse: Option<PageId> = self.page_with_menu().or_else(|| self.page_that_takes(sample.at));
+        // Nor is anything while the mouse drags a pane: a press there is none.
+        let under_mouse: Option<PageId> = if self.is_pane_dragged() { None } else { self.page_with_menu().or_else(|| self.page_that_takes(sample.at)) };
         let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.window.hover_events);
         self.stack.hover(under_mouse, sample, &mut heard);
         self.hand_hover_events(heard);
@@ -3340,7 +3356,7 @@ impl<A: App> Program<A> {
     /// Needed by a host with a window of its own: it shows the system's
     /// cursor of this shape. `start`'s window does.
     pub fn mouse_cursor(&self) -> gogo_ui::MouseCursor {
-        self.stack.mouse_cursor()
+        if self.pane_drag.is_some() { gogo_ui::MouseCursor::Arrow } else { self.stack.mouse_cursor() }
     }
 
     /// Keeps where the mouse is, as a sample of it said.
@@ -5004,7 +5020,7 @@ impl<A: App> Program<A> {
         self.window.pressed_at = None;
         // A tab or a bar the mouse drags goes back to its place, and the
         // page stays.
-        if self.stack.cancel_drag() || self.close_menu() {
+        if self.cancel_pane_drag() || self.stack.cancel_drag() || self.close_menu() {
             return true;
         }
         // A child page that has the keyboard, and the pages that hold it,
@@ -5485,6 +5501,7 @@ impl<A: App> Program<A> {
         if self.has_pane_views() {
             self.close_pane_views_of(id);
         }
+        self.forget_pane_drag_of(id);
         // Its child pages go with it.
         while let Some(child) = self.child_order.iter().copied().find(|child| self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id)) {
             self.free(child);
@@ -6628,5 +6645,6 @@ impl<A> gogo_wgpu::DrawLists for Program<A> {
                 self.list_draws(page, &page.top_draws, self.box_cut_of(*id), f);
             }
         }
+        self.list_drag_label(self.facts.window_in_turn, self.facts.window.screen.view_epx, f);
     }
 }

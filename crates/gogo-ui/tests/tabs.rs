@@ -519,7 +519,7 @@ fn a_tab_is_dragged_out_of_its_strip() {
     let out: PointEpx = PointEpx { x: along.x, y: strip.bottom() + gogo_ui::Epx(6.0) };
     assert_eq!(touch(&mut fx, Phase::Move, out).last(), Some(&("TabDraggedOut".to_string(), EventKind::DragOut(out), rows[1])), "just out of the strip");
 
-    for (src, part) in [("View v { Button b text=\"b\", on:drag_out=Out }", "G0072"), ("View v { Tabs tabs on:drag_out=Out { layout Row { Tab a { Label text=\"a\" } } } }", "G9020")] {
+    for (src, part) in [("View v { Button b text=\"b\", on:drag_out=Out }", "G0072"), ("View v { Label l text=\"b\", on:drag_out=Out }", "G0072"), ("View v { Tabs tabs on:drag_out=Out { layout Row { Tab a { Label text=\"a\" } } } }", "G9020")] {
         let text: String = messages(src);
         assert!(text.contains(part) && text.contains("drag_out"), "wanted {part}\n{src}\n{text}");
     }

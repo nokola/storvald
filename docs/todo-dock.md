@@ -62,7 +62,7 @@ sub-line.
 | DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
 | DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
 | DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
-| DK20: A row of "Project" dragged out becomes a tab where it is dropped | P2 | <span style='color:red'>TODO</span> | ASKED | dragging a file, a terminal or `New terminal` out of "Project" does nothing |
+| DK20: A row of "Project" dragged out becomes a tab where it is dropped | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | ASKED | dragging a file, a terminal or `New terminal` out of "Project" does nothing |
 
 ## What others do
 
@@ -639,7 +639,7 @@ sub-line.
     for a pane window let go over the Dock. Beside a pane that is too narrow it
     takes half, as before.
     Check, seen red: `a_pane_with_a_width_keeps_it_where_it_is_dropped`.
-- P2 · <span style='color:red'>TODO</span> · **DK20: A row of "Project" dragged out becomes a tab where it is dropped.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **DK20: A row of "Project" dragged out becomes a tab where it is dropped.**
   The user, 2027-01-01: "something to add: ability to drag file, terminal
   session, run live, create, New terminal etc etc. out into a tab. I catch
   myself doing it occasionally. Show a shadow rect with the file name/action
@@ -666,3 +666,26 @@ sub-line.
   - Claude to the question: yes, outside Storvald's windows, as a tab dragged out
     gets one. Inside the window, over the tree it came from or the title bar,
     nothing happens, so a person can change their mind.
+  - BUILT 2027-01-01. A file, a chat, a session, a terminal, the program that
+    runs live, `New terminal`, `New session` and `Create` drag out. The name is on
+    a dark plate beside the pointer. What is open already moves. In another
+    project's panes the row is a guest, as its tab is. A file only looked at, and
+    a conversation of another program, are kept once dragged.
+    - gogo: `on:drag_out=` on a `List`, a `Tree` and their rows. With a mouse
+      after 4 px, with a finger after half a second. `DragLabel`, the plate.
+    - TurboDot: `Host::drag_as_pane(key, "main.rs")` in that handler, and
+      `Host::panes_from_outside()` where the list and the Dock are one page. The
+      tour's desk page shows it, and the cookbook ("How does the person arrange
+      the panes of a page?").
+    - Two faults of gogo found on the way, both fixed. A pane dropped beside an
+      empty place was lost: USER SEES a tab dragged in from another window gone.
+      In a Dock with a `List` in a pane, `row_for_key` could find the List's row.
+    - Limits. Outside Storvald's windows the name stays at the window's edge. A
+      session that runs in another program, such as VS Code, drags too, and that
+      program then comes to the front. A mouse drag that starts on a folder does
+      not scroll the tree.
+    - Checks, each seen red: `crates/storvald/tests/dragged_rows.rs`,
+      `crates/turbodot/src/program/pane_drag_test.rs`, `a_row_is_dragged_out`,
+      `a_pane_from_outside_lands_in_an_empty_group`,
+      `a_docks_rows_are_its_panes_not_those_of_a_list_in_one`. Not tried by Claude:
+      a real mouse over two windows and over the desktop.

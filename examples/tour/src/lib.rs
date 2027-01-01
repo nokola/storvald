@@ -1596,6 +1596,7 @@ pub mod desk {
     use crate::AppState;
     use crate::tabs::NotePage;
     use crate::ui::desk_page::{DeskPane, Handler, NAMES, PAGE};
+    use turbodot::gogo::dock::OutsidePane;
 
     /// A list of notes, the open ones, and a summary.
     #[derive(Default)]
@@ -1638,6 +1639,9 @@ pub mod desk {
             host.ui.restore_layout(&host.app.desk_layout);
             self.open = host.app.desk_notes.clone();
             self.show_notes(host);
+            // The list: each title opens its note.
+            let titles: Vec<Item> = ["Trip", "Ideas"].map(|title| Item::Record(vec![("title".to_string(), ItemValue::Str(title.to_string()))])).into();
+            host.ui.set_items(NAMES.shelf, &titles).expect("a title a note");
         }
 
         fn left(&mut self, host: &mut Host<AppState>) {
@@ -1647,8 +1651,21 @@ pub mod desk {
 
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
-                Handler::OpenTrip => self.open_note(host, "Trip"),
-                Handler::OpenIdeas => self.open_note(host, "Ideas"),
+                Handler::NotePressed(ItemKey::Str(title)) => self.open_note(host, &title),
+                // Dragged out of the list: its name follows the pointer, and
+                // the Dock shows where the note will open.
+                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title),
+                // Let go over the Dock: the note opens where the mark was.
+                Handler::NoteArrived => {
+                    for pane in host.panes_from_outside() {
+                        let OutsidePane::Row(ItemKey::Str(title)) = pane else { continue };
+                        self.open_note(host, &title);
+                        if let Some(pane) = host.ui.row_for_key(NAMES.desk, &ItemKey::from(title.as_str())) {
+                            host.ui.land_panes_from_outside(&[pane]);
+                        }
+                    }
+                }
+                Handler::NotePressed(_) | Handler::NoteDraggedOut(..) => {}
                 Handler::OpenAll => {
                     for title in ["Ideas", "Trip"] {
                         self.open_note(host, title);
@@ -2633,6 +2650,41 @@ mod tests {
         assert_eq!(names(&program), Epx(160.0));
     }
 
+    /// The middle of the row of the note `title` in the desk page's list.
+    fn title_row(program: &Program<AppState>, title: &str) -> PointEpx {
+        let row: NodeId = program.ui().row_for_key(DESK.titles, &ItemKey::from(title)).expect("the note is in the list");
+        program.ui().layout().expect("laid out").rect(row).center()
+    }
+
+    fn tap_title(program: &mut Program<AppState>, title: &str, t: f64) {
+        let at: PointEpx = title_row(program, title);
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+    }
+
+    /// A title dragged out of the list opens its note where it is let go: at
+    /// the right of the open one. A press still opens it as a tab.
+    #[test]
+    fn a_title_dragged_out_opens_beside_the_open_note() {
+        let mut program: Program<AppState> = started();
+        program.go(DeskPage::default());
+        let_the_slides_end(&mut program);
+        tap_title(&mut program, "Trip", 1.0);
+        frame(&mut program, 0.016);
+        let place = |program: &Program<AppState>, title: &str| -> RectEpx { program.ui().layout().expect("laid out").rect(program.ui().row_for_key(DESK.desk, &ItemKey::from(title)).expect("a pane")) };
+        let alone: RectEpx = place(&program, "Trip");
+        let (start, to): (PointEpx, PointEpx) = (title_row(&program, "Ideas"), PointEpx { x: alone.right() - Epx(6.0), y: alone.center().y });
+        program.touch(Phase::Down, start, 2.0);
+        program.touch(Phase::Move, PointEpx { x: start.x + Epx(15.0), y: start.y }, 2.1);
+        program.touch(Phase::Move, to, 2.2);
+        assert!(program.is_pane_dragged());
+        program.touch(Phase::Up, to, 2.3);
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        let (trip, ideas): (RectEpx, RectEpx) = (place(&program, "Trip"), place(&program, "Ideas"));
+        assert!(trip.right() < ideas.x && trip.y == ideas.y && trip.w == ideas.w, "{trip:?} {ideas:?}");
+    }
+
     /// The open notes of the desk page are panes, each with a page of its
     /// own that keeps what was typed while its tab is not picked. The
     /// layout and the notes are there when the page opens again, in its
@@ -2644,9 +2696,9 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DeskPage::default());
         let_the_slides_end(&mut program);
-        program.tap(DESK.trip, 1.0);
+        tap_title(&mut program, "Trip", 1.0);
         frame(&mut program, 0.016);
-        program.tap(DESK.ideas, 2.0);
+        tap_title(&mut program, "Ideas", 2.0);
         frame(&mut program, 0.016);
         assert_eq!(program.ui().picked_tab(DESK.desk), Some(DeskPane::Note("Ideas".into())));
         let width = |program: &Program<AppState>, title: &str| -> Epx { program.ui().layout().expect("laid out").rect(paper(program, title)).w };
@@ -2696,7 +2748,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DeskPage::default());
         let_the_slides_end(&mut program);
-        program.tap(DESK.trip, 1.0);
+        tap_title(&mut program, "Trip", 1.0);
         frame(&mut program, 0.016);
         let rect = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
         let paper = |program: &Program<AppState>| -> RectEpx { rect(program, DESK.notes.at(program.ui().row_for_key(DESK.desk, &ItemKey::from("Trip")).expect("a pane")).paper) };
@@ -2848,7 +2900,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DeskPage::default());
         let_the_slides_end(&mut program);
-        program.tap(DESK.trip, 1.0);
+        tap_title(&mut program, "Trip", 1.0);
         frame(&mut program, 0.016);
         let seen = |program: &mut Program<AppState>| -> [u8; 4] { gpu.draw_program(program).expect("the page is drawn").at(250, 500) };
         let untinted: [u8; 4] = seen(&mut program);
@@ -2870,7 +2922,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DeskPage::default());
         let_the_slides_end(&mut program);
-        program.tap(DESK.trip, 1.0);
+        tap_title(&mut program, "Trip", 1.0);
         frame(&mut program, 0.016);
         let layout = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
         let summary: RectEpx = layout(&program, DESK.summary);
@@ -4894,7 +4946,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DeskPage::default());
         let_the_slides_end(&mut program);
-        program.tap(DESK.ideas, 1.0);
+        tap_title(&mut program, "Ideas", 1.0);
         frame(&mut program, 0.016);
         program
     }
@@ -5019,8 +5071,8 @@ mod tests {
     #[test]
     fn the_mouse_lights_nothing_beside_an_open_menu() {
         let mut program: Program<AppState> = on_the_desk();
-        let trip: PointEpx = program.ui().layout().expect("laid out").rect(DESK.trip).center();
-        let is_lit = |program: &Program<AppState>| program.ui().runtime.has(DESK.trip, turbodot::gogo::runtime::HOVERED);
+        let trip: PointEpx = title_row(&program, "Trip");
+        let is_lit = |program: &Program<AppState>| program.ui().runtime.has(program.ui().row_for_key(DESK.titles, &ItemKey::from("Trip")).expect("a row"), turbodot::gogo::runtime::HOVERED);
         // The field of the note's page, which is drawn over the desk's.
         let field: PointEpx = program.child_page_ui(note_box(&program)).expect("the note's page").layout().expect("laid out").rect(NOTE.draft).center();
         let is_field_lit = |program: &Program<AppState>| program.child_page_ui(note_box(program)).expect("the note's page").runtime.has(NOTE.draft, turbodot::gogo::runtime::HOVERED);

@@ -63,7 +63,7 @@ View projectTree background=$back {
         // with it.
         // `row_height=`: rows are made for the files in view only, so a
         // folder of thousands opens as fast as a small one.
-        Tree lists width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=RowPressed, on:double_click=RowKept, on:open=RowOpened {
+        Tree lists width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=RowPressed, on:double_click=RowKept, on:open=RowOpened, on:drag_out=RowDraggedOut {
             // A list's own row. At its right, how much of all the todo
             // files is done, or how many files stay on this PC.
             template TreeItem for_type=list, row_height=30, $title="", $warning="", $percent_text="", $can_make=gone {

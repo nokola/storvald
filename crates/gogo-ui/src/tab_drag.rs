@@ -5,13 +5,13 @@
 //! the drop will do: a line between two tabs, or a tint of the room the pane
 //! will get. So a step of a drag lays out nothing.
 
-use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow, PaneWindowId, Part, RoomSharing, is_strip, strip_in, with_along};
-use crate::draw::{Draw, Side, mul_alpha};
+use crate::dock::{DesktopPoint, Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow, PaneWindowId, Part, RoomSharing, is_strip, strip_in, with_along};
+use crate::draw::{ClipText, Draw, Side, TextAlign, mul_alpha};
 use crate::input::{Event, EventKind, event_action};
-use crate::layout::{RectEpx, laying_kind, rows_box};
-use crate::page::{Kind, Len, NO_NODE, NodeId, NodeName, Page, PropKey};
+use crate::layout::{RectEpx, TextMeasure, laying_kind, rows_box};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, Kind, Len, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Page, PropKey, StrId};
 use crate::runtime::{Resolved, Runtime};
-use crate::units::{Epx, PointEpx};
+use crate::units::{Epx, PointEpx, SizeEpx};
 
 /// How near an edge of the whole Dock a drop lands beside everything in it.
 const DOCK_EDGE_EPX: Epx = Epx(8.0);
@@ -28,6 +28,17 @@ const LINE_EPX: Epx = Epx(2.0);
 /// (`on:drag_out=`): nearer, the hand only shook.
 const DRAG_OUT_EPX: Epx = Epx(24.0);
 const TINT_OPACITY: f32 = 0.25;
+const LABEL_FONT_SIZE_EPX: Epx = Epx(13.0);
+const LABEL_PAD_EPX: PointEpx = PointEpx { x: Epx(10.0), y: Epx(5.0) };
+/// A longer name is cut: the label covers the marks under it.
+const LABEL_MOST_WIDTH_EPX: Epx = Epx(260.0);
+/// Clear of the system's arrow, which is about this large.
+const LABEL_FROM_POINTER_EPX: PointEpx = PointEpx { x: Epx(12.0), y: Epx(18.0) };
+const LABEL_CORNER_EPX: Epx = Epx(4.0);
+const LABEL_PLATE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x33, 0x33, 0x33, 0xF5]);
+const LABEL_BORDER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0x28]);
+const LABEL_SHADOW: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x50]);
+const LABEL_WORDS: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xFF]);
 
 /// What a pointer drags.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,8 +106,19 @@ pub(crate) enum TabDrop {
     /// a box of the root it lands in, the Dock's own or that window's.
     Edge(Side, Epx, u32),
     /// In a pane window of its own, whose boxes lie in `place`
-    /// (`PaneWindow`).
-    Window { id: PaneWindowId, place: RectEpx, held_at: Option<PointEpx> },
+    /// (`PaneWindow`). `at_desktop`: where the host's window opens on the
+    /// desktop; `None`: where the host puts it.
+    Window { id: PaneWindowId, place: RectEpx, held_at: Option<PointEpx>, at_desktop: Option<DesktopPoint> },
+}
+
+impl TabDrop {
+    /// The Dock's group it lands in or beside.
+    pub(crate) fn group(self) -> Option<u32> {
+        match self {
+            TabDrop::Strip { group, .. } | TabDrop::Join(group) | TabDrop::Beside(group, _) => Some(group),
+            TabDrop::Edge(..) | TabDrop::Window { .. } => None,
+        }
+    }
 }
 
 /// What a drop does, and the room its mark shows.
@@ -118,6 +140,54 @@ pub(crate) struct DropMark {
     line: Option<Side>,
     /// The `Tabs` or the `Dock`: the mark takes its page's `accent`.
     holder: NodeId,
+}
+
+/// The words beside a pointer that drags something which stays where it is, as
+/// a row of a `List` (`on:drag_out=`): a dark plate with a shadow, as gogo's
+/// edit bar has, so it reads over a light page and a dark one.
+///
+/// Needed so a person sees what they hold. A host draws it over all its
+/// pages, for the pointer goes over any of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DragLabel {
+    words: StrId,
+    font: StrId,
+    size: SizeEpx,
+}
+
+impl DragLabel {
+    /// The label that says `words`, in the font of `page`, which keeps them
+    /// among its texts. `look`: the page's, of its last frame.
+    pub fn new(page: &mut Page, look: &Resolved, words: &str, measure: &dyn TextMeasure) -> DragLabel {
+        let font: StrId = look.font(page, NodeId::new(0)).unwrap_or(NO_STR);
+        let of_words: SizeEpx = measure.measure(words, LABEL_FONT_SIZE_EPX, None, Some(page.str(font)).filter(|font| !font.is_empty()));
+        let size: SizeEpx = SizeEpx { w: (of_words.w + LABEL_PAD_EPX.x * 2.0).min(LABEL_MOST_WIDTH_EPX), h: of_words.h + LABEL_PAD_EPX.y * 2.0 };
+        DragLabel { words: page.intern(words), font, size }
+    }
+
+    /// The label's own draw commands, below and right of a pointer at `at`,
+    /// and whole inside `room`. `at` may be outside `room`: the label then
+    /// lies at the nearest edge.
+    ///
+    /// WARNING: draw them with the page `new` got: it has the words.
+    pub fn draws(&self, at: PointEpx, room: RectEpx) -> [Draw; 5] {
+        let inside = |wanted: Epx, start: Epx, end: Epx, size: Epx| wanted.min(end - size).max(start);
+        let plate: RectEpx = RectEpx {
+            x: inside(at.x + LABEL_FROM_POINTER_EPX.x, room.x, room.right(), self.size.w),
+            y: inside(at.y + LABEL_FROM_POINTER_EPX.y, room.y, room.bottom(), self.size.h),
+            w: self.size.w,
+            h: self.size.h,
+        };
+        let shadow: RectEpx = RectEpx { x: plate.x - Epx(1.0), y: plate.y + Epx(1.0), w: plate.w + Epx(2.0), h: plate.h + Epx(2.0) };
+        let words: RectEpx = RectEpx { x: plate.x + LABEL_PAD_EPX.x, y: plate.y, w: plate.w - LABEL_PAD_EPX.x * 2.0, h: plate.h };
+        [
+            Draw::Quad { rect: shadow, color: LABEL_SHADOW, corner: LABEL_CORNER_EPX + Epx(1.0), border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT },
+            Draw::Quad { rect: plate, color: LABEL_PLATE, corner: LABEL_CORNER_EPX, border: Epx(1.0), border_color: LABEL_BORDER },
+            Draw::ClipPush(words),
+            Draw::Text { rect: words, text: self.words, key: NO_KEY, font_size: LABEL_FONT_SIZE_EPX, color: LABEL_WORDS, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.font, clip: ClipText::End },
+            Draw::ClipPop,
+        ]
+    }
 }
 
 /// The place among `tabs` a drop at `at` goes to, and the line that shows
@@ -430,6 +500,12 @@ impl Runtime {
         true
     }
 
+    /// Whether a Dock of the page takes a pane that is none of its own: its
+    /// line says `on:pane_from_outside=`.
+    pub fn takes_panes_from_outside(&self, page: &Page) -> bool {
+        self.docks.iter().any(|dock| event_action(page, page.docks[dock.plan].dock, "pane_from_outside").is_some())
+    }
+
     /// Where a pane of another page lands when it is let go at `at` of this
     /// page: in a Dock whose line says `on:pane_from_outside=`, as one tab
     /// dragged there lands.
@@ -486,6 +562,31 @@ impl Runtime {
             of.outside_drop = Some(landing.drop);
         }
         Some(Event { node: dock, kind: EventKind::PaneFromOutside, action: event_action(page, dock, "pane_from_outside") })
+    }
+
+    /// The person let go of a pane of another page outside every window of
+    /// the program. The first Dock whose line says both
+    /// `on:pane_from_outside=` and `can_drag_pane_to_new_window=true` takes it
+    /// into a pane window of its own, as large as the group used last.
+    /// `at_desktop`: where the host's window opens; `None`: where the host
+    /// puts it.
+    ///
+    /// Needed so that such a drop ends as a tab's does that is dragged out of
+    /// the window.
+    ///
+    /// Returns the event for the page's handler, as `drop_outside_pane` does:
+    /// `land_panes_from_outside` in it makes the window. `None`: no Dock here
+    /// takes it.
+    pub fn drop_outside_pane_in_window(&mut self, page: &Page, rects: &[RectEpx], at_desktop: Option<DesktopPoint>) -> Option<Event> {
+        for at in 0..self.docks.len() {
+            let dock: NodeId = page.docks[self.docks[at].plan].dock;
+            let Some(action) = event_action(page, dock, "pane_from_outside") else { continue };
+            if let Some(drop) = self.new_pane_window_drop(page, rects, dock, at_desktop) {
+                self.docks[at].outside_drop = Some(drop);
+                return Some(Event { node: dock, kind: EventKind::PaneFromOutside, action: Some(action) });
+            }
+        }
+        None
     }
 
     /// Forgets the place a pane from outside was let go at
@@ -784,7 +885,7 @@ impl Dock {
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made, size),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
-                    TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow::new(id, made, place, held_at, None)),
+                    TabDrop::Window { id, place, held_at, at_desktop } => self.open_window(PaneWindow::new(id, made, place, held_at, at_desktop)),
                     TabDrop::Strip { .. } | TabDrop::Join(_) => {}
                 }
                 // What opened in the group it was opens in the one it is.
@@ -808,8 +909,12 @@ impl Dock {
     /// pane, not by its tab: a pane made in this frame has no tab yet.
     ///
     /// Returns where a pane that follows it goes: a tab behind it. `None`,
-    /// with nothing moved, for a node that is no pane of this Dock.
+    /// with nothing moved, for a node that is no pane of this Dock, and when
+    /// the group the drop is for is gone.
     fn land_pane(&mut self, page: &Page, pane: NodeId, drop: TabDrop) -> Option<TabDrop> {
+        if drop.group().is_some_and(|id| self.group(id).is_none()) {
+            return None;
+        }
         let source: u32 = self.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane)))?.id;
         let (_, group) = self.group_mut(|part, _| part.id == source)?;
         let from: usize = group.tabs.iter().position(|tab| tab.pane == pane)?;
@@ -829,21 +934,16 @@ impl Dock {
                 group.picked = group.tabs.len() - 1;
                 (id, TabDrop::Join(id))
             }
-            TabDrop::Beside(..) | TabDrop::Edge(..) => {
+            TabDrop::Beside(..) | TabDrop::Edge(..) | TabDrop::Window { .. } => {
                 let id: u32 = self.new_id();
                 let made = Part::new(id, Len::Fill(1.0), Holds::Group(Group { home: NO_PART, tabs: vec![tab], picked: 0 }));
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made, None),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
-                    _ => {}
+                    TabDrop::Window { id, place, held_at, at_desktop } => self.open_window(PaneWindow::new(id, made, place, held_at, at_desktop)),
+                    TabDrop::Strip { .. } | TabDrop::Join(_) => {}
                 }
                 (id, TabDrop::Join(id))
-            }
-            // A pane from outside lands in no window of its own.
-            TabDrop::Window { .. } => {
-                let (_, group) = self.group_mut(|part, _| part.id == source)?;
-                group.tabs.insert(from.min(group.tabs.len()), tab);
-                return None;
             }
         };
         self.prune(page);

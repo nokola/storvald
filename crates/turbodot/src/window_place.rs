@@ -198,6 +198,7 @@ impl KeptWindowPlace {
     }
 
     /// Whether the window is to open maximized.
+    #[cfg(target_os = "windows")]
     pub(crate) fn is_maximized(&self) -> bool {
         self.now.is_some_and(|place| place.is_maximized)
     }
@@ -231,13 +232,13 @@ impl KeptWindowPlace {
 #[cfg(test)]
 pub(crate) use on_windows::is_see_through;
 #[cfg(target_os = "windows")]
-pub(crate) use on_windows::{maximized_size, pointer_on_screen, set_see_through, show_maximized, window_under_pointer};
+pub(crate) use on_windows::{maximized_size, pointer_on_screen, set_see_through, show_maximized, topmost_window_at, window_under_pointer};
 
 #[cfg(target_os = "windows")]
 mod on_windows {
     use windows_sys::Win32::Foundation::{POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GWL_EXSTYLE, GetClientRect, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowPlacement, IsIconic, LWA_ALPHA, SW_SHOWMAXIMIZED, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_EX_LAYERED};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_HWNDNEXT, GWL_EXSTYLE, GetAncestor, GetClientRect, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowPlacement, IsIconic, LWA_ALPHA, SW_SHOWMAXIMIZED, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_EX_LAYERED, WindowFromPoint};
     use winit::dpi::{LogicalSize, PhysicalSize};
     use winit::window::Window;
 
@@ -294,6 +295,24 @@ mod on_windows {
         let mut on_screen: POINT = POINT { x: 0, y: 0 };
         // SAFETY: `on_screen` is ours.
         (unsafe { GetCursorPos(&mut on_screen) } != 0).then_some(winit::dpi::PhysicalPosition::new(on_screen.x, on_screen.y))
+    }
+
+    /// Which of `windows` is under `on_screen`, a point of the screen in its
+    /// pixels, with nothing over it there.
+    ///
+    /// Needed while the mouse drags a pane: the system sends the mouse to the
+    /// window the drag began in, wherever it is.
+    ///
+    /// Returns the window's place in `windows`, and the point in it, in pixels
+    /// from the top left corner of its inside. `None` over the desktop, and
+    /// where another program's window lies over it.
+    pub(crate) fn topmost_window_at(on_screen: winit::dpi::PhysicalPosition<i32>, windows: &[&Window]) -> Option<(usize, gogo_ui::PointPx)> {
+        let mut inside: POINT = POINT { x: on_screen.x, y: on_screen.y };
+        // SAFETY: the system names a window of any program there, or 0.
+        let hwnd: isize = unsafe { GetAncestor(WindowFromPoint(inside), GA_ROOT) };
+        let at: usize = windows.iter().position(|window| hwnd_of(window).is_some_and(|own| own == hwnd))?;
+        // SAFETY: `hwnd` is this process's live window; `inside` is ours.
+        (unsafe { ScreenToClient(hwnd, &mut inside) } != 0).then_some((at, gogo_ui::PointPx::new(inside.x as f32, inside.y as f32)))
     }
 
     /// Which of `windows` the pointer is over, of those that lie under

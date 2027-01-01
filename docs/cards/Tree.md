@@ -19,4 +19,4 @@ Tree settings width=240, height=160, indent=18 {
 
 The arrow is the file's own: gogo draws none. For rows from the code, write a `repeat` with `by` in place of the `TreeItem` lines.
 
-A press on a row picks it, opens or closes it, and then raises `activate`. The events carry the row's key, not its number, which changes as a row above it opens. A Tree scrolls by itself: never put it in a `Scroll`.
+A press on a row picks it, opens or closes it, and then raises `activate`. The events carry the row's key, not its number, which changes as a row above it opens. `on:drag_out=` hears a row that the person drags away, as in a `List`. A Tree scrolls by itself: never put it in a `Scroll`.

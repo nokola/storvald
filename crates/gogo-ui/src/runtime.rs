@@ -6037,7 +6037,8 @@ impl Runtime {
     }
 
     /// The rows a List owns right now, display order: every live row of
-    /// every repeat under it (statics are never rows). A Tree's: each
+    /// every repeat under it (statics are never rows), but not those of a
+    /// List or a Tree inside it, which owns its own. A Tree's: each
     /// `TreeItem` line its file writes out too, where it lies among
     /// them.
     pub fn list_rows(&self, page: &Page, list: NodeId) -> Vec<NodeId> {
@@ -6056,8 +6057,11 @@ impl Runtime {
             }
             return out;
         }
+        // Needed for a Dock with a List in one of its panes: a key both have
+        // led to the List's row.
+        let is_own = |repeat: NodeId| -> bool { std::iter::successors(Some(page.declared_parent(repeat)), |node| Some(page.declared_parent(*node))).take_while(|node| *node != list && *node != NO_NODE).all(|node| !page.nodes[node].kind.holds_rows()) };
         for p in &self.pools {
-            if p.repeat != list && page.is_under(p.repeat, list) { // declared on purpose: a repeat belongs to the List that wrote it
+            if p.repeat != list && page.is_under(p.repeat, list) && is_own(p.repeat) { // declared on purpose: a repeat belongs to the List that wrote it
                 out.extend(p.rows_shown());
             }
         }

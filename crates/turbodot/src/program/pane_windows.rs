@@ -352,6 +352,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns `None` for a window with pages of its own, and for a pane
     /// window whose tab has no words.
+    #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub(crate) fn pane_window_name(&self, id: WindowId) -> Option<&str> {
         let view: PaneView = self.pane_view(id)?;
         let page: &PageUi = self.stack.get(view.page);
@@ -462,7 +463,7 @@ impl<A: App> Program<A> {
     /// them is that page's, while a point of the window itself is not.
     ///
     /// Not a page that `own` holds: a pane cannot go into what lies in it.
-    fn pages_under_outside_pane(&self, own: PageId, at: Option<PointEpx>) -> Vec<PageId> {
+    pub(super) fn pages_under_outside_pane(&self, own: PageId, at: Option<PointEpx>) -> Vec<PageId> {
         let Some(at) = at else { return self.stack.order.iter().copied().filter(|page| *page != own && !self.is_page_around(own, *page)).collect() };
         let in_pane_window: Option<PageId> = self.windows.pane_views.iter().find(|view| view.place.contains(at)).map(|view| view.page);
         self.stack.order.iter().copied().filter(|page| *page != own && !self.is_page_around(own, *page) && (Some(*page) == in_pane_window || !(self.sleeper_count != 0 && self.is_in_hidden_box(*page)))).collect()
@@ -527,11 +528,20 @@ impl<A: App> Program<A> {
     fn show_outside_pane_landing_body(&mut self, id: WindowId, at: Option<PointEpx>) -> bool {
         let Some(view) = self.pane_view(id) else { return false };
         let has_panes: bool = !self.stack.get(view.page).runtime.pane_window_panes(view.pane_window).is_empty();
+        let pages: Vec<PageId> = self.pages_under_outside_pane(view.page, at);
+        self.show_landing_in_pages(&pages, at.filter(|_| has_panes))
+    }
+
+    /// Shows, in the first of `pages` whose Dock takes panes from outside,
+    /// where one lands that is let go at `at`; `None`: no mark.
+    ///
+    /// Returns whether a mark shows.
+    pub(super) fn show_landing_in_pages(&mut self, pages: &[PageId], at: Option<PointEpx>) -> bool {
         let mut lands: bool = false;
-        for page in self.pages_under_outside_pane(view.page, at) {
-            let page: &mut PageUi = self.stack.get_mut(page);
+        for page in pages {
+            let page: &mut PageUi = self.stack.get_mut(*page);
             // The first page that takes it shows the mark; the others none.
-            let at: Option<PointEpx> = at.filter(|_| has_panes && !lands).map(|at| page.to_page(at));
+            let at: Option<PointEpx> = at.filter(|_| !lands).map(|at| page.to_page(at));
             lands |= page.runtime.show_outside_pane_landing(&page.page, page.kept.rects(), at);
         }
         lands
@@ -556,22 +566,41 @@ impl<A: App> Program<A> {
     fn drop_pane_window_outside_body(&mut self, id: WindowId, at: PointEpx) -> bool {
         let Some(view) = self.pane_view(id) else { return false };
         let panes: Vec<gogo_ui::dock::OutsidePane> = self.stack.get(view.page).runtime.pane_window_panes(view.pane_window);
-        if panes.is_empty() {
-            return false;
-        }
-        for page in self.pages_under_outside_pane(view.page, Some(at)) {
+        let pages: Vec<PageId> = self.pages_under_outside_pane(view.page, Some(at));
+        !panes.is_empty() && self.drop_panes_in_pages(&pages, view.page, panes, at)
+    }
+
+    /// The person let go of `panes` of page `own` at `at`: the first of
+    /// `pages` whose Dock takes panes from outside there hears it.
+    ///
+    /// Returns whether one did.
+    pub(super) fn drop_panes_in_pages(&mut self, pages: &[PageId], own: PageId, panes: Vec<gogo_ui::dock::OutsidePane>, at: PointEpx) -> bool {
+        for page in pages.iter().copied() {
             let page_ui: &mut PageUi = self.stack.get_mut(page);
             let at: PointEpx = page_ui.to_page(at);
-            let Some(event) = page_ui.runtime.drop_outside_pane(&page_ui.page, page_ui.kept.rects(), at) else { continue };
-            self.nav.panes_from_outside = Some(Box::new((view.page, panes)));
-            self.hand_events(page, &[event]);
-            self.nav.panes_from_outside = None;
-            if self.stack.contains(page) {
-                self.stack.get_mut(page).runtime.forget_outside_landing();
+            if let Some(event) = page_ui.runtime.drop_outside_pane(&page_ui.page, page_ui.kept.rects(), at) {
+                self.hand_outside_panes(page, event, own, panes);
+                return true;
             }
-            return true;
         }
         false
+    }
+
+    /// Hands page `page` its event `on:pane_from_outside=` for `panes` of page
+    /// `own`.
+    pub(super) fn hand_outside_panes(&mut self, page: PageId, event: gogo_ui::Event, own: PageId, panes: Vec<gogo_ui::dock::OutsidePane>) {
+        self.nav.panes_from_outside = Some(Box::new((own, panes)));
+        self.hand_events(page, &[event]);
+        self.nav.panes_from_outside = None;
+        if self.stack.contains(page) {
+            self.stack.get_mut(page).runtime.forget_outside_landing();
+        }
+    }
+
+    /// The window that shows a pane window at `at`, a point beside the pages,
+    /// and the corner its boxes lie at.
+    pub(super) fn pane_window_at(&self, at: PointEpx) -> Option<(WindowId, PointEpx)> {
+        self.windows.pane_views.iter().find(|view| view.place.contains(at)).map(|view| (view.id, view.place.origin()))
     }
 
     /// Whether the page whose pane window the window `id` shows is among
@@ -592,7 +621,7 @@ impl<A: App> Program<A> {
     #[cfg(feature = "gpu")]
     pub fn pane_window_lists(&self, id: WindowId) -> Option<PaneWindowLists<'_, A>> {
         let view: PaneView = self.pane_view(id)?;
-        Some(PaneWindowLists { program: self, page: view.page, corner: view.place.origin() })
+        Some(PaneWindowLists { program: self, view })
     }
 }
 
@@ -601,8 +630,7 @@ impl<A: App> Program<A> {
 #[cfg(feature = "gpu")]
 pub struct PaneWindowLists<'a, A> {
     program: &'a Program<A>,
-    page: PageId,
-    corner: PointEpx,
+    view: PaneView,
 }
 
 #[cfg(feature = "gpu")]
@@ -610,10 +638,12 @@ impl<A> gogo_wgpu::DrawLists for PaneWindowLists<'_, A> {
     fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[gogo_ui::Draw], &'a gogo_ui::Page)) {
         // One list at a time: each is handed on before the next is made.
         let mut moved: Vec<gogo_ui::Draw> = Vec::new();
-        self.program.list_page_and_children(self.page, false, Some(self.page), &mut |draws, page| {
+        let corner: PointEpx = self.view.place.origin();
+        self.program.list_page_and_children(self.view.page, false, Some(self.view.page), &mut |draws, page| {
             moved.clear();
-            moved.extend(draws.iter().map(|draw| draw.posed(-self.corner.x, -self.corner.y, 1.0)));
+            moved.extend(draws.iter().map(|draw| draw.posed(-corner.x, -corner.y, 1.0)));
             f(&moved, page);
         });
+        self.program.list_drag_label(self.view.id, self.view.place.size(), f);
     }
 }

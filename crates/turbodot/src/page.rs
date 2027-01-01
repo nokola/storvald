@@ -344,6 +344,49 @@ impl<'a, A: 'static> Host<'a, A> {
         self.call_other_page(from, |page: &mut P, host: &mut Host<'_, A>| call(page, host, &panes))
     }
 
+    /// What the person just let go over a Dock of this page, or outside every
+    /// window (`on:pane_from_outside=`), as the page it is of knows it.
+    ///
+    /// Needed in the handler of that event for a row of this same page, which
+    /// its own list let go of (`drag_as_pane`): `with_page_of_outside_panes`
+    /// reaches another page only.
+    ///
+    /// Returns nothing in any other handler.
+    pub fn panes_from_outside(&self) -> Vec<gogo_ui::dock::OutsidePane> {
+        self.nav.panes_from_outside.as_deref().map(|(_, panes)| panes.clone()).unwrap_or_default()
+    }
+
+    /// Has the person go on dragging what they just dragged out of a list or a
+    /// strip, as a pane: a label with `words` follows the pointer, and each
+    /// `Dock` under it whose line says `on:pane_from_outside=` shows where the
+    /// pane lands. Let go there, that Dock's page hears the event and opens
+    /// what `pane` names in this page: this page itself
+    /// (`panes_from_outside`), or another one (`with_page_of_outside_panes`).
+    /// Let go outside every window, this page or the nearest one around it
+    /// with such a Dock hears it, when its line also says
+    /// `can_drag_pane_to_new_window=true`: the pane gets a window of its own.
+    /// Esc ends the drag. Letting go does nothing where no Dock takes the
+    /// pane, and over what it came from: the list, or all of the list's page
+    /// where the Dock is another page's.
+    ///
+    /// Needed by a list of files or a project's tree: a person drags a row to
+    /// where they want it open, and only this page knows what the row is.
+    ///
+    /// ```text
+    /// Handler::RowDraggedOut(key, _) => _ = host.drag_as_pane(key, "main.rs"),
+    /// ```
+    ///
+    /// WARNING: call in the handler of `on:drag_out=`, while the pointer is
+    /// down.
+    ///
+    /// Returns false, with nothing dragged, anywhere else.
+    pub fn drag_as_pane(&mut self, pane: impl Into<gogo_ui::dock::OutsidePane>, words: &str) -> bool {
+        if self.nav.is_dragged_out {
+            self.nav.pane_drag = Some(Box::new(crate::program::AskedPaneDrag { page: self.device.page, pane: pane.into(), words: words.to_string() }));
+        }
+        self.nav.is_dragged_out
+    }
+
     /// Gives the keyboard to `node` of this page, as a tap on it does: a
     /// text field's caret lands at the end of its text, and every other
     /// page of its window lets go of the keyboard.
@@ -3051,6 +3094,11 @@ pub struct Nav<A = ()> {
     /// (`Host::with_page_of_outside_panes`). `None` at every other time.
     /// In a box: one pointer wide while nothing waits.
     pub(crate) panes_from_outside: Option<Box<(PageId, Vec<gogo_ui::dock::OutsidePane>)>>,
+    /// While a page's handler hears `on:drag_out=`: a pointer is down that can
+    /// drag a pane (`Host::drag_as_pane`).
+    pub(crate) is_dragged_out: bool,
+    /// What that handler asked for, until it returned.
+    pub(crate) pane_drag: Option<Box<crate::program::AskedPaneDrag>>,
 }
 
 impl<A: 'static> Nav<A> {
@@ -3062,7 +3110,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), accent: None, motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), debug_painting: crate::DebugPainting::default(), panes_from_outside: None }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), accent: None, motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default(), debug_painting: crate::DebugPainting::default(), panes_from_outside: None, is_dragged_out: false, pane_drag: None }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -3616,7 +3664,7 @@ mod tests {
         use crate::same_layout::assert_same_layout;
         assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
         assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
-        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, accent, motion_settings, page_transition_tuning, debug_painting, panes_from_outside });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, accent, motion_settings, page_transition_tuning, debug_painting, panes_from_outside, is_dragged_out, pane_drag });
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]

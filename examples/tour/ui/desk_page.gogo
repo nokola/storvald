@@ -1,10 +1,11 @@
 // A Dock: the notes at the left, the open ones in the middle, each a page
-// of its own, a summary at the right. The person sizes the panes and picks
-// their tabs. `src/lib.rs` (module `desk`) keeps the layout they made.
+// of its own, a summary at the right. The person sizes the panes, picks
+// their tabs, and drags a note from the list to where it opens. `src/lib.rs`
+// (module `desk`) keeps the layout they made.
 uses "look.gogo"
 
 View deskPage background=$back {
-    Dock desk width=fill, height=fill, on:close=PaneClosed {
+    Dock desk width=fill, height=fill, on:close=PaneClosed, on:pane_from_outside=NoteArrived {
         // What each pane's tab shows.
         template Tab $title="", $close_button=visible {
             Row spacing=8, padding=8 {
@@ -17,8 +18,14 @@ View deskPage background=$back {
         layout Row {
             Pane list title="Notes", close_button=gone, width=140, min_width=100 {
                 Column width=fill, height=fill, padding=12, spacing=8 {
-                    Button trip .Plain text="Trip", width=fill, on:activate=OpenTrip
-                    Button ideas .Plain text="Ideas", width=fill, on:activate=OpenIdeas
+                    List titles width=fill, height=hug, spacing=8, select=off, on:activate=NotePressed, on:drag_out=NoteDraggedOut {
+                        empty { }
+                        repeat shelf by $item.title {
+                            ListItem title width=fill, padding=8, background=$plate, corner_radius=6 {
+                                Label words text=$item.title, font_color=$ink
+                            }
+                        }
+                    }
                     Button toggle .Plain text="Summary", width=fill, on:activate=ToggleSummary
                     Button reset .Plain text="Reset layout", width=fill, on:activate=ResetLayout
                     Menu {

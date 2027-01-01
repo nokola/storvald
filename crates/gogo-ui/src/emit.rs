@@ -355,11 +355,10 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
 
 /// Whether a handler on `node` under `event` carries the key of a List's
 /// or a Tree's row: the `List` or the `Tree` itself for `on:change=`,
-/// `on:open=`, `on:activate=` and `on:double_click=` (each is reported on
-/// a row), and any
-/// node that is a `ListItem` or a `TreeItem`, or sits in one, or in a
-/// `Pane` a `repeat` of a Dock makes; and a `MenuItem` a `repeat` in a Menu
-/// makes.
+/// `on:open=`, `on:activate=`, `on:double_click=` and `on:drag_out=` (each
+/// is reported on a row), and any node that is a `ListItem` or a `TreeItem`,
+/// or sits in one, or in a `Pane` a `repeat` of a Dock makes; and a
+/// `MenuItem` a `repeat` in a Menu makes.
 ///
 /// Needed so every handler of a row says WHICH item, by the key the item
 /// gave it (`Handler::FilePressed(ItemKey)`): a row is given another item
@@ -370,8 +369,8 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
 /// carry the row's number, as any `repeat`'s do.
 fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
     match page.nodes[node].kind {
-        Kind::Tree => return matches!(event, "change" | "open" | "activate" | "double_click"),
-        Kind::List => return matches!(event, "change" | "activate" | "double_click") && page.repeats.iter().any(|r| rows_have_keys(page, r.node) && crate::runtime::row_holder_above(page, r.node) == Some(node)),
+        Kind::Tree => return matches!(event, "change" | "open" | "activate" | "double_click" | "drag_out"),
+        Kind::List => return matches!(event, "change" | "activate" | "double_click" | "drag_out") && page.repeats.iter().any(|r| rows_have_keys(page, r.node) && crate::runtime::row_holder_above(page, r.node) == Some(node)),
         _ => {}
     }
     let mut at: NodeId = node;

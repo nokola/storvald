@@ -942,6 +942,7 @@ impl PageTurn {
     /// The commands that open and close the turn around a page's list.
     /// A turn in 3D turns the clips inside it too: what cuts the page
     /// at its box turns with the box.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     pub(crate) fn push_and_pop(self) -> (Draw, Draw) {
         match self.0 {
             Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, .. } => (Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned: true }, Draw::TurnPop),
@@ -998,6 +999,7 @@ pub struct PageUi {
     pub is_drawn_as_strips: bool,
     /// The picture of the page its strips are cut from, while the
     /// renderer holds it.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     pub(crate) strip_picture: Option<ImageKey>,
     /// A node that is painted above this page's child pages, with
     /// everything inside it. `None` = the whole page is painted below
@@ -2354,6 +2356,12 @@ impl PageStack {
     /// The page that took `finger` when it came down.
     pub fn touched_by(&self, finger: u64) -> Option<PageId> {
         self.touched.iter().find(|(other, _)| *other == finger).map(|(_, page)| *page)
+    }
+
+    /// No page has `finger` any more: what it drags is the program's
+    /// (`Host::drag_as_pane`).
+    pub(crate) fn let_go_of(&mut self, finger: u64) {
+        self.touched.retain(|(other, _)| *other != finger);
     }
 
     /// Hands one sample of a pointer that presses, in epx, to the page

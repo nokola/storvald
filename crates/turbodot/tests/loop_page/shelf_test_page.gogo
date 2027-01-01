@@ -1,0 +1,17 @@
+// The program's own tests (`src/program/pane_drag_test.rs`) show this page in
+// the pane "Side" of `desk_test_page.gogo`, and drag its rows out.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View shelfTestPage {
+    List shelf width=fill, height=fill, on:activate=BookPressed, on:drag_out=BookDraggedOut {
+        empty { Label nothing text="No books" }
+        repeat books by $item.name {
+            ListItem book width=fill, height=30 {
+                Label name text=$item.name
+            }
+        }
+    }
+}

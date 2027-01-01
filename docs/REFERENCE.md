@@ -3805,6 +3805,15 @@ List picker select=many, spacing=4 {
   first, then the value its event has. A List whose `repeat` has no `by`
   has no keys: what is written in its rows carries the row's number, as
   in any `repeat`, and the List's own lines carry nothing.
+- **`on:drag_out=` lets a person drag a row away**: with the mouse once it
+  moves 4 epx, with a finger that held the row still for half a second.
+  `on:drag_out=RowDraggedOut` is `Handler::RowDraggedOut(ItemKey,
+  PointEpx)`: the row's key, and where the pointer is, in the page's epx.
+  It comes once, with the pointer still down. The row stays where it is,
+  no `activate` follows, and that drag does not scroll the List. Your code
+  says what the drag is for: on TurboDot `host.drag_as_pane(key,
+  "main.rs")` has the row's name follow the pointer, and the `Dock` it is
+  let go over opens it there (`on:pane_from_outside=`, § Dock).
 - **Gestures** (user call, 2026-07-15): tap or Enter/Space on an item
   ALWAYS fires `activate` on the row; selection is the mode's side effect
   — `one` selects it (tapping the selected item never deselects — radio
@@ -4271,6 +4280,17 @@ View page {
     code moves it: `Nav::move_child_page_here`, or
     `Nav::move_child_page_here_as` where the two pages call the pane by
     two keys.
+  - **A row of a list comes the same way**, on every system. In the handler
+    of a List's or a Tree's `on:drag_out=`, `host.drag_as_pane(key,
+    "main.rs")` has a label with those words follow the pointer, and each
+    Dock under it that has this line shows its mark. Let go there, its page
+    hears the event and opens what the key stands for. It gets the key as
+    `OutsidePane::Row(key)`: from `with_page_of_outside_panes` for a list
+    in another page, from `host.panes_from_outside()` for a list in its
+    own.
+  - Let go outside the program's windows, the row gets a window of its own,
+    where the Dock also says `can_drag_pane_to_new_window=true`. Esc ends
+    the drag, and a row let go over its list stays a row.
 - **The bars are there by themselves**, one between each two boxes, and
   they are `Splitter`s: the same grab room, cursor, keys and looks
   (Properties § Splitter). A `Splitter` line in a Dock does not build.
@@ -4524,6 +4544,9 @@ with every folder open, and hears each tap with the row's key:
   every `on:` line written inside a `TreeItem` carries the key first,
   then the value its event has. A row's number changes when a folder
   above it opens; its key does not. The `repeat` needs `by` (G9021).
+- **`on:drag_out=` lets a person drag a row away**, as in a List (§ List):
+  `Handler::RowDraggedOut(ItemKey, PointEpx)`. For a row that is not to
+  drag, such as a folder, do nothing in the handler.
 - **The rows that are open are kept by key.** Rows handed again in
   another order stay open, a row under a closed row that was open is
   open again when it shows, and a key with no row is kept for when its
@@ -5505,8 +5528,8 @@ View settings {
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
 | `reselect` | the tab that is picked already was pressed, or got Enter or Space, before its `activate`: where a press on another tab raises `change`. The second click of a double click that picked the tab raises none. On a `Tabs` or a `Tab` (G0072 on another kind) | the tab, as the Tabs' enum: the handler is `Handler::TabReselected(Tab)` |
 | `reorder` | a tab was dragged to another place in the strip of its `Tabs`. On a `Tabs` with a `repeat` (G0072 on another kind). Nothing has moved yet: the page orders its items | the tab, then its new place among the `repeat`'s tabs (`usize`) |
-| `drag_out` | a tab was dragged out of the strip of its `Tabs`, 24 epx or more (4 epx with a mouse where the host moves a window with the pointer). On a `Tabs` with a `repeat` (G0072 on another kind). It comes once, while the pointer is down, and the drag is over. Nothing has moved yet: the page takes the item out of its list | the tab, then where the pointer is, in the page's epx (`PointEpx`) |
-| `pane_from_outside` | the person let go of a pane of another page over a `Dock`: of the window that pane was dragged out into. On a `Dock` (G0072 on another kind). A host raises it. Nothing has moved yet: the page's code takes the panes (`Host::with_page_of_outside_panes`, `PageUi::land_panes_from_outside`) | none: the handler is `Handler::PanesArrived` |
+| `drag_out` | a tab was dragged out of the strip of its `Tabs`, 24 epx or more (4 epx with a mouse where the host moves a window with the pointer), or a row of a `List` or a `Tree` out of its place. On a `Tabs` with a `repeat`, a `List`, a `Tree` or a row of them (G0072 on another kind). It comes once, while the pointer is down, and gogo's drag is over. Nothing has moved yet: the page does what the drag is for | the tab or the row's key, then where the pointer is, in the page's epx (`PointEpx`) |
+| `pane_from_outside` | the person let go of a pane of another page over a `Dock`: of the window that pane was dragged out into, or of a row that a page's code drags as a pane (`Host::drag_as_pane`). On a `Dock` (G0072 on another kind). A host raises it. Nothing has moved yet: the page's code takes the panes (`Host::with_page_of_outside_panes`, `PageUi::land_panes_from_outside`) | none: the handler is `Handler::PanesArrived` |
 | `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem`; on a `Menu`, as it opens (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)`; a Menu's has the row's key alone |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |

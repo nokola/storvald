@@ -14,7 +14,8 @@ View deskTestPage {
         template TabBar height=30
         layout Row {
             Pane side title="Side", width=200 {
-                Label inSide text="The side"
+                // `shelf_test_page.gogo`, where a test shows it.
+                ChildPage shelf width=fill, height=fill
             }
             Tabs editors {
                 repeat open by $item.path {

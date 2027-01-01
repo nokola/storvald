@@ -9438,7 +9438,8 @@ impl Compiler<'_> {
                         h.value = HandlerValue::ValuePlace;
                     }
                     // ... and where the pointer is that dragged a tab out
-                    // of its strip (`Handler::TabDraggedOut(Tab, PointEpx)`).
+                    // of its strip (`Handler::TabDraggedOut(Tab, PointEpx)`),
+                    // or a row (`Handler::RowDraggedOut(ItemKey, PointEpx)`).
                     if action == "drag_out" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
                         h.value = HandlerValue::ValuePoint;
                     }
@@ -11181,8 +11182,8 @@ impl Compiler<'_> {
             "reorder" if kind != Kind::Tabs => {
                 self.error("G0072", line, format!("`on:reorder` is a `Tabs`': it lets the user drag the tabs its `repeat` makes, and says where one was dropped — a {kind:?} never emits it"));
             }
-            "drag_out" if kind != Kind::Tabs => {
-                self.error("G0072", line, format!("`on:drag_out` is a `Tabs`': it says that the user dragged a tab its `repeat` makes out of the strip, and where the pointer is — a {kind:?} never emits it"));
+            "drag_out" if !matches!(kind, Kind::Tabs | Kind::List | Kind::ListItem | Kind::Tree | Kind::TreeItem) => {
+                self.error("G0072", line, format!("`on:drag_out` is a `Tabs`', a `List`'s or a `Tree`'s: it says that the user dragged a tab its `repeat` makes out of the strip, or a row out of its place, and where the pointer is — a {kind:?} never emits it"));
             }
             "pane_from_outside" if kind != Kind::Dock => {
                 self.error("G0072", line, format!("`on:pane_from_outside` is a `Dock`'s: it says that the user let go of a pane of another page over the Dock, for the page's code to take — a {kind:?} never emits it"));

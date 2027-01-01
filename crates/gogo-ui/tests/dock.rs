@@ -2110,6 +2110,141 @@ fn a_pane_from_outside_lands_where_the_dock_showed_its_mark() {
     assert!(plain.rt.drop_outside_pane(&plain.page, plain.kept.rects(), over_right).is_none());
 }
 
+/// A pane of another page let go outside every window of the program: a Dock
+/// that takes panes from outside, and lets its own leave it, puts the pane its
+/// page then makes into a pane window, as large as the group used last, where
+/// the host said on the desktop. A Dock that keeps its panes takes nothing.
+///
+/// Red when a file dragged out of a project's tree onto the desktop does
+/// nothing, or opens as a tab in the program's own window.
+#[test]
+fn a_pane_from_outside_lands_in_a_window_of_its_own() {
+    let at: gogo_ui::dock::DesktopPoint = gogo_ui::dock::DesktopPoint { x: 2100, y: 80 };
+    let takes = |src: &str| src.replace("on:close=Closed {", "on:close=Closed, on:pane_from_outside=Arrived {");
+    let mut fx = Fx::new(&takes(&work_page_with_pane_windows()));
+    fx.open(&["a.rs", "b.rs"]);
+    fx.frame();
+    let files: RectEpx = fx.rect_of(fx.pane_of("a.rs"));
+    let event = fx.rt.drop_outside_pane_in_window(&fx.page, fx.kept.rects(), Some(at)).expect("the Dock takes it");
+    assert_eq!((event.node, event.kind, fx.page.handler_name(&event)), (fx.id("work"), EventKind::PaneFromOutside, Some("Arrived")));
+    fx.open(&["a.rs", "b.rs", "c.rs"]);
+    let c: NodeId = fx.pane_of("c.rs");
+    assert!(fx.rt.land_panes_from_outside(&fx.page, &[c]));
+    fx.frame();
+    fx.frame();
+    let windows = fx.rt.pane_windows(&fx.page);
+    assert_eq!(windows.iter().map(|window| (window.pane, window.at_desktop)).collect::<Vec<_>>(), [(c, Some(at))]);
+    assert!(windows[0].place.w == files.w && windows[0].place.h.0 >= files.h.0, "as large as the open files: {:?} {files:?}", windows[0].place);
+    assert!(windows[0].place.contains(fx.rect_of(c).center()), "c.rs shows there");
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")).w, files.w, "the files that were open stay where they are");
+
+    let mut keeps = Fx::new(&takes(WORK));
+    keeps.open(&["a.rs"]);
+    keeps.frame();
+    assert!(keeps.rt.drop_outside_pane_in_window(&keeps.page, keeps.kept.rects(), Some(at)).is_none(), "no pane leaves this Dock");
+}
+
+/// A list in a pane of a Dock has a row with the key a pane has: the Dock's
+/// row of that key is the pane, and the list's is its own.
+///
+/// Red when a page that lists its notes in one pane, and opens them in others,
+/// puts a note's page into a row of the list.
+#[test]
+fn a_docks_rows_are_its_panes_not_those_of_a_list_in_one() {
+    let src: &str = "View v {
+    Dock work width=fill, height=fill {
+        template Tab $title=\"\" { Label title text=$title }
+        layout Row {
+            Pane side title=\"Names\", width=200 {
+                List names width=fill, height=fill {
+                    empty { }
+                    repeat rows by $item.name { ListItem name { Label text=$item.name } }
+                }
+            }
+            Tabs editors {
+                repeat open by $item.name { Pane note title=$item.name { Label body text=$item.name } }
+                empty { Label nothing text=\"Nothing is open\" }
+            }
+        }
+    }
+}
+";
+    let compiled = gogo_ui::compile(src, &|_| None);
+    assert!(compiled.diags.is_empty(), "{:#?}", compiled.diags);
+    let (mut page, key) = (compiled.page, ItemKey::Str("c".to_string()));
+    let mut rt = gogo_ui::Runtime::new(&page);
+    let item = Item::Record(vec![("name".to_string(), ItemValue::Str("c".to_string()))]);
+    let node = |page: &gogo_ui::Page, name: &str| page.find(name).unwrap_or_else(|| panic!("no `{name}`"));
+    for repeat in ["rows", "open"] {
+        let repeat: NodeId = node(&page, repeat);
+        rt.set_items(&mut page, repeat, std::slice::from_ref(&item)).expect("one item");
+    }
+    let kind_of = |list: &str| rt.row_for_key(&page, node(&page, list), &key).map(|row| page.nodes[row.index()].kind);
+    assert_eq!((kind_of("work"), kind_of("names")), (Some(gogo_ui::Kind::Pane), Some(gogo_ui::Kind::ListItem)));
+}
+
+/// The open files are closed, and a pane that keeps its width lies beside
+/// their empty place. A pane from outside let go over that place shows there.
+///
+/// Red when a file dragged out of a project's tree onto "Press a file to open
+/// it" is open and shows nowhere: the page makes its pane in the group used
+/// last, and the empty one went with that.
+#[test]
+fn a_pane_from_outside_lands_in_an_empty_group() {
+    let mut fx = Fx::new(&WORK.replace("on:close=Closed {", "on:close=Closed, on:pane_from_outside=Arrived {"));
+    fx.open(&["a.rs", "tree"]);
+    fx.frame();
+    let (a, tree): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("tree"));
+    assert!(fx.rt.keep_pane_width(tree));
+    assert!(fx.rt.move_pane_beside(&fx.page, tree, a, Side::Right));
+    fx.frame();
+    let of_a: RectEpx = fx.rect_of(a);
+    fx.open(&["tree"]);
+    fx.frame();
+    let beside: RectEpx = fx.rect_of(fx.pane_of("tree"));
+    assert!(beside.x.0 > of_a.x.0 + 50.0, "the place of a.rs is empty beside it: {beside:?}");
+
+    for at in [PointEpx::new(of_a.x.0 + 4.0, 200.0), of_a.center()] {
+        fx.open(&["tree"]);
+        fx.frame();
+        fx.rt.drop_outside_pane(&fx.page, fx.kept.rects(), at).expect("the Dock takes it");
+        fx.open(&["tree", "c.rs"]);
+        let c: NodeId = fx.pane_of("c.rs");
+        assert!(fx.rt.land_panes_from_outside(&fx.page, &[c]));
+        fx.frame();
+        fx.frame();
+        let of_c: RectEpx = fx.rect_of(c);
+        assert!(of_c.w.0 > 50.0 && of_c.x == of_a.x && of_c.right() <= fx.rect_of(fx.pane_of("tree")).x, "c.rs at the left of the tree: {of_c:?}");
+    }
+}
+
+/// The label beside a pointer that drags something: under it to the right,
+/// and whole inside the window near an edge, or with the pointer outside. A
+/// long name is cut.
+///
+/// Red when a person who drags a file near the right edge of the window, or
+/// out of it, no longer sees what they hold.
+#[test]
+fn the_label_of_a_drag_stays_in_the_window() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let room: RectEpx = RectEpx::new(0.0, 0.0, 900.0, 600.0);
+    let label = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), "main.rs", &FixedAdvance);
+    let plate = |label: &gogo_ui::DragLabel, x: f32, y: f32| -> RectEpx {
+        let [_, Draw::Quad { rect, .. }, ..] = label.draws(PointEpx::new(x, y), room) else { panic!("a plate under the words") };
+        rect
+    };
+    let free: RectEpx = plate(&label, 300.0, 200.0);
+    assert!(free.x.0 > 300.0 && free.y.0 > 200.0 && free.x.0 < 330.0 && free.y.0 < 230.0, "beside the pointer, not under it: {free:?}");
+    for (x, y) in [(895.0, 200.0), (300.0, 598.0), (-400.0, 200.0), (2000.0, 3000.0)] {
+        let rect: RectEpx = plate(&label, x, y);
+        assert!(rect.x.0 >= 0.0 && rect.y.0 >= 0.0 && rect.right() <= room.right() && rect.bottom() <= room.bottom() && rect.w == free.w, "{x} {y}: {rect:?}");
+    }
+    let words = label.draws(PointEpx::new(300.0, 200.0), room).into_iter().find_map(|draw| if let Draw::Text { text, .. } = draw { Some(fx.page.str(text).to_string()) } else { None });
+    assert_eq!(words.as_deref(), Some("main.rs"));
+    let long = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), &"a long title ".repeat(20), &FixedAdvance);
+    assert!(plate(&long, 300.0, 200.0).w.0 <= 260.0);
+}
+
 /// A pane window has a title bar the Dock draws: a row over its panes, as
 /// wide as the window, with the window's tabs and three buttons. The tabs
 /// of a window with one group sit in the bar, and take a tap there; split

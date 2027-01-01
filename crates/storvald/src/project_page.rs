@@ -29,6 +29,7 @@
 //! typing that an earlier run could not save is open too (`kept_typing`).
 
 mod create;
+mod dragged_rows;
 mod file_menu;
 pub mod jumps;
 mod new_tab_buttons;
@@ -332,6 +333,8 @@ pub struct ProjectPage {
     had_frame: bool,
     /// What the person did in the tree is being carried out (`handle_tree`).
     is_opening_from_tree: bool,
+    /// The person let go of a row of the tree over a project's panes.
+    row_let_go: dragged_rows::RowLetGo,
     /// A new tab opens in the group of tabs in use, the tree's too
     /// (`open_new_tab`).
     is_opening_in_group_in_use: bool,
@@ -501,6 +504,7 @@ impl ProjectPage {
             open_rows_left: Vec::new(),
             had_frame: false,
             is_opening_from_tree: false,
+            row_let_go: dragged_rows::RowLetGo::None,
             is_opening_in_group_in_use: false,
             is_in_other_project: false,
             shows_folder_names: false,
@@ -2387,11 +2391,15 @@ impl ProjectPage {
     }
 
     /// Takes the panes of another project's page that the person let go
-    /// over this page's panes, where the mark showed (`take_given`).
+    /// over this page's panes, where the mark showed (`take_given`), or a row
+    /// of a project's tree (`take_row_from_outside`).
     fn take_panes_from_outside(&mut self, host: &mut Host<AppState>) {
         let mut given: Vec<GivenPane> = Vec::new();
-        host.with_page_of_outside_panes(|from: &mut ProjectPage, host, panes| given = from.give_panes(host, panes, &self.folder));
-        self.take_given(host, &given);
+        if host.with_page_of_outside_panes(|from: &mut ProjectPage, host, panes| given = from.give_panes(host, panes, &self.folder)) {
+            self.take_given(host, &given);
+        } else {
+            self.take_row_from_outside(host);
+        }
     }
 
     /// Notes of `given`, a pane another project's page gave away, what this
@@ -2522,6 +2530,12 @@ impl ProjectPage {
     /// What was typed in the others is saved: the Ctrl+P box took the keyboard
     /// out of a text with no word to its page (`Host::focus`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
+        // A row the person let go of: its pane opens where they did
+        // (`take_row_from_outside`).
+        if self.row_let_go != dragged_rows::RowLetGo::None {
+            self.row_let_go = dragged_rows::RowLetGo::Opens(path);
+            return;
+        }
         // A press in the tree, which is a guest in another project's page:
         // what it opens shows there, beside the tree.
         if self.is_opening_from_tree
@@ -3858,8 +3872,8 @@ impl ProjectPage {
                     self.keep_file(host, &path);
                 }
             }
-            // The tree's page takes its own zoom.
-            TreeHandler::TreeZoomed => {}
+            // The tree's page takes its own zoom, and starts a row's drag.
+            TreeHandler::TreeZoomed | TreeHandler::RowDraggedOut(..) => {}
         }
     }
 }

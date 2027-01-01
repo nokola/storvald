@@ -235,6 +235,56 @@ fn a_tap_on_a_row_that_does_not_open_only_presses_it() {
     assert!(fx.rt.opened_keys(fx.files).is_empty());
 }
 
+/// `on:drag_out=`: the mouse drags a row, and the page hears the row with the
+/// pointer's place, once, as the drag starts. The pointer holds nothing after
+/// it: no row is pressed or picked, and the Tree does not scroll. A press that
+/// shook is a press. A finger drags a row it held still for half a second; a
+/// quick one scrolls. Without the line the mouse's drag scrolls, as in any
+/// list.
+///
+/// Red when a file dragged out of a project's tree opens as if it was
+/// pressed, or scrolls the tree, or a swipe on a phone takes a row along.
+#[test]
+fn a_row_is_dragged_out() {
+    let src: String = FILES.replace("on:activate=FilePressed {", "on:activate=FilePressed, on:drag_out=FileDraggedOut {");
+    let many: Vec<Item> = (0..100).map(|at| item(&format!("{at}.rs"), 0, false)).collect();
+    let touch = |fx: &mut Fx, id: u64, phase: Phase, at: PointEpx, t: f64| -> Vec<(String, EventKind, Option<ItemKey>)> {
+        let tool: gogo_ui::Tool = if id == gogo_ui::MOUSE_ID { gogo_ui::Tool::Mouse } else { gogo_ui::Tool::Finger };
+        let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at, t, id, tool, buttons: Buttons::PRIMARY, ..Touch::PLAIN });
+        fx.frame();
+        fx.heard(&events)
+    };
+    const FINGER: u64 = 1;
+    // The pointer, when it moves after its press, and whether the row goes.
+    for (id, moves_at, is_dragged) in [(gogo_ui::MOUSE_ID, 1.1, true), (FINGER, 1.7, true), (FINGER, 1.1, false)] {
+        let mut fx = Fx::new(&src, &many);
+        let start: PointEpx = fx.rect(fx.row("8.rs")).center();
+        let to = |by: f32| PointEpx::new(start.x.0, start.y.0 - by);
+        assert_eq!(touch(&mut fx, id, Phase::Down, start, 1.0), []);
+        assert_eq!(touch(&mut fx, id, Phase::Move, to(1.0), 1.05), [], "the hand shook");
+        let heard = touch(&mut fx, id, Phase::Move, to(40.0), moves_at);
+        let wanted = if is_dragged { vec![("FileDraggedOut".to_string(), EventKind::DragOut(to(40.0)), Some(key("8.rs")))] } else { vec![] };
+        assert_eq!(heard, wanted, "{id} at {moves_at}");
+        // It moves on, and lifts over another row.
+        assert_eq!(touch(&mut fx, id, Phase::Move, to(90.0), moves_at + 0.1), []);
+        assert_eq!(touch(&mut fx, id, Phase::Up, to(90.0), moves_at + 0.2), []);
+        assert_eq!(fx.rt.scroll[fx.files].y.0 > 0.0, !is_dragged, "{id} at {moves_at}");
+        assert!(fx.rt.selected_keys(&fx.page, fx.files).is_empty());
+    }
+    // A shake of the hand is a press.
+    let mut fx = Fx::new(&src, &many);
+    let start: PointEpx = fx.rect(fx.row("8.rs")).center();
+    touch(&mut fx, gogo_ui::MOUSE_ID, Phase::Down, start, 1.0);
+    touch(&mut fx, gogo_ui::MOUSE_ID, Phase::Move, PointEpx::new(start.x.0 + 2.0, start.y.0), 1.05);
+    let heard: Vec<String> = touch(&mut fx, gogo_ui::MOUSE_ID, Phase::Up, start, 1.1).into_iter().map(|(name, _, _)| name).collect();
+    assert_eq!(heard, ["FilePicked", "FilePressed"]);
+    // No line: the drag scrolls.
+    let mut fx = Fx::new(FILES, &many);
+    touch(&mut fx, gogo_ui::MOUSE_ID, Phase::Down, start, 1.0);
+    assert_eq!(touch(&mut fx, gogo_ui::MOUSE_ID, Phase::Move, PointEpx::new(start.x.0, start.y.0 - 40.0), 1.1), []);
+    assert!(fx.rt.scroll[fx.files].y.0 > 0.0);
+}
+
 /// A row's content moves in by its level; the row's own box keeps the
 /// Tree's width.
 #[test]
@@ -512,6 +562,11 @@ fn the_build_writes_handlers_that_carry_the_rows_key() {
     assert!(rust.contains("\"FilePressed\" => Some(Handler::FilePressed(key)),"), "{rust}");
     assert!(rust.contains("| gogo_ui::EventKind::Open(v) => Some(Handler::FolderOpened(key, *v)),"), "{rust}");
     assert!(rust.contains("pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler>"), "{rust}");
+
+    // A dragged row, with where the pointer is.
+    let rust: String = emit_rust_with(&compile(&FILES.replace("on:activate=FilePressed {", "on:drag_out=FileDraggedOut {"), &|_| None).page, "m", &WidgetCode { widgets: &[] }).unwrap();
+    assert!(rust.contains("        FileDraggedOut(gogo_ui::ItemKey, gogo_ui::PointEpx),\n"), "{rust}");
+    assert!(rust.contains("gogo_ui::EventKind::DragOut(v) => Some(Handler::FileDraggedOut(key, *v)),"), "{rust}");
 
     // Inside a row: an `on:` line of a button, of a Check. Beside the
     // rows, in the Tree's own body: a plain handler. A name inside a

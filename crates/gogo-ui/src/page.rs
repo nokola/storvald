@@ -2755,8 +2755,8 @@ pub enum HandlerValue {
     ValueTask,
     /// The new place of a tab that was dragged (`on:reorder=`).
     ValuePlace,
-    /// Where the pointer is that dragged a tab out of its strip
-    /// (`on:drag_out=`).
+    /// Where the pointer is that dragged a tab out of its strip, or a row
+    /// out of its place (`on:drag_out=`).
     ValuePoint,
 }
 

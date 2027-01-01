@@ -1,0 +1,32 @@
+// The program's own tests (`src/program/pane_drag_test.rs`) drag a name out of
+// the list of this page into its Dock, which the list lies in.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+View listAndDockTestPage {
+    Dock work can_drag_pane_to_new_window=true, width=fill, height=fill, on:pane_from_outside=NameArrived {
+        template Tab $title="" {
+            Label title text=$title, padding=6
+        }
+        layout Row {
+            Pane side title="Names", width=200 {
+                Column width=fill, height=fill {
+                    List names width=fill, height=120, on:drag_out=NameDraggedOut {
+                        empty { Label noNames text="No names" }
+                        repeat rows by $item.name {
+                            ListItem name width=fill, height=30 { Label words text=$item.name }
+                        }
+                    }
+                }
+            }
+            Tabs editors {
+                repeat open by $item.name {
+                    Pane note title=$item.name { Label body text=$item.name }
+                }
+                empty { Label nothing text="Nothing is open" }
+            }
+        }
+    }
+}

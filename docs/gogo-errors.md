@@ -529,7 +529,8 @@ gestures. So do `on:hover` and `on:wheel`: a Button has its own answer to
 the mouse. `on:run_activate` lives on a Label or a Document: a press on
 the words of a link of its text (`RichText::push_link`, a Markdown link).
 `on:task_toggle` lives there too: a tap on the Check of a task in its
-Markdown (`- [ ] buy milk`).
+Markdown (`- [ ] buy milk`). `on:drag_out=` is for what can be dragged
+away: a tab of a `Tabs`, a row of a `List` or a `Tree`.
 
 ## G0073 — `on:pointer`, `on:pointer_multi`, `on:hover` and `on:wheel` need `interactive=true`
 

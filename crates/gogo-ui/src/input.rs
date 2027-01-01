@@ -624,11 +624,13 @@ pub enum EventKind {
     /// hands the `repeat` its items.
     Reorder(usize),
     /// A tab of a `Tabs` was dragged out of its strip (`on:drag_out=`), on
-    /// the `Tab`: where the pointer is, in the page's epx. It comes while
-    /// the pointer is still down, once, and the drag is over with it: the
-    /// tab is where it was, and the pointer holds nothing. The page's code
-    /// takes the tab's item out of its list and does what it leaves for: a
-    /// window of its own.
+    /// the `Tab`, or a row of a `List` or a `Tree` out of its place, on the
+    /// row: where the pointer is, in the page's epx. It comes while the
+    /// pointer is still down, once, and gogo's drag is over with it: the tab
+    /// or the row is where it was, and the pointer holds nothing. The page's
+    /// code takes a tab's item out of its list and does what it leaves for, a
+    /// window of its own; a row stays, and its host can go on with the
+    /// pointer.
     DragOut(PointEpx),
     /// The person let go of a pane of another page over a Dock
     /// (`on:pane_from_outside=`), on the `Dock`. Nothing has moved: the
@@ -5507,12 +5509,22 @@ impl Input {
                     *press = Some(p);
                     return events;
                 }
-                // Before a pan of the strip, which the mouse's drag and a
-                // finger's that waited would start as well.
+                // Before a pan of the strip or of the rows, which the mouse's
+                // drag and a finger's that waited would start as well.
+                let is_drag = |p: &Press| !p.panning && !p.caught_fling && if t.id == MOUSE_ID { (t.at - p.start).length() > rt.dead_zone(DeadZone::Tap, t.tool) } else { p.scroll.is_some() && t.t - p.began_at >= LONG_PRESS_S as f64 };
+                if matches!(p.kind, Kind::ListItem | Kind::TreeItem)
+                    && is_drag(&p)
+                    && let Some(action) = event_action(page, p.node, "drag_out")
+                {
+                    self.restore_press(page, rt, &mut p);
+                    self.release(page, rt, &mut events, &mut p);
+                    *press = None;
+                    rt.is_hover_owed = true;
+                    self.push_event(page, rt, &mut events, p.node, EventKind::DragOut(t.at), Some(action));
+                    return events;
+                }
                 if matches!(p.kind, Kind::Tab | Kind::Tabs)
-                    && !p.panning
-                    && !p.caught_fling
-                    && (if t.id == MOUSE_ID { (t.at - p.start).length() > rt.dead_zone(DeadZone::Tap, t.tool) } else { p.scroll.is_some() && t.t - p.began_at >= LONG_PRESS_S as f64 })
+                    && is_drag(&p)
                     && let Some((holder, what)) = rt.dragged_at(page, p.node)
                 {
                     self.restore_press(page, rt, &mut p);
