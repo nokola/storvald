@@ -8,6 +8,7 @@ use super::{Input, Key, Mods, scroll_range_now};
 use crate::layout::RectEpx;
 use crate::page::{Kind, NodeId, Page};
 use crate::runtime::{Resolved, Runtime};
+use crate::scroll_bar::page_length;
 use crate::units::{Epx, PointEpx};
 
 /// How far an arrow scrolls: as far as a notch of the mouse's wheel.
@@ -44,7 +45,7 @@ impl Input {
             return false;
         }
         let height: Epx = rects[document].h;
-        let a_view: Epx = (height - ARROW_SCROLL_EPX).max(height / 2.0);
+        let a_view: Epx = page_length(height);
         let to: Epx = match k {
             Key::Up => now.y - ARROW_SCROLL_EPX,
             Key::Down => now.y + ARROW_SCROLL_EPX,

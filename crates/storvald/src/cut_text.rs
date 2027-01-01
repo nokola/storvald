@@ -1,7 +1,8 @@
 //! A long text that a page shows cut: its first lines, in a block of code that
-//! leads to a file with all of them (docs/todo-claude.md/CL91). A press on the
-//! block shows the rest: in its place when that is short, else in a pane beside
-//! the page (`show_rest`).
+//! leads to a file with all of them (docs/todo-claude.md/CL91). Or no line of it,
+//! and a link to that file (`link_to_all`). A press on the block or the link shows
+//! the rest: in its place when that is short, else in a pane beside the page
+//! (`show_rest`).
 //!
 //! Needed so a chat holds what it shows and no more: a build writes a thousand
 //! lines, and one is read again and again.
@@ -12,6 +13,8 @@
 //! ````text
 //! ```diff [48 more lines](</.storvald/sessions/boss-fight/said/boss.rs-3f2a.diff>)
 //! ````
+//!
+//! A link alone ends a line: `[show 53 lines](<…>)`.
 
 use std::path::Path;
 
@@ -26,6 +29,10 @@ use crate::sessions::said_folder;
 /// beside the page, where it can be searched.
 const UNFOLDS_UP_TO: usize = 20;
 
+/// One of more bytes opens beside the page too: one line of it can be a whole
+/// packed file.
+const UNFOLDS_UP_TO_BYTES: usize = 8_000;
+
 /// How many letters of a line show: one line of a packed file can be longer
 /// than the whole chat.
 const LINE_LETTERS: usize = 400;
@@ -34,6 +41,10 @@ const LINE_LETTERS: usize = 400;
 const FOLD: &str = "Show less";
 /// The same for a text with no more lines, but longer ones than show.
 const WHOLE_LINES: &str = "Show whole lines";
+/// What a text that a link alone stood for leads with on its last line.
+const HIDE: &str = "Hide";
+/// What that link starts with: `show 53 lines`.
+const SHOW: &str = "show ";
 
 /// What a text holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +112,28 @@ pub fn cut(lines: Lines, text: &str, about: &str, session: &str, id: &str) -> (S
         Some(block) => (block, Some(WholeText { file, text: text.to_string() })),
         None => (block(lines.tag(), text), None),
     }
+}
+
+/// A link to all of `text`, for a page that shows none of it: `show 53 lines`.
+/// `about`, `session`, `id`: as `cut` takes them.
+///
+/// Put the link at the end of a line of its own or of a list's item: the text
+/// unfolds under that line.
+///
+/// Returns the link, and the whole text: write it where the link leads
+/// (`WholeText::write`). `None` for a text that says nothing.
+pub fn link_to_all(text: &str, about: &str, session: &str, id: &str) -> Option<(String, WholeText)> {
+    let text: &str = text.trim_end();
+    if text.trim().is_empty() {
+        return None;
+    }
+    let file: String = format!("{}.{}", file_name(about, id), Lines::Output.file_ending());
+    Some((link_of(text.lines().count(), &format!("/{}/{file}", said_folder(session))), WholeText { file, text: text.to_string() }))
+}
+
+/// The link to a text of `count` lines at `address`.
+fn link_of(count: usize, address: &str) -> String {
+    format!("[{SHOW}{count} {}](<{address}>)", if count == 1 { "line" } else { "lines" })
 }
 
 /// `about`'s letters and digits, a `-` for what is between them, and the end of
@@ -173,11 +206,12 @@ pub fn block(tag: &str, lines: &str) -> String {
     format!("{marks}{tag}\n{lines}\n{marks}")
 }
 
-/// A block that leads to a whole text, as a page's Markdown has it.
+/// What leads to a whole text, as a page's Markdown has it: a block, or a link
+/// at the end of a line.
 struct Found<'a> {
     /// Its first byte and the one past its last, with the spaces before it.
     bytes: std::ops::Range<usize>,
-    /// The spaces each of its lines starts with: it belongs to an item of a
+    /// The spaces each line of its block starts with: it belongs to an item of a
     /// list.
     indent: &'a str,
     lines: Lines,
@@ -185,12 +219,18 @@ struct Found<'a> {
     words: &'a str,
 }
 
-/// The block in `markdown` that leads to `address`.
+/// What in `markdown` leads to `address`.
 fn find<'a>(markdown: &'a str, address: &str) -> Option<Found<'a>> {
-    let link: usize = markdown.find(&format!("](<{address}>)"))?;
+    let end_of_link: String = format!("](<{address}>)");
+    let link: usize = markdown.find(&end_of_link)?;
     let start: usize = markdown[..link].rfind('\n').map_or(0, |end| end + 1);
-    let opened: &str = &markdown[start..link];
-    let (marked, words): (&str, &str) = opened.split_once('[')?;
+    let (marked, words): (&str, &str) = markdown[start..link].rsplit_once('[')?;
+    if words.starts_with(SHOW) {
+        let room: usize = marked.len() - marked.trim_end().len();
+        // A block under an item's first line stands below its words.
+        let indent: &str = if marked.starts_with("- ") { "  " } else { &marked[..marked.len() - marked.trim_start().len()] };
+        return Some(Found { bytes: start + marked.len() - room..link + end_of_link.len(), indent, lines: Lines::Output, words });
+    }
     let (indent, marked): (&str, &str) = marked.split_at(marked.len() - marked.trim_start().len());
     let tag: &str = marked.trim_start_matches('`');
     let marks: &str = &marked[..marked.len() - tag.len()];
@@ -205,42 +245,57 @@ fn find<'a>(markdown: &'a str, address: &str) -> Option<Found<'a>> {
     None
 }
 
-/// What a press on a cut text's block shows.
+/// What a press on a cut text shows.
 #[derive(Debug, PartialEq)]
 enum Rest {
-    /// The page's Markdown with the block unfolded, or folded again.
+    /// The page's Markdown with the text unfolded, or folded again.
     InPlace(String),
     /// The file, in a pane beside the page.
     Beside,
 }
 
-/// What a press on the block in `markdown` that leads to `address` shows.
+/// What a press on the block or the link in `markdown` that leads to `address`
+/// shows.
 /// `read`: reads the file, for a text short enough to unfold.
 fn rest_of(markdown: &str, address: &str, read: impl FnOnce() -> Option<String>) -> Rest {
     let Some(found) = find(markdown, address) else { return Rest::Beside };
+    let with = |start: usize, now: &str| -> Rest {
+        let mut whole: String = String::with_capacity(markdown.len() + now.len());
+        whole.push_str(&markdown[..start]);
+        whole.push_str(now);
+        whole.push_str(&markdown[found.bytes.end..]);
+        Rest::InPlace(whole)
+    };
+    if found.words == HIDE {
+        // Two of its lines are the marks that open and close it.
+        let count: usize = markdown[found.bytes.clone()].lines().count().saturating_sub(2);
+        return with(markdown[..found.bytes.start].trim_end().len(), &format!(" {}", link_of(count, address)));
+    }
+    let is_link: bool = found.words.starts_with(SHOW);
     let is_unfolded: bool = found.words == FOLD;
     if !is_unfolded && found.words != WHOLE_LINES {
-        let more: usize = found.words.split(' ').next().and_then(|more| more.parse().ok()).unwrap_or(usize::MAX);
-        if more.saturating_add(found.lines.shown_at_first()) > UNFOLDS_UP_TO {
+        let count: usize = found.words.trim_start_matches(SHOW).split(' ').next().and_then(|count| count.parse().ok()).unwrap_or(usize::MAX);
+        if count.saturating_add(if is_link { 0 } else { found.lines.shown_at_first() }) > UNFOLDS_UP_TO {
             return Rest::Beside;
         }
     }
-    let Some(text) = read() else { return Rest::Beside };
-    let now: Option<String> = if is_unfolded { folded(found.lines, &text, address) } else { Some(block(&format!("{} [{FOLD}](<{address}>)", found.lines.tag()), &text)) };
+    let Some(text) = read().filter(|text| is_unfolded || text.len() <= UNFOLDS_UP_TO_BYTES) else { return Rest::Beside };
+    let now: Option<String> = if is_unfolded { folded(found.lines, &text, address) } else { Some(block(&format!("{} [{}](<{address}>)", found.lines.tag(), if is_link { HIDE } else { FOLD }), &text)) };
     let Some(now) = now else { return Rest::Beside };
-    let mut whole: String = String::with_capacity(markdown.len() + now.len());
-    whole.push_str(&markdown[..found.bytes.start]);
+    let mut block: String = String::with_capacity(now.len());
+    if is_link {
+        block.push_str("\n\n");
+    }
     for (at, line) in now.lines().enumerate() {
         if at > 0 {
-            whole.push('\n');
+            block.push('\n');
         }
         if !line.is_empty() {
-            whole.push_str(found.indent);
+            block.push_str(found.indent);
         }
-        whole.push_str(line);
+        block.push_str(line);
     }
-    whole.push_str(&markdown[found.bytes.end..]);
-    Rest::InPlace(whole)
+    with(found.bytes.start, &block)
 }
 
 /// Where the page's text is after a press on one of its blocks.
@@ -318,5 +373,31 @@ mod tests {
         assert_eq!(rest_of(&unfolded, ADDRESS, read), Rest::InPlace(before), "folded again");
         assert_eq!(rest_of(&talk(21), ADDRESS, || panic!("not read here")), Rest::Beside);
         assert_eq!(rest_of(&talk(20), ADDRESS, || None), Rest::Beside, "its file is gone");
+    }
+
+    /// A press on `show 20 lines` shows them under the item it ends, and a
+    /// second one puts the link back. More lines open beside, and so does one
+    /// line of a whole packed file.
+    ///
+    /// Red when the text lands outside its item, or the link is lost.
+    #[test]
+    fn a_link_alone_unfolds_under_its_line() {
+        let talk = |does: &str, count: usize| {
+            let (link, whole) = link_to_all(&numbered(count), "cargo test", "s", "toolu_01abcdef").expect("it wrote something");
+            assert_eq!(whole.text.lines().count(), count, "all of it");
+            format!("Hi\n\n{}\n- Read a", crate::chat_text::in_item(&format!("{does} {link}")))
+        };
+        let read = || Some(numbered(20).trim_end().to_string());
+        for does in ["Bash **Test [it]**  \n`cargo test`", "Bash `a[1]`"] {
+            let before: String = talk(does, 20);
+            assert!(before.contains(&format!("` [show 20 lines](<{ADDRESS}>)\n- Read a")), "{before}");
+            let Rest::InPlace(unfolded) = rest_of(&before, ADDRESS, read) else { panic!("in its place") };
+            assert!(unfolded.contains(&format!("`\n\n  ``` [Hide](<{ADDRESS}>)\n  line 1\n")) && unfolded.ends_with("\n  line 20\n  ```\n- Read a"), "{unfolded}");
+            assert_eq!(rest_of(&unfolded, ADDRESS, || panic!("not read here")), Rest::InPlace(before), "hidden again");
+        }
+        assert!(talk("Bash `a`", 1).contains("[show 1 line]("));
+        assert_eq!(rest_of(&talk("Bash `a`", 21), ADDRESS, || panic!("not read here")), Rest::Beside);
+        assert_eq!(rest_of(&talk("Bash `a`", 1), ADDRESS, || Some("x".repeat(9_000))), Rest::Beside, "one long line");
+        assert_eq!(link_to_all(" \n", "a", "s", "1"), None, "nothing was written");
     }
 }

@@ -42,7 +42,7 @@ use std::time::Duration;
 use crate::document::{PressCarets, SelectAsk, SelectUnit};
 use crate::field::LineMove;
 use crate::prop::{Bars, PropValue};
-use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge};
+use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge, page_length};
 use crate::splitter::{KeyStep, LastKeyStep, Panes, SplitDrag, SplitStep};
 use crate::tab_drag::{Dragged, Landing, TabDrag, TabDrop};
 use crate::rich::{LinkId, Tap};
@@ -1513,8 +1513,11 @@ pub struct Input {
     /// Boxes moved under the mouse while something pressed
     /// (`look_under_mouse`).
     is_hover_late: bool,
-    /// The scroll bar the mouse drags.
+    /// The scroll bar the mouse holds.
     bar_drag: Option<BarDrag>,
+    /// The box that scrolls a page at a time, after a press beside its bar's
+    /// grabber.
+    page_scroll: Option<PageScroll>,
     /// The press now fed goes to what is under a strip's bar
     /// (`wait_on_strip_bar`): the bar does not take it again.
     is_pressing_under_bar: bool,
@@ -1595,7 +1598,7 @@ pub struct Input {
     menu_hold: Option<menu::MenuHold>,
 }
 
-/// A scroll bar the mouse holds by its grabber.
+/// A scroll bar the mouse holds: by its grabber, or beside it.
 #[derive(Clone, Copy, Debug)]
 struct BarDrag {
     /// The pointer that holds it.
@@ -1603,15 +1606,55 @@ struct BarDrag {
     /// The box the bar is of.
     node: NodeId,
     is_sideways: bool,
-    /// How far from the grabber's start the mouse took it.
-    held_at: Epx,
+    /// How far from the grabber's start the mouse took it. `None`: it was
+    /// pressed beside the grabber, and the box scrolls towards the mouse
+    /// (`PageScroll`).
+    held_at: Option<Epx>,
     /// The press on a bar over a strip that has not moved yet: let go now, it
     /// is a press on what is under the bar (`Bar::is_over_strip`).
     still: Option<Touch>,
 }
 
+/// A box that scrolls towards the mouse, a page at a time, for as long as the
+/// bar is pressed beside its grabber. It glides, so the reader sees which way
+/// the content went.
+#[derive(Clone, Copy, Debug)]
+struct PageScroll {
+    node: NodeId,
+    is_sideways: bool,
+    /// Towards the end of the content, and not to its start.
+    is_to_end: bool,
+    /// The offset it glides to.
+    to: Epx,
+    /// The offset it last wrote. Another value there means that code or the
+    /// wheel moved the box: the glide stands down.
+    shown: Epx,
+    /// Seconds until the next page. `None`: the mouse let go, and the glide
+    /// ends at `to`.
+    next_in_sec: Option<f32>,
+}
+
+/// How long a press beside a grabber lasts until the second page comes.
+const SECOND_PAGE_AFTER_SEC: f32 = 0.4;
+/// How long each page after that takes.
+const NEXT_PAGE_AFTER_SEC: f32 = 0.08;
+/// How soon a page's glide is two thirds of its way.
+const PAGE_GLIDE_SEC: f32 = 0.04;
+
 /// How far the mouse moves with a strip's bar pressed before it drags the bar.
 const STRIP_BAR_SLOP_EPX: Epx = Epx(3.0);
+
+/// Where the box `node` scrolls to from the offset `from`: a page towards
+/// `along`, the mouse's place along its `bar`, and no further once the grabber
+/// is there.
+fn next_page(page: &Page, rects: &[RectEpx], node: NodeId, bar: &Bar, along: Epx, from: Epx, is_to_end: bool) -> Epx {
+    if bar.has_reached(along, from, is_to_end) {
+        return from;
+    }
+    let view: RectEpx = crate::layout::viewport_of(page, rects, node);
+    let by: Epx = page_length(if bar.is_sideways { view.w } else { view.h });
+    (if is_to_end { from + by } else { from - by }).clamp(Epx::ZERO, bar.range.max(Epx::ZERO))
+}
 
 /// The panes of the Splitter `bar`, as the frame `f` has them.
 fn panes_of(page: &Page, f: Frame<'_>, bar: NodeId) -> Option<Panes> {
@@ -2932,6 +2975,7 @@ impl Input {
         }
         self.autorepeats.clear();
         self.bar_drag = None;
+        self.page_scroll = None;
         if let Some(drag) = self.split_drag.take() {
             rt.set_state(drag.bar(), HELD, false);
         }
@@ -4466,10 +4510,11 @@ impl Input {
         found.filter(|(_, bar, _)| !bar.is_over_strip).map(|(node, ..)| node).or(over)
     }
 
-    /// A press of the mouse on a scroll bar holds the bar. On its grabber,
-    /// where it was pressed; beside it, the grabber's middle comes under
-    /// the mouse. A strip's bar waits for the mouse to move first
-    /// (`BarDrag::still`).
+    /// A press of the mouse on a scroll bar holds the bar. On its grabber, the
+    /// bar follows the mouse. Beside it, the box scrolls a page towards the
+    /// mouse, and on while it is held until the grabber is there (`PageScroll`).
+    /// A strip's bar waits for the mouse to move first (`BarDrag::still`), and is
+    /// taken by its grabber alone: beside that, the press is for the tab.
     ///
     /// Moves no keyboard cursor and presses no node: a field being typed in
     /// keeps the keyboard while the page is scrolled.
@@ -4480,17 +4525,85 @@ impl Input {
         if self.is_held(node) || rt.disabled(page, node) {
             return false;
         }
+        let held_at: Option<Epx> = bar.grabber.contains(at).then(|| bar.along(at) - bar.grabber_start());
+        if held_at.is_none() && bar.is_over_strip {
+            return false;
+        }
         self.flings.take(|fling| fling.scroll == node);
-        let held_at: Epx = if bar.grabber.contains(at) { bar.along(at) - bar.grabber_start() } else { bar.grabber_length() / 2.0 };
         let drag = BarDrag { id: t.id, node, is_sideways: bar.is_sideways, held_at, still: bar.is_over_strip.then_some(*t) };
         self.bar_drag = Some(drag);
+        if held_at.is_none() {
+            self.start_page_scroll(page, rt, f, node, &bar, at);
+            self.hover_last = t.at;
+        } else {
+            self.page_scroll = None;
+        }
         rt.scroll_bars.under_mouse = Some(BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: true });
         rt.dirty = true;
-        if drag.still.is_none() {
+        if drag.still.is_none() && held_at.is_some() {
             self.drag_bar(page, rt, f, drag, t);
         }
         self.tell_kept(rt);
         true
+    }
+
+    /// Has the box `node`, whose `bar` was pressed at `at` beside the grabber,
+    /// scroll a page towards there. Pressed again while it glides, it goes on
+    /// from where that glide ends.
+    fn start_page_scroll(&mut self, page: &Page, rt: &Runtime, f: Frame<'_>, node: NodeId, bar: &Bar, at: PointEpx) {
+        let is_sideways: bool = bar.is_sideways;
+        let shown: Epx = bar.along(rt.scroll[node]);
+        let is_to_end: bool = bar.along(at) >= bar.grabber_start();
+        let from: Epx = self.page_scroll.filter(|before| before.node == node && before.is_sideways == is_sideways && before.is_to_end == is_to_end).map_or(shown, |before| before.to);
+        let to: Epx = next_page(page, f.rects(), node, bar, bar.along(at), from, is_to_end);
+        self.page_scroll = Some(PageScroll { node, is_sideways, is_to_end, to, shown, next_in_sec: Some(SECOND_PAGE_AFTER_SEC) });
+    }
+
+    /// Moves the box that scrolls by pages on by `dt` seconds, and has the next
+    /// page come while the mouse holds the bar.
+    ///
+    /// Returns whether it scrolls, or waits for the next page.
+    #[cold]
+    #[inline(never)]
+    fn tick_page_scroll(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, dt: f32) -> bool {
+        if !rt.scroll_shifts.is_empty() {
+            self.follow_scroll_shifts(rt);
+        }
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+        let Some(mut scroll) = self.page_scroll.take() else { return false };
+        let node: NodeId = scroll.node;
+        if node.index() >= rects.len() || is_out_of_sight(page, res, node) || rt.disabled(page, node) {
+            return false;
+        }
+        let is_always: bool = Bars::read(res, page, node, PropKey::Bars) == Some(Bars::Always);
+        let Some(bar) = bars_of(page, res, rects, node, rt.scroll_bars.is_thin, is_always)[usize::from(!scroll.is_sideways)] else { return false };
+        let now: Epx = bar.along(rt.scroll[node]);
+        if now != scroll.shown {
+            return false;
+        }
+        if let Some(mut wait) = scroll.next_in_sec {
+            let shift: DrawnShift = crate::draw::drawn_shift(page, f, node);
+            let at: PointEpx = PointEpx { x: self.hover_last.x - shift.offset_x, y: self.hover_last.y - shift.offset_y };
+            wait -= dt;
+            while wait <= 0.0 {
+                wait += NEXT_PAGE_AFTER_SEC;
+                scroll.to = next_page(page, rects, node, &bar, bar.along(at), scroll.to, scroll.is_to_end);
+            }
+            scroll.next_in_sec = Some(wait);
+        }
+        // The content may have become shorter.
+        scroll.to = scroll.to.clamp(Epx::ZERO, bar.range.max(Epx::ZERO));
+        let left: Epx = scroll.to - now;
+        let offset: Epx = if left.0.abs() < 0.5 { scroll.to } else { now + left * (1.0 - (-dt / PAGE_GLIDE_SEC).exp()) };
+        if offset != now {
+            let to: &mut PointEpx = &mut rt.scroll[node];
+            *(if scroll.is_sideways { &mut to.x } else { &mut to.y }) = offset;
+            rt.dirty = true;
+        }
+        scroll.shown = offset;
+        let goes_on: bool = scroll.next_in_sec.is_some() || offset != scroll.to;
+        self.page_scroll = goes_on.then_some(scroll);
+        goes_on || offset != now
     }
 
     /// One sample of the mouse that pressed a strip's bar and has not dragged
@@ -4532,11 +4645,16 @@ impl Input {
             self.tell_kept(rt);
             return;
         }
+        let Some(held_at) = drag.held_at else {
+            // `tick_page_scroll` goes to where the mouse is.
+            self.hover_last = t.at;
+            return;
+        };
         let is_always: bool = Bars::read(res, page, drag.node, PropKey::Bars) == Some(Bars::Always);
         let Some(bar) = bars_of(page, res, rects, drag.node, rt.scroll_bars.is_thin, is_always)[usize::from(!drag.is_sideways)] else { return };
         let shift: DrawnShift = crate::draw::drawn_shift(page, f, drag.node);
         let at: PointEpx = PointEpx { x: t.at.x - shift.offset_x, y: t.at.y - shift.offset_y };
-        let offset: Epx = bar.offset_for(bar.along(at) - drag.held_at);
+        let offset: Epx = bar.offset_for(bar.along(at) - held_at);
         let mut to: PointEpx = rt.scroll[drag.node];
         if drag.is_sideways {
             to.x = offset;
@@ -4554,6 +4672,9 @@ impl Input {
     /// mouse is over now.
     fn drop_bar(&mut self, rt: &mut Runtime) {
         if self.bar_drag.take().is_some() {
+            if let Some(scroll) = &mut self.page_scroll {
+                scroll.next_in_sec = None;
+            }
             rt.scroll_bars.under_mouse = None;
             rt.is_hover_owed = true;
             rt.dirty = true;
@@ -5050,6 +5171,7 @@ impl Input {
         rt.moving_scrolls.extend(self.presses.iter().filter(|press| press.panning).filter_map(|press| press.scroll));
         rt.moving_scrolls.extend(self.flings.iter().map(|fling| fling.scroll));
         rt.moving_scrolls.extend(self.bar_drag.map(|drag| drag.node));
+        rt.moving_scrolls.extend(self.page_scroll.map(|scroll| scroll.node));
     }
 
     /// One sample of one pointer against its own press (`press`: `None`
@@ -5836,6 +5958,10 @@ impl Input {
                 fling.accum[1] += by;
                 fling.shown = rt.scroll[node];
             }
+            if let Some(scroll) = self.page_scroll.as_mut().filter(|scroll| scroll.node == node && !scroll.is_sideways) {
+                scroll.to += by;
+                scroll.shown = rt.scroll[node].y;
+            }
         }
         rt.scroll_shifts.clear();
     }
@@ -5922,6 +6048,9 @@ impl Input {
         }
         if self.flings.first.is_some() || !self.flings.more.is_empty() {
             is_moving |= self.tick_flings(page, rt, res, rects, dt);
+        }
+        if self.page_scroll.is_some() {
+            is_moving |= self.tick_page_scroll(page, rt, f, dt);
         }
         // A menu comes after a wait, with nothing moving.
         is_moving || is_repeating || self.menu_hold.is_some()

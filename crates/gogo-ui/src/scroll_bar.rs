@@ -10,7 +10,8 @@
 //! the one that goes down is at the right, and the one that goes sideways at
 //! the bottom, on a Tabs at the top.
 //!
-//! The mouse drags a bar (`Input::touch`); a finger drags the content, and
+//! The mouse drags a bar by its grabber, and a press beside the grabber scrolls
+//! towards it a page at a time (`Input::touch`); a finger drags the content, and
 //! sees a thin bar that only shows where the box is.
 
 use crate::layout::{RectEpx, SCROLL_BAR_EPX, scroll_axes_of};
@@ -43,6 +44,16 @@ const REST_SEC: f32 = 0.5;
 
 /// How long it takes to fade out after that.
 const FADE_OUT_SEC: f32 = 0.8;
+
+/// How much of a page the next one still shows, so that the reader finds the
+/// place.
+const SHOWN_AGAIN_EPX: Epx = Epx(48.0);
+
+/// How far a page goes in a box that shows `view` of its content: what Page
+/// Down and a press beside a grabber scroll by.
+pub(crate) fn page_length(view: Epx) -> Epx {
+    (view - SHOWN_AGAIN_EPX).max(view / 2.0)
+}
 
 /// One bar of a box, in the box's own place on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,12 +91,25 @@ impl Bar {
         if self.is_sideways { at.x } else { at.y }
     }
 
+    /// Where the track starts, and how far the grabber can go along it.
+    fn travel(&self) -> (Epx, Epx) {
+        let (start, length): (Epx, Epx) = if self.is_sideways { (self.track.x, self.track.w) } else { (self.track.y, self.track.h) };
+        (start, (length - self.grabber_length()).max(Epx::ZERO))
+    }
+
     /// The offset that puts the grabber's start at `start`, held to the
     /// ends of the content.
     pub fn offset_for(&self, start: Epx) -> Epx {
-        let (track_start, track_length): (Epx, Epx) = if self.is_sideways { (self.track.x, self.track.w) } else { (self.track.y, self.track.h) };
-        let travel: Epx = track_length - self.grabber_length();
+        let (track_start, travel): (Epx, Epx) = self.travel();
         if travel <= Epx::ZERO { Epx::ZERO } else { self.range * ((start - track_start) / travel).clamp(0.0, 1.0) }
+    }
+
+    /// Whether the grabber, with the content at `offset`, has come to `along`, a
+    /// place along the bar, on its way to the end (`is_to_end`) or to the start.
+    pub fn has_reached(&self, along: Epx, offset: Epx, is_to_end: bool) -> bool {
+        let (track_start, travel): (Epx, Epx) = self.travel();
+        let start: Epx = track_start + if self.range > Epx::ZERO { travel * (offset / self.range) } else { Epx::ZERO };
+        if is_to_end { along < start + self.grabber_length() } else { along >= start }
     }
 }
 

@@ -394,6 +394,21 @@ sub-line.
       moved, 11 of FanRust's 12 screens (the first has its ad strip, as in every
       build). With a wrong age on purpose 27,000 to 160,000 pixels were wrong.
     - Remaining: a phone that is not on the list. None was tried yet.
+    - TRIED 2027-01-01 on a phone that is not on it, a Galaxy S24 (Adreno 750;
+      the user: "s24 connected for any pending work, perf testing etc"). TurboDot
+      draws with Vulkan there, so the test app was made to use OpenGL. Thousand GPU
+      clocks a frame, at 231 MHz and 122 frames a second:
+
+      | S24 | Whole window | One number changes | Nothing changes |
+      |---|---|---|---|
+      | Vulkan, page of text | 225 to 265 | 90 | 42 |
+      | OpenGL, copies all | 217 to 267 | 147 to 203 | 90 |
+      | OpenGL, copies what changed | 219 to 268 | 63 to 114 | 40 |
+
+      No wrong pixel in each of the three: 8 stops of random changes, 24 pictures
+      taken while the page moved. So changed parts pay on a new phone too, with
+      Vulkan, and the copy of parts is for the phones TurboDot sends to OpenGL:
+      Adreno 4xx to 650, older Mali-G, some PowerVR.
   - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
     each against the same screen painted whole. 11 are equal to the pixel; on
     the first one an ad strip comes meanwhile, in the old build too.

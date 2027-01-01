@@ -9,14 +9,15 @@ use serde_json::Value;
 
 use crate::agent::{Answerer, Asked, DENIED, Task, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
-use crate::cut_text::{Lines, WholeText, block, cut, first_lines, ticks_in};
+use crate::cut_text::{Lines, WholeText, block, cut, first_lines, link_to_all, ticks_in};
 
 /// How many lines of a change, or of a command, a person sees who is asked
 /// whether Claude may.
 const ASKED_LINES: usize = 60;
 
-/// How many letters of a command its line shows.
-const COMMAND_LETTERS: usize = 400;
+/// How many letters of a command its line shows: with the link after them, one
+/// line of a chat in a window of middle size.
+const COMMAND_LETTERS: usize = 80;
 
 /// `text` with the letters Markdown takes for marks made plain.
 pub fn plain(text: &str) -> String {
@@ -34,11 +35,17 @@ pub fn plain(text: &str) -> String {
 /// comes after its first empty line belongs to the item, so what a command said
 /// stands under the command.
 ///
-/// Gotcha: lines before that are items of their own: each question Claude
-/// asked with its answer (`asked_and_answered`).
+/// Gotcha: a line before that which starts with `- ` is an item of its own:
+/// each question Claude asked with its answer (`asked_and_answered`).
 pub fn in_item(text: &str) -> String {
     let (does, said): (&str, &str) = text.split_once("\n\n").unwrap_or((text, ""));
-    let mut item: String = format!("- {does}");
+    let mut item: String = String::from("- ");
+    for (at, line) in does.lines().enumerate() {
+        if at > 0 {
+            item.push_str(if line.starts_with("- ") { "\n" } else { "\n  " });
+        }
+        item.push_str(line);
+    }
     if said.is_empty() {
         return item;
     }
@@ -53,12 +60,17 @@ pub fn in_item(text: &str) -> String {
     item
 }
 
-/// `text` on one line as code.
-fn code(text: &str) -> String {
-    let mut lines = text.trim().lines();
-    let first: &str = lines.next().unwrap_or_default();
-    let mut shown: String = first.chars().take(COMMAND_LETTERS).collect();
-    if lines.next().is_some() || shown.len() < first.len() {
+/// `text` on one line: a space for what parts its words.
+fn in_a_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How `command` starts, on one line as code.
+fn start_of_command(command: &str) -> String {
+    let whole: String = in_a_line(command);
+    let mut shown: String = whole.chars().take(COMMAND_LETTERS).collect();
+    if shown.len() < whole.len() {
+        shown.truncate(shown.trim_end().len());
         shown.push_str(" …");
     }
     let marks: String = "`".repeat(ticks_in(&shown) + 1);
@@ -279,53 +291,60 @@ fn asked_and_answered(call: &ToolCall, end: &ToolEnd) -> Option<String> {
         let is_passed_over: bool = end.result["annotations"][&asked.question]["unanswered"].is_string();
         let answer: &str = answers[&asked.question].as_str().filter(|answer| !is_passed_over && !answer.trim().is_empty()).unwrap_or_default();
         // Words the person wrote can have more than one line.
-        let answer: String = answer.split_whitespace().collect::<Vec<_>>().join(" ");
+        let answer: String = in_a_line(answer);
         format!("{} {}", plain(asked.question.trim()), if answer.is_empty() { "*no answer*".to_string() } else { format!("**{}**", plain(&answer)) })
     };
     Some(asked.iter().map(line).collect::<Vec<_>>().join("\n- "))
 }
 
-/// The line of a tool's use that ended, with what it changed or wrote under
-/// it: `Edit [src/boss.rs:88](…)` and the change. `session`, `id`: whose tool
-/// it was, and which use of one.
+/// The line of a tool's use that ended, with what it changed under it:
+/// `Edit [src/boss.rs:88](…)` and the change. `session`, `id`: whose tool it
+/// was, and which use of one.
 ///
-/// Returns the line, and all of a long text that shows cut in it
-/// (`cut_text::cut`).
+/// A command has two lines: what Claude says it is for, then how it starts. One
+/// that Claude says nothing about has the second alone. What it wrote is behind
+/// a link at its end, `show 53 lines`: a person reads on past it, and few
+/// commands are opened.
+///
+/// Returns the text, and all of what shows cut or not at all in it
+/// (`cut_text::cut`, `cut_text::link_to_all`).
 pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &str) -> (String, Option<WholeText>) {
     if let Some(answered) = asked_and_answered(call, end) {
         return (answered, None);
+    }
+    let field = |name: &str| call.input[name].as_str().unwrap_or_default();
+    let is_refused: bool = end.is_error && end.text.contains(DENIED);
+    let ended: &str = if is_refused { ": you said no" } else if end.is_error { ": failed" } else { "" };
+    let name: String = plain(&call.name);
+    let command: &str = field("command").trim();
+    if !command.is_empty() {
+        let (title, start): (String, String) = (in_a_line(field("description")), start_of_command(command));
+        let out: String = if title.is_empty() { format!("{name} {start}{ended}") } else { format!("{name} **{}**{ended}  \n{start}", plain(&title)) };
+        let about: &str = if title.is_empty() { command } else { &title };
+        return match link_to_all(&end.text, about, session, id).filter(|_| !is_refused) {
+            Some((link, whole)) => (format!("{out} {link}"), Some(whole)),
+            None => (out, None),
+        };
     }
     let change: Option<(String, u64)> = change_of(&end.result["structuredPatch"]);
     let is_a_file: bool = call.input["file_path"].is_string() || call.input["notebook_path"].is_string();
     let with: Option<String> = if is_a_file {
         Some(file_link(&call.input, project, change.as_ref().map(|(_, line)| *line).or(call.input["offset"].as_u64())))
     } else {
-        match call.input["command"].as_str() {
-            Some(command) => Some(code(command)),
-            None => what_with(call, project).map(|with| plain(&with)),
-        }
+        what_with(call, project).map(|with| plain(&with))
     };
-    let mut out: String = plain(&call.name);
-    if let Some(with) = with {
-        out.push(' ');
-        out.push_str(&with);
-    }
-    if end.is_error {
-        if end.text.contains(DENIED) {
-            out.push_str(": you said no");
-            return (out, None);
-        }
-        out.push_str(": failed");
+    let mut out: String = with.map_or_else(|| name.clone(), |with| format!("{name} {with}"));
+    out.push_str(ended);
+    if is_refused {
+        return (out, None);
     }
     // A file that was made: all of it is new.
     let made: Option<String> = (end.result["type"] == "create").then(|| marked('+', end.result["content"].as_str().unwrap_or_default()).join("\n")).filter(|lines| !lines.is_empty());
-    let field = |name: &str| call.input[name].as_str().unwrap_or_default();
     let (shown, whole): (String, Option<WholeText>) = if let Some(change) = change.map(|(lines, _)| lines).or(made) {
         let path: &str = if field("file_path").is_empty() { field("notebook_path") } else { field("file_path") };
         cut(Lines::Change, &change, path.rsplit(['/', '\\']).next().unwrap_or_default(), session, id)
-    } else if (call.input["command"].is_string() || end.is_error) && !end.text.trim().is_empty() {
-        let about: &str = if field("command").is_empty() { &call.name } else { field("command") };
-        cut(Lines::Output, &end.text, about, session, id)
+    } else if end.is_error && !end.text.trim().is_empty() {
+        cut(Lines::Output, &end.text, &call.name, session, id)
     } else {
         return (out, None);
     };
@@ -344,6 +363,7 @@ mod tests {
     fn what_a_tool_said_belongs_to_its_item() {
         assert_eq!(in_item("Bash `ls`\n\n```\na\n\n  b\n```"), "- Bash `ls`\n\n  ```\n  a\n\n    b\n  ```");
         assert_eq!(in_item("Read"), "- Read");
+        assert_eq!(in_item("Bash **List**  \n`ls`"), "- Bash **List**  \n  `ls`", "two lines of one item");
         assert_eq!(in_item("Which? **Red**\n- And? **Blue**"), "- Which? **Red**\n- And? **Blue**", "two questions are two items");
     }
 
@@ -409,16 +429,24 @@ mod tests {
         assert_eq!(used(&call("Read", json!({ "file_path": if cfg!(windows) { r"D:\other_place\a.rs" } else { "/other_place/a.rs" } })), &ToolEnd::default(), project()), if cfg!(windows) { r"Read D:\\other\_place\\a.rs" } else { r"Read /other\_place/a.rs" }, "outside the project: no link");
     }
 
-    /// A command shows what it wrote, its first lines; one the person
-    /// refused says so.
+    /// A command says what it is for, then how it starts, and leads to what it
+    /// wrote. One with no such words has the second line alone.
+    ///
+    /// Red when a chat shows a screen of output for each command, or a long
+    /// command in full.
     #[test]
-    fn a_command_shows_its_first_lines() {
-        let bash: ToolCall = call("Bash", json!({ "command": "cargo test\necho `done`", "description": "Run the tests" }));
-        let said: String = (1..=20).map(|line| format!("line {line}\n")).collect();
-        let shown: String = used(&bash, &ToolEnd { text: said, ..ToolEnd::default() }, project());
-        assert!(shown.starts_with("Bash `cargo test …`\n\n``` [8 more lines](</.storvald/sessions/s/said/cargo-test-echo-done-abcdef.txt>)\nline 1\n") && shown.ends_with("line 12\n```"), "{shown}");
-        assert_eq!(used(&bash, &ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }, project()), "Bash `cargo test …`: you said no");
-        assert_eq!(used(&bash, &ToolEnd::default(), project()), "Bash `cargo test …`", "it wrote nothing");
+    fn a_command_shows_what_it_is_for_and_how_it_starts() {
+        let bash: ToolCall = call("Bash", json!({ "command": "cargo test\n  echo `done`", "description": "Run the *new* tests" }));
+        let said = |count: usize| ToolEnd { text: (1..=count).map(|line| format!("line {line}\n")).collect(), ..ToolEnd::default() };
+        let (title, start): (&str, &str) = ("Bash **Run the \\*new\\* tests**", "  \n`` cargo test echo `done` ``");
+        let link: &str = "[show 20 lines](</.storvald/sessions/s/said/Run-the-new-tests-abcdef.txt>)";
+        assert_eq!(used(&bash, &said(20), project()), format!("{title}{start} {link}"));
+        assert_eq!(used(&bash, &ToolEnd { is_error: true, ..said(20) }, project()), format!("{title}: failed{start} {link}"));
+        assert_eq!(used(&bash, &ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }, project()), format!("{title}: you said no{start}"));
+        assert_eq!(used(&bash, &ToolEnd::default(), project()), format!("{title}{start}"), "it wrote nothing");
+        let untitled = |command: &str, count: usize| used(&call("PowerShell", json!({ "command": command })), &said(count), project());
+        assert_eq!(untitled("ls", 1), "PowerShell `ls` [show 1 line](</.storvald/sessions/s/said/ls-abcdef.txt>)");
+        assert_eq!(untitled(&"four ".repeat(30), 0), format!("PowerShell `{} …`", "four ".repeat(16).trim_end()), "its first 80 letters");
         assert_eq!(used(&call("Grep", json!({ "pattern": "fn *x" })), &ToolEnd { text: "src/a.rs".to_string(), ..ToolEnd::default() }, project()), "Grep fn \\*x");
         assert_eq!(doing(&bash, project()), "Bash: cargo test");
         assert_eq!(doing(&call("Edit", json!({ "file_path": path("src/a.rs") })), project()), "Edit: src/a.rs");

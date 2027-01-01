@@ -41,6 +41,8 @@ What changed in Storvald for the people who use it, newest first.
 - **The widths you set stay as you close what lies beside them**: one neighbor takes the room, the
   left one first, and a file opened beside another gives its room back. A project's tree keeps its
   width. The same in a `Dock` of your own.
+- **A press beside a scroll bar's thumb scrolls a page towards it**, and on while you hold it. It no
+  longer jumps to that place. The same in a gogo page of your own.
 - **Fixed: Storvald closed at every start** once two Claudes had held one conversation.
 - **Fixed: a chat said "Storvald's keeper of programs ended" when Claude read a large picture**, and
   your next message started a second Claude beside the first, which worked on unseen. A chat or a
@@ -56,6 +58,8 @@ What changed in Storvald for the people who use it, newest first.
 - **F12 turns on debug mode**: the parts of a window that Storvald repaints flash. A `.gogo` file
   and a terminal keep F12 for themselves. An app of your own has the same with
   `host.nav.set_debug_painting(…)`, or started with `--debug-flash-repaints`.
+- **A command in a chat takes two lines**: what Claude runs it for, then how it starts. What it wrote
+  is behind "show 53 lines" at the end: up to 20 lines open under the command, more beside the chat.
 - **"23 more lines" in a chat opens at the right of the chat**, never under it. The project's tree
   stays as it is: no folder opens in Files.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a

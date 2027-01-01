@@ -411,7 +411,7 @@ mod tests {
         let talk: Talk = talk_in(&folder.join("a.jsonl"), &project, "s").expect("it can be read");
         assert!(!talk.is_cut);
         let told: Vec<(Author, &str)> = talk.pieces.iter().map(|piece| (piece.by, piece.text.as_str())).collect();
-        assert_eq!(told, [(Author::You, "Make it <b>fire</b>"), (Author::Tool, "Bash `cargo test`\n\n```\nok\n```"), (Author::Claude, "It fires."), (Author::You, "/compact keep names"), (Author::Storvald, "Stopped.")]);
+        assert_eq!(told, [(Author::You, "Make it <b>fire</b>"), (Author::Tool, "Bash `cargo test` [show 1 line](</.storvald/sessions/s/said/cargo-test-t1.txt>)"), (Author::Claude, "It fires."), (Author::You, "/compact keep names"), (Author::Storvald, "Stopped.")]);
         assert!(talk.pieces[2].at.starts_with("2026-12-15T") || talk.pieces[2].at.starts_with("2026-12-14T"), "by this clock: {}", talk.pieces[2].at);
         write(&folder, "b", &[json!({ "type": "of-a-later-version", "words": "hi" })]);
         assert_eq!(talk_in(&folder.join("b.jsonl"), &project, "s"), None);

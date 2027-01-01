@@ -24,7 +24,7 @@ use storvald::ui::chat_page;
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::{PlatformAsk, Program};
 use turbodot::updates::RunningProgram;
-use turbodot::gogo::{ImageKey, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue, prop};
+use turbodot::gogo::{ImageKey, Key, Kind, Mods, MouseCursor, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue, prop};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of a chat's page.
@@ -181,6 +181,21 @@ fn press(program: &mut Program<AppState>, session: &str, node: impl NodeName) {
     let rect: RectEpx = place_of(program, session, node);
     assert!(rect.h > Epx::ZERO, "it shows");
     tap_at(program, rect.center());
+}
+
+/// Presses the last link of what was said, over the line that says what Claude
+/// does: where the mouse is a hand.
+fn press_last_link(program: &mut Program<AppState>, session: &str) {
+    let line: RectEpx = place_of(program, session, CHAT.doing_line);
+    let places = (1..60).flat_map(|up| (4..100).map(move |right| PointEpx { x: line.x + Epx(right as f32 * 6.0), y: line.y - Epx(up as f32 * 4.0) }));
+    for at in places {
+        program.hover(at);
+        if program.mouse_cursor() == MouseCursor::Hand {
+            tap_at(program, at);
+            return;
+        }
+    }
+    panic!("no link over the line: {}", talk(program, session));
 }
 
 /// Types `words` and presses Enter, the chat's box having the keyboard.
@@ -456,7 +471,7 @@ fn a_recorded_talk_shows_and_is_kept() {
 
     say(&mut program, &echo);
     until(&mut program, is_at_rest);
-    assert!(talk(&program, &session).ends_with("\n\n- Bash `echo hello`\n\n  ```\n  hello\n  ```\n\nThe command printed `hello`."), "{}", talk(&program, &session));
+    assert!(talk(&program, &session).ends_with("\n\nThe command printed `hello`.") && talk(&program, &session).contains("\n\n- Bash **Print hello to stdout**  \n  `echo hello` [show 1 line](</"), "{}", talk(&program, &session));
 
     say(&mut program, &count);
     until(&mut program, |program| says_claude_does(program, &session, "Writing"));
@@ -2172,15 +2187,18 @@ fn a_chat_is_drawn() {
     let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
     program.wheel(PointEpx { x: line.x + Epx(40.0), y: line.center().y }, 0.4, Mods::NONE);
     draw(&mut program, "chat_line_scrolled.png");
-    // What a command wrote, cut to its first lines, then all of it.
+    // Commands: with a title and without, then what one wrote.
     press(&mut program, &session, CHAT.to_end);
+    for (id, input) in [("t1", json!({ "command": "cp -p target/release/game.exe target/release/game-before-fix.exe && ls -la target/release && cat .cargo/config.toml", "description": "Save the old exe beside the repro, check build settings" })), ("t2", json!({ "command": "git status --short" }))] {
+        place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": input }] } }));
+        place.programs.chat(0).say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": " M a.rs\n".repeat(53) }] } }));
+    }
     let wrote: String = (1..=18).map(|line| format!("test boss::fires_a_ring_{line} ... ok\n")).collect();
-    place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "toolu_01abcdef", "name": "Bash", "input": { "command": "cargo test" } }] } }));
+    place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "toolu_01abcdef", "name": "Bash", "input": { "command": "cargo test", "description": "Run the tests" } }] } }));
     place.programs.chat(0).say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_01abcdef", "content": wrote }] } }));
-    until(&mut program, |program| talk(program, &session).contains("6 more lines"));
-    draw(&mut program, "chat_cut.png");
-    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
-    tap_at(&mut program, PointEpx { x: line.x + Epx(200.0), y: line.y - Epx(60.0) });
+    until(&mut program, |program| talk(program, &session).contains("show 18 lines"));
+    draw(&mut program, "chat_commands.png");
+    press_last_link(&mut program, &session);
     draw(&mut program, "chat_unfolded.png");
     drop(program);
 
@@ -2590,17 +2608,16 @@ fn the_knocking_picture_has_no_room_at_its_left() {
     assert!((frame - number("viewBox=\"")).abs() < 0.05, "the frame's line starts at {frame}");
 }
 
-/// What a command wrote shows its first lines, and says at the block's foot how
-/// many more there are. The chat holds no more than it shows; the rest is in a
-/// file of the session. A press anywhere on the block shows it: up to 20 lines
-/// in their place, folded again by a second press, and more in a pane beside the
-/// chat, which the next such text takes over.
+/// A command's line ends with how many lines it wrote, a link; they are in a
+/// file of the session, and the chat holds none. A press on the link shows them:
+/// up to 20 under the command, hidden again by a second press, and more in a
+/// pane beside the chat, which the next such text takes over.
 ///
 /// Red when a press does nothing, when what was pressed scrolls away as it
 /// unfolds, when each long text opens one more tab, or when a chat holds a whole
 /// build.
 #[test]
-fn a_press_on_what_a_command_wrote_shows_the_rest() {
+fn a_press_on_the_lines_a_command_wrote_shows_them() {
     let place: Place = Place::new("chat_rest", &["main.rs"]);
     let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
@@ -2610,7 +2627,7 @@ fn a_press_on_what_a_command_wrote_shows_the_rest() {
         let wrote: String = (1..=count).map(|line| format!("{command} {line}\n")).collect();
         claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } }] } }));
         claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": wrote }] } }));
-        until(program, |program| talk(program, &session).contains(&format!("{command} 12\n")));
+        until(program, |program| talk(program, &session).contains(&format!("`{command}` [show {count} lines]")));
         settle(program);
     };
     // A chat longer than its pane, at its end.
@@ -2620,38 +2637,36 @@ fn a_press_on_what_a_command_wrote_shows_the_rest() {
     say(&mut program, "Check it");
     runs(&mut program, "toolu_01aaaaaa", "check", 18);
     let folded: String = talk(&program, &session);
-    assert!(folded.contains("  ``` [6 more lines](</") && !folded.contains("check 13"), "{folded}");
+    assert!(folded.ends_with(".txt>)") && !folded.contains("check 1\n"), "{folded}");
 
-    // A press on one of its lines, over the line that says what Claude does.
-    let press_block = |program: &mut Program<AppState>| {
-        let line: RectEpx = place_of(program, &session, CHAT.doing_line);
-        tap_at(program, PointEpx { x: line.x + Epx(200.0), y: line.y - Epx(60.0) });
+    let press_link = |program: &mut Program<AppState>| {
+        press_last_link(program, &session);
         settle(program);
     };
     let scrolled = |program: &Program<AppState>| chat_ui(program, &session).scroll_of(CHAT.talk).y.0;
     let before: f32 = scrolled(&program);
-    press_block(&mut program);
+    press_link(&mut program);
     let unfolded: String = talk(&program, &session);
-    assert!(unfolded.contains("  ``` [Show less](</") && unfolded.contains("\n  check 18\n  ```"), "{unfolded}");
+    assert!(unfolded.contains("- Bash `check`\n\n  ``` [Hide](</") && unfolded.contains("\n  check 18\n  ```"), "{unfolded}");
     assert!((scrolled(&program) - before).abs() < 1.0 && is_there(&program, &session, CHAT.to_end), "it unfolds down from where it is: {before} {}", scrolled(&program));
     press(&mut program, &session, CHAT.to_end);
     settle(&mut program);
-    press_block(&mut program);
-    assert_eq!(talk(&program, &session), folded, "a second press folds it");
+    press_link(&mut program);
+    assert_eq!(talk(&program, &session), folded, "a second press hides them");
 
     // Longer ones open beside the chat, the second in the first one's place.
     let said = |name: &str| -> String { format!(".storvald/sessions/{session}/said/{name}") };
     let whole = |name: &str| std::fs::read_to_string(place.folder.join(said(name))).expect("all of it is on the disk");
     press(&mut program, &session, CHAT.prompt);
     runs(&mut program, "toolu_01bbbbbb", "build", 300);
-    assert!(!talk(&program, &session).contains("build 13") && whole("build-bbbbbb.txt").ends_with("build 300"));
-    press_block(&mut program);
+    assert!(!talk(&program, &session).contains("build 1\n") && whole("build-bbbbbb.txt").ends_with("build 300"));
+    press_link(&mut program);
     let chat: String = chat_path(&session);
     assert_eq!((page(&program).open_files(), page(&program).temporary_files()), (&[chat.clone(), said("build-bbbbbb.txt")][..], &[said("build-bbbbbb.txt")][..]));
     let (left, right): (RectEpx, RectEpx) = { let ui = content(&program); let place = |path: &str| ui.layout().expect("laid out").rect(ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("its pane")); (place(&chat), place(&said("build-bbbbbb.txt"))) };
     assert!(left.w > Epx(100.0) && right.x >= left.right(), "both show, side by side: {left:?} {right:?}");
     runs(&mut program, "toolu_01cccccc", "test", 40);
-    press_block(&mut program);
+    press_link(&mut program);
     assert_eq!(page(&program).open_files(), [chat, said("test-cccccc.txt")], "the next one takes its place");
 }
 
@@ -2674,12 +2689,11 @@ fn the_rest_of_a_text_picks_no_row_in_files() {
     let wrote: String = (1..=300).map(|line| format!("build {line}\n")).collect();
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "toolu_01bbbbbb", "name": "Bash", "input": { "command": "build" } }] } }));
     claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_01bbbbbb", "content": wrote }] } }));
-    until(&mut program, |program| talk(program, &session).contains("build 12\n"));
+    until(&mut program, |program| talk(program, &session).contains("[show 300 lines]"));
     frames(&mut program);
     let before: (Vec<ItemKey>, Vec<String>) = tree(&program);
     assert_eq!(before.0, [ItemKey::from(&session_key(&program, 0))], "the session's row");
-    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
-    tap_at(&mut program, PointEpx { x: line.x + Epx(200.0), y: line.y - Epx(60.0) });
+    press_last_link(&mut program, &session);
     frames(&mut program);
     let said: String = format!(".storvald/sessions/{session}/said/build-bbbbbb.txt");
     assert_eq!(page(&program).open_files(), [chat_path(&session), said.clone()]);
@@ -2729,10 +2743,9 @@ fn the_rest_of_a_text_opens_at_the_right_of_a_high_chat() {
     let wrote: String = (1..=300).map(|line| format!("build {line}\n")).collect();
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "toolu_01bbbbbb", "name": "Bash", "input": { "command": "build" } }] } }));
     claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_01bbbbbb", "content": wrote }] } }));
-    until(&mut program, |program| talk(program, &session).contains("build 12\n"));
+    until(&mut program, |program| talk(program, &session).contains("[show 300 lines]"));
     frames(&mut program);
-    let line: RectEpx = place_of(&program, &session, CHAT.doing_line);
-    tap_at(&mut program, PointEpx { x: line.x + Epx(100.0), y: line.y - Epx(60.0) });
+    press_last_link(&mut program, &session);
     frames(&mut program);
 
     let said: String = format!(".storvald/sessions/{session}/said/build-bbbbbb.txt");

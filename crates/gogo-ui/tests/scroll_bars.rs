@@ -203,13 +203,89 @@ fn the_mouse_drags_the_bar() {
     assert_eq!(fx.only_row(SELECTED), None, "nothing is picked");
     assert_eq!(fx.only_row(HOVERED), Some(2), "the mouse is over the row it was let go on");
 
-    // Beside the grabber: its middle comes under the mouse.
-    fx.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
-    assert_eq!(fx.scrolled(), 600.0);
-    fx.touch(Phase::Up, 195.0, 175.0, Tool::Mouse);
     fx.touch(Phase::Down, 100.0, 20.0, Tool::Mouse);
     fx.touch(Phase::Up, 100.0, 20.0, Tool::Mouse);
-    assert_eq!(fx.only_row(SELECTED), Some(15), "a press on a row picks it as ever");
+    assert_eq!(fx.only_row(SELECTED), Some(2), "a press on a row picks it as ever");
+}
+
+/// A press beside the grabber scrolls a page towards the mouse, in a glide, and
+/// one page alone when it is let go. Pressed again before the glide ends, it
+/// goes a page further. The grabber never leaves for where the mouse is.
+///
+/// Red when a press on the bar throws the reader to another place of a long
+/// text.
+#[test]
+fn a_press_beside_the_grabber_scrolls_a_page_towards_it() {
+    // 200 high: a page is 152, and 48 of it stay in view.
+    let mut fx = Fx::new(&list(", select=one", ""));
+    fx.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
+    let mut before: f32 = fx.scrolled();
+    for _ in 0..3 {
+        assert!(fx.frame());
+        assert!(fx.scrolled() > before && fx.scrolled() < 152.0, "on its way: {} {before}", fx.scrolled());
+        before = fx.scrolled();
+    }
+    fx.touch(Phase::Up, 195.0, 175.0, Tool::Mouse);
+    fx.frames(0.3);
+    assert_eq!(fx.scrolled(), 152.0);
+    assert_eq!(fx.only_row(SELECTED), None, "nothing is picked");
+    for _ in 0..2 {
+        fx.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
+        fx.frame();
+        fx.touch(Phase::Up, 195.0, 175.0, Tool::Mouse);
+    }
+    fx.frames(0.3);
+    assert_eq!(fx.scrolled(), 152.0 * 3.0, "two more");
+    // Up again, from the track over the grabber.
+    fx.touch(Phase::Down, 195.0, 5.0, Tool::Mouse);
+    fx.touch(Phase::Up, 195.0, 5.0, Tool::Mouse);
+    fx.frames(0.3);
+    assert_eq!(fx.scrolled(), 152.0 * 2.0);
+    fx.frames(2.0);
+    assert!(!fx.frame(), "at rest");
+}
+
+/// Held, it goes on page after page until the grabber is under the mouse, and
+/// stays there. It follows a mouse that moves on, and never turns back.
+///
+/// Red when a held press runs past the mouse to the end of the text.
+#[test]
+fn a_press_held_beside_the_grabber_scrolls_until_it_is_there() {
+    let mut fx = Fx::new(&list("", ""));
+    fx.touch(Phase::Down, 195.0, 95.0, Tool::Mouse);
+    fx.frames(0.35);
+    assert_eq!(fx.scrolled(), 152.0, "a short press is one page");
+    fx.frames(1.0);
+    // 50 long in 200: its start goes a quarter of what the content goes.
+    assert_eq!(fx.scrolled(), 304.0, "from 76 to 126: under the mouse");
+    fx.touch(Phase::Move, 195.0, 20.0, Tool::Mouse);
+    fx.frames(0.5);
+    assert_eq!(fx.scrolled(), 304.0, "it never turns back");
+    fx.touch(Phase::Move, 195.0, 190.0, Tool::Mouse);
+    fx.frames(1.0);
+    assert_eq!(fx.scrolled(), 600.0, "on to the mouse, and no further than the end");
+    assert!(fx.input.is_pressed());
+    fx.touch(Phase::Up, 195.0, 190.0, Tool::Mouse);
+    fx.frames(1.0);
+    assert_eq!((fx.scrolled(), fx.input.is_pressed()), (600.0, false));
+}
+
+/// Code that moves the box ends the glide: what code shows stays in view.
+///
+/// Red when a chat that goes to its last words is pulled back to where a press
+/// was going.
+#[test]
+fn code_that_scrolls_ends_a_pages_glide() {
+    let mut fx = Fx::new(&list("", ""));
+    fx.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
+    fx.frame();
+    let list: NodeId = fx.id("list");
+    fx.rt.set_scroll(list, PointEpx { x: Epx::ZERO, y: Epx(500.0) });
+    fx.frames(1.0);
+    assert_eq!(fx.scrolled(), 500.0);
+    fx.touch(Phase::Up, 195.0, 175.0, Tool::Mouse);
+    fx.frames(0.5);
+    assert_eq!(fx.scrolled(), 500.0);
 }
 
 /// A finger on the bar's place drags the content, never the bar; a plate
@@ -225,10 +301,12 @@ fn what_takes_no_bar() {
 
     let mut covered = Fx::new(&list("", "  Panel plate width=300, height=300, halign=left, valign=top, interactive=true\n"));
     covered.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
+    covered.frames(0.2);
     assert_eq!(covered.scrolled(), 0.0);
 
     let mut disabled = Fx::new(&list(", disabled=true", ""));
     disabled.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
+    disabled.frames(0.2);
     assert_eq!(disabled.scrolled(), 0.0);
 }
 
@@ -241,6 +319,7 @@ fn bars_says_when_a_bar_shows() {
     never.hover(195.0, 100.0);
     never.frames(0.3);
     never.touch(Phase::Down, 195.0, 175.0, Tool::Mouse);
+    never.frames(0.2);
     assert_eq!((never.bars(), never.scrolled()), (vec![], 0.0));
 
     let mut always = Fx::new(&list(", bars=always", ""));
@@ -347,7 +426,7 @@ fn a_strip_of_tabs_has_its_bar_at_the_top() {
 }
 
 /// A press on the bar of a strip picks the tab under the bar, which stays
-/// lit; a drag from there moves the strip and picks none. A bar in room of
+/// lit; a drag from its grabber moves the strip and picks none. A bar in room of
 /// its own takes the press, as it does on a List.
 #[test]
 fn a_press_on_a_strips_bar_is_for_the_tab_under_it() {
@@ -358,17 +437,17 @@ fn a_press_on_a_strips_bar_is_for_the_tab_under_it() {
     fx.hover(150.0, 1.0);
     fx.frame();
     assert!(fx.rt.has(fx.id("t2"), HOVERED), "the tab a press picks is lit");
-    fx.touch(Phase::Down, 150.0, 1.0, Tool::Mouse);
+    let mut events: Vec<String> = fx.touch(Phase::Down, 150.0, 1.0, Tool::Mouse).iter().map(|event| format!("{:?}", event.kind)).collect();
     fx.touch(Phase::Move, 151.0, 2.0, Tool::Mouse);
     assert_eq!(along(&fx), 0.0, "a hand that shakes is no drag");
-    let events: EventList = fx.touch(Phase::Up, 151.0, 2.0, Tool::Mouse);
+    events.extend(fx.touch(Phase::Up, 151.0, 2.0, Tool::Mouse).iter().map(|event| format!("{:?}", event.kind)));
     assert_eq!((picked(&fx), along(&fx), fx.input.is_pressed()), (vec![2], 0.0, false));
     let mut under = strip("");
     let mut of_the_tab: Vec<String> = Vec::new();
     for phase in [Phase::Down, Phase::Up] {
         of_the_tab.extend(under.touch(phase, 150.0, 20.0, Tool::Mouse).iter().map(|event| format!("{:?}", event.kind)));
     }
-    assert_eq!(events.iter().map(|event| format!("{:?}", event.kind)).collect::<Vec<_>>(), of_the_tab, "what a press on the tab says, and no more");
+    assert_eq!(events, of_the_tab, "what a press on the tab says, and no more");
 
     // From the grabber, which goes from 0 to 66.7: 60 further is 180 of tabs.
     fx.touch(Phase::Down, 10.0, 1.0, Tool::Mouse);
@@ -385,7 +464,8 @@ fn a_press_on_a_strips_bar_is_for_the_tab_under_it() {
     let mut held = strip(", bars=always");
     held.touch(Phase::Down, 190.0, 1.0, Tool::Mouse);
     held.touch(Phase::Up, 190.0, 1.0, Tool::Mouse);
-    assert_eq!((picked(&held), along(&held)), (vec![0], 400.0), "in room of its own the bar takes the press");
+    held.frames(0.3);
+    assert_eq!((picked(&held), along(&held)), (vec![0], 152.0), "in room of its own the bar takes the press");
 }
 
 /// A side the box never has a bar at does not build. A List's `layout` says
