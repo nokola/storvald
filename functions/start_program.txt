@@ -1,7 +1,7 @@
-# `start_program` at commit c1241e786d563725bcec6e2c68f607f6d1b37677: instructions by function, 813865 in all.
+# `start_program` at commit b4209bb82ae33c863e76c870530935546d0e7809: instructions by function, 813896 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104610 __memcpy_avx_unaligned_erms
+104658 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -96,8 +96,8 @@
 838 <gogo_text::parley_parts::ParleyParts>::build
 832 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 832 parley::layout::line_break::hanging_whitespace::<()>
-830 <gogo_ui::layout::Lay>::stack_min
 828 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
+814 <gogo_ui::layout::Lay>::stack_min
 802 <gogo_ui::runtime::Resolved>::kind_default_of
 800 <read_fonts::model::charmap::Charmap>::map_unicode::<u32>
 779 parley::layout::style_metrics::resolve_style_metrics::<()>
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-713 __memcmp_avx2_movbe
+705 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -219,7 +219,6 @@
 248 <gogo_ui::layout::Lay>::main_min
 248 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 248 <read_fonts::tables::layout::ScriptList>::get
-242 <turbodot::pages::PageUi>::new
 240 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
 237 <read_fonts::offset_array::ArrayOfOffsets<read_fonts::tables::layout::CoverageTable>>::get
 236 <icu_segmenter::word::WordSegmenter>::as_borrowed
@@ -258,6 +257,7 @@
 196 <parley::layout::run::Run<u16>>::glyphs_in
 195 <read_fonts::tables::layout::Script>::lang_sys_records
 194 <harfrust::ot::LayoutTable>::langsys
+194 <turbodot::pages::PageUi>::new
 194 swash::internal::cmap::subtable::<&swash::font::FontRef>
 192 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
 189 <harfrust::ot::lookup::gpos::PairKern1>::new
@@ -466,6 +466,7 @@
 55 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::cmap
 55 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gdef
 55 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::post
+55 <gogo_ui::input::Input>::new
 54 <font_types::offset::Offset32 as read_fonts::offset::ResolveOffset>::resolve_with_args::<read_fonts::tables::cmap::CmapSubtable>
 54 <swash::font::FontRef>::metrics
 54 <swash::metrics::MetricsProxy>::materialize_glyph_metrics
@@ -538,7 +539,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x0000000005234680
+34 0x0000000005232680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout
