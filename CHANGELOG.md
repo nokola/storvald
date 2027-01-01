@@ -41,6 +41,10 @@ What changed in Storvald for the people who use it, newest first.
 - **The widths you set stay as you close what lies beside them**: one neighbor takes the room, the
   left one first, and a file opened beside another gives its room back. A project's tree keeps its
   width. The same in a `Dock` of your own.
+- **No empty place stays beside an open file**: close the chat or the file at its left, and the other
+  one has the room. "Press a file to open it here." shows only with nothing open.
+- **"Project" keeps its width where you drag it**, beside a chat or to a side of the window. Before, it
+  took half of the chat. The same for any pane with a `width=` in a `Dock` of your own.
 - **A press beside a scroll bar's thumb scrolls a page towards it**, and on while you hold it. It no
   longer jumps to that place. The same in a gogo page of your own.
 - **Fixed: Storvald closed at every start** once two Claudes had held one conversation.

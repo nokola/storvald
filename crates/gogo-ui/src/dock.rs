@@ -528,7 +528,8 @@ pub(crate) enum Holds {
 /// Panes that share a place: one shows, under the tabs of all.
 #[derive(Clone, Debug)]
 pub(crate) struct Group {
-    /// The box of the file it started as, `NO_PART` for one a person made.
+    /// The box of the file it started as, or a `Tabs` it stands in for
+    /// (`Dock::hand_on_emptied_tabs`). `NO_PART` for one a person made.
     pub home: u32,
     pub tabs: Vec<DockTab>,
     /// The picked one's place in `tabs`.
@@ -731,6 +732,22 @@ impl Part {
     }
 }
 
+/// A group that stands in for an emptied `Tabs`
+/// (`Dock::hand_on_emptied_tabs`).
+struct StandIn {
+    emptied: u32,
+    /// The box of the same split which the group is, or lies in.
+    box_beside: u32,
+    group: u32,
+    home: u32,
+    /// The box that keeps its size and gave `box_beside` some of it, and how
+    /// much of its own room `box_beside` gives back (`given`).
+    owed_to: Option<u32>,
+    given: Epx,
+    /// 0 in a split whose boxes lie side by side, else 1.
+    along: usize,
+}
+
 /// What shares out the room of a Dock's boxes as one comes or goes
 /// (`Part::prune`, `Dock::put_beside`).
 pub(crate) struct RoomSharing<'a> {
@@ -901,13 +918,18 @@ impl RoomSharing<'_> {
                 // An empty `Tabs` is where panes open. Any other group with none
                 // is about to go: a box that came from it changes nothing.
                 let is_empty_tabs: bool = group.tabs.is_empty() && stays(self.page, group.home);
-                !is_empty_tabs && group.tabs.iter().filter(|tab| !tab.is_hidden).all(|tab| (is_sideways && tab.keeps_width) || has_written_size(self.page, &self.plan, tab.place, is_sideways))
+                !is_empty_tabs && group.tabs.iter().filter(|tab| !tab.is_hidden).all(|tab| self.keeps_its_size(tab, is_sideways))
             }
             // Side by side, one that may change takes what comes. One over the
             // other, all are as wide as the one that keeps its width.
             Holds::Split { is_sideways: way, parts } if *way == is_sideways => parts.iter().filter(|part| !part.is_folded(self.page)).all(|part| self.keeps_size(part, is_sideways)),
             Holds::Split { parts, .. } => parts.iter().any(|part| self.keeps_size(part, is_sideways)),
         }
+    }
+
+    /// Whether code or the file says how large the pane of `tab` is along a split.
+    fn keeps_its_size(&self, tab: &DockTab, is_sideways: bool) -> bool {
+        (is_sideways && tab.keeps_width) || has_written_size(self.page, &self.plan, tab.place, is_sideways)
     }
 
     /// The box that stands in for `origin`, which may have gone.
@@ -1334,8 +1356,80 @@ impl Dock {
         });
     }
 
+    /// Has another group stand in for each `Tabs` of the file whose last pane
+    /// went: one in a box of the same split that has nothing but rows the file
+    /// opens in that `Tabs`. New ones open there from now on, and the emptied one goes as
+    /// any other group does.
+    ///
+    /// Needed because the person sees two groups of open files alike: its `empty`
+    /// block, "Press a file to open it", would take the middle of the window
+    /// while files are open beside it, or not, by which of the two the file wrote.
+    ///
+    /// Gotcha: a box with any other pane in it does not count, such as a list of
+    /// files with a file under it. It would take the emptied one's room, and the
+    /// list would fill the window; and with its rows gone too, no `empty` block
+    /// would show.
+    ///
+    /// What the box that stands in took of one that keeps its size goes back
+    /// now, out of the emptied one's room and its own: that box does not close
+    /// any more, which is when it would.
+    fn hand_on_emptied_tabs(&mut self, page: &Page) {
+        let sharing: RoomSharing<'_> = self.sharing(page);
+        let mut stand_ins: Vec<StandIn> = Vec::new();
+        self.each(&mut |around| {
+            let Holds::Split { is_sideways, parts } = &around.holds else { return };
+            for part in parts {
+                let Some(home) = part.group().filter(|group| group.tabs.is_empty() && stays(page, group.home)).map(|group| group.home) else { continue };
+                let opens_here = |tab: &DockTab| tab.key.is_some() && home_of(page, &page.docks[self.plan], tab.place) == Some(home);
+                let is_other = |other: &Part| -> bool {
+                    let has_rows_alone: bool = other.group().is_none_or(|group| !group.tabs.is_empty() && !stays(page, group.home) && group.tabs.iter().all(opens_here) && !sharing.keeps_size(other, *is_sideways));
+                    !other.is_folded(page) && !has_rows_alone
+                };
+                let beside = || parts.iter().filter(|other| !other.is_folded(page) && other.find(&is_other).is_none());
+                let in_use = self.recent.iter().find_map(|id| beside().find(|other| other.holds_box(*id)).map(|other| (other, *id)));
+                let Some((box_beside, stand_in)) = in_use.or_else(|| beside().find_map(|other| Some((other, other.find(&|part| part.group().is_some() && !part.is_folded(page))?.id)))) else { continue };
+                let along: usize = usize::from(!is_sideways);
+                let room_of = |part: &Part| -> Epx { part.room.map_or(Epx::ZERO, |room| room[along]) };
+                let owed: Option<(u32, Epx)> = box_beside.origin.and_then(|id| parts.iter().find(|other| other.holds_box(id))).and_then(|other| Some((other.id, other.own_size? - room_of(other))));
+                let given: Epx = owed.map_or(Epx::ZERO, |(_, missing)| (missing - room_of(part) - sharing.bar).min(room_of(box_beside) - LEAST_PANE_EPX).max(Epx::ZERO));
+                stand_ins.push(StandIn { emptied: part.id, box_beside: box_beside.id, group: stand_in, home, owed_to: owed.map(|(to, _)| to), given, along });
+            }
+        });
+        for StandIn { emptied, box_beside, group, home, owed_to, given, along } in stand_ins {
+            if let Some(emptied) = self.find_mut(&|part| part.id == emptied) {
+                emptied.origin = owed_to.or(emptied.origin);
+                emptied.room = emptied.room.map(|room| with_along(room, along, room[along] + given));
+            }
+            if let Some(beside) = self.find_mut(&|part| part.id == box_beside) {
+                beside.room = beside.room.map(|room| with_along(room, along, room[along] - given));
+                if let Len::Exact(size) = beside.size {
+                    beside.size = Len::Exact(size - given);
+                }
+            }
+            for (id, home) in [(emptied, NO_PART), (group, home)] {
+                if let Some((_, group)) = self.group_mut(|part, _| part.id == id) {
+                    group.home = home;
+                }
+            }
+        }
+    }
+
+    /// How large the panes `tabs` are along a split, for panes that keep their
+    /// size in a group that does too: as large as they are beside another group
+    /// they are moved to. `None`: they take the room every other pane gets.
+    ///
+    /// Needed because a list of files 300 wide that takes half of a chat has to
+    /// be made narrow by hand again.
+    pub(crate) fn size_to_keep(&self, page: &Page, source: u32, tabs: &[DockTab], is_sideways: bool) -> Option<Epx> {
+        let sharing: RoomSharing<'_> = self.sharing(page);
+        let source: &Part = self.find(&|part| part.id == source && part.group().is_some()).filter(|part| sharing.keeps_size(part, is_sideways))?;
+        let does_each_keep: bool = tabs.iter().filter(|tab| tab.is_here()).all(|tab| sharing.keeps_its_size(tab, is_sideways));
+        source.room.map(|room| room[usize::from(!is_sideways)]).filter(|size| does_each_keep && *size > Epx::ZERO)
+    }
+
     /// Takes away what holds no pane any more.
     pub(crate) fn prune(&mut self, page: &Page) {
+        self.hand_on_emptied_tabs(page);
         let mut sharing: RoomSharing<'_> = self.sharing(page);
         if self.root.prune(&mut sharing) {
             let id: u32 = self.new_id();

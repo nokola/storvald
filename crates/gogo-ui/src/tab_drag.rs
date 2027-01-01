@@ -88,7 +88,8 @@ pub(crate) enum TabDrop {
     Strip { group: u32, at: usize },
     /// In a group, after its tabs.
     Join(u32),
-    /// Beside a group, which gives it half of its room.
+    /// Beside a group, which gives it half of its room, or less to panes that
+    /// keep their size (`Dock::size_to_keep`).
     Beside(u32, Side),
     /// Beside everything in the Dock, or in a pane window, this large. Last:
     /// a box of the root it lands in, the Dock's own or that window's.
@@ -679,7 +680,7 @@ impl Dock {
             let near = [(Side::Left, at.x - whole.x), (Side::Right, whole.right() - at.x), (Side::Top, at.y - whole.y), (Side::Bottom, whole.bottom() - at.y)];
             let nearest = near.into_iter().min_by(|a, b| a.1.0.total_cmp(&b.1.0)).filter(|(_, distance)| *distance < DOCK_EDGE_EPX);
             if let Some((side, _)) = nearest {
-                let mark: RectEpx = side.part_of(whole, DOCK_EDGE_SHARE);
+                let mark: RectEpx = side.part_of(whole, self.share_of_moved(page, rects, moved, side, whole, DOCK_EDGE_SHARE));
                 return Some(Landing { drop: TabDrop::Edge(side, if side.is_sideways() { mark.w } else { mark.h }, root.id), mark, line: None });
             }
         }
@@ -691,9 +692,23 @@ impl Dock {
         let nearest = sides.into_iter().filter(|(side, _)| if side.is_sideways() { room.w } else { room.h } > SPLIT_ROOM_EPX).min_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, depth)| *depth < 1.0);
         if let Some((side, _)) = nearest {
             // All of a group beside itself is where it was.
-            return (part.id != source || !is_all).then_some(Landing { drop: TabDrop::Beside(part.id, side), mark: side.part_of(room, 0.5), line: None });
+            return (part.id != source || !is_all).then_some(Landing { drop: TabDrop::Beside(part.id, side), mark: side.part_of(room, self.share_of_moved(page, rects, moved, side, room, 0.5)), line: None });
         }
         (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: body, line: None })
+    }
+
+    /// The part of `room` that `moved` gets at its side `side`: `most`, or as
+    /// much as its panes have now where they keep their size
+    /// (`size_to_keep`).
+    fn share_of_moved(&self, page: &Page, rects: &[RectEpx], moved: Moved, side: Side, room: RectEpx, most: f32) -> f32 {
+        let of = |rect: RectEpx| -> Epx { if side.is_sideways() { rect.w } else { rect.h } };
+        let source: Option<&Part> = self.find(&|part| part.id == moved.source && part.node != NO_NODE);
+        let Some((source, group)) = source.and_then(|part| Some((part, part.group()?))) else { return most };
+        let tabs: &[DockTab] = if moved.is_tab { &group.tabs[moved.from..=moved.from] } else { &group.tabs };
+        match self.size_to_keep(page, source.id, tabs, side.is_sideways()) {
+            Some(_) => most.min(of(rects[source.node]) / of(room).max(Epx(1.0))),
+            None => most,
+        }
     }
 
     /// Shows the pane whose tab is `shown` in its group, once the pane whose
@@ -722,6 +737,13 @@ impl Dock {
         let shown: Option<NodeId> = {
             let group: &Group = self.group(source)?;
             group.shown().map(|at| group.tabs[at].tab)
+        };
+        let size: Option<Epx> = match (drop, self.group(source)?) {
+            (TabDrop::Beside(_, side), group) => match what {
+                Dragged::Tab(tab) => self.size_to_keep(page, source, &group.tabs.iter().filter(|other| other.tab == tab).cloned().collect::<Vec<DockTab>>(), side.is_sideways()),
+                Dragged::Group(_) => self.size_to_keep(page, source, &group.tabs, side.is_sideways()),
+            },
+            _ => None,
         };
         // Taken out of its group: its tabs, and which of them is picked.
         let (tabs, picked, from, home): (Vec<DockTab>, usize, usize, u32) = match what {
@@ -760,7 +782,7 @@ impl Dock {
                 let id: u32 = self.new_id();
                 let made = Part::new(id, Len::Fill(1.0), Holds::Group(Group { home, tabs, picked }));
                 match drop {
-                    TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
+                    TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made, size),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
                     TabDrop::Window { id, place, held_at } => self.open_window(PaneWindow::new(id, made, place, held_at, None)),
                     TabDrop::Strip { .. } | TabDrop::Join(_) => {}
@@ -811,7 +833,7 @@ impl Dock {
                 let id: u32 = self.new_id();
                 let made = Part::new(id, Len::Fill(1.0), Holds::Group(Group { home: NO_PART, tabs: vec![tab], picked: 0 }));
                 match drop {
-                    TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
+                    TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made, None),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
                     _ => {}
                 }
@@ -835,6 +857,10 @@ impl Dock {
     /// that window. Beside a group or beside everything its boxes stay as
     /// they lie; in a group its panes are tabs, in the order of its groups.
     fn land_window(&mut self, page: &Page, window: usize, drop: TabDrop) {
+        let size: Option<Epx> = match (drop, &self.windows[window].root) {
+            (TabDrop::Beside(_, side), root) => root.group().and_then(|group| self.size_to_keep(page, root.id, &group.tabs, side.is_sideways())),
+            _ => None,
+        };
         let PaneWindow { root, .. } = self.take_window(window);
         let mut first: Option<u32> = None;
         root.each(&mut |part| first = first.or(part.group().map(|_| part.id)));
@@ -869,7 +895,7 @@ impl Dock {
                 })
             }
             TabDrop::Beside(beside, side) => {
-                self.put_beside(page, beside, side, root);
+                self.put_beside(page, beside, side, root, size);
                 first
             }
             TabDrop::Edge(side, size, in_root) => {
@@ -887,8 +913,9 @@ impl Dock {
     }
 
     /// Puts `made` at the side `side` of the group `id`, which gives it half
-    /// of its room. No other box changes its size.
-    fn put_beside(&mut self, page: &Page, id: u32, side: Side, mut made: Part) {
+    /// of its room, or `size` where that is less (`size_to_keep`). No other box
+    /// changes its size.
+    fn put_beside(&mut self, page: &Page, id: u32, side: Side, mut made: Part, size: Option<Epx>) {
         let root: usize = self.root_of(id);
         if self.root_at(root).id == id {
             self.wrap_root_at(root, side.is_sideways());
@@ -902,22 +929,25 @@ impl Dock {
         let Some((Holds::Split { is_sideways, parts }, whole)) = around.map(|part| (&mut part.holds, part.room)) else { return };
         let Some(at) = parts.iter().position(|part| part.id == id) else { return };
         let half_of = |size: Epx| -> Epx { ((size - sharing.bar) * 0.5).max(Epx::ZERO) };
-        let half_room: Option<[Epx; 2]> = parts[at].room.map(|room| with_along(room, along, half_of(room[along])));
+        // What `made` takes, and what the group is left with.
+        let taken_of = |whole: Epx| -> Epx { size.map_or(half_of(whole), |size| size.min(half_of(whole))) };
+        let left_of = |whole: Epx| -> Epx { (whole - sharing.bar - taken_of(whole)).max(Epx::ZERO) };
+        let [made_room, left_room] = [parts[at].room.map(|room| with_along(room, along, taken_of(room[along]))), parts[at].room.map(|room| with_along(room, along, left_of(room[along])))];
         if *is_sideways == side.is_sideways() {
             let has_rooms: bool = sharing.are_rooms_known(along, whole, parts);
             give_rest_to_last(page, parts);
             let keeps_size: bool = sharing.keeps_size(&parts[at], *is_sideways);
             let beside: &mut Part = &mut parts[at];
-            let half: Len = match beside.size {
-                Len::Exact(size) => Len::Exact(half_of(size)),
-                Len::Fill(share) => Len::Fill(share * 0.5),
-                other => other,
+            let [left, taken]: [Len; 2] = match beside.size {
+                Len::Exact(whole) => [Len::Exact(left_of(whole)), Len::Exact(taken_of(whole))],
+                Len::Fill(share) => [Len::Fill(share * 0.5); 2],
+                other => [other; 2],
             };
             if keeps_size && let Len::Exact(size) = beside.size {
                 beside.own_size = beside.own_size.or(Some(size));
             }
-            (beside.size, beside.room) = (half, half_room);
-            (made.size, made.room, made.origin) = (half, half_room, Some(id));
+            (beside.size, beside.room) = (left, left_room);
+            (made.size, made.room, made.origin) = (taken, made_room, Some(id));
             parts.insert(if side.is_before() { at } else { at + 1 }, made);
             if has_rooms {
                 let keep_size: Vec<bool> = parts.iter().map(|part| sharing.keeps_size(part, *is_sideways)).collect();
@@ -930,8 +960,12 @@ impl Dock {
         // to it.
         let around: &mut Part = &mut parts[at];
         (around.size, around.room, around.origin, around.own_size) = (beside.size, beside.room, beside.origin.take(), beside.own_size.take());
-        (beside.size, beside.room) = (Len::Fill(1.0), half_room);
-        (made.room, made.origin) = (half_room, Some(id));
+        (beside.size, beside.room) = (Len::Fill(1.0), left_room);
+        (made.room, made.origin) = (made_room, Some(id));
+        // Beside one that fills, it has its own size.
+        if let (Some(_), Some(room)) = (size, made_room) {
+            made.size = Len::Exact(room[along]);
+        }
         if let Holds::Split { parts: inside, .. } = &mut around.holds {
             *inside = if side.is_before() { vec![made, beside] } else { vec![beside, made] };
         }

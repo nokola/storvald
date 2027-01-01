@@ -4281,6 +4281,15 @@ View page {
   `repeat`s that make one `Pane` an item (`by` is required), and one
   `empty { }`: what it shows when its last pane is gone. A place with no
   `Tabs` line goes away with its last pane.
+  - While panes of its `repeat` are open in another place of the same Row
+    or Column, it goes too: that place takes the room, and is the `Tabs`
+    from then on. So nobody reads "Press a file to open it" beside an open
+    file. A place that holds another pane as well, such as a list of
+    files, does not count.
+- **A pane dropped beside another gets half of its room**, a third of the
+  Dock's at the Dock's own edge. One whose line has a `width=` keeps the
+  width it has, up to that much; the same for `height=`, under or over
+  another. The mark shows it.
 - **Where a new item's pane opens**: in the `Tabs` the person last used
   among those with a pane of that `repeat`, else where the file has it;
   beside the item before it in the list, the first one before the

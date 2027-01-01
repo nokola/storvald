@@ -769,14 +769,14 @@ fn a_drag_passes_over_hidden_panes() {
 #[test]
 fn a_hidden_pane_has_no_say_in_sizes() {
     let dock = |layout: &str| -> String { format!("View v {{ Dock work width=fill, height=fill {{ template Tab $title=\"\" {{ Label text=$title }} layout Row {{ {layout} }} }} }}") };
-    let mut fx = Fx::new(&dock("Pane a title=\"A\", width=200 { } Pane c title=\"C\", width=300 { } Pane b title=\"B\" { }"));
+    let mut fx = Fx::new(&dock("Pane a title=\"A\", width=500 { } Pane c title=\"C\", width=300 { } Pane b title=\"B\" { }"));
     let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
     fx.set_visible(b, false);
-    assert_eq!(fx.rect("c").w.0, 801.0, "the last one that shows takes what is left");
+    assert_eq!(fx.rect("c").w.0, 501.0, "the last one that shows takes what is left");
     let (mark, _) = fx.drag(tab_center(&fx, a), (985.0, 200.0));
-    assert_eq!(mark.map(|mark| mark.w.0), Some(400.5), "half of what shows");
-    assert_eq!(fx.rect("a").w.0, 400.0, "it lies where the mark was, less half of the bar");
-    assert_eq!(fx.rect("c").w.0, 601.0, "and the place it left goes to the pane beside that");
+    assert_eq!(mark.map(|mark| mark.w.0), Some(250.5), "half of what shows, and no more, though it is wider");
+    assert_eq!(fx.rect("a").w.0, 250.0, "it lies where the mark was, less half of the bar");
+    assert_eq!(fx.rect("c").w.0, 751.0, "and the place it left goes to the pane beside that");
 
     let mut fx = Fx::new(&dock("Tabs t width=500 { Pane a title=\"A\", min_width=50 { } Pane b title=\"B\", min_width=400 { } } Pane c title=\"C\" { }"));
     let b: NodeId = fx.id("b");
@@ -1228,6 +1228,104 @@ fn closing_every_file_gives_every_width_back() {
     }
 }
 
+/// A `Tabs` whose last pane goes leaves no empty place while a file is open
+/// beside it: that file's group has the room, and the next file opens there. With
+/// no file open, the `empty` block shows.
+///
+/// Red when closing one of two files side by side leaves "nothing is open" beside
+/// the other, or when the middle of the Dock is gone once all are closed.
+#[test]
+fn an_emptied_tabs_goes_while_files_are_open_beside_it() {
+    let source: String = ROW.replace("by $item.path { Pane file title=$item.name { Label body text=$item.name } }", "by $item.path { Pane file title=$item.name { Label body text=$item.name } }\n                empty { Label nothing text=\"nothing is open\" }");
+    let two = || -> Fx {
+        let mut fx = Fx::loaded(&source);
+        fx.view = RectEpx::new(0.0, 0.0, 3000.0, 401.0);
+        fx.open(&["chat.rs", "test.rs"]);
+        fx.frame();
+        let (chat, test): (NodeId, NodeId) = (fx.pane_of("chat.rs"), fx.pane_of("test.rs"));
+        assert!(fx.put_beside(test, Side::Right, chat));
+        fx
+    };
+    for (closed, left) in [("chat.rs", "test.rs"), ("test.rs", "chat.rs")] {
+        let mut fx: Fx = two();
+        let both: f32 = fx.width("chat.rs") + fx.width("test.rs") + 1.0;
+        assert_ne!(closed, left);
+        fx.open(&[left]);
+        fx.frame();
+        assert!(!fx.shows("nothing is open"), "{closed} closed");
+        assert_eq!((fx.width("files"), fx.width(left), fx.width("outline")), (200.0, both, 300.0), "{closed} closed");
+        // What is saved then comes back the same.
+        let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+        let mut next = Fx::loaded(&source);
+        next.view = fx.view;
+        next.rt.restore_layout(&next.page, &saved);
+        next.open(&[left]);
+        next.frame();
+        assert_eq!((next.width(left), next.shows("nothing is open")), (both, false));
+        fx.open(&[left, "new.rs"]);
+        fx.frame();
+        assert!(fx.rect_of(fx.tab(fx.pane_of("new.rs"))).x > fx.rect_of(fx.tab(fx.pane_of(left))).x, "the next file opens in its group");
+        fx.open(&[]);
+        fx.frame();
+        assert!(fx.shows("nothing is open"));
+        assert_eq!((fx.width("files"), fx.width("outline")), (200.0, 300.0));
+    }
+
+    // Dragged away in place of closed.
+    let mut fx: Fx = two();
+    let (chat, test): (NodeId, NodeId) = (fx.pane_of("chat.rs"), fx.pane_of("test.rs"));
+    assert!(fx.put_beside(chat, Side::Right, test));
+    assert!(!fx.shows("nothing is open") && fx.rect_of(chat).x > fx.rect_of(test).x);
+    assert_eq!(fx.width("chat.rs") + fx.width("test.rs") + 1.0, 3000.0 - 200.0 - 300.0 - 2.0);
+
+    // A file over the list of files does not count: that one would be as wide as
+    // the window.
+    let files: NodeId = fx.id("files");
+    assert!(fx.put_beside(chat, Side::Top, files));
+    fx.open(&["chat.rs"]);
+    fx.frame();
+    assert!(fx.shows("nothing is open"));
+    assert_eq!((fx.width("files"), fx.width("chat.rs")), (200.0, 200.0));
+}
+
+/// A list of files halved by a file dropped beside it is as wide as before once
+/// that file's group stands in for the emptied `Tabs`, though the file stays open.
+#[test]
+fn a_list_gets_its_width_back_as_a_tabs_goes() {
+    let mut fx = Fx::row(&["chat.rs", "test.rs"]);
+    let (files, test): (NodeId, NodeId) = (fx.id("files"), fx.pane_of("test.rs"));
+    assert!(fx.put_beside(test, Side::Right, files));
+    assert_eq!((fx.width("files"), fx.width("test.rs")), (99.5, 99.5));
+    fx.open(&["test.rs"]);
+    fx.frame();
+    assert_eq!((fx.width("files"), fx.width("test.rs")), (200.0, 3000.0 - 200.0 - 300.0 - 2.0));
+}
+
+/// A pane whose line gives it a width has that width where it is dropped, and the
+/// mark shows it: beside another pane, and at the Dock's own edge. Beside a narrow
+/// one it takes half, as any pane does.
+///
+/// Red when a list of files dragged to the right of a chat is half as wide as the
+/// chat.
+#[test]
+fn a_pane_with_a_width_keeps_it_where_it_is_dropped() {
+    let mut fx = Fx::row(&["chat.rs"]);
+    let (files, outline, chat): (NodeId, NodeId, NodeId) = (fx.id("files"), fx.id("outline"), fx.pane_of("chat.rs"));
+    let before: f32 = fx.width("chat.rs");
+    let right: f32 = fx.rect_of(chat).right().0;
+    let (mark, _) = fx.drag(tab_center(&fx, files), (right - 12.0, 200.0));
+    assert_eq!(mark.map(|mark| (mark.x.0, mark.w.0)), Some((right - 200.0, 200.0)));
+    assert_eq!(fx.widths(&[files, outline, chat]), [(chat, before), (files, 200.0), (outline, 300.0)], "the same widths in another order");
+    // At the Dock's left edge.
+    let (mark, _) = fx.drag(tab_center(&fx, files), (3.0, 200.0));
+    assert_eq!(mark.map(|mark| (mark.x.0, mark.w.0.round())), Some((0.0, 200.0)));
+    assert_eq!(fx.widths(&[files, outline, chat]).into_iter().map(|(pane, width)| (pane, width.round())).collect::<Vec<_>>(), [(files, 200.0), (chat, before), (outline, 300.0)]);
+    // Half of 300 is less.
+    let (mark, _) = fx.drag(tab_center(&fx, files), (2988.0, 200.0));
+    assert_eq!(mark.map(|mark| mark.w.0), Some(150.0));
+    assert_eq!((fx.width("files"), fx.width("outline")), (149.5, 149.5));
+}
+
 /// Numbers that look random and are the same in every run: each call gives one
 /// below `below`.
 fn random_from(seed: u32) -> impl FnMut(usize) -> usize {
@@ -1256,16 +1354,19 @@ fn every_strip_has_what_code_wrote_on_them() {
     assert!(fx.rect_of(b).x > fx.rect_of(a).x);
 }
 
-/// A pane dropped at the Dock's own edge lies beside everything, a third of
-/// it wide.
+/// A pane dropped at the Dock's own edge lies beside everything: a third of it
+/// wide, or as large as it was when its line gives it a size.
 #[test]
 fn a_pane_dropped_at_the_edge_lies_beside_everything() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let (mark, _) = fx.drag(tab_center(&fx, fx.id("outline")), (450.0, 398.0));
+    assert!((mark.expect("a tint at the bottom").h.0 - 401.0 / 3.0).abs() < 0.01);
     let mut fx = Fx::work(&["a.rs"]);
     let problems: NodeId = fx.id("problems");
     let (mark, _) = fx.drag(tab_center(&fx, problems), (450.0, 398.0));
     let mark: RectEpx = mark.expect("a tint at the bottom");
     assert_eq!((mark.x.0, mark.w.0, mark.bottom().0), (0.0, 1002.0, 401.0));
-    assert!((mark.h.0 - 401.0 / 3.0).abs() < 0.01);
+    assert!((mark.h.0 - 100.0).abs() < 0.01, "its `height=`");
     let rect: RectEpx = fx.rect_of(problems);
     assert_eq!((rect.x.0, rect.w.0, rect.bottom().0), (0.0, 1002.0, 401.0));
     assert!((rect.h.0 + 30.0 - mark.h.0).abs() < 0.01, "as large as the tint said");
@@ -1414,11 +1515,11 @@ fn a_dragged_tab_whose_item_goes_drops_nowhere() {
 /// and half of THAT goes to a pane dropped beside it.
 #[test]
 fn half_of_what_was_left_goes_to_a_dropped_pane() {
-    let mut fx = Fx::new("View v { Dock work width=fill, height=fill { template Tab $title=\"\" { Label text=$title } layout Row { Pane one title=\"one\", width=100 { } Pane two title=\"two\", width=100 { } Pane three title=\"three\", width=100 { } } } }");
+    let mut fx = Fx::new("View v { Dock work width=fill, height=fill { template Tab $title=\"\" { Label text=$title } layout Row { Pane one title=\"one\", width=500 { } Pane two title=\"two\", width=100 { } Pane three title=\"three\", width=100 { } } } }");
     let one: NodeId = fx.id("one");
     fx.drag(tab_center(&fx, one), (980.0, 200.0));
     assert_eq!((fx.rect("two").x.0, fx.rect("two").w.0), (0.0, 100.0));
-    assert_eq!((fx.rect("three").w.0, fx.rect("one").w.0), (500.5, 399.5), "the place `one` left goes to `three`");
+    assert_eq!((fx.rect("three").w.0, fx.rect("one").w.0), (700.5, 199.5), "the place `one` left goes to `three`");
 }
 
 /// A split that is left in a split of the same way becomes part of it: a
@@ -1889,6 +1990,14 @@ fn a_pane_window_let_go_over_the_dock_lands_there() {
     assert!(fx.rt.take_pane_windows_news() && fx.rt.pane_windows(&fx.page).is_empty());
     let lefts: Vec<f32> = fx.lefts(&["c.rs", "b.rs", "a.rs"]);
     assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2] && lefts[2] < 700.0, "after the tab that stayed: {lefts:?}");
+    // One with a `width=` of its own is as wide as its window was.
+    let files: NodeId = fx.id("files");
+    let of_files = fx.rt.move_pane_to_window(&fx.page, files, gogo_ui::SizeEpx::new(160.0, 300.0)).expect("a window");
+    fx.frame();
+    let room: RectEpx = fx.rect_of(fx.pane_of("a.rs"));
+    assert!(fx.rt.drop_pane_window_at(&fx.page, fx.kept.rects(), of_files, PointEpx { x: room.right() - Epx(12.0), y: Epx(200.0) }));
+    fx.frame();
+    assert_eq!((fx.rect_of(files).w.0, fx.rect_of(files).right()), (160.0, room.right()));
 }
 
 /// A pane window with two groups side by side lands whole: beside a place

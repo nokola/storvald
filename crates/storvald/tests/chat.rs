@@ -2676,6 +2676,15 @@ fn a_press_on_the_lines_a_command_wrote_shows_them() {
     runs(&mut program, "toolu_01cccccc", "test", 40);
     press_link(&mut program);
     assert_eq!(page(&program).open_files(), [chat, said("test-cccccc.txt")], "the next one takes its place");
+
+    // The chat closed: the other one has the room, and no empty place is left.
+    press(&mut program, &session, CHAT.prompt);
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), [said("test-cccccc.txt")]);
+    assert_eq!(rect(&program, PROJECT.none_open).h, Epx::ZERO, "\"Press a file to open it here.\" beside an open file");
+    let text: RectEpx = rect(&program, content(&program).row_for_key(PROJECT.panes, &ItemKey::from(&*said("test-cccccc.txt"))).expect("its pane"));
+    assert!(text.x <= left.x + Epx(1.0) && text.right() >= right.right() - Epx(1.0), "{text:?} in place of {left:?} and {right:?}");
 }
 
 /// Where the button `words` lies over the block of code `block` of what was
@@ -2942,7 +2951,7 @@ fn the_rest_of_a_text_opens_at_the_right_of_a_high_chat() {
     let of_chat: NodeId = pane(&program, &chat);
     assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_beside(PROJECT.side_pane, of_chat, turbodot::gogo::Side::Right))));
     frames(&mut program);
-    drag_bar_of(&mut program, of_chat, Epx(-150.0));
+    drag_bar_of(&mut program, of_chat, Epx(-400.0));
     let before: RectEpx = rect(&program, of_chat);
     assert!(before.h > before.w && rect(&program, PROJECT.side_pane).x >= before.right(), "higher than wide, the tree at its right: {before:?}");
 

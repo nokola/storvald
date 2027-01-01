@@ -60,8 +60,8 @@ sub-line.
 | DK15: No drop above everything | P3 | <span style='color:orange'>LATER</span> the user 2026-12-15: "not needed yet" | DESIGN | a pane across the whole top takes several drags, or cannot be made |
 | DK16: A click in another group does not say which pane is in use | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-16 | SILENT-DROP | with two groups, a click on the other group's picked tab, or inside its pane, leaves Storvald's tree on the file of the group before |
 | DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
-| DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:red'>TODO</span> - the user said go 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
-| DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:red'>TODO</span> - the user said go 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
+| DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
+| DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
 
 ## What others do
 
@@ -591,7 +591,7 @@ sub-line.
     random opens, drops, bars and closes (30 and 12 rounds; once 350 and 90).
     Each part of the rule was broken once, and a test went red. In Storvald
     `a_guest_tree_keeps_its_width_as_a_file_closes`.
-- P2 · <span style='color:red'>TODO</span> · **DK18: The place of files stays, empty, beside other open files.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **DK18: The place of files stays, empty, beside other open files.**
   Found while building DK17. Storvald's Dock writes one `Tabs editors`. By DK8's
   point 5 a `Tabs` stays as its last pane closes, and shows its `empty` block.
   A group made by a drop goes with its last pane.
@@ -610,7 +610,19 @@ sub-line.
     at a side of the other, as at first.
     Check: both files of a pair closed in either order leave the other one with
     all the room, and the next file opens beside it.
-- P3 · <span style='color:red'>TODO</span> · **DK19: A dragged "Project" takes half of the pane it lands beside.**
+  - BUILT 2027-01-01 (`Dock::hand_on_emptied_tabs`), narrower than proposed: the
+    group that is left stands in only from a box of the same row or column, and
+    only when that box has nothing but open files in it. Found by random
+    rounds: with "Project" over a terminal at the left, closing the chat made
+    "Project" as wide as the window. There "Press a file to open it here." stays,
+    as before.
+    What the group that is left took of "Project" goes back to "Project" at once:
+    it would only have as that group closed, which it does not any more.
+    Checks, each seen red: `an_emptied_tabs_goes_while_files_are_open_beside_it`,
+    `a_list_gets_its_width_back_as_a_tabs_goes`; 600 random rounds of drops and
+    closes, 30 in the suite; in Storvald the end of
+    `a_press_on_the_lines_a_command_wrote_shows_them`.
+- P3 · <span style='color:orange'>PENDING</span> - the user's eyes on it · **DK19: A dragged "Project" takes half of the pane it lands beside.**
   Found while building DK17. `Dock::put_beside` halves the group a pane is dropped
   beside, also for a pane that keeps its width (`RoomSharing::keeps_size`).
   USER SEES: "Project", 300 wide, dragged to the right of a chat: the mark covers
@@ -621,3 +633,8 @@ sub-line.
     width takes that width with it, at most half of the pane beside it. The
     mark shows that width while it is dragged.
     Check: the mark and the pane let go are 300 wide.
+  - BUILT 2027-01-01 (`Dock::size_to_keep`): also at the Dock's own edge, where
+    any other pane gets a third, for a `height=` under or over another pane, and
+    for a pane window let go over the Dock. Beside a pane that is too narrow it
+    takes half, as before.
+    Check, seen red: `a_pane_with_a_width_keeps_it_where_it_is_dropped`.
