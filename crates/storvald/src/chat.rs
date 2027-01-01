@@ -543,7 +543,9 @@ impl Chat {
             remote_control::note(self.folder(), true);
         }
         state.name = note.name.or(state.name.take());
-        state.queued.splice(0..0, note.queued);
+        // After a lost connection this chat has them still: each is said once.
+        let of_the_note: Vec<Message> = note.queued.into_iter().filter(|message| !state.queued.contains(message)).collect();
+        state.queued.splice(0..0, of_the_note);
         if state.is_working {
             let since: Instant = Instant::now();
             state.doing = if state.is_stopping { Doing::Stopping { since } } else { Doing::Thinking { since } };

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use place::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use storvald::AppState;
 use storvald::session_watch::SessionWatch;
 use storvald::sessions::chat_path;
@@ -119,6 +119,23 @@ fn the_last_look_shows_at_the_next_start_before_claude_code_answers() {
     place.programs.set_live(&[]);
     let mut again: Program<AppState> = place.start();
     until(&mut again, |program| !working_on(program).contains(&seen[0]));
+}
+
+/// One conversation that two `claude` programs hold has one row: from the last
+/// look at a start, and from Claude Code's answer.
+///
+/// Red when Storvald closes at each start, until `tabs.json` is changed by hand.
+#[test]
+fn a_conversation_two_programs_hold_has_one_row() {
+    let place: Place = Place::new("held_twice", &["main.rs"]);
+    let folder: String = place.folder.display().to_string();
+    let live = |pid: u32, started_ms: u64| json!({ "pid": pid, "folder": folder, "id": "talk", "name": "Pick", "status": "busy", "started_ms": started_ms, "runs_in": "Storvald" });
+    let tabs: Value = json!({ "picked": folder, "projects": [{ "folder": folder, "last_look": { "live": [live(102, 2), live(101, 1)], "kept": [] } }] });
+    std::fs::write(place.data.join("tabs.json"), tabs.to_string()).expect("the file can be written");
+    place.programs.set_live(&[(102, "talk", Some("Pick"), "idle", &place.folder), (101, "talk", Some("Pick"), "busy", &place.folder)]);
+    let mut program: Program<AppState> = place.start();
+    until(&mut program, |program| working_on(program).first().is_some_and(|row| row == "  Pick [idle]"));
+    assert_eq!(working_on(&program).iter().filter(|row| row.contains("Pick")).count(), 1, "{:?}", working_on(&program));
 }
 
 /// A terminal closed before anything was said leaves no row and no folder.

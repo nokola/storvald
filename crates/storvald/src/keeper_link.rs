@@ -10,9 +10,12 @@
 //! (`ToKeeper::Heard`). The next window hears those again, as
 //! `FromProgram::Again`, to know where Claude is, and writes none of them a
 //! second time.
+//!
+//! A connection that breaks is made again, to the same keeper, and each program
+//! goes on where the window stopped hearing it (`Link::connect_again`).
 
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -33,6 +36,12 @@ const LONGEST_ANSWER: Duration = Duration::from_secs(10);
 /// How long a keeper may take to start and say where it listens. On a PC that
 /// is busy, the one of a Storvald that runs live takes ten seconds.
 const LONGEST_KEEPER_START: Duration = Duration::from_secs(30);
+
+/// How long a connection must have held to be made again once it breaks.
+///
+/// Needed because one that breaks over the same message each time would be made
+/// again without end.
+const SHORTEST_LINK: Duration = Duration::from_secs(1);
 
 /// What a window that lost its keeper tells its programs.
 const KEEPER_GONE: &str = "Storvald's keeper of programs ended";
@@ -55,20 +64,25 @@ struct Piped {
     heard_before: u64,
 }
 
-/// One connection with the keeper.
+/// The window's talk with one keeper, over one connection after the other.
 struct Link {
+    /// The data folder, whose `keeper.json` says where the keeper listens.
+    data: PathBuf,
+    /// Held while the connection is made again: what is said then waits.
     to_keeper: Mutex<Arc<TcpStream>>,
     keeper_pid: u32,
     consoles: Mutex<HashMap<String, Shared<HearConsole>>>,
     piped: Mutex<HashMap<String, Shared<Piped>>>,
-    /// The number of the next line of each program with lines.
-    next_line: Mutex<HashMap<String, u64>>,
+    /// How much of each program was heard: the number of its next line, or of
+    /// its next byte on a console.
+    heard: Mutex<HashMap<String, u64>>,
     starts: Waiter<Result<Option<u32>, String>>,
     attaches: Waiter<Option<(Option<u32>, ConsoleSize, Value)>>,
     lists: Mutex<Vec<Sender<Vec<KeptRun>>>>,
     /// The window left: nothing more is sent, and no line is heard.
     has_left: AtomicBool,
-    /// The keeper is gone.
+    /// The keeper is gone, or hears this window no more. Nothing more is sent:
+    /// a program that is let go of now runs on, for the next start to find.
     is_lost: AtomicBool,
     /// Held while a line is handed on, and while the window leaves: every
     /// line it heard is counted by then.
@@ -88,6 +102,19 @@ impl Link {
         locked(&self.piped).get(key).cloned()
     }
 
+    /// Has `hear` hear the console `key` from now on.
+    fn hear_console(&self, key: &str, hear: HearConsole) {
+        locked(&self.heard).remove(key);
+        locked(&self.consoles).insert(key.to_string(), Arc::new(Mutex::new(hear)));
+    }
+
+    /// Has `hear` hear the program with lines `key` from now on.
+    /// `heard_before`: see `Piped`.
+    fn hear_piped(&self, key: &str, hear: HearProgram, heard_before: u64) {
+        locked(&self.heard).remove(key);
+        locked(&self.piped).insert(key.to_string(), Arc::new(Mutex::new(Piped { hear, heard_before })));
+    }
+
     /// Tells the program `key` of its end, and forgets it.
     fn tell_end(&self, key: &str, why: &str) {
         let console: Option<Shared<HearConsole>> = locked(&self.consoles).remove(key);
@@ -100,10 +127,11 @@ impl Link {
         }
     }
 
-    /// Connects to the keeper `keeper.json` in `data` names.
+    /// Connects to the keeper `keeper.json` in `data` names, and says the token.
     ///
-    /// Returns why not: there is none, or it does not answer.
-    fn connect(data: &Path) -> Result<Arc<Link>, String> {
+    /// Returns the connection and the keeper's process id, or why there is none:
+    /// no keeper runs, or it does not answer.
+    fn greet(data: &Path) -> Result<(Arc<TcpStream>, u32), String> {
         let bytes: Vec<u8> = std::fs::read(data.join(FILE_NAME)).map_err(|e| e.to_string())?;
         let file: KeeperFile = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
         if file.protocol != PROTOCOL {
@@ -119,42 +147,97 @@ impl Link {
             (other, _) => return Err(format!("the keeper said {other:?}")),
         };
         stream.set_read_timeout(None).map_err(|e| e.to_string())?;
-        let stream: Arc<TcpStream> = Arc::new(stream);
-        let link: Arc<Link> = Arc::new(Link { to_keeper: Mutex::new(stream.clone()), keeper_pid, consoles: Mutex::default(), piped: Mutex::default(), next_line: Mutex::default(), starts: Mutex::default(), attaches: Mutex::default(), lists: Mutex::default(), has_left: AtomicBool::new(false), is_lost: AtomicBool::new(false), handing: Mutex::new(()) });
+        Ok((Arc::new(stream), keeper_pid))
+    }
+
+    /// Connects to the keeper `keeper.json` in `data` names.
+    ///
+    /// Returns why not: there is none, or it does not answer.
+    fn connect(data: &Path) -> Result<Arc<Link>, String> {
+        let (stream, keeper_pid): (Arc<TcpStream>, u32) = Link::greet(data)?;
+        let link: Arc<Link> = Arc::new(Link { data: data.to_path_buf(), to_keeper: Mutex::new(stream.clone()), keeper_pid, consoles: Mutex::default(), piped: Mutex::default(), heard: Mutex::default(), starts: Mutex::default(), attaches: Mutex::default(), lists: Mutex::default(), has_left: AtomicBool::new(false), is_lost: AtomicBool::new(false), handing: Mutex::new(()) });
         let hearing: Arc<Link> = link.clone();
-        std::thread::Builder::new().name("storvald-keeper-link".to_string()).spawn(move || hearing.hear(&stream)).map_err(|e| e.to_string())?;
+        std::thread::Builder::new().name("storvald-keeper-link".to_string()).spawn(move || hearing.hear(stream)).map_err(|e| e.to_string())?;
         Ok(link)
     }
 
-    /// Sends `ask` to the keeper, unless the window left.
+    /// Sends `ask` to the keeper, unless the window left or the keeper is lost.
     fn send(&self, ask: &ToKeeper, body: &[u8]) {
-        if self.has_left.load(Ordering::Acquire) {
+        if self.has_left.load(Ordering::Acquire) || self.is_lost.load(Ordering::Acquire) {
             return;
         }
-        if write_frame(&mut &**locked(&self.to_keeper), ask, body).is_err() {
-            self.is_lost.store(true, Ordering::Release);
+        let stream = locked(&self.to_keeper);
+        if write_frame(&mut &**stream, ask, body).is_err() {
+            // `hear` notices, and connects again.
+            let _ = stream.shutdown(Shutdown::Both);
         }
     }
 
-    /// Hears the keeper until it is gone.
-    fn hear(&self, mut from: &TcpStream) {
-        while let Ok((says, body)) = read_frame::<FromKeeper>(&mut from) {
-            self.take(says, body);
+    /// Hears the keeper on `stream`, and on the connections that come after it,
+    /// until the keeper is gone. Then each program is told of its end.
+    fn hear(&self, mut stream: Arc<TcpStream>) {
+        loop {
+            let began: Instant = Instant::now();
+            let is_replaced: bool = self.hear_until_it_breaks(&stream);
+            // The keeper may still hear this window: it is to know that nobody
+            // listens.
+            let _ = stream.shutdown(Shutdown::Both);
+            // A window that leaves holds `handing` until it said so (`leave`).
+            drop(locked(&self.handing));
+            if self.has_left.load(Ordering::Acquire) {
+                return;
+            }
+            let may_connect: bool = !is_replaced && began.elapsed() > SHORTEST_LINK;
+            match may_connect.then(|| self.connect_again()).flatten() {
+                Some(again) => stream = again,
+                None => break,
+            }
         }
         self.is_lost.store(true, Ordering::Release);
-        if self.has_left.load(Ordering::Acquire) {
-            return;
-        }
         let keys: Vec<String> = locked(&self.consoles).keys().chain(locked(&self.piped).keys()).cloned().collect();
         for key in keys {
             self.tell_end(&key, KEEPER_GONE);
         }
     }
 
+    /// Returns whether another window took this one's place.
+    fn hear_until_it_breaks(&self, mut from: &TcpStream) -> bool {
+        while let Ok((says, body)) = read_frame::<FromKeeper>(&mut from) {
+            if says == FromKeeper::Replaced {
+                return true;
+            }
+            self.take(says, body);
+        }
+        false
+    }
+
+    /// Connects to the same keeper once more, and has it send what each program
+    /// said since this window stopped hearing it.
+    ///
+    /// Needed because the programs run on in the keeper: without this a chat says
+    /// that Claude ended, while that Claude goes on changing files.
+    ///
+    /// Gotcha: what was said to a program while the connection broke can be lost.
+    ///
+    /// Returns the connection; `None` when that keeper is gone, and its programs
+    /// with it.
+    fn connect_again(&self) -> Option<Arc<TcpStream>> {
+        let mut to_keeper = locked(&self.to_keeper);
+        let (stream, _): (Arc<TcpStream>, u32) = Link::greet(&self.data).ok().filter(|(_, pid)| *pid == self.keeper_pid)?;
+        let keys: Vec<String> = locked(&self.consoles).keys().chain(locked(&self.piped).keys()).cloned().collect();
+        for key in keys {
+            let heard: u64 = locked(&self.heard).get(&key).copied().unwrap_or_default();
+            write_frame(&mut &*stream, &ToKeeper::Attach { key, heard: Some(heard) }, &[]).ok()?;
+        }
+        *to_keeper = stream.clone();
+        Some(stream)
+    }
+
     /// Takes in one thing the keeper said.
     fn take(&self, says: FromKeeper, body: Vec<u8>) {
         match says {
-            FromKeeper::Welcome { .. } => {}
+            // `Replaced` ends the talk (`hear_until_it_breaks`).
+            FromKeeper::Welcome { .. } | FromKeeper::Replaced => {}
             FromKeeper::Started { key, pid } => {
                 if let Some(waiter) = locked(&self.starts).remove(&key) {
                     let _ = waiter.send(Ok(pid));
@@ -170,6 +253,7 @@ impl Link {
                 }
             }
             FromKeeper::Wrote { key } => {
+                *locked(&self.heard).entry(key.clone()).or_default() += body.len() as u64;
                 if let Some(hear) = self.console(&key) {
                     (locked(&hear))(FromConsole::Wrote(body));
                 }
@@ -180,6 +264,9 @@ impl Link {
                 if let Some(piped) = self.piped(&key) {
                     locked(&piped).heard_before = heard;
                 }
+                // More already, when the keeper did not hear what was taken in
+                // last.
+                locked(&self.heard).entry(key.clone()).and_modify(|known| *known = heard.max(*known)).or_insert(heard);
                 if let Some(waiter) = locked(&self.attaches).remove(&key) {
                     let _ = waiter.send(Some((pid, ConsoleSize { columns, lines }, note)));
                 }
@@ -190,10 +277,16 @@ impl Link {
                 }
             }
             FromKeeper::NotKept { key } => {
-                locked(&self.consoles).remove(&key);
-                locked(&self.piped).remove(&key);
-                if let Some(waiter) = locked(&self.attaches).remove(&key) {
-                    let _ = waiter.send(None);
+                let waiter = locked(&self.attaches).remove(&key);
+                match waiter {
+                    Some(waiter) => {
+                        locked(&self.consoles).remove(&key);
+                        locked(&self.piped).remove(&key);
+                        let _ = waiter.send(None);
+                    }
+                    // Asked by `connect_again`: it ended while the connection was
+                    // broken.
+                    None => self.tell_end(&key, ""),
                 }
             }
             FromKeeper::Kept { programs } => {
@@ -212,7 +305,7 @@ impl Link {
             return;
         }
         let Some(piped) = self.piped(key) else { return };
-        locked(&self.next_line).insert(key.to_string(), index + 1);
+        locked(&self.heard).insert(key.to_string(), index + 1);
         let mut piped = locked(&piped);
         if index < piped.heard_before {
             (piped.hear)(FromProgram::Again(line));
@@ -409,7 +502,7 @@ impl Programs for KeptPrograms {
 
     fn start_on_console(&self, key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
         let link: Arc<Link> = self.link(true)?;
-        locked(&link.consoles).insert(key.to_string(), Arc::new(Mutex::new(hear)));
+        link.hear_console(key, hear);
         let ask: ToKeeper = ToKeeper::StartConsole { key: key.to_string(), start: start.clone(), columns: size.columns, lines: size.lines };
         let pid: u32 = match link.ask(&link.starts, key, &ask) {
             Some(Ok(Some(pid))) => pid,
@@ -435,7 +528,7 @@ impl Programs for KeptPrograms {
         let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
         match self.link(true) {
             Ok(link) => {
-                locked(&link.piped).insert(key.to_string(), Arc::new(Mutex::new(Piped { hear, heard_before: 0 })));
+                link.hear_piped(key, hear, 0);
                 link.send(&ToKeeper::StartPiped { key: key.to_string(), start }, &[]);
                 link.forward(key.to_string(), lines);
             }
@@ -478,15 +571,15 @@ impl Programs for KeptPrograms {
 
     fn attach_console(&self, key: &str, hear: HearConsole) -> Option<(Box<dyn Console>, ConsoleSize)> {
         let link: Arc<Link> = self.link(false).ok()?;
-        locked(&link.consoles).insert(key.to_string(), Arc::new(Mutex::new(hear)));
-        let (pid, size, _) = link.ask(&link.attaches, key, &ToKeeper::Attach { key: key.to_string() }).flatten()?;
+        link.hear_console(key, hear);
+        let (pid, size, _) = link.ask(&link.attaches, key, &ToKeeper::Attach { key: key.to_string(), heard: None }).flatten()?;
         Some((Box::new(KeptConsole { key: key.to_string(), pid: pid.unwrap_or_default(), link }), size))
     }
 
     fn attach_piped(&self, key: &str, hear: HearProgram) -> Option<(Sender<String>, Value)> {
         let link: Arc<Link> = self.link(false).ok()?;
-        locked(&link.piped).insert(key.to_string(), Arc::new(Mutex::new(Piped { hear, heard_before: u64::MAX })));
-        let (_, _, note) = link.ask(&link.attaches, key, &ToKeeper::Attach { key: key.to_string() }).flatten()?;
+        link.hear_piped(key, hear, u64::MAX);
+        let (_, _, note) = link.ask(&link.attaches, key, &ToKeeper::Attach { key: key.to_string(), heard: None }).flatten()?;
         let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
         link.forward(key.to_string(), lines);
         Some((to_program, note))
@@ -500,7 +593,7 @@ impl Programs for KeptPrograms {
 
     fn turn_over(&self, key: &str) {
         if let Some(link) = locked(&self.link).as_ref() {
-            let before: u64 = locked(&link.next_line).get(key).copied().unwrap_or_default();
+            let before: u64 = locked(&link.heard).get(key).copied().unwrap_or_default();
             link.send(&ToKeeper::Trim { key: key.to_string(), before }, &[]);
         }
     }

@@ -38,6 +38,10 @@ What changed in Storvald for the people who use it, newest first.
 - **Fixed: "Folder names in tabs" shows the names as you turn it on**, not after you picked another
   project.
 - **Fixed: zoomed tabs ran under the buttons beside them**, when many were open.
+- **Fixed: Storvald closed at every start** once two Claudes had held one conversation.
+- **Fixed: a chat said "Storvald's keeper of programs ended" when Claude read a large picture**, and
+  your next message started a second Claude beside the first, which worked on unseen. A chat or a
+  terminal that loses its keeper for a moment now goes on by itself.
 - **An update leaves no `storvald.old.exe` behind**: the version before is deleted once it has ended.
   "Go back to the version before" is gone from Settings.
 - **The mouse shows a hand over a button**, as over a tab and a link, and over the choices and

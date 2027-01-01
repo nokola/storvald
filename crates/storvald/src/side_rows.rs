@@ -273,6 +273,11 @@ pub struct Sessions<'a> {
 ///
 /// A session that is starting has its row where it stays once it is listed.
 ///
+/// A conversation has one row, the first of those above, also when two programs
+/// hold it: `claude --resume` in two terminals. Of two in `live`, the one
+/// started last. Needed because the tree refuses two rows with one key, and
+/// Storvald would close.
+///
 /// Gotcha: a terminal in which a session runs is not for `terminals`. The
 /// session's row leads there: with both, one terminal has two.
 pub fn work_rows(sessions: Sessions<'_>, terminals: &[(u32, &str, &str)], live_run: Option<&LiveLine>) -> Vec<SideRow> {
@@ -326,6 +331,8 @@ pub fn work_rows(sessions: Sessions<'_>, terminals: &[(u32, &str, &str)], live_r
         out.push(SideRow::leaf(RowKey::Words(List::WorkingOn), 2, NO_EARLIER_NOTE));
     }
     out.extend(earlier.into_iter().map(|(_, row)| row));
+    let mut keys: HashSet<RowKey> = HashSet::new();
+    out.retain(|row| keys.insert(row.key.clone()));
     out
 }
 

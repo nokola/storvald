@@ -20,6 +20,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -53,10 +54,15 @@ const LONGEST_EMPTY: Duration = Duration::from_secs(10);
 /// comes back: its screen, and lines above it.
 const KEPT_OUTPUT_BYTES: usize = 1 << 20;
 
-/// The largest part of a frame either side takes: more is a mistake, not a
-/// message.
-const LONGEST_HEADER: usize = 1 << 20;
-const LONGEST_BODY: usize = 64 << 20;
+/// How much a connection may send before it said the token.
+///
+/// Needed because any program on this PC can connect, and could fill the
+/// keeper's memory.
+const LONGEST_HELLO: u64 = 1 << 10;
+
+/// How much memory a part of a frame gets before its bytes are there. A longer
+/// one gets more as they arrive.
+const FIRST_ROOM: usize = 1 << 20;
 
 /// What `keeper.json` says.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,8 +99,17 @@ pub enum ToKeeper {
     /// Keep `note` for the window that comes next: what the window knows of
     /// `key` that its lines do not say.
     Note { key: String, note: Value },
-    /// Send all that is kept of `key`, then what comes, as it comes.
-    Attach { key: String },
+    /// Send what is kept of `key`, then what comes, as it comes. `heard`: how
+    /// much of it this window took in before its connection broke, lines or a
+    /// console's bytes. That is not sent again. `None`: a window that just
+    /// opened.
+    ///
+    /// Gotcha: a keeper of Storvald 0.7.3 or older sends all of it each time.
+    Attach {
+        key: String,
+        #[serde(default)]
+        heard: Option<u64>,
+    },
     /// Say which programs run.
     List,
     /// The window closes. `ends_all`: for good, and every program ends with
@@ -108,6 +123,12 @@ pub enum ToKeeper {
 #[serde(tag = "says", rename_all = "snake_case")]
 pub enum FromKeeper {
     Welcome { protocol: u32, pid: u32 },
+    /// Another window connected, and hears the programs from now on. The last
+    /// thing this one hears.
+    ///
+    /// Needed so this one does not connect again: the two would take the keeper
+    /// from each other without end.
+    Replaced,
     /// The program `key` runs, with the id `pid` (none for one with lines).
     Started { key: String, pid: Option<u32> },
     NotStarted { key: String, why: String },
@@ -116,7 +137,8 @@ pub enum FromKeeper {
     Ended { key: String, why: String },
     Line { key: String, index: u64, line: String },
     /// What is kept of `key` comes next (`Attach`). `heard`: the lines before
-    /// this number a window took in already.
+    /// this number a window took in already; for a console, the number of the
+    /// first byte that comes.
     Attached { key: String, pid: Option<u32>, columns: u16, lines: u16, heard: u64, note: Value },
     /// All that was kept of `key` was sent.
     CaughtUp { key: String },
@@ -148,24 +170,28 @@ pub fn write_frame<T: Serialize>(to: &mut impl Write, header: &T, body: &[u8]) -
     to.flush()
 }
 
-/// Reads one frame (`write_frame`).
+/// Reads one frame (`write_frame`), of any length.
+///
+/// Needed without a limit because a picture Claude reads is one line of its
+/// program. A frame that is refused ends the connection, and every chat and
+/// terminal with it.
 ///
 /// Returns its header and its body; an error at the connection's end, or for
 /// a frame that is none.
 pub fn read_frame<T: DeserializeOwned>(from: &mut impl Read) -> std::io::Result<(T, Vec<u8>)> {
-    let mut part = |longest: usize| -> std::io::Result<Vec<u8>> {
+    let mut part = || -> std::io::Result<Vec<u8>> {
         let mut length: [u8; 4] = [0; 4];
         from.read_exact(&mut length)?;
         let length: usize = u32::from_le_bytes(length) as usize;
-        if length > longest {
-            return Err(std::io::Error::other(format!("a frame part of {length} bytes")));
+        let mut bytes: Vec<u8> = Vec::with_capacity(length.min(FIRST_ROOM));
+        from.by_ref().take(length as u64).read_to_end(&mut bytes)?;
+        if bytes.len() < length {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
-        let mut bytes: Vec<u8> = vec![0; length];
-        from.read_exact(&mut bytes)?;
         Ok(bytes)
     };
-    let header: Vec<u8> = part(LONGEST_HEADER)?;
-    let body: Vec<u8> = part(LONGEST_BODY)?;
+    let header: Vec<u8> = part()?;
+    let body: Vec<u8> = part()?;
     Ok((serde_json::from_slice(&header).map_err(std::io::Error::other)?, body))
 }
 
@@ -180,8 +206,21 @@ fn new_token() -> String {
     }).collect()
 }
 
+/// A program in the keeper, as the threads that hear it know it.
+#[derive(Clone, Debug)]
+struct ProgramId {
+    key: String,
+    /// `KeptProgram::number`.
+    number: u64,
+}
+
 /// A program in the keeper, and what is kept of it.
 struct KeptProgram {
+    /// Its own among all this keeper started.
+    ///
+    /// Needed apart from its key: a chat that is closed and opened again has the
+    /// same one, while its first Claude still ends.
+    number: u64,
     pid: Option<u32>,
     /// The window that hears it now: what it writes goes there at once.
     is_attached: bool,
@@ -198,6 +237,8 @@ enum Kind {
         size: ConsoleSize,
         /// What it wrote last, `KEPT_OUTPUT_BYTES` at most.
         output: VecDeque<u8>,
+        /// How many bytes it wrote in all.
+        written: u64,
     },
     Piped {
         to_program: Option<Sender<String>>,
@@ -217,6 +258,8 @@ struct Keeper {
     window: Mutex<Option<(u64, Arc<TcpStream>)>>,
     /// Since when no window is connected. `None`: one is.
     alone_since: Mutex<Option<Instant>>,
+    /// How many programs were started.
+    started: AtomicU64,
     os: OsPrograms,
     /// Ends the keeper (`run`).
     end: Mutex<Sender<()>>,
@@ -227,22 +270,28 @@ impl Keeper {
         self.programs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Gives the program that starts as `key` its number.
+    fn new_id(&self, key: String) -> ProgramId {
+        ProgramId { key, number: self.started.fetch_add(1, Ordering::Relaxed) }
+    }
+
     /// Sends `says` to the window, when one is connected. A window that cannot
-    /// be written to is gone.
+    /// be written to is gone: its connection closes, which `serve` hears.
     fn send(&self, says: &FromKeeper, body: &[u8]) {
-        let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
+        let window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, stream)) = window.as_ref()
             && write_frame(&mut &**stream, says, body).is_err()
         {
-            *window = None;
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 
-    /// The program `key` wrote `bytes` on its console.
-    fn wrote(&self, key: &str, bytes: &[u8]) {
+    /// The program `id` wrote `bytes` on its console.
+    fn wrote(&self, id: &ProgramId, bytes: &[u8]) {
         let mut programs = self.programs();
-        let Some(program) = programs.get_mut(key) else { return };
-        if let Kind::Console { output, .. } = &mut program.kind {
+        let Some(program) = kept(&mut programs, id) else { return };
+        if let Kind::Console { output, written, .. } = &mut program.kind {
+            *written += bytes.len() as u64;
             output.extend(bytes);
             if output.len() > KEPT_OUTPUT_BYTES {
                 let cut: usize = output.len() - KEPT_OUTPUT_BYTES;
@@ -254,32 +303,32 @@ impl Keeper {
             }
         }
         if program.is_attached {
-            self.send(&FromKeeper::Wrote { key: key.to_string() }, bytes);
+            self.send(&FromKeeper::Wrote { key: id.key.clone() }, bytes);
         }
     }
 
-    /// The program `key` wrote `line`.
-    fn said(&self, key: &str, line: String) {
+    /// The program `id` wrote `line`.
+    fn said(&self, id: &ProgramId, line: String) {
         let mut programs = self.programs();
-        let Some(program) = programs.get_mut(key) else { return };
+        let Some(program) = kept(&mut programs, id) else { return };
         let is_attached: bool = program.is_attached;
         if let Kind::Piped { lines, next, .. } = &mut program.kind {
             let index: u64 = *next;
             *next += 1;
             if is_attached {
-                self.send(&FromKeeper::Line { key: key.to_string(), index, line: line.clone() }, &[]);
+                self.send(&FromKeeper::Line { key: id.key.clone(), index, line: line.clone() }, &[]);
             }
             lines.push_back((index, line));
         }
     }
 
-    /// The program `key` has ended, for the reason `why`.
-    fn ended(&self, key: &str, why: String) {
+    /// The program `id` has ended, for the reason `why`.
+    fn ended(&self, id: &ProgramId, why: String) {
         let mut programs = self.programs();
-        let Some(program) = programs.get_mut(key) else { return };
+        let Some(program) = kept(&mut programs, id) else { return };
         if program.is_attached {
-            programs.remove(key);
-            self.send(&FromKeeper::Ended { key: key.to_string(), why }, &[]);
+            programs.remove(&id.key);
+            self.send(&FromKeeper::Ended { key: id.key.clone(), why }, &[]);
         } else {
             program.ended = Some(why);
         }
@@ -328,7 +377,7 @@ impl Keeper {
                     program.note = note;
                 }
             }
-            ToKeeper::Attach { key } => self.attach(&key),
+            ToKeeper::Attach { key, heard } => self.attach(&key, heard),
             ToKeeper::List => {
                 let programs: Vec<KeptRun> = self.programs().iter().map(|(key, program)| KeptRun { key: key.clone(), has_console: matches!(program.kind, Kind::Console { .. }), has_ended: program.ended.is_some() }).collect();
                 self.send(&FromKeeper::Kept { programs }, &[]);
@@ -339,9 +388,10 @@ impl Keeper {
     }
 
     fn start_console(self: &Arc<Keeper>, key: String, start: &ProgramStart, size: ConsoleSize) {
+        let id: ProgramId = self.new_id(key.clone());
         // In its place before it starts: it may write at once.
-        self.programs().insert(key.clone(), KeptProgram { pid: None, is_attached: true, ended: None, note: Value::Null, kind: Kind::Console { console: None, size, output: VecDeque::new() } });
-        let (keeper, heard): (Arc<Keeper>, String) = (self.clone(), key.clone());
+        self.programs().insert(key.clone(), KeptProgram { number: id.number, pid: None, is_attached: true, ended: None, note: Value::Null, kind: Kind::Console { console: None, size, output: VecDeque::new(), written: 0 } });
+        let (keeper, heard): (Arc<Keeper>, ProgramId) = (self.clone(), id);
         let hear = Box::new(move |said: FromConsole| match said {
             FromConsole::Wrote(bytes) => keeper.wrote(&heard, &bytes),
             FromConsole::Ended(why) => keeper.ended(&heard, why),
@@ -362,9 +412,21 @@ impl Keeper {
         }
     }
 
+    /// Starts `start` as `key`. When a program runs under that key, the window
+    /// goes on with that one, as after `Attach`, and `start` does not run.
+    ///
+    /// Needed because two Claudes in one conversation change the same files, and
+    /// the window shows what both say as one.
     fn start_piped(self: &Arc<Keeper>, key: String, start: ProgramStart) {
-        self.programs().insert(key.clone(), KeptProgram { pid: None, is_attached: true, ended: None, note: Value::Null, kind: Kind::Piped { to_program: None, lines: VecDeque::new(), next: 0, heard: 0 } });
-        let (keeper, heard): (Arc<Keeper>, String) = (self.clone(), key.clone());
+        let is_running: bool = self.programs().get(&key).is_some_and(|program| program.ended.is_none());
+        if is_running {
+            self.attach(&key, None);
+            self.send(&FromKeeper::Started { key, pid: None }, &[]);
+            return;
+        }
+        let id: ProgramId = self.new_id(key.clone());
+        self.programs().insert(key.clone(), KeptProgram { number: id.number, pid: None, is_attached: true, ended: None, note: Value::Null, kind: Kind::Piped { to_program: None, lines: VecDeque::new(), next: 0, heard: 0 } });
+        let (keeper, heard): (Arc<Keeper>, ProgramId) = (self.clone(), id);
         let hear = Box::new(move |said: FromProgram| match said {
             FromProgram::Line(line) | FromProgram::Again(line) => keeper.said(&heard, line),
             FromProgram::CaughtUp => {}
@@ -377,8 +439,10 @@ impl Keeper {
         self.send(&FromKeeper::Started { key, pid: None }, &[]);
     }
 
-    /// Sends the window all that is kept of `key`, and what comes from now on.
-    fn attach(&self, key: &str) {
+    /// Sends the window what is kept of `key`, but the `already` lines or bytes
+    /// it took in before its connection broke, and what comes from now on.
+    fn attach(&self, key: &str, already: Option<u64>) {
+        let already: u64 = already.unwrap_or_default();
         let mut programs = self.programs();
         let Some(program) = programs.get_mut(key) else {
             drop(programs);
@@ -387,24 +451,26 @@ impl Keeper {
         };
         program.is_attached = true;
         let (size, heard): (ConsoleSize, u64) = match &program.kind {
-            Kind::Console { size, .. } => (*size, 0),
+            Kind::Console { size, output, written, .. } => (*size, already.max(written - output.len() as u64)),
             Kind::Piped { heard, .. } => (ConsoleSize { columns: 0, lines: 0 }, *heard),
         };
         self.send(&FromKeeper::Attached { key: key.to_string(), pid: program.pid, columns: size.columns, lines: size.lines, heard, note: program.note.clone() }, &[]);
         let caught_up: FromKeeper = FromKeeper::CaughtUp { key: key.to_string() };
         match &program.kind {
-            Kind::Console { output, .. } => {
-                let (front, back): (&[u8], &[u8]) = output.as_slices();
-                self.send(&FromKeeper::Wrote { key: key.to_string() }, &[front, back].concat());
+            Kind::Console { output, written, .. } => {
+                let sent_before: u64 = heard - (written - output.len() as u64);
+                let bytes: Vec<u8> = output.iter().copied().skip(sent_before as usize).collect();
+                self.send(&FromKeeper::Wrote { key: key.to_string() }, &bytes);
                 self.send(&caught_up, &[]);
             }
             // The lines a window took in, then that they were all sent again,
             // then those that came while no window heard.
             Kind::Piped { lines, .. } => {
                 let send = |(index, line): &(u64, String)| self.send(&FromKeeper::Line { key: key.to_string(), index: *index, line: line.clone() }, &[]);
-                lines.iter().filter(|(index, _)| *index < heard).for_each(send);
+                let wanted = || lines.iter().filter(|(index, _)| *index >= already);
+                wanted().filter(|(index, _)| *index < heard).for_each(send);
                 self.send(&caught_up, &[]);
-                lines.iter().filter(|(index, _)| *index >= heard).for_each(send);
+                wanted().filter(|(index, _)| *index >= heard).for_each(send);
             }
         }
         if let Some(why) = program.ended.take() {
@@ -442,6 +508,12 @@ impl Keeper {
     }
 }
 
+/// The program `id` in `programs`; `None` once it was closed, also when another
+/// one has its key since.
+fn kept<'a>(programs: &'a mut HashMap<String, KeptProgram>, id: &ProgramId) -> Option<&'a mut KeptProgram> {
+    programs.get_mut(&id.key).filter(|program| program.number == id.number)
+}
+
 /// Runs a keeper for the window whose data is in `data`, until the window
 /// closes for good, or no window comes back. Its programs end as it returns:
 /// in its own process, with it (`programs::end_with_storvald`).
@@ -453,7 +525,7 @@ pub fn run(data: &Path) -> Result<(), String> {
     let token: String = new_token();
     let file: KeeperFile = KeeperFile { port, token: token.clone(), pid: std::process::id(), protocol: PROTOCOL };
     let (end, ends): (Sender<()>, Receiver<()>) = mpsc::channel();
-    let keeper: Arc<Keeper> = Arc::new(Keeper { programs: Mutex::new(HashMap::new()), window: Mutex::new(None), alone_since: Mutex::new(Some(Instant::now())), os: OsPrograms::default(), end: Mutex::new(end) });
+    let keeper: Arc<Keeper> = Arc::new(Keeper { programs: Mutex::new(HashMap::new()), window: Mutex::new(None), alone_since: Mutex::new(Some(Instant::now())), started: AtomicU64::new(0), os: OsPrograms::default(), end: Mutex::new(end) });
     let watch: Arc<Keeper> = keeper.clone();
     std::thread::Builder::new().name("storvald-keeper-alone".to_string()).spawn(move || {
         while !watch.is_done() {
@@ -491,14 +563,18 @@ pub fn run(data: &Path) -> Result<(), String> {
 fn serve(keeper: &Arc<Keeper>, stream: TcpStream, token: &str, window: u64) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    match read_frame::<ToKeeper>(&mut &stream) {
+    match read_frame::<ToKeeper>(&mut (&stream).take(LONGEST_HELLO)) {
         Ok((ToKeeper::Hello { token: said, .. }, _)) if said == token => {}
         _ => return,
     }
     let _ = stream.set_read_timeout(None);
     let stream: Arc<TcpStream> = Arc::new(stream);
+    let before: Option<(u64, Arc<TcpStream>)> = keeper.window.lock().unwrap_or_else(PoisonError::into_inner).replace((window, stream.clone()));
     // The window before this one, if it is still there, hears no more.
-    if let Some((_, before)) = keeper.window.lock().unwrap_or_else(PoisonError::into_inner).replace((window, stream.clone())) {
+    if let Some((_, before)) = before {
+        // One that hangs reads nothing, and would hold up this window.
+        let _ = before.set_write_timeout(Some(Duration::from_secs(1)));
+        let _ = write_frame(&mut &*before, &FromKeeper::Replaced, &[]);
         let _ = before.shutdown(std::net::Shutdown::Both);
     }
     *keeper.alone_since.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -527,7 +603,15 @@ mod tests {
         assert_eq!(read_frame::<ToKeeper>(&mut from).expect("a frame"), (ToKeeper::List, Vec::new()));
         assert!(read_frame::<ToKeeper>(&mut from).is_err(), "the end");
         let mut huge: &[u8] = &[0xFF, 0xFF, 0xFF, 0x7F];
-        assert!(read_frame::<ToKeeper>(&mut huge).is_err(), "a length no frame has");
+        assert!(read_frame::<ToKeeper>(&mut huge).is_err(), "it ends before its length");
+    }
+
+    /// A window of Storvald 0.7.3 or older asks without `heard`: it is heard as
+    /// one that just opened.
+    #[test]
+    fn an_older_window_can_attach() {
+        let asked: ToKeeper = serde_json::from_str(r#"{"ask":"attach","key":"chat:1"}"#).expect("it is heard");
+        assert_eq!(asked, ToKeeper::Attach { key: "chat:1".to_string(), heard: None });
     }
 
     #[test]
