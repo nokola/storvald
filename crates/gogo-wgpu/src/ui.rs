@@ -15,10 +15,12 @@
 //! under a perspective camera (the WP7 turnstile), and a
 //! `TextStretch` maps one glyph's ink box onto its rect.
 
-use crate::hidden::{AreaPx, BigQuad, Pieces, is_all_hidden, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
+use crate::cells::{Drawn, FrameCells, mix, number_of};
+use crate::hidden::{AreaPx, BigQuad, Pieces, around, is_all_hidden, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
 use crate::textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Mark, Sampling, TextAlign, area_px_box, curve_px_box, cut_path, line_px_box, stroke_px};
@@ -387,6 +389,16 @@ struct Texture {
     /// did not draw this frame: the quads that show it are left out
     /// (`UiRenderer::render_surface_pictures`).
     is_blank: bool,
+    /// A number no other texels have: new (`new_content`) each time those
+    /// of a picture on screen may have become others. `None` = a program
+    /// draws into it, and may do so each frame.
+    content: Option<u64>,
+}
+
+/// A number for texels that had none (`Texture::content`).
+fn new_content() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The texture a `Surface draw=gpu` is drawn into before the frame's
@@ -579,6 +591,8 @@ pub struct UiRenderer {
     // `quads`, and the batches before the cuts.
     cut_quads: Vec<(u32, Pieces)>,
     whole_batches: Vec<Batch>,
+    /// `render_parts`' scratch: the pixels each of `batches` may touch.
+    batch_touches: Vec<AreaPx>,
     /// The quads the GPU buffer holds: `prepare_pages` writes the buffer
     /// only when this frame's quads differ, so an idle frame writes
     /// nothing. Needed because on wgpu's GL backend a buffer write is an
@@ -783,6 +797,7 @@ impl UiRenderer {
             leaves_out_hidden: true,
             cut_quads: Vec::new(),
             whole_batches: Vec::new(),
+            batch_touches: Vec::new(),
             quads_written: Vec::new(),
             quad_writes: 0,
             clips: Vec::new(),
@@ -941,7 +956,7 @@ impl UiRenderer {
             layout: &self.tex_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler_pixel) }],
         });
-        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false, is_blank: false }
+        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false, is_blank: false, content: Some(new_content()) }
     }
 
     /// Opens the image `key` (the `source=` id) for a texture the HOST
@@ -1024,7 +1039,7 @@ impl UiRenderer {
         }
         let (width, height) = (raw.width(), raw.height());
         let key: ImageKey = external.key;
-        let entry: Texture = Texture { is_premultiplied, ..self.make_entry(device, raw, width, height) };
+        let entry: Texture = Texture { is_premultiplied, content: None, ..self.make_entry(device, raw, width, height) };
         match self.slot(key) {
             Some(slot) if slot != ATLAS => self.textures[slot as usize] = entry,
             _ => {
@@ -1141,7 +1156,7 @@ impl UiRenderer {
             }
             None => {
                 let (_, blank) = self.make_texture(device, 1, 1, wgpu::TextureFormat::Rgba8Unorm);
-                let slot: TexId = self.take_slot(Texture { is_blank: true, ..blank });
+                let slot: TexId = self.take_slot(Texture { is_blank: true, content: None, ..blank });
                 self.surface_pictures.push(SurfacePicture { page: page_id, surface, width, height, views: None, slot, place: Some(place) });
                 self.surface_pictures.len() - 1
             }
@@ -1166,7 +1181,7 @@ impl UiRenderer {
             };
             let color: wgpu::Texture = make("a Surface's picture", self.target_format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
             let depth: Option<wgpu::TextureView> = self.depth_format.map(|format| make("a Surface's picture, depth", format, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default()));
-            let entry: Texture = Texture { is_premultiplied: true, ..self.make_entry(device, &color, width, height) };
+            let entry: Texture = Texture { is_premultiplied: true, content: None, ..self.make_entry(device, &color, width, height) };
             let picture: &mut SurfacePicture = &mut self.surface_pictures[at];
             picture.views = Some(PictureViews { color: color.create_view(&Default::default()), depth, width, height });
             self.textures[picture.slot as usize] = entry;
@@ -1427,9 +1442,10 @@ impl UiRenderer {
         // and takes one like a key never written.
         let own: Option<TexId> = self.slot(key).filter(|slot| self.textures[*slot as usize].texture.is_some());
         if let Some(slot) = own {
-            let entry: &Texture = &self.textures[slot as usize];
+            let entry: &mut Texture = &mut self.textures[slot as usize];
             if let (true, Some(tex)) = (entry.width == width && entry.height == height, &entry.texture) {
                 Self::write(queue, tex, rgba, width, height, 4);
+                entry.content = Some(new_content());
                 return;
             }
         }
@@ -1457,15 +1473,17 @@ impl UiRenderer {
     /// was lost), and a renderer may be handed another engine. Each of
     /// them must end up with the pages its glyph quads point into.
     fn sync_atlas(&mut self, queue: &wgpu::Queue, text: &TextEngine) {
-        Self::send_pages(queue, text.atlas(), &mut self.letters, &mut self.atlas_texels_written);
-        Self::send_pages(queue, text.color_atlas(), &mut self.emoji, &mut self.atlas_texels_written);
+        Self::send_pages(queue, text.atlas(), &mut self.letters, &mut self.textures, &mut self.atlas_texels_written);
+        Self::send_pages(queue, text.color_atlas(), &mut self.emoji, &mut self.textures, &mut self.atlas_texels_written);
         // The list steps out of self for the loop and goes back empty,
         // with its capacity.
         let mut to_send: Vec<BigGlyphId> = std::mem::take(&mut self.big_glyphs_to_send);
         for id in to_send.drain(..) {
             let (Some(glyph), Some(sent)) = (text.big_glyph(id), self.big_glyphs.get(&id)) else { continue };
-            if let Some(tex) = &self.textures[sent.slot as usize].texture {
+            let entry: &mut Texture = &mut self.textures[sent.slot as usize];
+            if let Some(tex) = &entry.texture {
                 Self::write(queue, tex, glyph.texels, glyph.width, glyph.height, if glyph.is_color { 4 } else { 1 });
+                entry.content = Some(new_content());
                 self.atlas_texels_written += u64::from(glyph.width) * u64::from(glyph.height);
             }
         }
@@ -1474,13 +1492,16 @@ impl UiRenderer {
 
     /// Writes into each sheet texture of `held` the part of each of its
     /// pages of `atlas` that its quarter lacks (`Atlas::part_to_send`),
-    /// and counts the texels in `texels_written`.
+    /// and counts the texels in `texels_written`. A sheet with a page that was
+    /// emptied since has other letters where a quad drawn before points: its
+    /// slot in `textures` gets a new `Texture::content`. New letters beside
+    /// the ones it had change nothing that is on screen.
     ///
     /// Needed in one place because the letters' and the emoji atlas are
     /// sent the same way.
     ///
     /// Allocates only when the atlas has a page more than the last call.
-    fn send_pages(queue: &wgpu::Queue, atlas: &Atlas, held: &mut HeldAtlas, texels_written: &mut u64) {
+    fn send_pages(queue: &wgpu::Queue, atlas: &Atlas, held: &mut HeldAtlas, textures: &mut [Texture], texels_written: &mut u64) {
         if held.sent.len() < atlas.page_count() {
             held.sent.resize(atlas.page_count(), AtlasSent::default());
         }
@@ -1488,6 +1509,9 @@ impl UiRenderer {
             let (sheet, x, y): (usize, u32, u32) = atlas.page_place(index);
             let Some(texture) = held.sheets.get(sheet) else { continue };
             let (part, sent): (AtlasPart, AtlasSent) = atlas.part_to_send(index, held.sent[index]);
+            if sent.replaces_letters_of(&held.sent[index]) {
+                textures[texture.slot as usize].content = Some(new_content());
+            }
             held.sent[index] = sent;
             if !part.is_empty() {
                 Self::write_part(queue, &texture.texture, atlas.page(index), atlas.side(), &part, atlas.texel_bytes(), (x, y));
@@ -2632,7 +2656,7 @@ impl UiRenderer {
     /// Surface: nothing would draw it. `render_with` draws those.
     pub fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {
         debug_assert!(self.gpu_places.is_empty() && self.surface_pictures.is_empty(), "this frame has {} `Surface draw=gpu`, and `UiRenderer::render` draws none: call `render_with` and make the Surface's draw calls there", self.gpu_places.len() + self.surface_pictures.len());
-        let calls: u32 = self.record(pass, &self.pipelines, false, None);
+        let calls: u32 = self.record(pass, &self.pipelines, false, None, None);
         self.draw_calls = calls;
     }
 
@@ -2651,8 +2675,111 @@ impl UiRenderer {
     /// picture: `render_surface_pictures` draws those, before this pass.
     pub fn render_with(&mut self, pass: &mut wgpu::RenderPass<'_>, draw_gpu: &mut GpuDraw<'_>) {
         debug_assert!(self.are_surface_pictures_drawn || self.surface_pictures.is_empty(), "this frame has {} `Surface draw=gpu` that is turned, faded or darkened, and nothing drew its picture: call `render_surface_pictures` after `prepare_pages`, before the pass", self.surface_pictures.len());
-        let calls: u32 = self.record(pass, &self.pipelines, false, Some(draw_gpu));
+        let calls: u32 = self.record(pass, &self.pipelines, false, Some(draw_gpu), None);
         self.draw_calls = calls;
+    }
+
+    /// What the frame last prepared shows, written into `cells`: a host
+    /// that keeps it with the picture it paints the frame into asks
+    /// `FrameCells::changed_since` which parts of that picture a later frame
+    /// has to paint, and paints them with `render_parts`.
+    ///
+    /// Needed because the GPU's time for a frame goes by the pixels it
+    /// paints, and a ring that turns is a few hundred of eight million.
+    ///
+    /// Gotchas: a picture the program draws into (`set_external_image`) counts
+    /// as changed in every frame, and a frame with a `Surface draw=gpu` is
+    /// painted whole: the renderer cannot know what they show.
+    ///
+    /// Call it after `prepare_pages`. Costs a look at every quad of the frame.
+    pub fn fill_frame_cells(&self, cells: &mut FrameCells) {
+        cells.begin(self.screen);
+        if !self.gpu_places.is_empty() {
+            cells.paint_whole();
+            return;
+        }
+        let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
+        // The boxes before `leave_out_hidden` cut them: where it cuts says
+        // nothing of what shows.
+        let batches: &[Batch] = if self.cut_quads.is_empty() { &self.batches } else { &self.whole_batches };
+        for batch in batches {
+            let clip: AreaPx = batch.scissor.map_or(whole, |clip| shared(clip, whole));
+            if size_px(clip) == 0 {
+                continue;
+            }
+            for quad in &self.quads[batch.first as usize..(batch.first + batch.count) as usize] {
+                cells.add(Self::px_touched_by_quad(quad, whole), clip, self.drawn_by(quad, batch));
+            }
+        }
+    }
+
+    /// What decides the pixels of `quad`, one of `batch`'s, besides its clip.
+    fn drawn_by(&self, quad: &Quad, batch: &Batch) -> Drawn {
+        let kind: f32 = quad.params[2];
+        let is_straight: bool = quad.rot == NO_ROT && quad.eye[2] <= 0.0 && quad.wedge == NO_WEDGE;
+        if kind == KIND_RECT && is_straight && quad.params[0] == 0.0 && quad.params[1] == 0.0 {
+            let [x, y, w, h] = quad.rect;
+            return Drawn::Flat { edges: [x, y, x + w, y + h], color: number_of(bytemuck::bytes_of(&quad.color)), is_opaque: quad.color[3] >= 1.0 };
+        }
+        let number: u64 = number_of(bytemuck::bytes_of(quad));
+        Drawn::Other(if kind == KIND_GLYPH || kind == KIND_IMAGE {
+            let content: u64 = self.textures[batch.tex as usize].content.unwrap_or_else(new_content);
+            mix(mix(number, content), u64::from(batch.pixel))
+        } else if kind == KIND_LINEAR || kind == KIND_RADIAL || kind == KIND_CONIC {
+            // Its row of the table may have held another gradient before.
+            mix(number, self.gradients.content_of(quad.uv[0]))
+        } else {
+            number
+        })
+    }
+
+    /// Every pixel `quad` may touch, unclipped: all of `whole` for one in a 3D
+    /// turn.
+    fn px_touched_by_quad(quad: &Quad, whole: AreaPx) -> AreaPx {
+        if quad.eye[2] > 0.0 {
+            return whole;
+        }
+        let [x, y, w, h] = quad.rect;
+        let [sin, cos, center_x, center_y] = quad.rot;
+        if quad.rot == NO_ROT {
+            return px_touched_by(quad.rect);
+        }
+        let corners: [[f32; 2]; 4] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(|[x, y]| {
+            let (x, y): (f32, f32) = (x - center_x, y - center_y);
+            [center_x + x * cos - y * sin, center_y + x * sin + y * cos]
+        });
+        let least = |axis: usize| corners.iter().map(|corner| corner[axis]).fold(f32::INFINITY, f32::min);
+        let most = |axis: usize| corners.iter().map(|corner| corner[axis]).fold(f32::NEG_INFINITY, f32::max);
+        let (left, top): (f32, f32) = (least(0) - 1.0, least(1) - 1.0);
+        px_touched_by([left, top, most(0) + 1.0 - left, most(1) + 1.0 - top])
+    }
+
+    /// `render`, for the pixels in `parts` alone (x, y, width, height in
+    /// device pixels; none may overlap): the rest of the pass's picture stays
+    /// as it is, so the pass begins with `LoadOp::Load`. WARNING: wgpu counts a
+    /// window's own picture as new in every frame, and `Load` clears it. Begin
+    /// with `LoadOp::DontCare` there, where the backend keeps the pixels.
+    ///
+    /// Needed to bring a picture that shows an earlier frame to this one
+    /// (`fill_frame_cells`).
+    ///
+    /// Gotcha: a part is painted over what is there, not cleared first. Where
+    /// the frame lets something through (`is_every_pixel_opaque`), the old
+    /// picture shows.
+    ///
+    /// WARNING: a debug build stops when the frame has a `draw=gpu` Surface.
+    pub fn render_parts(&mut self, pass: &mut wgpu::RenderPass<'_>, parts: &[[u32; 4]]) {
+        debug_assert!(self.gpu_places.is_empty(), "this frame has {} `Surface draw=gpu`, and `UiRenderer::render_parts` draws none: paint it whole", self.gpu_places.len());
+        let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
+        let mut batch_touches: Vec<AreaPx> = std::mem::take(&mut self.batch_touches);
+        batch_touches.clear();
+        batch_touches.extend(self.batches.iter().map(|batch| {
+            let quads: &[Quad] = &self.quads[batch.first as usize..(batch.first + batch.count) as usize];
+            let touched: AreaPx = quads.iter().map(|quad| Self::px_touched_by_quad(quad, whole)).reduce(around).unwrap_or([0; 4]);
+            batch.scissor.map_or(touched, |scissor| shared(touched, scissor))
+        }));
+        self.batch_touches = batch_touches;
+        self.draw_calls = parts.iter().map(|part| self.record(pass, &self.pipelines, false, None, Some(shared(*part, whole)))).sum();
     }
 
     /// For tests: `render` with EVERY batch through `fs_main`.
@@ -2660,7 +2787,7 @@ impl UiRenderer {
     /// Needed so that a test can hold `fs_plain` to `fs_main`'s pixels: it
     /// draws one frame both ways and compares.
     pub fn debug_render_through_fs_main(&mut self, pass: &mut wgpu::RenderPass<'_>) {
-        let calls: u32 = self.record(pass, &self.pipelines, true, None);
+        let calls: u32 = self.record(pass, &self.pipelines, true, None, None);
         self.draw_calls = calls;
     }
 
@@ -2673,9 +2800,9 @@ impl UiRenderer {
     /// a plain batch through `plain`, the rest through `full` — or all of
     /// them through `full` when `full_only`. A `draw=gpu` Surface is
     /// drawn only with `draw_gpu` (the screen: the code's pipelines are
-    /// made for its format; a tile skips them). Returns the draw calls
-    /// made.
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &PipelinePair, full_only: bool, mut draw_gpu: Option<&mut GpuDraw<'_>>) -> u32 {
+    /// made for its format; a tile skips them). With `part`, no pixel
+    /// outside it is painted. Returns the draw calls made.
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &PipelinePair, full_only: bool, mut draw_gpu: Option<&mut GpuDraw<'_>>, part: Option<AreaPx>) -> u32 {
         if self.batches.is_empty() {
             return 0;
         }
@@ -2691,7 +2818,11 @@ impl UiRenderer {
         // True once the program's own draw calls ran in this pass: they
         // may have written depth.
         let mut has_code_drawn: bool = false;
-        for b in &self.batches {
+        let whole: AreaPx = part.unwrap_or([0, 0, self.screen.w, self.screen.h]);
+        for (at, b) in self.batches.iter().enumerate() {
+            if part.is_some_and(|part| size_px(shared(self.batch_touches[at], part)) == 0) {
+                continue;
+            }
             if let Some(index) = b.gpu_surface {
                 if let Some(draw_gpu) = draw_gpu.as_deref_mut() {
                     let place: &SurfacePlace = &self.gpu_places[index as usize];
@@ -2724,11 +2855,15 @@ impl UiRenderer {
             if t.is_blank {
                 continue;
             }
-            match b.scissor {
-                Some([x, y, w, h]) if w > 0 && h > 0 => pass.set_scissor_rect(x, y, w, h),
-                Some(_) => continue,
-                None => pass.set_scissor_rect(0, 0, self.screen.w, self.screen.h),
+            let [x, y, w, h]: AreaPx = match (b.scissor, part) {
+                (Some(scissor), Some(part)) => shared(scissor, part),
+                (Some(scissor), None) => scissor,
+                (None, _) => whole,
+            };
+            if w == 0 || h == 0 {
+                continue;
             }
+            pass.set_scissor_rect(x, y, w, h);
             let wanted: PipelineOf = if b.turned_clip {
                 PipelineOf::TurnedClip
             } else if b.plain && !full_only {
@@ -2834,7 +2969,7 @@ impl UiRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.record(&mut pass, self.tile_pipelines.as_ref().expect("made above"), false, None)
+            self.record(&mut pass, self.tile_pipelines.as_ref().expect("made above"), false, None, None)
         };
         self.draw_calls = calls;
         queue.submit([encoder.finish()]);
@@ -2968,6 +3103,8 @@ pub struct GradientTable {
     entries: Vec<GradEntry>,
     free: Vec<u32>,
     next_row: u32,
+    /// By row: the hash of the gradient it holds (`GradEntry::hash`).
+    row_hashes: Vec<u64>,
     /// Rows written since the last flush (inclusive range).
     dirty: Option<(u32, u32)>,
     /// The positions of the row being filled (reused, never reallocated
@@ -2996,6 +3133,7 @@ impl GradientTable {
             entries: Vec::new(),
             free: Vec::new(),
             next_row: 0,
+            row_hashes: Vec::new(),
             dirty: None,
             positions: Vec::new(),
         }
@@ -3055,8 +3193,17 @@ impl GradientTable {
             }
         };
         self.fill(row, stops, n_slots);
+        if self.row_hashes.len() <= row as usize {
+            self.row_hashes.resize(row as usize + 1, 0);
+        }
+        self.row_hashes[row as usize] = hash;
         self.entries.push(GradEntry { hash, row, seen: true });
         row
+    }
+
+    /// A number for the gradient in `row`, as a quad names it (`Quad::uv`).
+    fn content_of(&self, row: f32) -> u64 {
+        self.row_hashes.get(row as usize).copied().unwrap_or(0)
     }
 
     /// FNV-1a over what the row holds: the stops' positions and colors,

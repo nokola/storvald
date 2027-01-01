@@ -673,6 +673,17 @@ pub struct AtlasSent {
     open_x: u32,
 }
 
+impl AtlasSent {
+    /// Whether the texture held letters at `before` that this send wrote
+    /// others over: the page was emptied, or is another engine's.
+    ///
+    /// Needed by a renderer that paints only what changed on the screen: the
+    /// same place in the texture then holds another letter.
+    pub fn replaces_letters_of(&self, before: &AtlasSent) -> bool {
+        before.page_id != 0 && before.page_id != self.page_id
+    }
+}
+
 /// A rectangle of an atlas page, in texels: the part a renderer has not
 /// sent to its GPU (`Atlas::part_to_send`).
 ///

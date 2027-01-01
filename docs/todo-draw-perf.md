@@ -75,6 +75,9 @@ sub-line.
     screen format (#10981), immediates after a pipeline switch (#11567),
     MSAA resolve (#11205) and depth textures (#11231). They ship with DP4's
     change in one version. The rest comes with wgpu 32.
+  - Landed 2026-12-31: turbodot-wgpu 31.0.4 is ready (the nine fixes, and
+    change 11: a Direct3D 12 window's pictures keep their pixels). Remaining:
+    the user publishes it; then Storvald, TurboDot, gogo and FanRust name it.
 
 - P1 · <span style='color:red'>TODO</span> · **DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust.**
   The user, 2026-12-31: "bump other crates as well to latest accross teh
@@ -120,6 +123,26 @@ sub-line.
   USER SEES: the same window, at about 1 % of the card for a turning ring.
   Check: random changes painted by rectangles give the same pixels as a full
   repaint.
+  - Landed 2026-12-31: gogo cuts the window into cells of 128 pixels and makes
+    a number of all that is drawn in each (`crates/gogo-wgpu/src/cells.rs`).
+    TurboDot keeps the numbers with each of the window's pictures, and paints
+    the cells that differ, as eight rectangles at most
+    (`crates/turbodot/src/start/window_pictures.rs`). Windows hears which
+    parts changed and puts only those together again.
+    Measured in a copy of Storvald in a real window of 3840x2088, two rings
+    turning, the card at 210 MHz and its memory at 405 MHz:
+
+    | | Whole window | Changed parts |
+    |---|---|---|
+    | GPU a frame | 2.04 ms | 0.05 ms |
+    | The program's share of the card | 13.5 % | 1.5 % |
+
+    Finding the parts takes 0.07 ms of a CPU core for 2000 letters.
+  - Checks: `a_frame_painted_by_its_changed_parts_is_the_whole_frame` (400
+    frames of random changes, three pictures in turn) and
+    `a_window_painted_by_its_changed_parts_shows_each_frame` (a real window).
+  - Remaining: turbodot-wgpu 31.0.4 (DP1). Until then TurboDot sees that the
+    window's pictures may lose their pixels, and paints each frame whole.
 
 - P1 · <span style='color:red'>TODO</span> PENDING - the user's pick of the words · **DP5: Code says when a Surface gogo cannot see into has changed.**
   The user, 2026-12-31: "we'd have to somehow inform gogo when things change
@@ -147,6 +170,10 @@ sub-line.
 
 - P2 · <span style='color:red'>TODO</span> · **DP10: Frames that are the same as the one before are not painted.**
   Falls out of DP4: a frame with no dirty rectangle.
+  - Landed 2026-12-31 with DP4: such a frame paints nothing (0.001 ms of the
+    GPU). It is still presented, with one pixel named as changed: the wait for
+    the screen is what keeps a page that asks for frames at 60 a second.
+    Remaining: as DP4.
 
 ## P3 — later
 

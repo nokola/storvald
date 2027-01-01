@@ -29,7 +29,7 @@ use gogo_ui::draw::GradientKind;
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TaskMark, TextFormat, compile, cut_path, draw, has_errors};
-use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
+use gogo_wgpu::{ChangedParts, ExternalImage, FrameCells, Parts, PrepareStage, PrepareTimings, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
 const PAGE: &str = r#"
@@ -57,12 +57,17 @@ fn device() -> (wgpu::Device, wgpu::Queue) {
 
 /// The tile's pixels, RGBA, row by row.
 fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, tile: &Tex_Tile_Premul_Srgb_4xU8_RGBA) -> Vec<u8> {
-    let (w, h) = (tile.width(), tile.height());
+    read_texture(device, queue, &tile.RGBA)
+}
+
+/// The pixels of `texture`, four bytes each, row by row.
+fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+    let (w, h) = (texture.width(), texture.height());
     let padded: u32 = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("tile readback"), size: (padded * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: &tile.RGBA, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
         wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
@@ -1940,4 +1945,257 @@ fn a_page_with_pivot_depth_turns_as_a_face_of_a_cube() {
     assert_eq!(card_red(&turned, 395, 200), 0x00, "the right edge is nearer the middle than the card's side");
     assert_eq!((card_red(&turned, 370, 40), card_red(&turned, 370, 100)), (0x00, 0xFF), "the far side is lower than the card");
     assert_eq!(card_red(&turned, 210, 5), 0xFF, "the near side is taller than the card");
+}
+
+/// The labels, the uploaded picture and the picture the host draws into, of
+/// `a_frame_painted_by_its_changed_parts_is_the_whole_frame`.
+const PAGE_OF_PARTS: &str = r#"
+View card {
+    Row shelf halign=left, valign=top, spacing=20 {
+        Image photo 40x40, source="res://photo.png"
+        Image live 40x40, source="res://live.png"
+        Label hello text="Hello there", font_size=32, font_color=#FFFFFF
+        Label typed text="Typed by hand", font_size=14, font_color=#20FF60
+    }
+}
+"#;
+
+/// Paints frames into pictures that take turns and keep what is in them, as a
+/// window's do, by the parts that changed since; and each into a picture of
+/// its own.
+struct Painter {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    ui: UiRenderer,
+    /// In turn, each with the frame it shows.
+    kept: Vec<(wgpu::Texture, FrameCells)>,
+    own: wgpu::Texture,
+}
+
+impl Painter {
+    const SIZE: WholeSizePx = WholeSizePx::new(1000, 700);
+
+    fn new(kept_count: usize) -> Painter {
+        let (device, queue) = device();
+        let ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+        let picture = || {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("a frame"),
+                size: wgpu::Extent3d { width: Painter::SIZE.w, height: Painter::SIZE.h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let kept: Vec<(wgpu::Texture, FrameCells)> = (0..kept_count).map(|_| (picture(), FrameCells::default())).collect();
+        let own: wgpu::Texture = picture();
+        Painter { device, queue, ui, kept, own }
+    }
+
+    /// Paints `draws` both ways. Returns the parts it painted of the picture
+    /// whose turn it was, and the first pixel where the two pictures differ.
+    fn paint(&mut self, draws: &[Draw], page: &Page, text: &RefCell<TextEngine>) -> (ChangedParts, Option<(u32, u32)>) {
+        self.ui.prepare(&self.device, &self.queue, draws, PxPerEpx(1.0), Painter::SIZE, page, &mut text.borrow_mut());
+        let mut shows = FrameCells::default();
+        self.ui.fill_frame_cells(&mut shows);
+        self.kept.rotate_left(1);
+        let (kept, kept_shows): &mut (wgpu::Texture, FrameCells) = &mut self.kept[0];
+        let changed: ChangedParts = shows.changed_since(kept_shows);
+        *kept_shows = shows;
+        for (picture, changed) in [(&*kept, &changed), (&self.own, &ChangedParts::Whole)] {
+            let view: wgpu::TextureView = picture.create_view(&Default::default());
+            let load: wgpu::LoadOp<wgpu::Color> = if *changed == ChangedParts::Whole { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+            let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                match changed {
+                    ChangedParts::Whole => self.ui.render(&mut pass),
+                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts),
+                }
+            }
+            self.queue.submit([encoder.finish()]);
+        }
+        let (kept, own): (Vec<u8>, Vec<u8>) = (read_texture(&self.device, &self.queue, kept), read_texture(&self.device, &self.queue, &self.own));
+        let differs: Option<usize> = if kept == own { None } else { kept.iter().zip(&own).position(|(kept, own)| kept != own) };
+        (changed, differs.map(|at| (at as u32 / 4 % Painter::SIZE.w, at as u32 / 4 / Painter::SIZE.w)))
+    }
+}
+
+/// Frame after frame, each with one or two things of the one before changed,
+/// painted by its changed parts into a picture that shows the third before:
+/// every pixel is the one of the frame painted whole. A picture whose pixels alone
+/// change, with its box as it was, is a change too.
+///
+/// Needed because a part that is missed stays on screen as it was: half of a
+/// moved card, or a ring that stopped.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
+    use gogo_ui::outlines::motion::Seconds;
+    use gogo_ui::{Fit, PictureLook, Sampling};
+    let mut painter: Painter = Painter::new(3);
+    let text: RefCell<TextEngine> = engine();
+    let compiled: Compiled = compile(PAGE_OF_PARTS, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let photo: ImageKey = compiled.images.get("res://photo.png").expect("the photo's key");
+    let live: ImageKey = compiled.images.get("res://live.png").expect("the live picture's key");
+    let ring: ImageKey = ImageKey::new(live.index().max(photo.index()) as u32 + 1);
+    text.borrow_mut().set_outlines(ring, gogo_text::OutlinesBytes::Read(sliding_square().into()));
+    let page: Page = compiled.page;
+    let labels: Vec<Draw> = {
+        let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+        let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &Runtime::new(&page)), RectEpx::new(0.0, 0.0, 1000.0, 700.0), &measure);
+        draw(&page, kept.frame()).into_iter().filter(|draw| matches!(draw, Draw::Text { .. })).collect()
+    };
+    assert_eq!(labels.len(), 2);
+    let live_texture: wgpu::Texture = painter.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("the program's own picture"),
+        size: wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let external: ExternalImage = painter.ui.external_image(live);
+    painter.ui.set_external_image(&painter.device, external, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&live_texture));
+
+    let mut seed: u32 = 3;
+    let mut below = |end: u32| -> u32 {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % end
+    };
+    // One thing of a frame; its box is in quarters of a unit, some of it
+    // outside the window.
+    let thing = |below: &mut dyn FnMut(u32) -> u32| -> Vec<Draw> {
+        let rect = RectEpx::new(below(4200) as f32 / 4.0 - 40.0, below(3000) as f32 / 4.0 - 40.0, 10.0 + below(500) as f32 / 4.0, 10.0 + below(500) as f32 / 4.0);
+        let mut color = |alpha: u8| Color_Straight_Srgb_4xU8_RGBA([below(256) as u8, below(256) as u8, below(256) as u8, alpha]);
+        let (fill, other, see_through): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (color(255), color(255), color(90));
+        let square = |color| Draw::Quad { rect, color, corner: Epx(0.0), border: Epx(0.0), border_color: other };
+        match below(12) {
+            0 => vec![square(see_through)],
+            1 => vec![Draw::Quad { rect, color: fill, corner: Epx(9.0), border: Epx(2.0), border_color: see_through }],
+            2 => vec![Draw::Circle { rect, color: fill, border: Epx(3.0), border_color: other }],
+            3 => vec![Draw::RotatePush { angle: below(360) as f32, cx: rect.center().x + Epx(30.0), cy: rect.center().y }, square(fill), Draw::RotatePop],
+            4 => vec![Draw::ClipPush(RectEpx::new(rect.x.0 + 5.0, rect.y.0 + 7.0, 40.0, 30.0)), Draw::Circle { rect, color: fill, border: Epx(0.0), border_color: other }, Draw::ClipPop],
+            5 => vec![Draw::Arc { rect, color: fill, from: below(360) as f32, sweep: 200.0, thickness: Epx(4.0), dash: (0.0, 0.0, 0.0) }],
+            6 | 7 => match labels[below(2) as usize] {
+                Draw::Text { rect: own, text, key, font_size, halign, valign, wrap, font, clip, .. } => vec![Draw::Text { rect: RectEpx::new(rect.x.0, rect.y.0, own.w.0, own.h.0), text, key, font_size, color: fill, halign, valign, wrap, font, clip }],
+                other => panic!("{other:?}"),
+            },
+            8 => vec![Draw::Quad { rect: RectEpx::new(below(1000) as f32, 0.0, 300.0, 700.0), color: fill, corner: Epx(0.0), border: Epx(0.0), border_color: other }],
+            _ => vec![square(fill)],
+        }
+    };
+    let mut things: Vec<Vec<Draw>> = (0..30).map(|_| thing(&mut below)).collect();
+    let (mut whole_count, mut painted, mut frame_count): (usize, u64, u64) = (0, 0, 0);
+    let mut gradient: [u8; 2] = [10, 200];
+    let mut playing: f32 = 0.0;
+    let (mut same_left, mut same_count): (usize, usize) = (0, 0);
+    let mut photo_color: [u8; 4] = [200, 30, 30, 255];
+    painter.ui.write_image_texture_only(&painter.device, &painter.queue, photo, &solid(photo_color, 8, 8), WholeSizePx::new(8, 8));
+    for frame in 0..400 {
+        // What changes is one thing, or the pixels of one of the four whose
+        // box and place stay.
+        let at: usize = below(things.len() as u32) as usize;
+        let is_same: bool = match below(12) {
+            _ if same_left > 0 => {
+                same_left -= 1;
+                true
+            }
+            0 => {
+                things.remove(at);
+                false
+            }
+            1 | 2 => {
+                things.insert(at, thing(&mut below));
+                false
+            }
+            3 => {
+                let last: usize = things.len() - 1;
+                things.swap(at, last);
+                false
+            }
+            4 => {
+                gradient = [below(256) as u8, below(256) as u8];
+                false
+            }
+            5 => {
+                playing = below(20) as f32 / 10.0;
+                false
+            }
+            6 => {
+                photo_color = [below(256) as u8, 30, 30, 255];
+                painter.ui.write_image_texture_only(&painter.device, &painter.queue, photo, &solid(photo_color, 8, 8), WholeSizePx::new(8, 8));
+                false
+            }
+            // Four frames with nothing else changed: all three pictures.
+            7 => {
+                same_left = 3;
+                true
+            }
+            _ => {
+                things[at] = thing(&mut below);
+                false
+            }
+        };
+        // The program draws into its own picture, and tells nobody.
+        let live_pixels: Vec<u8> = solid([below(256) as u8, 90, 90, 255], 8, 8);
+        painter.queue.write_texture(live_texture.as_image_copy(), &live_pixels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(32), rows_per_image: Some(8) }, wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 });
+
+        let white = Color_Straight_Srgb_4xU8_RGBA([255; 4]);
+        let image = |x: f32, image: ImageKey| Draw::Image { rect: RectEpx::new(x, 300.0, 40.0, 40.0), image, tint: white, fit: Fit::Distort, window: None, sampling: Sampling::Smooth };
+        let mut draws: Vec<Draw> = vec![Draw::Quad { rect: RectEpx::new(0.0, 0.0, 1000.0, 700.0), color: Color_Straight_Srgb_4xU8_RGBA([20, 22, 30, 255]), corner: Epx(0.0), border: Epx(0.0), border_color: white }];
+        draws.extend(things.iter().flatten().cloned());
+        draws.extend([
+            image(20.0, photo),
+            image(200.0, live),
+            Draw::PictureLook { look: PictureLook { current_color: Some(white), time: Some(Seconds(playing)) } },
+            image(420.0, ring),
+            Draw::Gradient { rect: RectEpx::new(700.0, 300.0, 60.0, 60.0), kind: GradientKind::Linear, angle: 30.0, corner: Epx(0.0), period: (0.0, 0.0), stops: 2 },
+            Draw::GradientStop { pos: 0.0, color: Color_Straight_Srgb_4xU8_RGBA([gradient[0], 0, 0, 255]) },
+            Draw::GradientStop { pos: 1.0, color: Color_Straight_Srgb_4xU8_RGBA([0, gradient[1], 0, 255]) },
+        ]);
+        let (changed, differs): (ChangedParts, Option<(u32, u32)>) = painter.paint(&draws, &page, &text);
+        assert_eq!(differs, None, "frame {frame}, painted {changed:?}");
+        match changed {
+            ChangedParts::Whole => whole_count += 1,
+            ChangedParts::Parts(parts) => {
+                frame_count += 1;
+                painted += parts.iter().map(|[_, _, width, height]| u64::from(width * height)).sum::<u64>();
+                same_count = if is_same { same_count + 1 } else { 0 };
+                assert!(same_count < 3 || *parts == [[128, 256, 128, 128]], "frame {frame}: only the program's own picture may have changed, {parts:?}");
+            }
+        }
+    }
+    assert!(whole_count < 40, "{whole_count} of 400 frames painted whole");
+    assert!(painted < frame_count * 1000 * 700 / 4, "{painted} pixels in {frame_count} frames");
+}
+
+/// The same page with another text engine is painted again where its letters
+/// are: the texture they are drawn from holds that engine's now.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn letters_of_another_engine_are_a_change() {
+    let mut painter: Painter = Painter::new(1);
+    let (page, draws): (Page, Vec<Draw>) = laid_out(PAGE_OTHER_LETTERS, TILE, &engine());
+    let first: RefCell<TextEngine> = engine();
+    assert_eq!(painter.paint(&draws, &page, &first), (ChangedParts::Whole, None));
+    assert_eq!(painter.paint(&draws, &page, &first), (ChangedParts::Parts(Parts::default()), None));
+    let (changed, differs): (ChangedParts, Option<(u32, u32)>) = painter.paint(&draws, &page, &engine());
+    assert_ne!(changed, ChangedParts::Parts(Parts::default()));
+    assert_eq!(differs, None);
 }

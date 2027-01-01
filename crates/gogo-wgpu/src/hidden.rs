@@ -137,7 +137,11 @@ pub(crate) fn px_wholly_in([x, y, w, h]: [f32; 4]) -> AreaPx {
 /// The pixels `rect` (x, y, width, height) may touch, and one more on each
 /// side: a circle's smoothed edge.
 pub(crate) fn px_touched_by([x, y, w, h]: [f32; 4]) -> AreaPx {
-    area_of(x.floor() - 1.0, y.floor() - 1.0, (x + w).ceil() + 1.0, (y + h).ceil() + 1.0)
+    // `floor` and `ceil` are calls on a PC, and this runs for every letter.
+    // A number below 0 becomes 0 as a `u32`.
+    let after = |edge: f32| -> u32 { (edge as u32).saturating_add(1 + u32::from(edge > edge as u32 as f32)) };
+    let (left, top): (u32, u32) = ((x - 1.0) as u32, (y - 1.0) as u32);
+    [left, top, after(x + w).saturating_sub(left), after(y + h).saturating_sub(top)]
 }
 
 /// The rectangle between four edges, each a whole number of pixels. An edge
@@ -153,6 +157,12 @@ pub(crate) fn shared(a: AreaPx, b: AreaPx) -> AreaPx {
     let (x, y): (u32, u32) = (a[0].max(b[0]), a[1].max(b[1]));
     let (right, bottom): (u32, u32) = ((a[0] + a[2]).min(b[0] + b[2]), (a[1] + a[3]).min(b[1] + b[3]));
     [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
+}
+
+/// The smallest rectangle that holds `a` and `b`, each of some area.
+pub(crate) fn around(a: AreaPx, b: AreaPx) -> AreaPx {
+    let (x, y): (u32, u32) = (a[0].min(b[0]), a[1].min(b[1]));
+    [x, y, (a[0] + a[2]).max(b[0] + b[2]) - x, (a[1] + a[3]).max(b[1] + b[3]) - y]
 }
 
 #[cfg(test)]

@@ -22,7 +22,7 @@ use gogo_ui::page::{NO_STR, PropKey, Value};
 use gogo_ui::access::AccessAsk;
 use gogo_ui::{ImageKey, NodeId};
 use gogo_ui::{Buttons, Draw, Event, EventKind, EventList, MOUSE_ID, Mods, Page, Phase, PointPx, RectEpx, Tool, Touch};
-use gogo_wgpu::UiRenderer;
+use gogo_wgpu::{ChangedParts, UiRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent};
@@ -56,6 +56,8 @@ use loop_window::LoopWindow;
 mod more_windows;
 use more_windows::MoreWindow;
 mod when_inside;
+mod window_pictures;
+use window_pictures::{FramePlan, WindowPictures};
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
 ///
@@ -170,6 +172,9 @@ struct Gfx {
     /// None for every other program, and while the app is in the
     /// background.
     depth: Option<(wgpu::TextureView, WholeSizePx)>,
+    /// What each picture of the surface shows, so that a frame paints only
+    /// what changed (`draw_pages`).
+    pictures: WindowPictures,
 }
 
 /// How the pass that draws a window's picture of `size` begins: cleared to
@@ -223,7 +228,7 @@ pub(crate) fn configure_surface(device: &wgpu::Device, surface: &wgpu::Surface<'
 
 impl Gfx {
     fn new(core: GfxCore) -> Gfx {
-        Gfx { core, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None }
+        Gfx { core, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None, pictures: WindowPictures::default() }
     }
 
     /// Makes the depth buffer for this frame's pass when the program's
@@ -240,6 +245,59 @@ impl Gfx {
             return;
         }
         self.depth = Some((crate::depth_buffer(&self.core.device, format, size), size));
+    }
+
+    /// Records the frame `UiRenderer::prepare_pages` prepared, of `program`'s
+    /// pages, into `picture`: only what changed since that picture was
+    /// painted last, where that is known (`WindowPictures`).
+    ///
+    /// Needed in one place because the first window and the ones after it are
+    /// drawn the same way.
+    ///
+    /// Returns the encoder to submit, and where the screen changes, for
+    /// `window_pictures::present`.
+    fn draw_pages<A: App>(&mut self, program: &Program<A>, picture: &wgpu::Texture, background: wgpu::Color) -> (wgpu::CommandEncoder, ChangedParts) {
+        let size: WholeSizePx = WholeSizePx::new(picture.width(), picture.height());
+        self.ready_depth(size);
+        let view: wgpu::TextureView = picture.create_view(&Default::default());
+        let mut encoder: wgpu::CommandEncoder = self.core.device.create_command_encoder(&Default::default());
+        let renderer: &mut UiRenderer = &mut self.core.ui_renderer;
+        // A `draw=gpu` Surface that is turned, faded or darkened: its page
+        // draws it into the Surface's own texture, before the pass that shows
+        // the texture. A page with nothing to draw there asks for no pass, and
+        // no texture is made.
+        renderer.render_surface_pictures(&self.core.device, &mut encoder, &mut |place, target| {
+            program.draw_gpu_surface(place, target);
+        });
+        let FramePlan { paint, damage }: FramePlan = self.pictures.plan_frame(renderer, self.core.surface.as_ref(), picture);
+        // For the parts of a picture too: it is one the pages cover, and a
+        // clear is of all of it.
+        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(renderer, size, background);
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("present"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: begins_with, store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: self.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+            .forget_lifetime();
+        // An outer program's picture may be larger than this program.
+        let screen: WholeSizePx = renderer.screen();
+        if size != screen {
+            pass.set_viewport(0.0, 0.0, screen.w as f32, screen.h as f32, 0.0, 1.0);
+        }
+        match (paint, begins_with) {
+            (ChangedParts::Parts(parts), wgpu::LoadOp::DontCare(_)) => renderer.render_parts(&mut pass, &parts),
+            // A `draw=gpu` Surface is of a page of the program (the stickers
+            // page's layer): the program has that page draw it.
+            _ => renderer.render_with(&mut pass, &mut |place, pass| {
+                program.draw_gpu_surface(place, pass);
+            }),
+        }
+        drop(pass);
+        (encoder, damage)
     }
 
     /// Whether the next frame can draw without trying anything first: a
@@ -2905,8 +2963,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let Some(gfx) = self.gfx.as_mut() else { return };
         let _gl_hold = GlFrameHold::begin(&gfx.core.device);
         let acquire_ms = acquire_start.elapsed().as_secs_f32() * 1000.0;
-        let view = target.texture().create_view(&Default::default());
-        let target_size: WholeSizePx = WholeSizePx::new(target.texture().width(), target.texture().height());
 
         let shot: Option<Shot> = self.options.shot.clone();
         let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
@@ -2941,46 +2997,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
         let submit_start = Instant::now();
         let submit_allocs_at: u64 = alloc_count::allocations();
-        gfx.ready_depth(target_size);
-        let mut encoder = gfx.core.device.create_command_encoder(&Default::default());
-        // A `draw=gpu` Surface that is turned, faded or darkened: its
-        // page draws it into the Surface's own texture, before the pass
-        // that shows the texture. A page with nothing to draw there
-        // asks for no pass, and no texture is made.
-        {
-            let program = &self.ui.program;
-            gfx.core.ui_renderer.render_surface_pictures(&gfx.core.device, &mut encoder, &mut |place, target| {
-                program.draw_gpu_surface(place, target);
-            });
-        }
-        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(&gfx.core.ui_renderer, target_size, self.options.background);
-        {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("present"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: begins_with, store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: gfx.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                })
-                .forget_lifetime();
-            // An outer program's picture may be larger than this program.
-            if target_size != screen {
-                pass.set_viewport(0.0, 0.0, screen.w as f32, screen.h as f32, 0.0, 1.0);
-            }
-            // A `draw=gpu` Surface is of a page of the program (the
-            // stickers page's layer): the program has that page draw it.
-            let program = &self.ui.program;
-            gfx.core.ui_renderer.render_with(&mut pass, &mut |place, pass| {
-                program.draw_gpu_surface(place, pass);
-            });
-        }
+        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&self.ui.program, target.texture(), self.options.background);
         let frame: Option<wgpu::SurfaceTexture> = match target {
             FrameTarget::Outer(picture) => {
                 if let Some(outer) = self.outer.as_mut() {
@@ -3004,7 +3021,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let submit: FramePart = part_since(submit_start, submit_allocs_at);
         let present_start = Instant::now();
         if let Some(frame) = frame {
-            gfx.core.queue.present(frame);
+            window_pictures::present(&gfx.core.queue, frame, &damage);
         }
         let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
         if std::mem::take(&mut self.is_window_new) && let Some(window) = &self.in_turn.window {
@@ -5136,9 +5153,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A page that asks for a load group hears it loaded once GPU frames
-    /// uploaded its pictures, once, and frames keep coming until then.
-    ///
     /// A window whose page paints all of it is not cleared first; one whose
     /// page leaves a strip free is, and so is a picture larger than the pages.
     ///
@@ -5164,6 +5178,9 @@ pub(crate) mod tests {
         assert!(is_cleared(wgpu::TextureFormat::Rgba16Float, 200.0, window), "a NaN of the old picture would stay");
     }
 
+    /// A page that asks for a load group hears it loaded once GPU frames
+    /// uploaded its pictures, once, and frames keep coming until then.
+    ///
     /// Ignored unless asked for: needs a GPU adapter.
     #[test]
     #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]

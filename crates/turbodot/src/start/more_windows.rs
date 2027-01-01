@@ -105,6 +105,7 @@ struct WindowSurface {
     is_surface_colored: bool,
     retry: DrawRetry,
     depth: Option<(wgpu::TextureView, WholeSizePx)>,
+    pictures: WindowPictures,
 }
 
 impl MoreWindow {
@@ -123,6 +124,7 @@ impl WindowSurface {
         std::mem::swap(&mut self.is_surface_colored, &mut gfx.is_surface_colored);
         std::mem::swap(&mut self.retry, &mut gfx.retry);
         std::mem::swap(&mut self.depth, &mut gfx.depth);
+        std::mem::swap(&mut self.pictures, &mut gfx.pictures);
     }
 }
 
@@ -465,7 +467,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // A pane window's place is kept by its page's layout, in no file.
             window_place: place.filter(|_| !is_pane_window),
         };
-        let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None };
+        let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None, pictures: WindowPictures::default() };
         let title: String = if is_pane_window { self.options.title.clone() } else { options.title };
         self.more_windows.push(MoreWindow { id, name, title, pane_name: String::new(), kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, is_see_through: false });
         let at: usize = self.more_windows.len() - 1;
@@ -1100,8 +1102,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
         }
         let gfx: &mut Gfx = self.gfx.as_mut()?;
-        let view: wgpu::TextureView = frame.texture.create_view(&Default::default());
-        let target_size: WholeSizePx = WholeSizePx::new(frame.texture.width(), frame.texture.height());
         match pane_window {
             Some(id) => {
                 let lists = self.ui.program.pane_window_lists(id)?;
@@ -1112,38 +1112,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &self.ui.program, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
             }
         }
-        gfx.ready_depth(target_size);
-        let mut encoder: wgpu::CommandEncoder = gfx.core.device.create_command_encoder(&Default::default());
-        {
-            let program = &self.ui.program;
-            gfx.core.ui_renderer.render_surface_pictures(&gfx.core.device, &mut encoder, &mut |place, target| {
-                program.draw_gpu_surface(place, target);
-            });
-        }
-        let begins_with: wgpu::LoadOp<wgpu::Color> = clear_window_unless_pages_cover_it(&gfx.core.ui_renderer, target_size, self.options.background);
-        {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("present more window"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: begins_with, store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: gfx.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                })
-                .forget_lifetime();
-            let program = &self.ui.program;
-            gfx.core.ui_renderer.render_with(&mut pass, &mut |place, pass| {
-                program.draw_gpu_surface(place, pass);
-            });
-        }
+        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&self.ui.program, &frame.texture, self.options.background);
         gfx.core.queue.submit([encoder.finish()]);
-        gfx.core.queue.present(frame);
+        window_pictures::present(&gfx.core.queue, frame, &damage);
         Some(())
     }
 
