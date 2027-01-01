@@ -325,7 +325,7 @@ mod tests {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
                 match &plan.paint {
                     ChangedParts::Whole => self.ui.render(&mut pass),
-                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts),
+                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts, &mut |_, _| {}),
                 }
                 self.ui.debug_render_flashes(&self.device, &self.queue, &mut pass, &plan.flashes);
             }

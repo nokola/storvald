@@ -4323,6 +4323,53 @@ impl<A: App> Program<A> {
         false
     }
 
+    /// Asks each page that shows a `Surface draw=gpu` in the frame `renderer`
+    /// prepared whether what its code draws there changed
+    /// (`ui::<file>::SurfaceChanges`), and tells `renderer`, which paints a Surface
+    /// that stayed the same only where something over or under it changed. A
+    /// window calls it after `UiRenderer::prepare_pages` and before the renderer
+    /// draws anything.
+    ///
+    /// A page is not believed about a Surface the window's last frame did not
+    /// show, and that one counts as changed: the page answers for what it drew
+    /// since it was last asked, and a picture of the window may be older.
+    ///
+    /// Without the call each Surface counts as changed in every frame.
+    #[cfg(feature = "gpu")]
+    pub fn ask_surface_changes(&mut self, renderer: &mut gogo_wgpu::UiRenderer) {
+        door!(self.ask_surface_changes_body(renderer: &mut gogo_wgpu::UiRenderer))
+    }
+
+    #[cfg(feature = "gpu")]
+    fn ask_surface_changes_body(&mut self, renderer: &mut gogo_wgpu::UiRenderer) {
+        renderer.ask_surface_contents(&mut |place| self.surface_content(place));
+    }
+
+    /// What the page whose Surface `place` is draws there in this frame.
+    ///
+    /// Returns `None` for a Surface of no page of this program.
+    #[cfg(feature = "gpu")]
+    fn surface_content(&mut self, place: &gogo_wgpu::SurfacePlace) -> Option<gogo_wgpu::ContentId> {
+        let id: PageId = self.stack.order.iter().copied().find(|id| place.is_of(&self.stack.get(*id).page))?;
+        let page_ui: &mut PageUi = self.stack.get_mut(id);
+        let surface: gogo_ui::GpuSurface = gogo_ui::GpuSurface::of(&page_ui.page, place.surface)?;
+        let object: &mut Box<dyn PageObject<A>> = self.objects[id.index()].as_mut()?;
+        let has_changed: bool = call_project(false, || object.has_surface_changed(&self.app, surface));
+        let frame: u64 = self.window.gpu_frames;
+        let shown: &mut crate::pages::SurfaceContent = match page_ui.surface_contents.iter().position(|shown| shown.surface == surface) {
+            Some(at) => &mut page_ui.surface_contents[at],
+            None => {
+                page_ui.surface_contents.push(crate::pages::SurfaceContent { surface, content: gogo_wgpu::ContentId::next(), asked_in_frame: frame });
+                page_ui.surface_contents.last_mut()?
+            }
+        };
+        if has_changed || shown.asked_in_frame + 1 < frame {
+            shown.content = gogo_wgpu::ContentId::next();
+        }
+        shown.asked_in_frame = frame;
+        Some(shown.content)
+    }
+
     /// `gpu_draw` for a host that lays out pages of its own beside the
     /// program's (`turbodot::pages`), drawn by the same renderer.
     ///
@@ -4392,6 +4439,7 @@ impl<A: App> Program<A> {
 
     #[cfg(feature = "gpu")]
     fn gpu_draw_as_body(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu, lazy: crate::pictures::LazyPictures, host_pages: Option<&dyn crate::pages::HostPages>) {
+        self.window.gpu_frames += 1;
         if !self.group_asks.is_empty() {
             self.assets.images.carry_out_group_asks(&mut self.group_asks);
         }
@@ -4492,10 +4540,14 @@ impl<A: App> Program<A> {
             // Textures the page handed its Surfaces, to the renderer.
             let page_ui: &mut PageUi = self.stack.get_mut(id);
             for k in 0..page_ui.picture_textures.len() {
-                if !page_ui.picture_textures[k].is_new {
+                let pixels: gogo_wgpu::Pixels = std::mem::replace(&mut page_ui.picture_textures[k].pixels, gogo_wgpu::Pixels::Same);
+                if !std::mem::replace(&mut page_ui.picture_textures[k].is_new, false) {
+                    if let (gogo_wgpu::Pixels::Changed, Some(key)) = (pixels, page_ui.picture_textures[k].key) {
+                        let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
+                        renderer.set_external_image(&gpu.device, external, gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&page_ui.picture_textures[k].texture), pixels);
+                    }
                     continue;
                 }
-                page_ui.picture_textures[k].is_new = false;
                 let node: NodeId = page_ui.picture_textures[k].node;
                 let key: ImageKey = match page_ui.picture_textures[k].key {
                     Some(key) => key,
@@ -4518,7 +4570,7 @@ impl<A: App> Program<A> {
                     page_ui.runtime.dirty = true;
                 }
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
-                renderer.set_external_image(&gpu.device, external, gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&page_ui.picture_textures[k].texture));
+                renderer.set_external_image(&gpu.device, external, gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&page_ui.picture_textures[k].texture), pixels);
             }
             // What page wrote in `before_draw` shows in the frame being
             // drawn. Needed because a Surface names its first texture
@@ -4559,7 +4611,7 @@ impl<A: App> Program<A> {
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
                 // As a tile: its colors are multiplied by alpha, and
                 // the strips are drawn so.
-                renderer.set_external_tile(&gpu.device, external, &tile);
+                renderer.set_external_tile(&gpu.device, external, &tile, gogo_wgpu::Pixels::Changed);
                 self.assets.images.set_size(key, picture_px);
                 let page_ui: &mut PageUi = self.stack.get_mut(id);
                 page_ui.strip_picture = Some(key);

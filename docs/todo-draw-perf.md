@@ -49,13 +49,13 @@ sub-line.
 | DP2: Bump the other crates in Storvald, TurboDot, gogo and FanRust | P1 | <span style='color:red'>TODO</span> | ASKED | older versions, their bugs with them |
 | DP3: The numbers before: OnePlus and PC | P1 | <span style='color:lightgreen'>DONE</span> | MEASURE | nobody can say what the change gained or cost |
 | DP4: Windows paints only the dirty rectangles | P1 | <span style='color:red'>TODO</span> | ASKED | a turning ring costs as much as a window full of changes |
-| DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:red'>TODO</span> PENDING - the user's pick of the words | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
-| DP6: gogo warns where the file does not say who tells of a change | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of the words | DESIGN | a page is slow and nothing says why |
+| DP5: Code says when a Surface gogo cannot see into has changed | P1 | <span style='color:red'>TODO</span> | DESIGN | FanRust's canvas and a 3D view repaint in every frame |
+| DP6: gogo warns where the file does not say who tells of a change | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | a page is slow and nothing says why |
 | DP7: `debug_` start option: always repaint everything | P2 | <span style='color:lightgreen'>DONE</span> | ASKED | no quick way to tell whether a wrong pixel is a dirty rectangle's fault |
 | DP8: A view that flashes what is repainted | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | nobody sees that a page repaints too much |
 | DP9: F12 turns on a debug mode in Storvald | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | the view of DP8 is out of reach in Storvald |
 | DP10: Frames that are the same as the one before are not painted | P2 | <span style='color:red'>TODO</span> | DESIGN | a page that asks for frames and shows nothing new costs a repaint |
-| DP11: Phones, macOS and Linux | P3 | <span style='color:orange'>LATER</span> | DESIGN | they repaint the whole window, as today |
+| DP11: Phones, macOS and Linux | P1 | <span style='color:red'>TODO</span> | ASKED | they repaint the whole window, as today |
 
 ## P1 — first
 
@@ -147,7 +147,7 @@ sub-line.
   - Remaining: turbodot-wgpu 31.0.4 (DP1). Until then TurboDot sees that the
     window's pictures may lose their pixels, and paints each frame whole.
 
-- P1 · <span style='color:red'>TODO</span> PENDING - the user's pick of the words · **DP5: Code says when a Surface gogo cannot see into has changed.**
+- P1 · <span style='color:red'>TODO</span> · **DP5: Code says when a Surface gogo cannot see into has changed.**
   The user, 2026-12-31: "we'd have to somehow inform gogo when things change
   for cases where gogo wouldn't know itself. e.g. for screen drawings or gpu
   surfaces." On "changed every frame unless told": "+1".
@@ -177,10 +177,53 @@ sub-line.
   - Who gains today: a program on Windows that shows a 3D view beside something
     that moves. In Storvald the one such Surface is the app that runs live, and
     TurboDot can answer for it itself. Phones gain nothing before DP11.
+  - The user, 2026-12-31: "A call in code -> yes. Maybe name it
+    set_surface_changed with true/false and require it for gpu etc surfaces?
+    Missing it is some error (perhaps runtime?) That helps make sure folks
+    intentionally do it. Other options that might enforce a true/false at
+    compile time thus ensuring perf is something done intentionally rather
+    than forgotten?"
+  - PROPOSED 2026-12-31, second round (Claude; waits for the user's go): the
+    compiler asks. The build writes a trait beside the page's `Handler`, with
+    one function for each `Surface draw=gpu` of the file, and `type Handler`
+    builds only for a page that has it:
+
+    ```rust
+    impl ui::world_page::SurfaceChanges<AppState> for WorldPage {
+        fn has_world_changed(&mut self, app: &AppState) -> bool {
+            let now = (app.spin_rad, app.camera_distance);
+            std::mem::replace(&mut self.drawn, now) != now
+        }
+    }
+    ```
+
+    A page without it, or with a Surface more in its file, stops `cargo check`
+    with the words of DP6. Tried in a scratch file. A page with no such Surface
+    writes nothing. A `draw=picture` with a texture of the program's own says
+    it where it hands the texture over, as an argument that is required:
+    `set_picture_texture(NAMES.photo, texture, Pixels::Changed)`, or
+    `Pixels::Same`; painted into again = handed over again.
+  - DECIDED 2026-12-31: the user says "Yes" to the second round, as written
+    here: the trait, and the `Pixels` argument.
+  - Landed 2026-12-31, as written here. gogo itself counts a Surface as changed
+    where it moved, has another size, or was out of sight in the frame before.
+    Parts that reach into one Surface are painted as one: its code runs once a
+    frame. One that is turned or faded and stayed the same keeps its texture,
+    and its code is not called. A Surface in a row or with no name is asked for
+    by `has_other_surface_changed(app, surface)`. Checks:
+    `a_frame_painted_by_its_changed_parts_is_the_whole_frame` (now with two such
+    Surfaces and a texture drawn into), `parts_that_reach_into_what_code_draws_are_one`,
+    `a_turned_gpu_surface_that_stayed_the_same_is_not_drawn_again`,
+    `only_a_frame_that_turned_the_cube_repaints_it`,
+    `only_a_texture_that_was_drawn_into_is_repainted`,
+    `the_build_asks_the_code_of_each_gpu_surface_whether_it_changed`.
+    Remaining: FanRust's side is written (its canvas counts how often each tile
+    was encoded, its stickers say when they were written anew) and goes in with
+    its next pin.
 
 ## P2 — with it
 
-- P2 · <span style='color:red'>TODO</span> PENDING - the user's pick of the words · **DP6: gogo warns where the file does not say who tells of a change.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **DP6: gogo warns where the file does not say who tells of a change.**
   The user, 2026-12-31: "Even more so - if we can somehow show a warning or
   error "Gogo file contains <explain> but code did not tell whether frame
   changed. Use <explain how to do in code or refer to some gogo function
@@ -197,6 +240,16 @@ sub-line.
     ```
 
     A build of the page cannot say it: it does not see the program's code.
+  - PROPOSED 2026-12-31, second round: with DP5's second round the compiler says
+    it, and nothing is left to warn about while the program runs.
+  - DONE 2026-12-31, with DP5. What the compiler says of `examples/world` with
+    the answer left out:
+
+    ```text
+    error[E0277]: `WorldPage` does not say when its Surfaces change: `world` of `world_page.gogo`
+    143 |     type Handler = Handler;
+        |                    ^^^^^^^ needs `impl ui::world_page::SurfaceChanges<AppState> for WorldPage`
+    ```
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **DP7: `debug_` start option: always repaint everything.**
   The user, 2026-12-31: "I agree - let's name it debug_something_something so
@@ -213,6 +266,7 @@ sub-line.
     turbodot-wgpu is in, each change does. A page with a `Surface draw=gpu` or
     a picture the program draws into flashes on and on: its fading asks for
     frames, and each counts as a change.
+  - Since DP5 such a page flashes only where its code says that it changed.
   - Checks: `the_parts_painted_anew_flash_and_leave_nothing`,
     `a_flash_fades_and_the_program_rests`.
 
@@ -233,7 +287,10 @@ sub-line.
 
 ## P3 — later
 
-- P3 · <span style='color:orange'>LATER</span> · **DP11: Phones, macOS and Linux.**
+- P1 · <span style='color:red'>TODO</span> · **DP11: Phones, macOS and Linux.**
   A phone's GPU draws in tiles in its own memory and has to load the old
   picture first, so painting less may gain nothing there. To be measured
   against DP3's numbers.
+  - The user, 2026-12-31: "Also implement dirty rects on all platforms and test
+    on oneplus - perf, correctness etc." And: "Before you start on all this,
+    wait for my go - let's finish the redraw gpu design above".

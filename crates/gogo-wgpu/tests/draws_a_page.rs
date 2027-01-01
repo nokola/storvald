@@ -28,8 +28,8 @@ use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, Epx
 use gogo_ui::draw::GradientKind;
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TaskMark, TextFormat, compile, cut_path, draw, has_errors};
-use gogo_wgpu::{ChangedParts, ExternalImage, FrameCells, Parts, PrepareStage, PrepareTimings, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, NodeId, Page, RichText, TaskMark, TextFormat, compile, cut_path, draw, has_errors};
+use gogo_wgpu::{ChangedParts, ContentId, ExternalImage, FrameCells, Parts, Pixels, PrepareStage, PrepareTimings, SurfacePlace, SurfaceTarget, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
 const PAGE: &str = r#"
@@ -1956,9 +1956,26 @@ View card {
         Image live 40x40, source="res://live.png"
         Label hello text="Hello there", font_size=32, font_color=#FFFFFF
         Label typed text="Typed by hand", font_size=14, font_color=#20FF60
+        Surface world draw=gpu, width=10, height=10
+        Surface faded draw=gpu, width=10, height=10
     }
 }
 "#;
+
+/// What the code of both Surfaces of `PAGE_OF_PARTS` draws: a triangle that
+/// gets lighter to the right, over a part of the Surface's rectangle.
+const WORLD_SHADER: &str = "
+override blue: f32;
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let corners = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -0.2), vec2<f32>(-0.3, 1.0));
+    return vec4<f32>(corners[index], 0.0, 1.0);
+}
+@fragment
+fn fs_main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(at.x / 1000.0, at.y / 700.0, blue, 1.0);
+}
+";
 
 /// Paints frames into pictures that take turns and keep what is in them, as a
 /// window's do, by the parts that changed since; and each into a picture of
@@ -1970,6 +1987,11 @@ struct Painter {
     /// In turn, each with the frame it shows.
     kept: Vec<(wgpu::Texture, FrameCells)>,
     own: wgpu::Texture,
+    /// What the code of the page's Surfaces can draw, which of them it draws,
+    /// and its id.
+    worlds: Vec<wgpu::RenderPipeline>,
+    world: usize,
+    world_id: ContentId,
 }
 
 impl Painter {
@@ -1993,13 +2015,41 @@ impl Painter {
         };
         let kept: Vec<(wgpu::Texture, FrameCells)> = (0..kept_count).map(|_| (picture(), FrameCells::default())).collect();
         let own: wgpu::Texture = picture();
-        Painter { device, queue, ui, kept, own }
+        let shader: wgpu::ShaderModule = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(WORLD_SHADER.into()) });
+        let worlds: Vec<wgpu::RenderPipeline> = [0.1, 0.5, 0.9]
+            .iter()
+            .map(|blue| {
+                let constants: [(&str, f64); 1] = [("blue", *blue)];
+                let compilation_options = wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: None,
+                    layout: None,
+                    vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), compilation_options: compilation_options.clone(), buffers: &[] },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_main"), compilation_options, targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())] }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+            .collect();
+        Painter { device, queue, ui, kept, own, worlds, world: 0, world_id: ContentId::next() }
     }
 
     /// Paints `draws` both ways. Returns the parts it painted of the picture
     /// whose turn it was, and the first pixel where the two pictures differ.
     fn paint(&mut self, draws: &[Draw], page: &Page, text: &RefCell<TextEngine>) -> (ChangedParts, Option<(u32, u32)>) {
         self.ui.prepare(&self.device, &self.queue, draws, PxPerEpx(1.0), Painter::SIZE, page, &mut text.borrow_mut());
+        self.ui.ask_surface_contents(&mut |_| Some(self.world_id));
+        let world: &wgpu::RenderPipeline = &self.worlds[self.world];
+        let draw_world = |target: &mut SurfaceTarget<'_, '_>| {
+            target.pass().set_pipeline(world);
+            target.pass().draw(0..3, 0..1);
+        };
+        let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
+        self.ui.render_surface_pictures(&self.device, &mut encoder, &mut |_, target| draw_world(target));
+        self.queue.submit([encoder.finish()]);
         let mut shows = FrameCells::default();
         self.ui.fill_frame_cells(&mut shows);
         self.kept.rotate_left(1);
@@ -2010,6 +2060,7 @@ impl Painter {
             let view: wgpu::TextureView = picture.create_view(&Default::default());
             let load: wgpu::LoadOp<wgpu::Color> = if *changed == ChangedParts::Whole { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
             let mut encoder: wgpu::CommandEncoder = self.device.create_command_encoder(&Default::default());
+            let mut call_count: usize = 0;
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: None,
@@ -2019,11 +2070,16 @@ impl Painter {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+                let mut draw_gpu = |_: &SurfacePlace, target: &mut SurfaceTarget<'_, '_>| {
+                    call_count += 1;
+                    draw_world(target);
+                };
                 match changed {
-                    ChangedParts::Whole => self.ui.render(&mut pass),
-                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts),
+                    ChangedParts::Whole => self.ui.render_with(&mut pass, &mut draw_gpu),
+                    ChangedParts::Parts(parts) => self.ui.render_parts(&mut pass, parts, &mut draw_gpu),
                 }
             }
+            assert!(call_count <= 1, "the code of one Surface ran {call_count} times for {changed:?}");
             self.queue.submit([encoder.finish()]);
         }
         let (kept, own): (Vec<u8>, Vec<u8>) = (read_texture(&self.device, &self.queue, kept), read_texture(&self.device, &self.queue, &self.own));
@@ -2035,7 +2091,8 @@ impl Painter {
 /// Frame after frame, each with one or two things of the one before changed,
 /// painted by its changed parts into a picture that shows the third before:
 /// every pixel is the one of the frame painted whole. A picture whose pixels alone
-/// change, with its box as it was, is a change too.
+/// change, with its box as it was, is a change too, and so is a Surface whose
+/// code draws something else.
 ///
 /// Needed because a part that is missed stays on screen as it was: half of a
 /// moved card, or a ring that stopped.
@@ -2053,6 +2110,7 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
     let ring: ImageKey = ImageKey::new(live.index().max(photo.index()) as u32 + 1);
     text.borrow_mut().set_outlines(ring, gogo_text::OutlinesBytes::Read(sliding_square().into()));
     let page: Page = compiled.page;
+    let [world, faded]: [NodeId; 2] = ["world", "faded"].map(|name| page.find(name).expect("a Surface of the page"));
     let labels: Vec<Draw> = {
         let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
         let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &Runtime::new(&page)), RectEpx::new(0.0, 0.0, 1000.0, 700.0), &measure);
@@ -2071,7 +2129,7 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
         texture_binding_view_dimension: None,
     });
     let external: ExternalImage = painter.ui.external_image(live);
-    painter.ui.set_external_image(&painter.device, external, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&live_texture));
+    painter.ui.set_external_image(&painter.device, external, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&live_texture), Pixels::Changed);
 
     let mut seed: u32 = 3;
     let mut below = |end: u32| -> u32 {
@@ -2104,6 +2162,7 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
     let (mut whole_count, mut painted, mut frame_count): (usize, u64, u64) = (0, 0, 0);
     let mut gradient: [u8; 2] = [10, 200];
     let mut playing: f32 = 0.0;
+    let mut world_at: (f32, f32) = (560.0, 390.0);
     let (mut same_left, mut same_count): (usize, usize) = (0, 0);
     let mut photo_color: [u8; 4] = [200, 30, 30, 255];
     painter.ui.write_image_texture_only(&painter.device, &painter.queue, photo, &solid(photo_color, 8, 8), WholeSizePx::new(8, 8));
@@ -2111,7 +2170,7 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
         // What changes is one thing, or the pixels of one of the four whose
         // box and place stay.
         let at: usize = below(things.len() as u32) as usize;
-        let is_same: bool = match below(12) {
+        let is_same: bool = match below(15) {
             _ if same_left > 0 => {
                 same_left -= 1;
                 true
@@ -2147,19 +2206,39 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
                 same_left = 3;
                 true
             }
+            // The program draws into its own picture, and says so.
+            8 => {
+                let live_pixels: Vec<u8> = solid([below(256) as u8, 90, 90, 255], 8, 8);
+                painter.queue.write_texture(live_texture.as_image_copy(), &live_pixels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(32), rows_per_image: Some(8) }, wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 });
+                painter.ui.set_external_image(&painter.device, external, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&live_texture), Pixels::Changed);
+                false
+            }
+            // The Surfaces' code draws something else, and says so.
+            9 => {
+                painter.world = below(3) as usize;
+                painter.world_id = ContentId::next();
+                false
+            }
+            // The Surface moves, and its code draws what it drew.
+            10 => {
+                world_at = (540.0 + below(200) as f32 / 4.0, 380.0 + below(100) as f32 / 4.0);
+                false
+            }
             _ => {
                 things[at] = thing(&mut below);
                 false
             }
         };
-        // The program draws into its own picture, and tells nobody.
-        let live_pixels: Vec<u8> = solid([below(256) as u8, 90, 90, 255], 8, 8);
-        painter.queue.write_texture(live_texture.as_image_copy(), &live_pixels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(32), rows_per_image: Some(8) }, wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 });
 
         let white = Color_Straight_Srgb_4xU8_RGBA([255; 4]);
         let image = |x: f32, image: ImageKey| Draw::Image { rect: RectEpx::new(x, 300.0, 40.0, 40.0), image, tint: white, fit: Fit::Distort, window: None, sampling: Sampling::Smooth };
         let mut draws: Vec<Draw> = vec![Draw::Quad { rect: RectEpx::new(0.0, 0.0, 1000.0, 700.0), color: Color_Straight_Srgb_4xU8_RGBA([20, 22, 30, 255]), corner: Epx(0.0), border: Epx(0.0), border_color: white }];
-        draws.extend(things.iter().flatten().cloned());
+        // The Surfaces are between the things: over some and under the others.
+        let (under, over): (&[Vec<Draw>], &[Vec<Draw>]) = things.split_at(things.len() / 2);
+        draws.extend(under.iter().flatten().cloned());
+        draws.push(Draw::GpuSurface { rect: RectEpx::new(world_at.0, world_at.1, 300.0, 280.5), surface: world, alpha: 1.0, brightness: 1.0 });
+        draws.push(Draw::GpuSurface { rect: RectEpx::new(40.0, 400.0, 130.0, 140.0), surface: faded, alpha: 0.6, brightness: 1.0 });
+        draws.extend(over.iter().flatten().cloned());
         draws.extend([
             image(20.0, photo),
             image(200.0, live),
@@ -2177,7 +2256,7 @@ fn a_frame_painted_by_its_changed_parts_is_the_whole_frame() {
                 frame_count += 1;
                 painted += parts.iter().map(|[_, _, width, height]| u64::from(width * height)).sum::<u64>();
                 same_count = if is_same { same_count + 1 } else { 0 };
-                assert!(same_count < 3 || *parts == [[128, 256, 128, 128]], "frame {frame}: only the program's own picture may have changed, {parts:?}");
+                assert!(same_count < 3 || parts.is_empty(), "frame {frame}: nothing changed, {parts:?}");
             }
         }
     }

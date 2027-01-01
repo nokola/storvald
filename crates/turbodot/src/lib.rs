@@ -413,6 +413,10 @@ pub use gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA;
 /// for `PageUi::set_picture_texture` too.
 #[cfg(feature = "gpu")]
 pub use gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA;
+/// Whether a page drew into a texture since it last handed it over: an argument
+/// of `PageUi::set_picture_texture`.
+#[cfg(feature = "gpu")]
+pub use gogo_wgpu::Pixels;
 /// Texture `PageUi::draw_to_texture` returns: nodes drawn over nothing,
 /// wrapped to say that its colors are multiplied by alpha.
 #[cfg(feature = "gpu")]

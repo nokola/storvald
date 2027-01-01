@@ -113,6 +113,12 @@ pub mod live_page {
         }
     }
 
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
+        }
+    }
+
     /// Every named node, by id; a widget instance by its `<Widget>Names`.
     #[allow(dead_code)]
     #[derive(Clone, Copy, Debug)]
@@ -469,6 +475,12 @@ pub mod gogo_edit_bar {
 
         fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
             Handler::from_event(name, kind)
+        }
+    }
+
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
         }
     }
 

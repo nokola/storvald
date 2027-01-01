@@ -9,7 +9,7 @@
 use gogo_text::TextEngine;
 use gogo_ui::layout::RectEpx;
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Fit, GpuSurface, ImageKey, Page, PointEpx, Sampling, compile, has_errors};
-use gogo_wgpu::{SurfacePlace, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer};
+use gogo_wgpu::{ContentId, SurfacePlace, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer};
 use gogo_ui::{Epx, PxPerEpx, RectPx, WholeSizePx};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -384,6 +384,61 @@ fn a_turned_gpu_surface_shows_its_drawing_turned() {
     assert_eq!((pixels.at(35, 40), pixels.at(65, 40)), (GREEN, WHITE));
 }
 
+/// A turned `draw=gpu` Surface whose code says that it draws the same as
+/// before keeps its picture: the code is not called, and the picture shows.
+/// Code that says so of another drawing, says nothing, or has another size to
+/// draw at, is called.
+///
+/// Needed because such a Surface costs a pass of its own.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_turned_gpu_surface_that_stayed_the_same_is_not_drawn_again() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let turned = |width: f32| vec![Draw::RotatePush { angle: 180.0, cx: Epx(25.0), cy: Epx(20.0) }, Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, width, 20.0), surface: surface.node(), alpha: 1.0, brightness: 1.0 }, Draw::RotatePop];
+    let (device, queue) = device();
+    let pipeline = fill_pipeline(&device);
+    let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
+    let mut text: TextEngine = TextEngine::without_fonts();
+    let mut call_count = |draws: &[Draw], content: Option<ContentId>| -> u32 {
+        ui.prepare_pages(&device, &queue, &[(draws, &page)], EPX, TARGET, &mut text, None);
+        ui.ask_surface_contents(&mut |_| content);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut count: u32 = 0;
+        ui.render_surface_pictures(&device, &mut encoder, &mut |_, target| {
+            count += 1;
+            target.pass().set_pipeline(&pipeline);
+            target.pass().draw(0..6, 0..1);
+        });
+        queue.submit([encoder.finish()]);
+        count
+    };
+    let (first, second): (ContentId, ContentId) = (ContentId::next(), ContentId::next());
+    assert_eq!([Some(first), Some(first), Some(second), Some(second), None, None, Some(second)].map(|content| call_count(&turned(30.0), content)), [1, 0, 1, 0, 1, 1, 1]);
+    assert_eq!([30.0, 32.0, 32.0].map(|width| call_count(&turned(width), Some(second))), [0, 1, 0], "another size");
+    // The picture of the frame the code was not called for.
+    let draws: Vec<Draw> = turned(32.0);
+    ui.prepare_pages(&device, &queue, &[(draws.as_slice(), &page)], EPX, TARGET, &mut text, None);
+    ui.ask_surface_contents(&mut |_| Some(second));
+    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.w, height: TARGET.h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
+    let view = texture.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    ui.render_surface_pictures(&device, &mut encoder, &mut |_, _| panic!("the Surface stayed the same"));
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("target"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        ui.render_with(&mut pass, &mut |_, _| panic!("its picture shows it"));
+    }
+    let pixels: Pixels = Pixels::read(&device, &queue, encoder, &texture);
+    // Device pixels 20..84, turned around 50: 16..80, the code's half on the right.
+    assert_eq!((pixels.at(70, 40), pixels.at(30, 40)), (GREEN, CLEAR));
+}
+
 /// A faded `draw=gpu` Surface shows the code's drawing that much
 /// see-through, and a darkened one that much darker: gogo applies both,
 /// and the code draws as it always does.
@@ -506,7 +561,7 @@ fn a_tile_shows_its_gpu_surface_and_is_shown_as_multiplied() {
     // has it.
     let key: ImageKey = ImageKey::new(0);
     let external = ui.external_image(key);
-    ui.set_external_tile(&device, external, &tile);
+    ui.set_external_tile(&device, external, &tile, gogo_wgpu::Pixels::Changed);
     let shown: Vec<Draw> = vec![Draw::Image { rect: RectEpx::new(0.0, 0.0, 100.0, 80.0), image: key, tint: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), fit: Fit::Distort, window: None, sampling: Sampling::Smooth }];
     let (pixels, _, _) = frame_of(&mut ui, &device, &queue, &shown, &page);
     assert!(is_near(pixels.at(140, 40), [128, 128, 128, 128]), "the half clear quad, as the tile has it: {:?}", pixels.at(140, 40));

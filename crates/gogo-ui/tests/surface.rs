@@ -601,6 +601,43 @@ fn the_build_writes_a_gpu_surface_s_name_with_its_type() {
     assert!(code.contains("pub world: gogo_ui::GpuSurface,"), "{code}");
 }
 
+/// The Rust code the build writes for the page `src`, and its mistakes.
+fn built(src: &str) -> Result<String, String> {
+    let c = compile(src, &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    gogo_ui::emit::emit_rust(&c.page, "m")
+}
+
+/// The build asks a page's code of each `draw=gpu` Surface whether it changed,
+/// by the Surface's own function (`SurfaceChanges`), and the compiler's error
+/// names them all as the file writes them, line after line. A Surface in a row, or
+/// with no name, shares one function. A page with none asks nothing.
+///
+/// Needed because a page that forgets to say so would repaint each of them in
+/// every frame.
+#[test]
+fn the_build_asks_the_code_of_each_gpu_surface_whether_it_changed() {
+    let code: String = built("widget Card { Column { Surface preview draw=gpu, width=10, height=10 } }\nView v { Column c {\n Surface miniMap draw=gpu, width=10, height=10\n Card hero\n Surface photo draw=picture, width=10, height=10\n Surface world draw=gpu, width=10, height=10\n} }").unwrap();
+    assert!(code.contains("message = \"`{Self}` does not say when its Surfaces change: `hero.preview`, `miniMap` and `world` of `m.gogo`\""), "{code}");
+    assert!(code.contains("label = \"needs `impl ui::m::SurfaceChanges<{A}> for {Self}`\""), "{code}");
+    for function in ["has_mini_map_changed", "has_hero_preview_changed", "has_world_changed"] {
+        assert!(code.contains(&format!("fn {function}(&mut self, app: &A) -> bool;")), "{function}: {code}");
+        assert!(code.contains(&format!("return page.{function}(app);")), "{function}: {code}");
+    }
+    assert!(!code.contains("photo_changed") && !code.contains("has_other_surface_changed"), "{code}");
+
+    let in_rows: String = built("View v { Column c {\n Surface world draw=gpu, width=10, height=10\n Surface draw=gpu, width=10, height=10\n repeat cells { Surface cell draw=gpu, width=10, height=10 }\n} }").unwrap();
+    assert!(in_rows.contains("fn has_other_surface_changed(&mut self, app: &A, surface: gogo_ui::GpuSurface) -> bool;"), "{in_rows}");
+    assert!(in_rows.contains("`world` and one in a row or with no name of `m.gogo`"), "{in_rows}");
+    assert!(!in_rows.contains("has_cell_changed"), "{in_rows}");
+
+    let none: String = built("View v { Surface photo draw=picture, width=10, height=10 }").unwrap();
+    assert!(none.contains("impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {") && !none.contains("SurfaceChanges"), "{none}");
+
+    let clash: String = built("widget Card { Column { Surface map draw=gpu, width=10, height=10 } }\nView v { Column c {\n Card mini\n Surface miniMap draw=gpu, width=10, height=10\n} }").unwrap_err();
+    assert!(clash.contains("`Surface miniMap`") && clash.contains("`Surface mini/map`") && clash.contains("has_mini_map_changed"), "{clash}");
+}
+
 // ---------------------------------------------------------------- depth=true
 
 /// `depth=true` goes with `draw=gpu` alone: the program's own draw calls

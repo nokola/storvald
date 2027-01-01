@@ -9,7 +9,7 @@ use turbodot::wgpu;
 
 use crate::AppState;
 use crate::pause_page::PausePage;
-use crate::ui::world_page::{Handler, NAMES, PAGE};
+use crate::ui::world_page::{Handler, NAMES, PAGE, SurfaceChanges};
 
 /// How fast the cube turns while it spins.
 pub const SPIN_RAD_PER_SEC: f32 = 0.8;
@@ -133,6 +133,19 @@ pub struct WorldPage {
     /// Made at page's first GPU frame, and again for a pass with other
     /// formats.
     gpu: Option<WorldGpu>,
+    /// The turn, the tilt and the camera's distance of the cube on the
+    /// screen.
+    drawn: (f32, f32, f32),
+}
+
+/// The cube is drawn anew in a frame that turned it or moved the camera. In
+/// any other, such as the one where the mouse comes over a button, gogo
+/// leaves it as it is.
+impl SurfaceChanges<AppState> for WorldPage {
+    fn has_world_changed(&mut self, app: &AppState) -> bool {
+        let now: (f32, f32, f32) = (app.spin_rad, app.tilt_rad, app.camera_distance);
+        std::mem::replace(&mut self.drawn, now) != now
+    }
 }
 
 impl Page<AppState> for WorldPage {

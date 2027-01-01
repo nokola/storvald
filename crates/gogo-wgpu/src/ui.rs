@@ -15,9 +15,9 @@
 //! under a perspective camera (the WP7 turnstile), and a
 //! `TextStretch` maps one glyph's ink box onto its rect.
 
-use crate::cells::{Drawn, FrameCells, mix, new_content, number_of};
+use crate::cells::{ContentId, Drawn, FrameCells, mix, number_of};
 use crate::hidden::{AreaPx, BigQuad, Pieces, around, is_all_hidden, pieces_left, px_touched_by, px_wholly_in, shared, size_px};
-use crate::textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
+use crate::textures::{Pixels, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -388,12 +388,11 @@ struct Texture {
     /// did not draw this frame: the quads that show it are left out
     /// (`UiRenderer::render_surface_pictures`).
     is_blank: bool,
-    /// A number no other texels have: new (`new_content`) each time those
-    /// of a picture on screen may have become others. `None` = a program
-    /// draws into it, and may do so each frame.
-    content: Option<u64>,
+    /// What its texels are: another one each time those of a picture on screen
+    /// may have become others. `None` = a program draws into it each frame, and
+    /// says nothing of what (`UiRenderer::ask_surface_contents`).
+    content: Option<ContentId>,
 }
-
 
 /// The texture a `Surface draw=gpu` is drawn into before the frame's
 /// pass, where a viewport cannot show the drawing: the Surface is turned
@@ -422,6 +421,11 @@ struct SurfacePicture {
     /// Where the code draws in the texture this frame; `None` for a
     /// frame that does not show the Surface this way.
     place: Option<SurfacePlace>,
+    /// What the code draws this frame (`UiRenderer::ask_surface_contents`).
+    content: Option<ContentId>,
+    /// What the texture holds since the code was last called for it, where the
+    /// code said so: with the same in this frame, it is not called again.
+    drawn: Option<(ContentId, SurfacePlace)>,
 }
 
 /// The texture of a Surface's picture, as a pass draws into it.
@@ -522,6 +526,13 @@ impl SurfacePlace {
     pub fn is_of(&self, page: &Page) -> bool {
         self.page == page as *const Page as usize
     }
+}
+
+/// A `Surface draw=gpu` whose code draws in the frame's own pass.
+struct GpuPlace {
+    place: SurfacePlace,
+    /// What the code draws (`UiRenderer::ask_surface_contents`).
+    content: Option<ContentId>,
 }
 
 pub struct UiRenderer {
@@ -642,7 +653,7 @@ pub struct UiRenderer {
     /// The `Surface draw=gpu` places of the frame last prepared, in
     /// paint order. Kept so a frame with such a Surface allocates nothing
     /// once warm.
-    gpu_places: Vec<SurfacePlace>,
+    gpu_places: Vec<GpuPlace>,
     /// The textures of the Surfaces a viewport cannot show
     /// (`SurfacePicture`).
     surface_pictures: Vec<SurfacePicture>,
@@ -950,7 +961,7 @@ impl UiRenderer {
             layout: &self.tex_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler_pixel) }],
         });
-        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false, is_blank: false, content: Some(new_content()) }
+        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false, is_blank: false, content: Some(ContentId::next()) }
     }
 
     /// Opens the image `key` (the `source=` id) for a texture the HOST
@@ -1006,13 +1017,18 @@ impl UiRenderer {
     /// one each time); the SAME texture again does nothing, so no bind
     /// group is made per frame.
     ///
+    /// `pixels`: whether the host drew into the texture since it was last handed
+    /// over. A texture drawn into again is handed over again: until then the
+    /// renderer counts it as unchanged, and the screen keeps the old pixels.
+    /// Another texture counts as changed, whatever `pixels` says.
+    ///
     /// Takes the typed texture: what its texels hold is said once, where
     /// the host wraps it (`Tex_Image_Straight_Srgb_4xU8_RGBA`).
     ///
     /// Returns true when it registered the texture, false when that
     /// texture was already the one shown.
-    pub fn set_external_image(&mut self, device: &wgpu::Device, image: ExternalImage, texture: Tex_Image_Straight_Srgb_4xU8_RGBA<'_>) -> bool {
-        self.set_external(device, image, texture.RGBA, false)
+    pub fn set_external_image(&mut self, device: &wgpu::Device, image: ExternalImage, texture: Tex_Image_Straight_Srgb_4xU8_RGBA<'_>, pixels: Pixels) -> bool {
+        self.set_external(device, image, texture.RGBA, pixels, false)
     }
 
     /// `set_external_image` for a tile this renderer drew
@@ -1022,18 +1038,21 @@ impl UiRenderer {
     /// Needed because a tile read as not multiplied is multiplied a
     /// second time: every half clear pixel of it comes out darker, such
     /// as the edges of the letters of a page with no background.
-    pub fn set_external_tile(&mut self, device: &wgpu::Device, image: ExternalImage, tile: &Tex_Tile_Premul_Srgb_4xU8_RGBA) -> bool {
-        self.set_external(device, image, &tile.RGBA, true)
+    pub fn set_external_tile(&mut self, device: &wgpu::Device, image: ExternalImage, tile: &Tex_Tile_Premul_Srgb_4xU8_RGBA, pixels: Pixels) -> bool {
+        self.set_external(device, image, &tile.RGBA, pixels, true)
     }
 
-    fn set_external(&mut self, device: &wgpu::Device, image: ExternalImage, raw: &wgpu::Texture, is_premultiplied: bool) -> bool {
+    fn set_external(&mut self, device: &wgpu::Device, image: ExternalImage, raw: &wgpu::Texture, pixels: Pixels, is_premultiplied: bool) -> bool {
         let external: &External = &self.externals[image.0 as usize];
+        let key: ImageKey = external.key;
         if external.texture.as_ref() == Some(raw) {
+            if let (Pixels::Changed, Some(slot)) = (pixels, self.slot(key)) {
+                self.textures[slot as usize].content = Some(ContentId::next());
+            }
             return false;
         }
         let (width, height) = (raw.width(), raw.height());
-        let key: ImageKey = external.key;
-        let entry: Texture = Texture { is_premultiplied, content: None, ..self.make_entry(device, raw, width, height) };
+        let entry: Texture = Texture { is_premultiplied, ..self.make_entry(device, raw, width, height) };
         match self.slot(key) {
             Some(slot) if slot != ATLAS => self.textures[slot as usize] = entry,
             _ => {
@@ -1151,7 +1170,7 @@ impl UiRenderer {
             None => {
                 let (_, blank) = self.make_texture(device, 1, 1, wgpu::TextureFormat::Rgba8Unorm);
                 let slot: TexId = self.take_slot(Texture { is_blank: true, content: None, ..blank });
-                self.surface_pictures.push(SurfacePicture { page: page_id, surface, width, height, views: None, slot, place: Some(place) });
+                self.surface_pictures.push(SurfacePicture { page: page_id, surface, width, height, views: None, slot, place: Some(place), content: None, drawn: None });
                 self.surface_pictures.len() - 1
             }
         }
@@ -1230,20 +1249,29 @@ impl UiRenderer {
     /// Call it after `prepare_pages`, before the pass `render_with`
     /// draws in. A frame with no such Surface does nothing here.
     ///
+    /// A Surface whose code said that it draws the same as in the frame before
+    /// (`ask_surface_contents`) keeps its texture: `draw_gpu` is not called for
+    /// it.
+    ///
     /// WARNING: what the code writes as alpha is how see-through the
     /// picture is, and its colors are read as multiplied by that alpha.
     /// Code that draws solid shapes with no blending writes alpha 1.
     pub fn render_surface_pictures(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, draw_gpu: &mut GpuDraw<'_>) {
         self.are_surface_pictures_drawn = true;
         for at in 0..self.surface_pictures.len() {
-            let Some(place) = self.surface_pictures[at].place else { continue };
+            let SurfacePicture { place: Some(place), content, drawn, .. } = self.surface_pictures[at] else { continue };
+            let now: Option<(ContentId, SurfacePlace)> = content.map(|content| (content, place));
+            if now.is_some() && now == drawn {
+                continue;
+            }
             let mut target: SurfaceTarget<'_, 'static> = SurfaceTarget(Target::Picture { ui: &mut *self, device, encoder: &mut *encoder, at, pass: None });
             draw_gpu(&place, &mut target);
             let has_drawn: bool = matches!(target.0, Target::Picture { pass: Some(_), .. });
             // Ends the pass, if one began.
             drop(target);
-            let slot: TexId = self.surface_pictures[at].slot;
-            self.textures[slot as usize].is_blank = !has_drawn;
+            self.surface_pictures[at].drawn = now;
+            let texture: &mut Texture = &mut self.textures[self.surface_pictures[at].slot as usize];
+            (texture.is_blank, texture.content) = (!has_drawn, content);
         }
     }
 
@@ -1439,7 +1467,7 @@ impl UiRenderer {
             let entry: &mut Texture = &mut self.textures[slot as usize];
             if let (true, Some(tex)) = (entry.width == width && entry.height == height, &entry.texture) {
                 Self::write(queue, tex, rgba, width, height, 4);
-                entry.content = Some(new_content());
+                entry.content = Some(ContentId::next());
                 return;
             }
         }
@@ -1477,7 +1505,7 @@ impl UiRenderer {
             let entry: &mut Texture = &mut self.textures[sent.slot as usize];
             if let Some(tex) = &entry.texture {
                 Self::write(queue, tex, glyph.texels, glyph.width, glyph.height, if glyph.is_color { 4 } else { 1 });
-                entry.content = Some(new_content());
+                entry.content = Some(ContentId::next());
                 self.atlas_texels_written += u64::from(glyph.width) * u64::from(glyph.height);
             }
         }
@@ -1504,7 +1532,7 @@ impl UiRenderer {
             let Some(texture) = held.sheets.get(sheet) else { continue };
             let (part, sent): (AtlasPart, AtlasSent) = atlas.part_to_send(index, held.sent[index]);
             if sent.replaces_letters_of(&held.sent[index]) {
-                textures[texture.slot as usize].content = Some(new_content());
+                textures[texture.slot as usize].content = Some(ContentId::next());
             }
             held.sent[index] = sent;
             if !part.is_empty() {
@@ -1713,7 +1741,7 @@ impl UiRenderer {
         self.has_turned_clip = false;
         self.gpu_places.clear();
         for picture in &mut self.surface_pictures {
-            picture.place = None;
+            (picture.place, picture.content) = (None, None);
         }
         self.are_surface_pictures_drawn = false;
         self.skipped = 0;
@@ -2133,7 +2161,7 @@ impl UiRenderer {
                     let bottom: f32 = (r[1] + r[3]).min(clip_bottom).min(screen.h as f32).ceil();
                     let is_viewport_legal: bool = r[2] <= self.max_viewport_px && r[3] <= self.max_viewport_px;
                     if right > left && bottom > top && is_viewport_legal {
-                        self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
+                        self.gpu_places.push(GpuPlace { content: None, place: SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() } });
                         self.batches.push(Batch { first: batch_first, count: 0, scissor: current, tex: ATLAS, pixel: false, plain: false, turned_clip: false, gpu_surface: Some((self.gpu_places.len() - 1) as u32) });
                     }
                 }
@@ -2673,6 +2701,25 @@ impl UiRenderer {
         self.draw_calls = calls;
     }
 
+    /// Asks `content_of`, once for each `Surface draw=gpu` the prepared frame
+    /// shows, what the host's code draws there: the same id as in the frame
+    /// before when it draws the same, and `None` when nobody knows.
+    ///
+    /// Needed because the renderer cannot see what the code draws: one it is told
+    /// nothing of counts as changed in every frame. A Surface that stayed the same
+    /// is not painted again (`fill_frame_cells`), nor drawn into its picture again
+    /// (`render_surface_pictures`).
+    ///
+    /// Call it after `prepare_pages`, before the other two.
+    pub fn ask_surface_contents(&mut self, content_of: &mut dyn FnMut(&SurfacePlace) -> Option<ContentId>) {
+        for picture in &mut self.surface_pictures {
+            picture.content = picture.place.as_ref().and_then(&mut *content_of);
+        }
+        for shown in &mut self.gpu_places {
+            shown.content = content_of(&shown.place);
+        }
+    }
+
     /// What the frame last prepared shows, written into `cells`: a host
     /// that keeps it with the picture it paints the frame into asks
     /// `FrameCells::changed_since` which parts of that picture a later frame
@@ -2681,22 +2728,24 @@ impl UiRenderer {
     /// Needed because the GPU's time for a frame goes by the pixels it
     /// paints, and a ring that turns is a few hundred of eight million.
     ///
-    /// Gotchas: a picture the program draws into (`set_external_image`) counts
-    /// as changed in every frame, and a frame with a `Surface draw=gpu` is
-    /// painted whole: the renderer cannot know what they show.
+    /// Gotcha: a `Surface draw=gpu` counts as changed in every frame, unless the
+    /// host's code said that it stayed the same (`ask_surface_contents`).
     ///
     /// Call it after `prepare_pages`. Costs a look at every quad of the frame.
     pub fn fill_frame_cells(&self, cells: &mut FrameCells) {
         cells.begin(self.screen);
-        if !self.gpu_places.is_empty() {
-            cells.paint_whole();
-            return;
-        }
         let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
         // The boxes before `leave_out_hidden` cut them: where it cuts says
         // nothing of what shows.
         let batches: &[Batch] = if self.cut_quads.is_empty() { &self.batches } else { &self.whole_batches };
         for batch in batches {
+            if let Some(index) = batch.gpu_surface {
+                let GpuPlace { place, content } = &self.gpu_places[index as usize];
+                let RectPx { x, y, w, h } = place.rect_px;
+                let seen: [f32; 6] = [x.0, y.0, w.0, h.0, place.px_per_epx.0, f32::from(u8::from(place.has_depth))];
+                cells.add_code(place.visible_px, mix(number_of(bytemuck::bytes_of(&seen)), content.unwrap_or_else(ContentId::next).number()));
+                continue;
+            }
             let clip: AreaPx = batch.scissor.map_or(whole, |clip| shared(clip, whole));
             if size_px(clip) == 0 {
                 continue;
@@ -2717,8 +2766,8 @@ impl UiRenderer {
         }
         let number: u64 = number_of(bytemuck::bytes_of(quad));
         Drawn::Other(if kind == KIND_GLYPH || kind == KIND_IMAGE {
-            let content: u64 = self.textures[batch.tex as usize].content.unwrap_or_else(new_content);
-            mix(mix(number, content), u64::from(batch.pixel))
+            let content: ContentId = self.textures[batch.tex as usize].content.unwrap_or_else(ContentId::next);
+            mix(mix(number, content.number()), u64::from(batch.pixel))
         } else if kind == KIND_LINEAR || kind == KIND_RADIAL || kind == KIND_CONIC {
             // Its row of the table may have held another gradient before.
             mix(number, self.gradients.content_of(quad.uv[0]))
@@ -2761,19 +2810,29 @@ impl UiRenderer {
     /// the frame lets something through (`is_every_pixel_opaque`), the old
     /// picture shows.
     ///
-    /// WARNING: a debug build stops when the frame has a `draw=gpu` Surface.
-    pub fn render_parts(&mut self, pass: &mut wgpu::RenderPass<'_>, parts: &[[u32; 4]]) {
-        debug_assert!(self.gpu_places.is_empty(), "this frame has {} `Surface draw=gpu`, and `UiRenderer::render_parts` draws none: paint it whole", self.gpu_places.len());
+    /// `draw_gpu` is what `render_with` takes. It is called once for each part
+    /// that reaches into the Surface, with the scissor and
+    /// `SurfacePlace::visible_px` on what both share, and the viewport on the whole
+    /// Surface. The parts `FrameCells::changed_since` gives reach into a Surface
+    /// once at most.
+    ///
+    /// WARNING: code that sets a scissor of its own stays inside `visible_px`, or
+    /// it paints over a part that is not painted anew.
+    pub fn render_parts(&mut self, pass: &mut wgpu::RenderPass<'_>, parts: &[[u32; 4]], draw_gpu: &mut GpuDraw<'_>) {
+        debug_assert!(self.are_surface_pictures_drawn || self.surface_pictures.is_empty(), "this frame has {} `Surface draw=gpu` that is turned, faded or darkened, and nothing drew its picture: call `render_surface_pictures` after `prepare_pages`, before the pass", self.surface_pictures.len());
         let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
         let mut batch_touches: Vec<AreaPx> = std::mem::take(&mut self.batch_touches);
         batch_touches.clear();
         batch_touches.extend(self.batches.iter().map(|batch| {
+            if let Some(index) = batch.gpu_surface {
+                return self.gpu_places[index as usize].place.visible_px;
+            }
             let quads: &[Quad] = &self.quads[batch.first as usize..(batch.first + batch.count) as usize];
             let touched: AreaPx = quads.iter().map(|quad| Self::px_touched_by_quad(quad, whole)).reduce(around).unwrap_or([0; 4]);
             batch.scissor.map_or(touched, |scissor| shared(touched, scissor))
         }));
         self.batch_touches = batch_touches;
-        self.draw_calls = parts.iter().map(|part| self.record(pass, &self.pipelines, false, None, Some(shared(*part, whole)))).sum();
+        self.draw_calls = parts.iter().map(|part| self.record(pass, &self.pipelines, false, Some(&mut *draw_gpu), Some(shared(*part, whole)))).sum();
     }
 
     /// Paints each of `flashes` over what `pass` shows, in one see-through
@@ -2845,7 +2904,8 @@ impl UiRenderer {
             }
             if let Some(index) = b.gpu_surface {
                 if let Some(draw_gpu) = draw_gpu.as_deref_mut() {
-                    let place: &SurfacePlace = &self.gpu_places[index as usize];
+                    let mut place: SurfacePlace = self.gpu_places[index as usize].place;
+                    place.visible_px = shared(place.visible_px, whole);
                     let [x, y, w, h] = place.visible_px;
                     pass.set_viewport(place.rect_px.x.0, place.rect_px.y.0, place.rect_px.w.0, place.rect_px.h.0, 0.0, 1.0);
                     pass.set_scissor_rect(x, y, w, h);
@@ -2859,7 +2919,7 @@ impl UiRenderer {
                         draw_calls += 1;
                     }
                     has_code_drawn = true;
-                    draw_gpu(place, &mut SurfaceTarget(Target::Begun(&mut *pass)));
+                    draw_gpu(&place, &mut SurfaceTarget(Target::Begun(&mut *pass)));
                     draw_calls += 1;
                     // The code left the pass in a state of its own: the
                     // whole target and this renderer's pipeline again.

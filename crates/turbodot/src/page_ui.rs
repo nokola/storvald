@@ -397,6 +397,12 @@ impl PageUi {
     /// compare; another texture (page draws into two in turn) takes its
     /// place.
     ///
+    /// `pixels`: whether page drew into the texture since the last call.
+    /// Needed because gogo repaints only what changed, and cannot see into a
+    /// texture. Page that draws into it again calls this again, with
+    /// `Pixels::Changed`. WARNING: without that call the screen keeps the old
+    /// pixels.
+    ///
     /// A slice is the Surface's `window=`, written by this call over the
     /// file's: its rectangle fills the Surface by the Surface's `fit=`,
     /// and `aspect=natural` takes the rectangle's shape at the next
@@ -407,7 +413,7 @@ impl PageUi {
     /// Page keeps a handle to the texture while it lives, so a renderer
     /// made new gets it again.
     #[cfg(feature = "gpu")]
-    pub fn set_picture_texture<'a>(&mut self, surface: PictureSurface, picture: impl Into<gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a>>) {
+    pub fn set_picture_texture<'a>(&mut self, surface: PictureSurface, picture: impl Into<gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a>>, pixels: gogo_wgpu::Pixels) {
         let picture: gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a> = picture.into();
         let node: NodeId = surface.node();
         match self.picture_textures.iter_mut().find(|shown| shown.node == node) {
@@ -416,8 +422,11 @@ impl PageUi {
                     shown.texture = picture.RGBA.clone();
                     shown.is_new = true;
                 }
+                if pixels == gogo_wgpu::Pixels::Changed {
+                    shown.pixels = pixels;
+                }
             }
-            None => self.picture_textures.push(crate::pages::PictureTexture { node, key: None, texture: picture.RGBA.clone(), is_new: true }),
+            None => self.picture_textures.push(crate::pages::PictureTexture { node, key: None, texture: picture.RGBA.clone(), is_new: true, pixels }),
         }
         self.write_window(node, picture.window());
     }

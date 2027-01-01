@@ -488,6 +488,13 @@ What changed in Storvald for the people who use it, newest first.
   side on a 4K screen, a frame takes about a third of the time. The card painted each background
   in full before, also under another one, and wiped the whole window first. The same holds for
   every app made with gogo.
+- **Breaking, for an app whose code draws in a `Surface`: the code says when its drawing changed.**
+  gogo repaints only the parts of a window that changed, and cannot see what your code draws. A
+  page with a `Surface draw=gpu` implements `ui::<file>::SurfaceChanges`, one function for each
+  Surface, and does not build without it: the compiler names what is missing.
+  `set_picture_texture` takes `Pixels::Changed` or `Pixels::Same` at its end. Draw into the texture
+  again, hand it over again. A host with its own renderer says the same to
+  `UiRenderer::set_external_image`.
 
 ## 0.7.3
 

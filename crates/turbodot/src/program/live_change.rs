@@ -80,6 +80,11 @@ impl Program<LiveApp> {
         for object in self.objects.iter_mut().flatten() {
             object.forget_handler_names();
         }
+        // The new code may draw something else for the same state.
+        #[cfg(feature = "gpu")]
+        for (_, page_ui) in self.stack.iter_mut() {
+            page_ui.surface_contents.clear();
+        }
     }
 
     /// Drops the program's own parts (`crate::door::Own`): each field of that

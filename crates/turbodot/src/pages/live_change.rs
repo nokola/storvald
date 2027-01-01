@@ -51,6 +51,8 @@ impl PageUi {
         for picture in &mut self.picture_textures {
             picture.is_new = true;
         }
+        // Other nodes, and maybe other code: each counts as changed.
+        self.surface_contents.clear();
         numbers.follow_in(&mut self.windows, |written| &mut written.node);
         self.write_windows_again();
         // Of the page before: a press finds nothing until the next layout.

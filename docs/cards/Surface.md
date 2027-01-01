@@ -18,7 +18,9 @@ it. `draw=` is required, and there is no default:
   the scissor to the part that shows, so the drawing moves with a page
   that slides and is cut where the Surface is cut. It turns, fades and
   darkens as any box: gogo then has the code draw into a texture and
-  shows that.
+  shows that. The page's code says when its drawing changed
+  (`ui::<file>::SurfaceChanges`, without which the page does not build):
+  gogo repaints the Surface only then.
   `depth=true` gives the calls a depth buffer, for 3D: what is nearer
   hides what is farther.
 

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
 use gogo_text::TextEngine;
-use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, Kind, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
+use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, Kind, NodeId, Signals, StaticPage, StrId, SurfaceCommands, SurfacesOf, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
 use gogo_ui::prop::WindowAction;
@@ -878,7 +878,11 @@ pub trait Page<A = ()>: Sized + 'static {
     /// Page's compiled file: `&ui::<file>::PAGE`.
     const PAGE: &'static BuiltPage;
     /// Handler names of page's file: `ui::<file>::Handler`.
-    type Handler: HandlerName + 'static;
+    ///
+    /// For a file with a `Surface draw=gpu`, page implements
+    /// `ui::<file>::SurfaceChanges` too, which says when what its code draws
+    /// there changed (`SurfacesOf`). Left out, page does not compile.
+    type Handler: HandlerName + SurfacesOf<Self, A> + 'static;
     /// `PageKind::Overlay` for page that lets page under it show.
     ///
     /// Needed because engine stops drawing pages under a fullscreen
@@ -1457,8 +1461,12 @@ pub trait Page<A = ()>: Sized + 'static {
     /// were its whole screen. Page leaves the pass in any state it likes.
     ///
     /// Reads only: what the calls need (buffers written, textures drawn)
-    /// was made in `before_draw`. Called each frame while the Surface
-    /// shows. Never called without a GPU.
+    /// was made in `before_draw`. Never called without a GPU.
+    ///
+    /// Called in a frame that paints the Surface anew: where page said that it
+    /// changed (`ui::<file>::SurfaceChanges`), and where something over or
+    /// under it did. So page draws the same again after it said that nothing
+    /// changed.
     #[cfg(feature = "gpu")]
     fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
         let _ = (app, surface, target, place);
@@ -1476,7 +1484,7 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// As `Page::PAGE`.
     const PAGE: &'static BuiltPage;
     /// As `Page::Handler`.
-    type Handler: HandlerName + 'static;
+    type Handler: HandlerName + SurfacesOf<Self, A> + 'static;
     /// As `Page::KIND`.
     const KIND: PageKind = PageKind::Fullscreen;
     /// False for page that lets a touch on none of its nodes go on: to
@@ -1823,6 +1831,10 @@ pub(crate) trait PageObject<A> {
     fn draw_surface(&self, app: &A, surface: CommandSurface, out: &mut SurfaceCommands<'_>);
     #[cfg(feature = "gpu")]
     fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace);
+    /// Whether `draw_surface_gpu` draws something else in `surface` than in the
+    /// last frame (`SurfacesOf`).
+    #[cfg(feature = "gpu")]
+    fn has_surface_changed(&mut self, app: &A, surface: gogo_ui::GpuSurface) -> bool;
     fn show(&mut self, host: &mut Host<'_, A>);
     fn covered(&mut self, host: &mut Host<'_, A>);
     /// Reads page's handler names from `ui` (`HandlerTable`). Called when
@@ -2139,6 +2151,10 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
         self.0.draw_surface_gpu(app, surface, target, place);
     }
+    #[cfg(feature = "gpu")]
+    fn has_surface_changed(&mut self, app: &A, surface: gogo_ui::GpuSurface) -> bool {
+        P::Handler::has_changed(&mut self.0, app, surface)
+    }
     fn show(&mut self, host: &mut Host<'_, A>) {
         self.0.show(host);
     }
@@ -2347,6 +2363,10 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     #[cfg(feature = "gpu")]
     fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
         self.0.draw_surface_gpu(app, surface, target, place);
+    }
+    #[cfg(feature = "gpu")]
+    fn has_surface_changed(&mut self, app: &A, surface: gogo_ui::GpuSurface) -> bool {
+        P::Handler::has_changed(&mut self.0, app, surface)
     }
     fn show(&mut self, host: &mut Host<'_, A>) {
         self.0.show(host);
@@ -2813,6 +2833,11 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn draw_surface(&self, _app: &A, _surface: CommandSurface, _out: &mut SurfaceCommands<'_>) {}
     #[cfg(feature = "gpu")]
     fn draw_surface_gpu(&self, _app: &A, _surface: gogo_ui::GpuSurface, _target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, _place: &gogo_wgpu::SurfacePlace) {}
+    /// Never: it has no code that draws.
+    #[cfg(feature = "gpu")]
+    fn has_surface_changed(&mut self, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+        false
+    }
     fn show(&mut self, _host: &mut Host<'_, A>) {}
     fn covered(&mut self, _host: &mut Host<'_, A>) {}
     fn read_handler_names(&mut self, _ui: &PageUi) {}

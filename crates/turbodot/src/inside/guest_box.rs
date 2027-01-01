@@ -4,7 +4,7 @@ use std::process::Command;
 
 use gogo_ui::draw::area_px_box;
 use gogo_ui::{Epx, EventKind, HoverPhase, Phase, PictureSurface, PointEpx, PointPx, PointerSample, PxPerEpx, RectEpx, RectPx, SizeEpx, WholeSizePx, prop};
-use gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA;
+use gogo_wgpu::{Pixels, Tex_Image_Straight_Srgb_4xU8_RGBA};
 
 use super::guest::{Guest, GuestEnd, GuestPicture};
 use crate::guest_input::{ForGuest, GuestInput};
@@ -175,7 +175,7 @@ impl GuestBox {
             self.box_size = SizeEpx { w: place.w, h: place.h };
             self.guest_size_px = size;
         }
-        guest.update(gpu.device, gpu.queue);
+        let pixels: Pixels = if guest.update(gpu.device, gpu.queue) { Pixels::Changed } else { Pixels::Same };
 
         let ui: &mut PageUi = &mut *host.ui;
         let has_keyboard: bool = ui.input.focused() == Some(self.surface.node()) && host.device.is_window_focused();
@@ -190,7 +190,7 @@ impl GuestBox {
             ui.set_capture_mouse(self.surface, holds_mouse);
         }
         if let Some(picture) = guest.picture() {
-            show(ui, self.surface, &picture, self.guest_size.is_none().then_some(box_px));
+            show(ui, self.surface, &picture, pixels, self.guest_size.is_none().then_some(box_px));
         }
     }
 }
@@ -200,12 +200,12 @@ impl GuestBox {
 ///
 /// Needed pixel for pixel also while the picture is not of the box's size yet:
 /// a box dragged larger shows more of it, and not the same stretched.
-fn show(ui: &mut PageUi, surface: PictureSurface, picture: &GuestPicture<'_>, box_px: Option<WholeSizePx>) {
+fn show(ui: &mut PageUi, surface: PictureSurface, picture: &GuestPicture<'_>, pixels: Pixels, box_px: Option<WholeSizePx>) {
     let shown: WholeSizePx = box_px.map_or(picture.size, |box_px| WholeSizePx::new(box_px.w.min(picture.texture.width()), box_px.h.min(picture.texture.height())));
     let (fit, sampling): (prop::Fit, prop::Sampling) = if box_px.is_some() { (prop::Fit::Distort, prop::Sampling::Pixel) } else { (prop::Fit::Contain, prop::Sampling::Smooth) };
     ui.runtime.set_prop(surface, prop::FIT, fit);
     ui.runtime.set_prop(surface, prop::SAMPLING, sampling);
-    ui.set_picture_texture(surface, Tex_Image_Straight_Srgb_4xU8_RGBA::new(picture.texture).slice([0, 0, shown.w, shown.h]));
+    ui.set_picture_texture(surface, Tex_Image_Straight_Srgb_4xU8_RGBA::new(picture.texture).slice([0, 0, shown.w, shown.h]), pixels);
 }
 
 /// How many whole pixels a picture at `place` covers on the screen.

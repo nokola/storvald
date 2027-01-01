@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 
 use gogo_ui::page::StaticPage;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Draw, Epx, EventKind, HandlerName, Phase, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Draw, Epx, EventKind, GpuSurface, HandlerName, Phase, PointEpx, RectEpx, SizeEpx, SurfaceCommands, SurfacesOf};
 use rinko_player::Applied;
 
 use super::app::set_functions;
@@ -43,10 +43,10 @@ impl Drop for AppState {
 }
 
 /// One version of a page's code. A test writes what differs.
-trait Code: 'static {
+trait Code: Sized + 'static {
     const FILE: &'static BuiltPage = &PAGE;
     const KIND: PageKind = PageKind::Fullscreen;
-    type Handler: HandlerName + 'static;
+    type Handler: HandlerName + SurfacesOf<GamePage<Self>, AppState> + 'static;
     fn loaded(_caught: &mut u32, _host: &mut Host<'_, AppState>) {}
     fn show(_caught: &mut u32, _host: &mut Host<'_, AppState>) {}
     fn covered(_host: &mut Host<'_, AppState>) {}
@@ -118,6 +118,19 @@ impl HandlerName for PressedOrTyped {
             "GridKey" => Some(PressedOrTyped::Typed([7; 4])),
             _ => None,
         }
+    }
+}
+
+/// The page's file has no `Surface draw=gpu`.
+impl<P, A> SurfacesOf<P, A> for Pressed {
+    fn has_changed(_page: &mut P, _app: &A, _surface: GpuSurface) -> bool {
+        false
+    }
+}
+
+impl<P, A> SurfacesOf<P, A> for PressedOrTyped {
+    fn has_changed(_page: &mut P, _app: &A, _surface: GpuSurface) -> bool {
+        false
     }
 }
 

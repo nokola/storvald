@@ -1106,6 +1106,66 @@ fn page_signal_enum(signals: &[SignalDecl]) -> String {
     s
 }
 
+/// The Rust source that has a page's code say whether what it draws changed:
+/// the trait `SurfaceChanges`, one function for each `Surface draw=gpu` of the
+/// file, and `gogo_ui::SurfacesOf` of the page's `Handler`, which asks it. A page
+/// with no such Surface gets the second alone, which asks nothing.
+///
+/// Needed so a page that leaves one out does not build: a renderer repaints
+/// only what changed, and cannot see what code draws.
+///
+/// A Surface in a `repeat`'s row, or with no name, is asked for by
+/// `has_other_surface_changed`, which gets the Surface: no one name is its own.
+///
+/// Returns an error when two Surfaces would share a function.
+fn surface_changes(page: &Page, module: &str) -> Result<String, String> {
+    // (function, name as the file's path, node) of each Surface with a name of
+    // its own, by the line that writes it.
+    let mut named: Vec<(String, &str, NodeId)> = Vec::new();
+    let mut has_others: bool = false;
+    for index in 0..page.nodes.len() {
+        let node: NodeId = NodeId::from_index(index);
+        if SurfaceDraw::of(page, node) != Some(SurfaceDraw::Gpu) {
+            continue;
+        }
+        let path: &str = if page.nodes[node].name == NO_STR { "" } else { page.str(page.nodes[node].name) };
+        if path.is_empty() || path.contains('#') || in_repeat_row(page, node, NO_NODE) {
+            has_others = true;
+            continue;
+        }
+        let function: String = format!("has_{}_changed", path.split('/').map(snake_case).collect::<Vec<_>>().join("_"));
+        if let Some((_, other, _)) = named.iter().find(|(taken, ..)| *taken == function) {
+            return Err(format!("`Surface {path}` and `Surface {other}` would both be asked by `SurfaceChanges::{function}` — rename one\n"));
+        }
+        named.push((function, path, node));
+    }
+    if named.is_empty() && !has_others {
+        return Ok(String::from("    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {\n        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {\n            false\n        }\n    }\n\n"));
+    }
+    named.sort_by_key(|(_, _, node)| page.nodes[*node].line);
+    let mut names: Vec<String> = named.iter().map(|(_, path, _)| format!("`{}`", path.replace('/', "."))).collect();
+    if has_others {
+        names.push(String::from("one in a row or with no name"));
+    }
+    let last: String = names.pop().expect("one at least");
+    let names: String = if names.is_empty() { last } else { format!("{} and {last}", names.join(", ")) };
+    let mut out: String = String::from("    /// Says whether what the page's code draws in a `Surface draw=gpu` of the file changed: asked once in each frame that shows the Surface. gogo repaints nothing there where the answer is `false`.\n");
+    out.push_str(&format!("    #[diagnostic::on_unimplemented(\n        message = \"`{{Self}}` does not say when its Surfaces change: {names} of `{module}.gogo`\",\n        label = \"needs `impl ui::{module}::SurfaceChanges<{{A}}> for {{Self}}`\",\n        note = \"gogo cannot see what your code draws in a `Surface draw=gpu`. Answer `true` in a frame that draws something new, `false` where it draws the same: gogo then repaints nothing there\"\n    )]\n    pub trait SurfaceChanges<A> {{\n"));
+    for (function, path, _) in &named {
+        out.push_str(&format!("        /// True when your code draws something else in `{}` now than at the last call.\n        fn {function}(&mut self, app: &A) -> bool;\n", path.replace('/', ".")));
+    }
+    if has_others {
+        out.push_str("        /// True when your code draws something else in `surface` now than at the last call: a Surface in a `repeat`'s row, or one the file gives no name.\n        fn has_other_surface_changed(&mut self, app: &A, surface: gogo_ui::GpuSurface) -> bool;\n");
+    }
+    out.push_str("    }\n\n    impl<A, P: SurfaceChanges<A>> gogo_ui::SurfacesOf<P, A> for Handler {\n        fn has_changed(page: &mut P, app: &A, surface: gogo_ui::GpuSurface) -> bool {\n");
+    for (function, _, node) in &named {
+        out.push_str(&format!("            if surface.node() == {node:?} {{\n                return page.{function}(app);\n            }}\n"));
+    }
+    out.push_str(if has_others { "            page.has_other_surface_changed(app, surface)\n" } else { "            true\n" });
+    out.push_str("        }\n    }\n\n");
+    Ok(out)
+}
+
 /// The wiring of a `ChildPage` box's signals, on a page: per box that
 /// names its page's file and wires a signal of it, the box, that page's
 /// module, and (signal, handler) for each wired signal.
@@ -1427,7 +1487,7 @@ fn pick_enum(enum_name: &str, doc: &str, variants: &[String], indent: &str) -> S
 
 /// The type names a page's module writes or uses beside its own pick
 /// enums: a choice whose enum is one of them cannot be.
-const PAGE_TYPE_NAMES: &[&str] = &["Handler", "Names", "Arrangement", "Anim", "Theme", "Widgets", "NodeId", "Signal"];
+const PAGE_TYPE_NAMES: &[&str] = &["Handler", "Names", "Arrangement", "Anim", "Theme", "Widgets", "NodeId", "Signal", "SurfaceChanges"];
 
 /// The suffixes of the types a build writes per widget
 /// (`PaintModeRowNames`): a choice named one of them cannot be.
@@ -2102,6 +2162,7 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
         out.push_str(&from_backdrop_signal_fn(&backdrop_module, &wires));
     }
     out.push_str("    }\n\n");
+    out.push_str(&surface_changes(page, module).map_err(|e| format!("{module}: {e}"))?);
     let own_signals: &[SignalDecl] = page_signals_in(pages, module);
     if !own_signals.is_empty() {
         out.push_str(&page_signal_enum(own_signals));

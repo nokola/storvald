@@ -865,7 +865,9 @@ it. `draw=` is required, and there is no default:
   the scissor to the part that shows, so the drawing moves with a page
   that slides and is cut where the Surface is cut. It turns, fades and
   darkens as any box: gogo then has the code draw into a texture and
-  shows that.
+  shows that. The page's code says when its drawing changed
+  (`ui::<file>::SurfaceChanges`, without which the page does not build):
+  gogo repaints the Surface only then.
   `depth=true` gives the calls a depth buffer, for 3D: what is nearer
   hides what is farther.
 
@@ -10217,8 +10219,8 @@ and hands its renderer the texture under the same key:
 ```rust partial
 // once: a handle on the renderer for that key
 let on = ui.external_image(picture);
-// whenever the picture is another texture: point the key at it
-ui.set_external_image(&device, on, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture));
+// whenever the picture is another texture, or you drew into it: say so
+ui.set_external_image(&device, on, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture), Pixels::Changed);
 ```
 
 (`ui` here is the host's renderer, `gogo-wgpu`'s `UiRenderer`. It is not
@@ -10234,17 +10236,22 @@ row gets its own key.
 
 A page of a TurboDot program keeps no key. It hands the Surface a texture
 in `Page::before_draw`
-(`host.ui.set_picture_texture(NAMES.preview, texture)`), or pixels from
-anywhere (`host.ui.set_picture(NAMES.preview, size, rgba)`).
+(`host.ui.set_picture_texture(NAMES.preview, texture, Pixels::Changed)`),
+or pixels from anywhere (`host.ui.set_picture(NAMES.preview, size, rgba)`).
 `host.ui.clear_picture(NAMES.preview)` takes the picture off again: the
 Surface shows nothing, and the page and the renderer let go of it. A
 Surface holds its picture until then, or until its page is freed, so a
 page with a big photo calls it when it starts to leave.
 
+`Pixels::Changed` says that the page drew into the texture, `Pixels::Same`
+that it did not. gogo repaints only the parts of the window that changed,
+and cannot see into a texture. **Draw into it again, hand it over again**:
+until then the window shows the old pixels.
+
 Many small pictures can share one texture: a page draws ten thumbnails
 into one texture in one pass, and hands each Surface its own rectangle
-(`host.ui.set_picture_texture(NAMES.thumb, texture.slice([0, 64, 80, 45]))`,
-left, top, width and height in the texture's pixels). The rectangle is
+(`texture.slice([0, 64, 80, 45])`, left, top, width and height in the
+texture's pixels). The rectangle is
 the Surface's `window=`, so `aspect=natural` takes its shape. A smoothed
 picture drawn bigger, or between two pixels, reads one pixel past its
 rectangle: leave a gap between rectangles, or repeat each rectangle's
@@ -10378,6 +10385,38 @@ fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, target: &mut t
     pass.draw(0..3, 0..1);
 }
 ```
+
+gogo repaints only the parts of the window that changed, and cannot see
+what your code draws. So the page says whether its drawing changed, in a
+trait the build writes for this file, with one function for each `Surface
+draw=gpu`:
+
+```rust
+impl SurfaceChanges<AppState> for ShopPage {
+    fn has_model_changed(&mut self, _app: &AppState) -> bool {
+        false
+    }
+}
+```
+
+The shop's model is the same in every frame. A world with a camera keeps
+what it drew last, and compares:
+
+```rust
+impl SurfaceChanges<AppState> for WorldPage {
+    fn has_world_changed(&mut self, app: &AppState) -> bool {
+        let now: (f32, f32) = (app.yaw_rad, app.pitch_rad);
+        std::mem::replace(&mut self.drawn, now) != now
+    }
+}
+```
+
+A page that leaves this out does not build, and the compiler names the
+Surfaces it does not speak of. Return `true` when in doubt: that costs
+time, a wrong `false` leaves an old picture on the screen. gogo sees by
+itself that a Surface came into view, moved or has another size. And
+after a `false` your code may still be called, where a label over the
+world changed: draw the same again.
 
 The page asks for the pass (`target.pass()`) once it knows it has
 something to draw. A page that returns without it costs nothing.

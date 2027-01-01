@@ -2870,7 +2870,7 @@ mod tests {
         open_settings(&mut program, 1.0);
         let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
         let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("shaped"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
-        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture));
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture), turbodot::Pixels::Changed);
         program.gpu_draw(&mut renderer, &gpu);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (Epx(36.0), Epx(12.0)), "a 36 x 12 texture, in the frame drawn with it");
@@ -2904,26 +2904,26 @@ mod tests {
             })
         };
 
-        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]));
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]), turbodot::Pixels::Changed);
         program.gpu_draw(&mut renderer, &gpu);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (Epx(6.0), Epx(12.0)), "the slice's 6 x 12, not the texture's 36 x 12");
         assert_eq!(drawn_window(&program), Some(Some([30.0, 0.0, 6.0, 12.0])));
         let values_after_first: usize = program.ui().page.values.len();
 
-        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([0, 0, 12, 12]));
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([0, 0, 12, 12]), turbodot::Pixels::Changed);
         program.gpu_draw(&mut renderer, &gpu);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (Epx(12.0), Epx(12.0)), "another slice of the same texture");
         assert_eq!(drawn_window(&program), Some(Some([0.0, 0.0, 12.0, 12.0])));
 
-        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole);
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole, turbodot::Pixels::Changed);
         program.gpu_draw(&mut renderer, &gpu);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (Epx(36.0), Epx(12.0)), "the whole texture again");
         assert_eq!(drawn_window(&program), Some(None), "no window left behind");
 
-        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]));
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]), turbodot::Pixels::Changed);
         program.gpu_draw(&mut renderer, &gpu);
         assert_eq!(drawn_window(&program), Some(Some([30.0, 0.0, 6.0, 12.0])));
         assert_eq!(program.ui().page.values.len(), values_after_first, "later slices reuse the Surface's numbers");
@@ -3019,7 +3019,7 @@ mod tests {
         // A texture set after shows again, under the Surface's own key.
         let size: wgpu::Extent3d = wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 };
         let second: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("second paper"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
-        program.ui_mut().set_picture_texture(paper_surface, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&second));
+        program.ui_mut().set_picture_texture(paper_surface, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&second), turbodot::Pixels::Changed);
         program.gpu_draw(&mut renderer, &gpu);
         frame(&mut program, 0.016);
         assert!(shows_the_paper(&program), "the second texture shows");
@@ -3028,7 +3028,7 @@ mod tests {
         // Taken off and set again before a GPU frame came between: the
         // one set last is the one the renderer has.
         program.ui_mut().clear_picture(paper_surface);
-        program.ui_mut().set_picture_texture(paper_surface, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&second));
+        program.ui_mut().set_picture_texture(paper_surface, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&second), turbodot::Pixels::Changed);
         frame(&mut program, 0.016);
         program.gpu_draw(&mut renderer, &gpu);
         assert_eq!(renderer.debug_held_external_count(), 1, "set after the clear: still shown");
@@ -3041,6 +3041,48 @@ mod tests {
         program.free_cached_pages();
         program.gpu_draw(&mut renderer, &gpu);
         assert_eq!(renderer.debug_held_external_count(), 0, "nothing of the freed page is left with the renderer");
+    }
+
+    /// Texture a page draws into again, and says so (`Pixels::Changed`), is
+    /// repainted where its Surface shows; one it hands over as it was, or not
+    /// at all, is not.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn only_a_texture_that_was_drawn_into_is_repainted() {
+        use gogo_wgpu::{ChangedParts, FrameCells, Parts, UiRenderer};
+        use turbodot::{Pixels, Tex_Image_Straight_Srgb_4xU8_RGBA, wgpu};
+        let nothing: ChangedParts = ChangedParts::Parts(Parts::default());
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(PaperPage::default());
+        let_the_slides_end(&mut program);
+        let mut next_frame = |program: &mut Program<AppState>| -> FrameCells {
+            frame(program, 0.0);
+            prepare_frame(program, &mut renderer, &gpu);
+            program.ask_surface_changes(&mut renderer);
+            let mut cells = FrameCells::default();
+            renderer.fill_frame_cells(&mut cells);
+            cells
+        };
+        let paper: turbodot::gogo::PictureSurface = ui::paper_page::NAMES.paper;
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("paper of the test"), size: wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
+        let picture = Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture);
+        next_frame(&mut program);
+        let before: FrameCells = next_frame(&mut program);
+        assert_eq!(next_frame(&mut program).changed_since(&before), nothing, "no texture was handed over");
+        program.ui_mut().set_picture_texture(paper, picture, Pixels::Same);
+        let other: FrameCells = next_frame(&mut program);
+        assert_ne!(other.changed_since(&before), nothing, "another texture, whatever is said of it");
+        program.ui_mut().set_picture_texture(paper, picture, Pixels::Same);
+        assert_eq!(next_frame(&mut program).changed_since(&other), nothing);
+        program.ui_mut().set_picture_texture(paper, picture, Pixels::Changed);
+        program.ui_mut().set_picture_texture(paper, picture, Pixels::Same);
+        let drawn_into: FrameCells = next_frame(&mut program);
+        assert_ne!(drawn_into.changed_since(&other), nothing, "drawn into, before it was handed over once more");
+        assert_eq!(next_frame(&mut program).changed_since(&drawn_into), nothing);
     }
 
     /// Picture page's code makes shows its pixels where its Surface sits,

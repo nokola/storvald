@@ -89,6 +89,19 @@ pub struct CommandSurface(NodeId);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GpuSurface(NodeId);
 
+/// Whether what `P`'s code draws in a `Surface draw=gpu` of its file changed.
+/// The build implements this for each page's `Handler`; code implements
+/// `ui::<file>::SurfaceChanges`, which the build writes beside it.
+///
+/// Needed as a bound on a page's `Handler`, so a page that does not say when
+/// its Surfaces change does not compile: gogo cannot see what the code draws,
+/// and would have to repaint the Surface in every frame, with nobody told.
+pub trait SurfacesOf<P, A> {
+    /// True when `page`'s code draws something else in `surface` now than at
+    /// the last call.
+    fn has_changed(page: &mut P, app: &A, surface: GpuSurface) -> bool;
+}
+
 macro_rules! surface_name {
     ($name:ident, $draw:expr, $word:literal) => {
         impl $name {

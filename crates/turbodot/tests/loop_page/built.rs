@@ -106,6 +106,12 @@ pub mod box_test_page {
         }
     }
 
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
+        }
+    }
+
     /// Every named node, by id; a widget instance by its `<Widget>Names`.
     #[allow(dead_code)]
     #[derive(Clone, Copy, Debug)]
@@ -227,6 +233,12 @@ pub mod desk_test_page {
 
         fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
             Handler::from_event(name, kind)
+        }
+    }
+
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
         }
     }
 
@@ -426,6 +438,12 @@ pub mod dialog_test_page {
         }
     }
 
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
+        }
+    }
+
     /// Every named node, by id; a widget instance by its `<Widget>Names`.
     #[allow(dead_code)]
     #[derive(Clone, Copy, Debug)]
@@ -548,6 +566,12 @@ pub mod dock_test_page {
 
         fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
             Handler::from_event(name, kind)
+        }
+    }
+
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
         }
     }
 
@@ -715,6 +739,12 @@ pub mod hall_test_page {
 
         fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
             Handler::from_event(name, kind)
+        }
+    }
+
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
         }
     }
 
@@ -939,6 +969,12 @@ pub mod loop_test_page {
         }
     }
 
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
+        }
+    }
+
     /// Every named node, by id; a widget instance by its `<Widget>Names`.
     #[allow(dead_code)]
     #[derive(Clone, Copy, Debug)]
@@ -1068,6 +1104,12 @@ pub mod title_bar_test_page {
 
         fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
             Handler::from_event(name, kind)
+        }
+    }
+
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
         }
     }
 
@@ -1225,6 +1267,12 @@ pub mod gogo_edit_bar {
 
         fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {
             Handler::from_event(name, kind)
+        }
+    }
+
+    impl<P, A> gogo_ui::SurfacesOf<P, A> for Handler {
+        fn has_changed(_page: &mut P, _app: &A, _surface: gogo_ui::GpuSurface) -> bool {
+            false
         }
     }
 

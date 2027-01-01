@@ -5,10 +5,10 @@
 
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, RectEpx};
 use turbodot::prelude::*;
-use turbodot::{Tex_Image_Straight_Srgb_4xU8_RGBA, wgpu};
+use turbodot::{Pixels, Tex_Image_Straight_Srgb_4xU8_RGBA, wgpu};
 
 use crate::AppState;
-use crate::ui::paper_page::{Handler, NAMES, PAGE};
+use crate::ui::paper_page::{Handler, NAMES, PAGE, SurfaceChanges};
 
 /// Side of paper texture, in texels. Stretched over the window.
 pub const PAPER_SIDE_TEXELS: u32 = 64;
@@ -55,6 +55,13 @@ pub struct PaperPage {
     stamp: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
+/// The stamp is one and the same in every frame.
+impl SurfaceChanges<AppState> for PaperPage {
+    fn has_stamp_changed(&mut self, _app: &AppState) -> bool {
+        false
+    }
+}
+
 impl Page<AppState> for PaperPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
@@ -70,7 +77,8 @@ impl Page<AppState> for PaperPage {
 
     /// Each frame before screen is drawn, while page is drawn: makes paper
     /// texture once and hands it to the `paper` Surface. A painting would
-    /// draw its new strokes into its texture here.
+    /// draw its new strokes into its texture here, and hand it over again with
+    /// `Pixels::Changed`.
     fn before_draw(&mut self, host: &mut Host<AppState>, gpu: &mut PageGpu) {
         host.app.paper_frames_drawn += 1;
         // Stamp's pipeline, for the format of the pass page is drawn in:
@@ -87,7 +95,7 @@ impl Page<AppState> for PaperPage {
         let size: wgpu::Extent3d = wgpu::Extent3d { width: PAPER_SIDE_TEXELS, height: PAPER_SIDE_TEXELS, depth_or_array_layers: 1 };
         let paper: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("paper"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         gpu.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &paper, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, &texels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAPER_SIDE_TEXELS * 4), rows_per_image: Some(PAPER_SIDE_TEXELS) }, size);
-        host.ui.set_picture_texture(NAMES.paper, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&paper));
+        host.ui.set_picture_texture(NAMES.paper, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&paper), Pixels::Changed);
         self.paper = Some(paper);
     }
 

@@ -39,10 +39,9 @@ const WHOLE_FROM_SHARE: f32 = 0.5;
 #[derive(Clone, Debug, Default)]
 pub struct FrameCells {
     screen: WholeSizePx,
-    /// The frame has parts whose pixels depend on the ones around them, or on
-    /// code: it is painted whole.
-    must_paint_whole: bool,
     cells: Vec<u64>,
+    /// Where the program's own draw calls draw (`add_code`).
+    code_areas: Vec<AreaPx>,
 }
 
 /// Which parts of a picture to paint, so that it shows a frame.
@@ -116,6 +115,20 @@ impl Parts {
         self.areas[self.count] = [0; 4];
     }
 
+    /// Makes one part of those that touch `area`.
+    ///
+    /// Returns true when there were two or more.
+    fn join_touching(&mut self, area: AreaPx) -> bool {
+        let count_before: usize = self.count;
+        let touches = |part: &AreaPx| size_px(shared(*part, area)) > 0;
+        if let Some(first) = self.iter().position(touches) {
+            while let Some(next) = self[first + 1..].iter().position(touches) {
+                self.join(first, first + 1 + next);
+            }
+        }
+        self.count < count_before
+    }
+
     /// Joins the parts that overlap.
     ///
     /// Needed because a pixel painted in two parts would get its see-through
@@ -128,10 +141,25 @@ impl Parts {
     }
 }
 
-/// A number that no other call gives: what made it is like nothing else.
-pub(crate) fn new_content() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
+/// Stands for what a texture holds, or for what a program's own draw calls
+/// show: where a frame has the id an earlier one had, it shows the same pixels.
+///
+/// Needed because neither a texture's handle nor the place of a `Surface
+/// draw=gpu` says that other pixels are in it now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContentId(u64);
+
+impl ContentId {
+    /// An id that no other call gives: for pixels that may be like none
+    /// before.
+    pub fn next() -> ContentId {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        ContentId(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub(crate) fn number(self) -> u64 {
+        self.0
+    }
 }
 
 /// One number made of `value` and what `before` was made of. Not the same for
@@ -181,13 +209,9 @@ impl FrameCells {
     pub(crate) fn begin(&mut self, screen: WholeSizePx) {
         let count: u32 = screen.w.div_ceil(CELL_PX) * screen.h.div_ceil(CELL_PX);
         self.screen = screen;
-        self.must_paint_whole = false;
+        self.code_areas.clear();
         self.cells.clear();
         self.cells.resize(count as usize, 0);
-    }
-
-    pub(crate) fn paint_whole(&mut self) {
-        self.must_paint_whole = true;
     }
 
     /// Adds `drawn`, over all that was added before: it touches no pixel
@@ -225,6 +249,16 @@ impl FrameCells {
         }
     }
 
+    /// `add`, for what the program's own draw calls draw in `area`.
+    ///
+    /// Needed apart because each part that reaches into `area` runs all of those
+    /// calls: a part there takes in the others (`changed_since`), so that a 3D
+    /// world is drawn once a frame.
+    pub(crate) fn add_code(&mut self, area: AreaPx, value: u64) {
+        self.add(area, area, Drawn::Other(value));
+        self.code_areas.push(area);
+    }
+
     /// Counts what shows in `area` as unlike any frame: whatever is compared
     /// with these cells is painted anew there.
     ///
@@ -232,13 +266,13 @@ impl FrameCells {
     /// a debug view does.
     pub fn forget(&mut self, area: [u32; 4]) {
         let whole: AreaPx = [0, 0, self.screen.w, self.screen.h];
-        self.add(area, whole, Drawn::Other(new_content()));
+        self.add(area, whole, Drawn::Other(ContentId::next().number()));
     }
 
     /// Which parts of a picture that shows `before` to paint, so that it
     /// shows this frame.
     pub fn changed_since(&self, before: &FrameCells) -> ChangedParts {
-        if self.must_paint_whole || before.must_paint_whole || self.screen != before.screen || self.cells.len() != before.cells.len() {
+        if self.screen != before.screen || self.cells.len() != before.cells.len() {
             return ChangedParts::Whole;
         }
         let column_count: usize = self.screen.w.div_ceil(CELL_PX) as usize;
@@ -257,6 +291,9 @@ impl FrameCells {
             }
         }
         parts.join_overlapping();
+        while self.code_areas.iter().fold(false, |is_joined, area| parts.join_touching(*area) || is_joined) {
+            parts.join_overlapping();
+        }
         for part in &mut parts.areas {
             *part = shared(*part, [0, 0, self.screen.w, self.screen.h]);
         }
@@ -352,8 +389,24 @@ mod tests {
         assert_eq!(*parts(&frame, &shown), [[256, 0, 128, 128]]);
     }
 
+    /// The program's own draw calls run once for a frame: two parts that reach
+    /// into what they draw are one, with the part between them too.
+    #[test]
+    fn parts_that_reach_into_what_code_draws_are_one() {
+        let world: AreaPx = [0, 0, 700, 128];
+        let dots = |value: u64, worlds: u64| frame(|cells| {
+            cells.add_code(world, worlds);
+            for x in [10, 400, 900] {
+                cells.add([x, 100, 8, 8], ALL, Drawn::Other(value));
+            }
+            cells.add([10, 600, 8, 8], ALL, Drawn::Other(value));
+        });
+        assert_eq!(*parts(&dots(2, 1), &dots(1, 1)), [[0, 0, 512, 128], [896, 0, 128, 128], [0, 512, 128, 128]]);
+        assert_eq!(*parts(&dots(1, 2), &dots(1, 1)), [[0, 0, 768, 128]], "what the code draws changed");
+    }
+
     /// Changes all over are few parts that do not overlap and hold them all;
-    /// most of the window changed, another size, or a frame of code's: whole.
+    /// most of the window changed, or another size: whole.
     #[test]
     fn many_changes_are_few_parts() {
         let mut seed: u32 = 5;
@@ -380,6 +433,5 @@ mod tests {
         let other: FrameCells = frame(|cells| cells.add(ALL, ALL, flat(ALL, 8, true)));
         assert_eq!(other.changed_since(&frame(|_| {})), ChangedParts::Whole);
         assert_eq!(frame(|_| {}).changed_since(&FrameCells::default()), ChangedParts::Whole);
-        assert_eq!(frame(FrameCells::paint_whole).changed_since(&frame(|_| {})), ChangedParts::Whole);
     }
 }

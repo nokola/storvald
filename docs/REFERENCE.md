@@ -2905,7 +2905,7 @@ for another.
 |---|---|---|---|
 | `picture` | one picture (`Runtime::set_picture`) | none | `fit=`, `sampling=`, `window=`, turn, slide, fade, clip |
 | `commands` | gogo draw commands: rectangles, circles, arcs, text | none: gogo keeps them | turn, slide, fade, clip |
-| `gpu` | its own GPU draw calls, inside the pass that draws the pages | the calls themselves | slide and clip |
+| `gpu` | its own GPU draw calls, inside the pass that draws the pages | none: the code says when its drawing changed | turn, slide, fade, clip |
 
 ```gogo
 View main {
@@ -2941,7 +2941,10 @@ View main {
   mean the same. Until the code hands one over it shows nothing. A
   TurboDot page can hand one rectangle of a texture
   (`texture.slice([left, top, width, height])`): that is the Surface's
-  `window=`, written over the file's.
+  `window=`, written over the file's. With a texture it says whether the
+  texture was drawn into since the last time (`Pixels::Changed`,
+  `Pixels::Same`): gogo repaints only what changed, and cannot see into a
+  texture.
 - **`draw=commands`** shows draw commands the code writes in the
   Surface's own space: (0, 0) is its top left corner, in epx. gogo keeps
   them and draws them every frame, moved to where the Surface is and
@@ -2965,6 +2968,22 @@ View main {
   epx and the target's format (`SurfacePlace`). After the calls
   gogo sets its own state again, so the code leaves the pass in any
   state.
+- **The code says when a `draw=gpu` drawing changed.** gogo repaints only
+  the parts of a window that changed, and cannot see what the code draws.
+  So the build writes a trait for a file with such Surfaces,
+  `ui::<file>::SurfaceChanges`, with one function for each:
+  `has_world_changed` for `Surface world`, `has_hero_preview_changed` for
+  the `Surface preview` of a widget `hero`. It returns `true` where the
+  code draws something else now than at the last call. A page that does
+  not implement it does not compile, and the compiler's error names the
+  Surfaces. gogo itself counts a Surface as changed when it shows after a
+  frame without it, and when it moved or has another size. A Surface in a
+  `repeat`'s row, or one with no name, is asked for by
+  `has_other_surface_changed`, which gets the Surface. The code is called
+  after a `false` too, where something over or under the Surface changed:
+  it then draws the same again, and the scissor is on that part alone. A
+  call that sets a scissor of its own stays inside
+  `SurfacePlace::visible_px`.
 - **`depth=true`** on a `draw=gpu` Surface gives its draw calls a depth
   buffer: what is nearer hides what is farther, whatever the order of
   the calls. The build knows every page: with one such Surface in any of
@@ -3003,7 +3022,8 @@ View main {
   shown as strips of its picture (`each page_strip`) has the drawing in
   that picture, as it is when the picture is made. A host with its own
   frame loop calls `UiRenderer::render_surface_pictures` before its
-  pass (TurboDot does).
+  pass (TurboDot does). A Surface whose drawing stayed the same keeps its
+  texture, and its code is not called.
 - **Fingers.** A Surface takes fingers as any box does. With
   `interactive=true` and `on:pointer_multi=<name>` it takes every finger
   that lands on it, each with a press of its own from its landing to its
@@ -6876,7 +6896,7 @@ glide freezes mid-flight until the next input.
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |
 | `page.surface_commands(node)` | A Surface's commands as written last. A renderer reads them where it meets `Draw::Surface { rect, surface, alpha }` in a draw list, and draws each moved by the rect's corner and faded by `alpha` (`Draw::posed`). `gogo-wgpu` does. |
 | `PictureSurface::find(&page, name)`, `CommandSurface::find`, `GpuSurface::find` | A Surface of a page compiled while the program runs, by its name and its `draw=`. A built page has its Surfaces in `NAMES`. |
-| `Draw::GpuSurface { rect, surface, alpha, brightness }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, target\| ..)` calls the host once for each, with the viewport and the scissor set on the pass `target.pass()` hands out (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. A Surface that is turned, faded (`alpha`) or darkened (`brightness`) is shown by a texture the code draws into first: the host calls `UiRenderer::render_surface_pictures(&device, &mut encoder, &mut \|place, target\| ..)` after `prepare_pages` and before its pass; the texture is made at the first `target.pass()`. |
+| `Draw::GpuSurface { rect, surface, alpha, brightness }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, target\| ..)` calls the host once for each, with the viewport and the scissor set on the pass `target.pass()` hands out (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. A Surface that is turned, faded (`alpha`) or darkened (`brightness`) is shown by a texture the code draws into first: the host calls `UiRenderer::render_surface_pictures(&device, &mut encoder, &mut \|place, target\| ..)` after `prepare_pages` and before its pass; the texture is made at the first `target.pass()`. A host that repaints only what changed (`fill_frame_cells`, `render_parts`) first says what each Surface's code draws: `UiRenderer::ask_surface_contents(&mut \|place\| ..)`, the same `ContentId` as before for the same drawing. |
 | `rt.drop_mark(&page)` | The mark of a tab that is dragged, as one draw command, or `None`. A host draws it last, over the page and over the pages it shows in this page's boxes. TurboDot does. |
 | `input.cancel_drag(&mut rt)` | Puts back what a pointer drags: a tab, or the bar of a `Splitter`. A host asks it when Escape is pressed, before it goes back a page; it answers whether something was dragged. TurboDot does. |
 | `input.note_dock_use(&page, &mut rt, node)` | Says that the person uses the pane of a `Dock` that `node` is in. A host calls it when the press went to a page shown in a box of this one, and hands the page the events it returns: the Dock's `change` when another pane is in use now. TurboDot does. |

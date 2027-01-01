@@ -5563,6 +5563,7 @@ dependencies = [
 name = "turbodot-example-world"
 version = "0.7.3"
 dependencies = [
+ "gogo-wgpu",
  "turbodot",
 ]
 

@@ -16,3 +16,7 @@ turbodot = { path = "../../crates/turbodot", features = ["hot-reload"] }
 # TurboDot builds gogo's language alone.
 [build-dependencies]
 turbodot = { path = "../../crates/turbodot", default-features = false }
+
+[dev-dependencies]
+# A renderer of the test's own, for the test of which frames repaint the cube.
+gogo-wgpu = { path = "../../crates/gogo-wgpu" }

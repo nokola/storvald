@@ -1110,6 +1110,10 @@ pub struct PageUi {
     /// Surface.
     #[cfg(feature = "gpu")]
     pub(crate) picture_textures: Vec<PictureTexture>,
+    /// What the page's code draws in each `Surface draw=gpu` that showed, one
+    /// per Surface (`Program::ask_surface_changes`).
+    #[cfg(feature = "gpu")]
+    pub(crate) surface_contents: Vec<SurfaceContent>,
     /// The `window=` each Surface shown a slice of a texture got, one per
     /// Surface that ever was (`PageUi::write_window`).
     #[cfg(feature = "gpu")]
@@ -1162,6 +1166,18 @@ pub(crate) struct PictureTexture {
     /// True from `set_picture_texture` with another texture until a GPU
     /// frame handed it to the renderer.
     pub(crate) is_new: bool,
+    /// `Pixels::Changed` from `set_picture_texture` with that until a GPU frame
+    /// told the renderer.
+    pub(crate) pixels: gogo_wgpu::Pixels,
+}
+
+/// What a page's code draws in one `Surface draw=gpu`.
+#[cfg(feature = "gpu")]
+pub(crate) struct SurfaceContent {
+    pub(crate) surface: gogo_ui::GpuSurface,
+    pub(crate) content: gogo_wgpu::ContentId,
+    /// The frame that asked the page last (`WindowPages::gpu_frames`).
+    pub(crate) asked_in_frame: u64,
 }
 
 /// The `window=` a page wrote on one Surface for a slice of a texture
@@ -1224,6 +1240,8 @@ impl PageUi {
             back_press: None,
             #[cfg(feature = "gpu")]
             picture_textures: Vec::new(),
+            #[cfg(feature = "gpu")]
+            surface_contents: Vec::new(),
             #[cfg(feature = "gpu")]
             windows: Vec::new(),
             #[cfg(feature = "gpu")]

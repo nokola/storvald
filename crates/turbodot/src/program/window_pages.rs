@@ -52,6 +52,12 @@ pub(crate) struct WindowPages {
     /// Page on screen that got its `arrived` call. `None` from an open
     /// or a back until no page is on its way.
     pub(crate) arrived: Option<PageId>,
+    /// The window's frames drawn on a GPU so far.
+    ///
+    /// Needed so a page is asked anew about a `Surface draw=gpu` that a frame
+    /// left out (`Program::ask_surface_changes`).
+    #[cfg(feature = "gpu")]
+    pub(super) gpu_frames: u64,
     /// Layers above every page, in the order added (`Nav::add_layer`).
     pub(crate) layers: Vec<PageId>,
     /// Backdrop page (`Nav::set_backdrop`): drawn at the bottom while a
@@ -96,6 +102,8 @@ impl WindowPages {
             hover_events: Vec::new(),
             size: SizeEpx::ZERO,
             arrived: None,
+            #[cfg(feature = "gpu")]
+            gpu_frames: 0,
             layers: Vec::new(),
             backdrop: None,
             backdrop_box: None,

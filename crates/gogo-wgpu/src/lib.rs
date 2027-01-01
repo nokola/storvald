@@ -35,7 +35,7 @@ mod textures;
 mod timings;
 mod ui;
 
-pub use cells::{ChangedParts, FrameCells, Parts};
-pub use textures::{Tex_ImageSlice_Straight_Srgb_4xU8_RGBA, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
+pub use cells::{ChangedParts, ContentId, FrameCells, Parts};
+pub use textures::{Pixels, Tex_ImageSlice_Straight_Srgb_4xU8_RGBA, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 pub use timings::{PrepareStage, PrepareTimings};
 pub use ui::{DrawLists, ExternalImage, GpuDraw, GradientTable, SurfacePlace, SurfaceTarget, UiRenderer, Warmed, STRETCH_RASTER_MAX_PX};

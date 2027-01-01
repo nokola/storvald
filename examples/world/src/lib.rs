@@ -105,6 +105,46 @@ mod tests {
         assert_eq!(program.depth_format(), Some(turbodot::DEPTH_FORMAT));
     }
 
+    /// What the cube's page says about it (`ui::world_page::SurfaceChanges`)
+    /// decides what a window repaints: the cube in a frame that turned it,
+    /// nothing in one that did not. A cube that was out of sight is painted
+    /// anew, whatever the page says: the window's picture may be older.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn only_a_frame_that_turned_the_cube_repaints_it() {
+        use gogo_wgpu::{ChangedParts, FrameCells, Parts, UiRenderer};
+        let nothing: ChangedParts = ChangedParts::Parts(Parts::default());
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, turbodot::wgpu::TextureFormat::Rgba8Unorm, Some(turbodot::DEPTH_FORMAT));
+        let mut program: Program<AppState> = started_still();
+        let mut next_frame = |program: &mut Program<AppState>| -> FrameCells {
+            program.frame(SIZE_EPX, 0.0);
+            program.gpu_draw(&mut renderer, &gpu);
+            let px_per_epx: PxPerEpx = program.px_per_epx();
+            renderer.prepare_pages(&gpu.device, &gpu.queue, &*program, px_per_epx, (program.size() * px_per_epx).to_whole(), &mut program.assets().text.borrow_mut(), None);
+            program.ask_surface_changes(&mut renderer);
+            let mut cells = FrameCells::default();
+            renderer.fill_frame_cells(&mut cells);
+            cells
+        };
+        let first: FrameCells = next_frame(&mut program);
+        let same: FrameCells = next_frame(&mut program);
+        assert_eq!(same.changed_since(&first), nothing);
+        program.app_mut().spin_rad += 0.1;
+        let turned: FrameCells = next_frame(&mut program);
+        assert_ne!(turned.changed_since(&same), nothing);
+        assert_eq!(next_frame(&mut program).changed_since(&turned), nothing);
+
+        program.ui_mut().set_visible(NAMES.world, false);
+        next_frame(&mut program);
+        program.ui_mut().set_visible(NAMES.world, true);
+        let back: FrameCells = next_frame(&mut program);
+        assert_ne!(back.changed_since(&turned), nothing, "it was out of sight for a frame");
+        assert_eq!(next_frame(&mut program).changed_since(&back), nothing);
+    }
+
     /// The cube turns while it spins and the page asks for frames; the
     /// button stops it, and then the page asks for none.
     #[test]

@@ -16,6 +16,23 @@
 
 #![allow(non_camel_case_types, non_snake_case)]
 
+/// Whether a texture handed over holds other pixels than at the last call that
+/// handed it over (`UiRenderer::set_external_image`).
+///
+/// Needed because only the code that draws into a texture knows: the renderer
+/// repaints the parts of the screen that changed, and the texture's handle stays
+/// the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pixels {
+    /// It was drawn into, or may have been: what shows it is painted anew.
+    Changed,
+    /// Nothing was drawn into it: what shows it is left as it is.
+    ///
+    /// WARNING: said of a texture that was drawn into, the screen keeps
+    /// showing the old pixels.
+    Same,
+}
+
 /// A texture the host owns, for the UI to show as an Image: 8 bits per
 /// channel, RGBA, color sRGB-ENCODED, alpha STRAIGHT (not premultiplied).
 /// The same texels a decoded PNG holds.

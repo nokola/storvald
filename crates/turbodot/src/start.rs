@@ -256,12 +256,14 @@ impl Gfx {
     ///
     /// Returns the encoder to submit, and where the screen changes, for
     /// `window_pictures::present`.
-    fn draw_pages<A: App>(&mut self, program: &Program<A>, picture: &wgpu::Texture, background: wgpu::Color) -> (wgpu::CommandEncoder, ChangedParts) {
+    fn draw_pages<A: App>(&mut self, program: &mut Program<A>, picture: &wgpu::Texture, background: wgpu::Color) -> (wgpu::CommandEncoder, ChangedParts) {
         let size: WholeSizePx = WholeSizePx::new(picture.width(), picture.height());
         self.ready_depth(size);
         let view: wgpu::TextureView = picture.create_view(&Default::default());
         let mut encoder: wgpu::CommandEncoder = self.core.device.create_command_encoder(&Default::default());
         let renderer: &mut UiRenderer = &mut self.core.ui_renderer;
+        program.ask_surface_changes(renderer);
+        let program: &Program<A> = program;
         // A `draw=gpu` Surface that is turned, faded or darkened: its page
         // draws it into the Surface's own texture, before the pass that shows
         // the texture. A page with nothing to draw there asks for no pass, and
@@ -289,7 +291,9 @@ impl Gfx {
             pass.set_viewport(0.0, 0.0, screen.w as f32, screen.h as f32, 0.0, 1.0);
         }
         match (paint, begins_with) {
-            (ChangedParts::Parts(parts), wgpu::LoadOp::DontCare(_)) => renderer.render_parts(&mut pass, &parts),
+            (ChangedParts::Parts(parts), wgpu::LoadOp::DontCare(_)) => renderer.render_parts(&mut pass, &parts, &mut |place, target| {
+                program.draw_gpu_surface(place, target);
+            }),
             // A `draw=gpu` Surface is of a page of the program (the stickers
             // page's layer): the program has that page draw it.
             _ => renderer.render_with(&mut pass, &mut |place, pass| {
@@ -2999,7 +3003,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
         let submit_start = Instant::now();
         let submit_allocs_at: u64 = alloc_count::allocations();
-        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&self.ui.program, target.texture(), self.options.background);
+        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&mut self.ui.program, target.texture(), self.options.background);
         if gfx.pictures.is_flashing() {
             self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), FRAMES_AFTER_INPUT_SECS);
         }

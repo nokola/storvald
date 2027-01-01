@@ -1867,7 +1867,7 @@ pub mod shop {
     use turbodot::prelude::*;
     use turbodot::{SurfacePlace, wgpu};
 
-    use crate::ui::shop_page::{Handler, PAGE};
+    use crate::ui::shop_page::{Handler, PAGE, SurfaceChanges};
     use crate::{AppState, PassFormats};
 
     #[derive(Default)]
@@ -1875,6 +1875,14 @@ pub mod shop {
         /// The model's pipeline, with the formats of the pass it was made
         /// for.
         pipeline: Option<(PassFormats, wgpu::RenderPipeline)>,
+    }
+
+    /// The model is the same in every frame: gogo repaints it only where
+    /// something over it changed.
+    impl SurfaceChanges<AppState> for ShopPage {
+        fn has_model_changed(&mut self, _app: &AppState) -> bool {
+            false
+        }
     }
 
     impl Page<AppState> for ShopPage {
@@ -1934,7 +1942,7 @@ pub mod world {
     use turbodot::prelude::*;
     use turbodot::{SurfacePlace, wgpu};
 
-    use crate::ui::world_page::{Handler, NAMES, PAGE};
+    use crate::ui::world_page::{Handler, NAMES, PAGE, SurfaceChanges};
     use crate::{AppState, PassFormats};
 
     /// How far the camera turns for one count of a captured mouse.
@@ -1947,6 +1955,17 @@ pub mod world {
         /// The world's pipeline, with the formats of the pass it was made
         /// for.
         pipeline: Option<(PassFormats, wgpu::RenderPipeline)>,
+        /// The camera's turn in the world on the screen.
+        drawn: (f32, f32),
+    }
+
+    /// gogo repaints the world in a frame where this is `true`, and where
+    /// something over it changed.
+    impl SurfaceChanges<AppState> for WorldPage {
+        fn has_world_changed(&mut self, app: &AppState) -> bool {
+            let now: (f32, f32) = (app.yaw_rad, app.pitch_rad);
+            std::mem::replace(&mut self.drawn, now) != now
+        }
     }
 
     impl Page<AppState> for WorldPage {
