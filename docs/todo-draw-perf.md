@@ -371,6 +371,29 @@ sub-line.
       `EGL_KHR_swap_buffers_with_damage`. It would be change 13 of the fork, in
       `wgpu-hal/src/gles/egl.rs`; a phone without it copies all, as today.
       Check: the 12 screens of FanRust by pixels, and the table above again.
+    - DECIDED 2026-12-31: the user says "yes": into 31.0.5, before it is published.
+    - BUILT 2027-01-01, in the fork and not published: change 13. EGL says how old
+      the window's buffer is, and wgpu copies one rectangle around all that changed
+      since then. One, as Android's own UI does, so drivers are tried with it. All
+      is copied from half of the window on, in the first frame, and when the age
+      is unknown.
+    - OFF on Adreno 3xx and Mali-T, as in Firefox (bugs 1695771, 1680087, 1707815):
+      windows flashed there. Flutter dropped the extension for OpenGL over it
+      (flutter/flutter 123353), and its reports name the OnePlus A0001. So this
+      phone gains nothing by it.
+    - MEASURED 2027-01-01 on the OnePlus with that list left out, its GPU at 330
+      MHz:
+
+      | | Copies all | Copies what changed |
+      |---|---|---|
+      | Page of text, one number changes | 6.9 ms | 3.4 ms |
+      | Simple page, one number changes | 7.5 ms | 3.6 ms |
+      | Nothing changes | 4.2 ms | 0.2 ms |
+
+      No wrong pixel: 8 stops of random changes, 24 pictures taken while the page
+      moved, 11 of FanRust's 12 screens (the first has its ad strip, as in every
+      build). With a wrong age on purpose 27,000 to 160,000 pixels were wrong.
+    - Remaining: a phone that is not on the list. None was tried yet.
   - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
     each against the same screen painted whole. 11 are equal to the pixel; on
     the first one an ad strip comes meanwhile, in the old build too.
