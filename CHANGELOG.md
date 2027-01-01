@@ -60,8 +60,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Fixed: a circle in the middle of another was a pixel off** at sizes such as 125 % and 150 %, in
   every gogo page. One that moves glides now, where it went from pixel to pixel.
 - **An app of your own with a canvas or a 3D world that fills its window repaints only what changed
-  over it**, on Windows. One small button that pulses there made the graphics card paint all of it
-  in every frame.
+  over it.** One small button that pulses there made the graphics card paint all of it in every
+  frame.
 - **F12 turns on debug mode**: the parts of a window that Storvald repaints flash. A `.gogo` file
   and a terminal keep F12 for themselves. An app of your own has the same with
   `host.nav.set_debug_painting(…)`, or started with `--debug-flash-repaints`.
@@ -511,10 +511,11 @@ What changed in Storvald for the people who use it, newest first.
 - **A message you are writing to Claude is there after an update or a restart.** Storvald
   keeps the words of the box a second after your last letter, and puts them back when the chat
   opens. Pictures of a message you did not send are not kept.
-- **Storvald takes far less of your graphics card while something small moves, on Windows**: it
-  repaints only the parts of a window that changed. Two rings that turn on a 4K screen take a
-  ninth of what they took. When most of the window changes, a frame takes about a third of the
-  time it took, on every system. The same holds for every app made with gogo.
+- **Storvald takes far less of your graphics card while something small moves**: it repaints only
+  the parts of a window that changed. Two rings that turn on a 4K screen take a ninth of what they
+  took. When most of the window changes, a frame takes about a third of the time it took. The same
+  holds for every app made with gogo, on phones too: where one number changes on a page of text, an
+  old OnePlus takes a third less time for a frame.
 - **Breaking, for an app whose code draws in a `Surface`: the code says when its drawing changed.**
   gogo repaints only the parts of a window that changed, and cannot see what your code draws. A
   page with a `Surface draw=gpu` implements `ui::<file>::SurfaceChanges`, one function for each

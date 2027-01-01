@@ -12906,8 +12906,6 @@ by a frame that should have painted it. That is a mistake in gogo or in a
 
 Both can be switched while the program runs, for a debug key of your own:
 `host.nav.set_debug_painting(DebugPainting { flash_repaints: true, ..Default::default() })`.
-On Windows, a window that Direct3D 12 draws paints by parts; any other window is
-painted whole.
 
 <!-- question How do I find out what's wrong? -->
 Build. An error reports the file, the line, a code and the message, which

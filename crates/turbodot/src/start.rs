@@ -172,8 +172,8 @@ struct Gfx {
     /// None for every other program, and while the app is in the
     /// background.
     depth: Option<(wgpu::TextureView, WholeSizePx)>,
-    /// What each picture of the surface shows, so that a frame paints only
-    /// what changed (`draw_pages`).
+    /// What the surface's last frames showed, so that a frame paints only what
+    /// changed (`draw_pages`).
     pictures: WindowPictures,
 }
 
@@ -250,12 +250,14 @@ impl Gfx {
     /// pages, into `picture`: only what changed since that picture was
     /// painted last, where that is known (`WindowPictures`).
     ///
+    /// `age`: how many presents ago that was (`WindowPictures::plan_frame`).
+    ///
     /// Needed in one place because the first window and the ones after it are
     /// drawn the same way.
     ///
     /// Returns the encoder to submit, and where the screen changes, for
-    /// `window_pictures::present`.
-    fn draw_pages<A: App>(&mut self, program: &mut Program<A>, picture: &wgpu::Texture, background: wgpu::Color) -> (wgpu::CommandEncoder, ChangedParts) {
+    /// `WindowPictures::present`.
+    fn draw_pages<A: App>(&mut self, program: &mut Program<A>, picture: &wgpu::Texture, age: Option<u32>, background: wgpu::Color) -> (wgpu::CommandEncoder, ChangedParts) {
         let size: WholeSizePx = WholeSizePx::new(picture.width(), picture.height());
         self.ready_depth(size);
         let view: wgpu::TextureView = picture.create_view(&Default::default());
@@ -270,13 +272,10 @@ impl Gfx {
         renderer.render_surface_pictures(&self.core.device, &mut encoder, &mut |place, target| {
             program.draw_gpu_surface(place, target);
         });
-        let FramePlan { paint, damage, flashes }: FramePlan = self.pictures.plan_frame(renderer, self.core.surface.as_ref(), picture, background, program.debug_painting());
+        let FramePlan { paint, damage, flashes }: FramePlan = self.pictures.plan_frame(renderer, age, background, program.debug_painting());
         let begins_with: wgpu::LoadOp<wgpu::Color> = match &paint {
             ChangedParts::Whole => clear_window_unless_pages_cover_it(renderer, size, background),
-            // SAFETY: the picture keeps what was painted into it
-            // (`WindowPictures::plan_frame` names parts of no other one), and no
-            // pixel of it was left out of that.
-            ChangedParts::Parts(_) => wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+            ChangedParts::Parts(_) => wgpu::LoadOp::Load,
         };
         let mut pass = encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -520,6 +519,15 @@ impl FrameTarget {
         match self {
             FrameTarget::Window(frame) => &frame.texture,
             FrameTarget::Outer(picture) => &picture.texture,
+        }
+    }
+
+    /// How many presents ago this picture was on the screen; 0 when nobody
+    /// knows what it shows, `None` for an outer program's.
+    fn age(&self) -> Option<u32> {
+        match self {
+            FrameTarget::Window(frame) => Some(frame.age()),
+            FrameTarget::Outer(_) => None,
         }
     }
 }
@@ -3011,7 +3019,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
         let submit_start = Instant::now();
         let submit_allocs_at: u64 = alloc_count::allocations();
-        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&mut self.ui.program, target.texture(), self.options.background);
+        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&mut self.ui.program, target.texture(), target.age(), self.options.background);
         if gfx.pictures.is_flashing() {
             self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), FRAMES_AFTER_INPUT_SECS);
         }
@@ -3038,7 +3046,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let submit: FramePart = part_since(submit_start, submit_allocs_at);
         let present_start = Instant::now();
         if let Some(frame) = frame {
-            window_pictures::present(&gfx.core.queue, frame, &damage);
+            gfx.pictures.present(&gfx.core.queue, frame, &damage);
         }
         let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
         if std::mem::take(&mut self.is_window_new) && let Some(window) = &self.in_turn.window {

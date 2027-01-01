@@ -2808,9 +2808,8 @@ impl UiRenderer {
 
     /// `render`, for the pixels in `parts` alone (x, y, width, height in
     /// device pixels; none may overlap): the rest of the pass's picture stays
-    /// as it is, so the pass begins with `LoadOp::Load`. WARNING: wgpu counts a
-    /// window's own picture as new in every frame, and `Load` clears it. Begin
-    /// with `LoadOp::DontCare` there, where the backend keeps the pixels.
+    /// as it is, so the pass begins with `LoadOp::Load`. WARNING: `Load` clears a
+    /// window's own picture whose `SurfaceTexture::age` is 0.
     ///
     /// Needed to bring a picture that shows an earlier frame to this one
     /// (`fill_frame_cells`).

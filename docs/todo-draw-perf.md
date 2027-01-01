@@ -413,6 +413,11 @@ sub-line.
   - Right on the phone: 12 screens of FanRust after strokes, lists and menus,
     each against the same screen painted whole. 11 are equal to the pixel; on
     the first one an ad strip comes meanwhile, in the old build too.
+  - IN 2027-01-01: the user published turbodot-wgpu 31.0.5, and Storvald is
+    built with it. Hidden windows on Direct3D 12, Vulkan and OpenGL are right
+    with the published crates. `a_metal_layer_painted_by_its_changed_parts_shows_each_frame`
+    tries the same on GitHub's Mac, which has to be green before a build of
+    Storvald is published. Remaining: that Mac's answer, and FanRust's pin.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **DP12: A page with a canvas that fills the window repaints only what changed.**
   Found 2027-01-01 with FanRust on a Galaxy S24, built with the changed parts of

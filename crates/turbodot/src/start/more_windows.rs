@@ -1112,9 +1112,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &self.ui.program, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
             }
         }
-        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&mut self.ui.program, &frame.texture, self.options.background);
+        let (encoder, damage): (wgpu::CommandEncoder, ChangedParts) = gfx.draw_pages(&mut self.ui.program, &frame.texture, Some(frame.age()), self.options.background);
         gfx.core.queue.submit([encoder.finish()]);
-        window_pictures::present(&gfx.core.queue, frame, &damage);
+        gfx.pictures.present(&gfx.core.queue, frame, &damage);
         if gfx.pictures.is_flashing() {
             self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), FRAMES_AFTER_INPUT_SECS);
         }

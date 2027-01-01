@@ -18,8 +18,8 @@ pub struct DebugPainting {
     pub repaint_everything: bool,
     /// Each part of a window that a frame paints anew flashes, and fades in
     /// half a second (`--debug-flash-repaints`). The whole window flashes
-    /// where a frame paints all of it: for another GPU backend than
-    /// Direct3D 12, for a page that is see-through somewhere.
+    /// where a frame paints all of it: after a new size, where more than half
+    /// of it changed, over a background that is see-through.
     ///
     /// Gotcha: the fading asks for frames. A `Surface` whose code says in each
     /// of them that its drawing changed flashes on and on.

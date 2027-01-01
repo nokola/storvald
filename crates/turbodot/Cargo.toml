@@ -223,7 +223,7 @@ usvg = { version = "0.51.0", default-features = false, optional = true }
 # resized window's last frame is not stretched, a window's pictures keep their
 # pixels between frames); its library keeps the name `wgpu`.
 # Every crate of a program must name this same wgpu, or their types differ.
-wgpu = { package = "turbodot-wgpu", version = "31.0.4", optional = true }
+wgpu = { package = "turbodot-wgpu", version = "31.0.5", optional = true }
 winit = { version = "0.30.13", optional = true }
 
 # The desktop clipboard (`device::DesktopDevice`); Android's goes through
@@ -279,3 +279,13 @@ accesskit_winit = { version = "0.34.3", default-features = false, features = ["r
 # run too: a wrong tree stops the program.
 [target.'cfg(any(windows, target_os = "macos"))'.dev-dependencies]
 accesskit_consumer = "0.39.3"
+
+# Reads an OpenGL window's picture in a test (`window_pictures`): the crate
+# wgpu calls OpenGL through, so nothing more is compiled.
+[target.'cfg(windows)'.dev-dependencies]
+glow = "0.18"
+
+# Makes a layer for the same test on a Mac: the crates wgpu makes its own with.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6.5"
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["CALayer", "CAMetalLayer"] }
