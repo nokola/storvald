@@ -15,9 +15,10 @@ mod system;
 
 /// Only what is used takes memory.
 ///
-/// Less in this crate's tests: they start many programs in one process, and
-/// each has to find room close to it.
-const RANGE_BYTES: usize = if cfg!(test) { 1 << 26 } else { 1 << 30 };
+/// Far less in this crate's tests: they start dozens of programs in one
+/// process, none gives its range back, and each has to find room close to it
+/// (`starts_near`).
+const RANGE_BYTES: usize = if cfg!(test) { 1 << 24 } else { 1 << 30 };
 
 /// The part for code. Smaller than the one for data, because old code is
 /// freed, and old data is not.
@@ -35,6 +36,11 @@ pub struct Memory {
 }
 
 impl Memory {
+    /// Takes the range from the system, near the program.
+    ///
+    /// Gotcha: with no room there it lies anywhere, and a function with a loop
+    /// is then refused, for it can't reach the byte that stops it
+    /// (`stop::rinko_stop`).
     pub fn reserve() -> Result<Memory, String> {
         if !cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
             return Err("live code can't run on this kind of processor".into());
@@ -96,7 +102,7 @@ impl Memory {
 /// of it to each end of the program (up to 500 MB large): below it first, then
 /// above.
 fn starts_near(program: usize) -> impl Iterator<Item = usize> {
-    const STEP_BYTES: usize = 1 << 26;
+    const STEP_BYTES: usize = if RANGE_BYTES < 1 << 26 { RANGE_BYTES } else { 1 << 26 };
     /// How far away from the program the range may start or end.
     const FARTHEST_BYTES: usize = 3 << 29;
     const PROGRAM_BYTES: usize = 1 << 29;
