@@ -141,6 +141,9 @@ sub-line.
   - Checks: `a_frame_painted_by_its_changed_parts_is_the_whole_frame` (400
     frames of random changes, three pictures in turn) and
     `a_window_painted_by_its_changed_parts_shows_each_frame` (a real window).
+    Once by hand on 2026-12-31: Storvald's window hovered, scrolled, pressed and
+    typed in at random, 3500 frames in five runs, 8 to 12 % of the window
+    painted a frame: no pixel differs from the whole frame.
   - Remaining: turbodot-wgpu 31.0.4 (DP1). Until then TurboDot sees that the
     window's pictures may lose their pixels, and paints each frame whole.
 
@@ -148,6 +151,32 @@ sub-line.
   The user, 2026-12-31: "we'd have to somehow inform gogo when things change
   for cases where gogo wouldn't know itself. e.g. for screen drawings or gpu
   surfaces." On "changed every frame unless told": "+1".
+  - PROPOSED 2026-12-31 (Claude; the user picks). For a `Surface draw=gpu`, and
+    for a `draw=picture` that shows a texture of the program's own:
+
+    ```rust
+    fn before_draw(&mut self, host: &mut Host<AppState>, gpu: &mut PageGpu) {
+        if self.is_spinning {
+            self.turn_the_cube();
+        } else {
+            // This frame shows what the last one did.
+            host.ui.surface_unchanged(NAMES.world);
+        }
+    }
+    ```
+
+    `before_draw` runs once before each frame, so the page says it where it
+    knows it. Nothing said = changed. For a texture that is painted once, one
+    call for good: `host.ui.surface_stays_as_is(NAMES.photo)`, until the page
+    hands over another texture or calls `surface_changed(NAMES.photo)`.
+    `surface_changed` is there today for `draw=commands`.
+  - The other way: a word on the line, `redraw=every_frame` or
+    `redraw=when_told`. Seen in the file, and the build can ask for it. But
+    with `when_told` a forgotten call leaves an old picture on the screen, and
+    FanRust's 27 such lines would each need the word.
+  - Who gains today: a program on Windows that shows a 3D view beside something
+    that moves. In Storvald the one such Surface is the app that runs live, and
+    TurboDot can answer for it itself. Phones gain nothing before DP11.
 
 ## P2 — with it
 
@@ -156,6 +185,18 @@ sub-line.
   error "Gogo file contains <explain> but code did not tell whether frame
   changed. Use <explain how to do in code or refer to some gogo function
   etc>"".
+  - PROPOSED 2026-12-31 (Claude; the user picks), with DP5's first way: a debug
+    build says it once for each such Surface, after a second of frames in which
+    the page said nothing:
+
+    ```text
+    world_page.gogo:10: the window repaints the Surface `world` in every frame.
+    gogo cannot see what your code draws there, and the page did not say whether it changed.
+    In `before_draw`, call `host.ui.surface_unchanged(NAMES.world)` when this frame draws the same.
+    Does it move all the time, as a game's world does? Call `host.ui.surface_moves_all_the_time(NAMES.world)` once.
+    ```
+
+    A build of the page cannot say it: it does not see the program's code.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **DP7: `debug_` start option: always repaint everything.**
   The user, 2026-12-31: "I agree - let's name it debug_something_something so
