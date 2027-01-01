@@ -5,9 +5,11 @@ use crate::guests::{open_and_keep, pane_of, two_projects};
 use crate::place;
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use place::*;
 use storvald::AppState;
+use storvald::chat_page::ChatPage;
 use storvald::project_page::ProjectPage;
 use storvald::sessions::chat_path;
 use storvald::shell_page::ShellPage;
@@ -154,6 +156,20 @@ fn a_chat_nobody_wrote_in_moves_to_the_buttons_group() {
     press(&mut program, NEW_CHAT);
     let chat: String = the_chat(&place, &program);
     assert_eq!(tabs_beside(&program, a), ["a.txt", &chat]);
+    // Until what was said in it is read, on a thread, nobody knows that it is
+    // nothing.
+    let of_chat: NodeId = PROJECT.open_files.at(pane_of(&program, &chat)).content;
+    let started: Instant = Instant::now();
+    let is_reading = |program: &mut Program<AppState>| -> bool {
+        let mut is_reading: bool = true;
+        program.with_child_page(shown_box(program), |_: &mut ProjectPage, host| _ = host.with_child_page(of_chat, |chat: &mut ChatPage, _| is_reading = chat.is_reading()));
+        is_reading
+    };
+    while is_reading(&mut program) {
+        assert!(started.elapsed() < Duration::from_secs(20), "the read ends");
+        std::thread::sleep(Duration::from_millis(1));
+        frame(&mut program);
+    }
 
     press_in(&mut program, b);
     press(&mut program, NEW_CHAT);

@@ -727,6 +727,18 @@ pub fn tap_at(program: &mut Program<AppState>, at: PointEpx) {
     frame(program);
 }
 
+/// Makes the pane `pane` of the project whose tab shows `by` wider, by the bar
+/// at its right.
+pub fn drag_bar_of(program: &mut Program<AppState>, pane: NodeId, by: Epx) {
+    let room: RectEpx = rect(program, pane);
+    for (phase, x) in [(Phase::Down, room.right()), (Phase::Move, room.right() + by), (Phase::Up, room.right() + by)] {
+        program.touch(phase, PointEpx { x, y: room.y + Epx(200.0) }, program_clock());
+        frame(program);
+    }
+    frames(program);
+    assert!((rect(program, pane).w - room.w - by).0.abs() < 0.1, "the bar moved: {room:?} {:?}", rect(program, pane));
+}
+
 /// A time later than at the call before, in seconds: two taps are no double
 /// tap.
 pub fn program_clock() -> f64 {

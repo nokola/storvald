@@ -36,6 +36,10 @@ View page {
 - A size is a number, or `fill` (also with no size): `width=` in a `Row`,
   `height=` in a `Column`. `min_width=` says how small a pane goes; 40
   with none.
+- As a pane closes, or is dragged away, ONE other pane takes its room: the
+  one that gave up that room, else the neighbor, the left or upper one
+  first. All others keep their sizes. A pane whose line has a size keeps
+  it, and its neighbor takes the room in its place.
 - The bars are there by themselves. `template Splitter color=…` and
   `template TabBar height=…` say how the bars and the strips of tabs look.
 - `template TabBar height=34 { Button newFile text="+", on:activate=NewFile }`

@@ -59,7 +59,9 @@ sub-line.
 | DK14: A pane in a window of its own | P2 | <span style='color:orange'>LATER</span> the user 2026-12-15: "later" | DESIGN | a pane cannot go to a second monitor |
 | DK15: No drop above everything | P3 | <span style='color:orange'>LATER</span> the user 2026-12-15: "not needed yet" | DESIGN | a pane across the whole top takes several drags, or cannot be made |
 | DK16: A click in another group does not say which pane is in use | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-16 | SILENT-DROP | with two groups, a click on the other group's picked tab, or inside its pane, leaves Storvald's tree on the file of the group before |
-| DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:red'>TODO</span> | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
+| DK17: A closed pane's room goes to one neighbor | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-31 | ASKED | closing one of three panes makes the other two wider, and the widths you set are gone |
+| DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:red'>TODO</span> - waits for the user's go | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
+| DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:red'>TODO</span> - waits for the user's go | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
 
 ## What others do
 
@@ -537,7 +539,7 @@ sub-line.
       tab says the pane its group showed first, a press in a child page
       not handed to its page, a click back in the same file's pane moves
       the tree.
-- P1 · <span style='color:red'>TODO</span> · **DK17: A closed pane's room goes to one neighbor.**
+- P1 · <span style='color:orange'>PENDING</span> · **DK17: A closed pane's room goes to one neighbor.**
   The user, 2026-12-31: "if I have 3 panes side-by-side and close one of them,
   the other 2 get spread proportionally. I'd rather the pane next to it take the
   available space - either on the right or on the left of it. If there are 2
@@ -561,3 +563,57 @@ sub-line.
     The same in a column, with heights. A pane dragged away counts as closed.
     Check: rows of `fill` and sized boxes, one closed, the width of each other
     box before and after.
+  - The user, 2026-12-31, with a picture of `Project | a chat | test.yml`:
+    "just tried - if I close test.yml, the project pane expands. I expect only
+    the one on the immediate left to expand ("Pick not working ...")". Taken as
+    the go for the rule above, whose point 2 says that.
+  - DECIDED 2026-12-31 (the user): "closing pane rule sounds good. implement,
+    careful about edge cases like missing panes opening one, then closing
+    another then closing the one opened etc."
+  - BUILT 2026-12-31. `RoomSharing` in `crates/gogo-ui/src/dock.rs`: each box
+    knows its size at the last layout, the box it took room from, and the size
+    it had before others were dropped beside it. What a person sees:
+    - The pane that gave up room has it back, also when a pane in between
+      closed first: its room is passed on.
+    - A pane with a `width=` on its line (Storvald's "Project") keeps its width
+      wherever it was dragged. Halved by a drop beside it, it grows back to the
+      width it had and no further.
+    - Another project's tree keeps its width too. It is a `repeat`'s pane, whose
+      line has no width: new `host.ui.keep_pane_width(pane)` says so, and a
+      layout that is put back keeps that in mind.
+    - A pane dropped beside another changes no third one: before, the bar's 1
+      epx was taken from every `fill` box.
+    - A hidden pane has no say in it. In a window too small for the least sizes,
+      shares are added up as before.
+    - Not changed: hiding the tree by its button gives its room to all others by
+      their shares, and showing it takes the same back.
+    Checked: 8 new tests in `crates/gogo-ui/tests/dock.rs`, two of them with
+    random opens, drops, bars and closes (30 and 12 rounds; once 350 and 90).
+    Each part of the rule was broken once, and a test went red. In Storvald
+    `a_guest_tree_keeps_its_width_as_a_file_closes`.
+- P2 · <span style='color:red'>TODO</span> · **DK18: The place of files stays, empty, beside other open files.**
+  Found while building DK17. Storvald's Dock writes one `Tabs editors`. By DK8's
+  point 5 a `Tabs` stays as its last pane closes, and shows its `empty` block.
+  A group made by a drop goes with its last pane.
+  USER SEES: `Project`, a chat in `editors`, a file dropped at its right. The
+  chat closed leaves "Press a file to open it here." in the middle, and the file
+  keeps its width. The file closed in place of it: the chat takes the room.
+  Which of the two happens depends on which one was there first.
+  - PROPOSED 2026-12-31 (Claude; waits for the user's go): an emptied `Tabs` goes
+    as any other group does, when another group shows panes of its `repeat`.
+    Its room goes by DK17's rule. The group that is left is the `Tabs` from
+    then on: new files open there. The `empty` block shows when no file is open
+    at all, so the middle of the window still never vanishes.
+    Cost: a file can no longer be dropped into the emptied place; it is dropped
+    at a side of the other, as at first.
+    Check: both files of a pair closed in either order leave the other one with
+    all the room, and the next file opens beside it.
+- P3 · <span style='color:red'>TODO</span> · **DK19: A dragged "Project" takes half of the pane it lands beside.**
+  Found while building DK17. `Dock::put_beside` halves the group a pane is dropped
+  beside, also for a pane that keeps its width (`RoomSharing::keeps_size`).
+  USER SEES: "Project", 300 wide, dragged to the right of a chat: the mark covers
+  half of the chat, and the tree is that wide.
+  - PROPOSED 2026-12-31 (Claude; waits for the user's go): a pane that keeps its
+    width takes that width with it, at most half of the pane beside it. The
+    mark shows that width while it is dragged.
+    Check: the mark and the pane let go are 300 wide.

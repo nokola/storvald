@@ -1708,7 +1708,14 @@ impl ProjectPage {
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
-        self.tree_button.panes = std::iter::once(NAMES.side_pane).chain(host.ui.rows(NAMES.open_files)).collect();
+        let panes: Vec<NodeId> = host.ui.rows(NAMES.open_files);
+        // Another project's tree keeps its width as this project's own does.
+        for (path, pane) in self.open_files.iter().zip(&panes) {
+            if is_tree(path) {
+                host.ui.keep_pane_width(*pane);
+            }
+        }
+        self.tree_button.panes = std::iter::once(NAMES.side_pane).chain(panes).collect();
         // The tab of the pane "Project" is no row of them.
         let name_on_tab: String = if is_mixed { project_name(&self.folder) } else { String::new() };
         host.ui.set_theme_text(Theme::ProjectName, &name_on_tab);

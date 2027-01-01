@@ -1,6 +1,6 @@
 //! Ctrl+P: the box that goes to a file of any open project.
 
-use crate::guests::{FILE, in_file, let_go_pane_over, open_and_keep, pane_of, started_again, tap_in_guest_tree, two_projects};
+use crate::guests::{FILE, in_file, let_go_pane_over, open_and_keep, pane_of, read, started_again, tap_in_guest_tree, two_projects};
 use crate::place;
 
 use std::path::PathBuf;
@@ -215,6 +215,8 @@ fn ctrl_p_shows_in_the_window_it_is_pressed_in() {
     assert!(window_of(&program, "b.txt").is_some() && window_of(&program, "b.txt") == window_of(&program, "a.txt"), "and the file opens there");
 
     // With Rover's tab picked, the window still takes the key.
+    // Its text has no place on the page until the file is read, on a thread.
+    read(&mut program, "b.txt");
     let text: RectEpx = in_file(&mut program, "b.txt", |_, host| host.ui.layout().expect("laid out").rect(FILE.code));
     show_project(&mut program, &rover);
     frames(&mut program);

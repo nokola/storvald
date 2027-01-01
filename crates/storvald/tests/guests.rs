@@ -14,7 +14,7 @@ use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::terminal_path;
 use storvald::ui::{file_page, project_page};
-use turbodot::gogo::{Key, Mods, NodeId, PointEpx, RectEpx, SizeEpx};
+use turbodot::gogo::{Key, Mods, NodeId, NodeName, PointEpx, RectEpx, Side, SizeEpx};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Program, WindowId, WindowsAsk};
 
@@ -144,6 +144,48 @@ fn a_projects_tree_let_go_over_another_projects_panes_is_a_guest_there() {
     assert!(rect(&program, PROJECT.side_pane).w > Epx::ZERO && tree_rect(&program, TREE.rows).h > Epx::ZERO, "the pane \"Project\" shows its tree");
     assert!(side_pane(&program).iter().any(|row| row == "  + New terminal"), "with its rows: {:?}", side_pane(&program));
     assert!(tree_ui(&program).is_opened(TREE.lists, &ItemKey::from(&RowKey::List(List::WorkingOn))), "as open as it was in Rover");
+}
+
+/// The pane "Project", another project's tree, and two files: the person gives
+/// both trees a width by the bars beside them. The file next to the tree closes:
+/// the other file takes the room, and the trees stay as wide as they were.
+///
+/// Red when the tree of another project grows with each file closed beside it,
+/// and the person makes it narrow again and again.
+#[test]
+fn a_guest_tree_keeps_its_width_as_a_file_closes() {
+    let (place, rover, mut program) = two_projects("tree_width", &[("main.rs", "moon\n")]);
+    std::fs::write(rover.join("plan.txt"), "rover\n").expect("the file can be written");
+    program.files_changed(&[rover.join("plan.txt")]);
+    show_project(&mut program, &rover);
+    open_and_keep(&mut program, "plan.txt");
+    show_project(&mut program, &place.folder);
+    let_go_pane_over(&mut program, |_| PROJECT.side_pane, &rover);
+    drag_bar_of(&mut program, PROJECT.side_pane.node(), Epx(-120.0));
+    let tree: String = guest_path(&place.folder, TREE_PATH);
+    open_and_keep(&mut program, "notes.txt");
+    for (path, beside, side) in [(tree.as_str(), "plan.txt", Side::Left), ("notes.txt", tree.as_str(), Side::Right)] {
+        let (pane, beside): (NodeId, NodeId) = (pane_of(&program, path), pane_of(&program, beside));
+        assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| _ = host.ui.move_pane_beside(pane, beside, side)));
+        frames(&mut program);
+        // Room for two beside each other: none goes below 200.
+        if path == tree {
+            drag_bar_of(&mut program, pane, Epx(220.0));
+        }
+    }
+    let places = |program: &Program<AppState>| -> [RectEpx; 3] { [PROJECT.side_pane.node(), pane_of(program, &tree), pane_of(program, "plan.txt")].map(|pane| rect(program, pane)) };
+    let tree_pane: NodeId = pane_of(&program, &tree);
+    drag_bar_of(&mut program, tree_pane, Epx(20.0));
+    let before: [RectEpx; 3] = places(&program);
+    let notes: RectEpx = rect(&program, pane_of(&program, "notes.txt"));
+    assert!(before[0].x < before[1].x && before[1].x < notes.x && notes.x < before[2].x, "in this order: {before:?} {notes:?}");
+
+    assert!(program.with_child_page(shown_box(&program), |page: &mut ProjectPage, host| page.close_pane(host, "notes.txt")));
+    frames(&mut program);
+
+    let after: [RectEpx; 3] = places(&program);
+    assert!((0..2).all(|at| (after[at].w - before[at].w).0.abs() < 0.1), "both trees: {before:?} {after:?}");
+    assert!((after[2].w - before[2].w - notes.w).0.abs() < 2.0, "the other file has the room: {before:?} {after:?}");
 }
 
 /// A tree that is a guest in another project's panes, let go in its pane's

@@ -4115,6 +4115,19 @@ View page {
   `height=` in a `Column`. A number stays when the window grows; `fill`,
   or no size, takes what is left, and two of them share it. If no box of
   a split is `fill`, the last one takes what is left.
+- **A pane that closes gives its room to one other pane**, and all others
+  keep their sizes. The same when a pane is dragged away. The first of
+  these takes the room:
+  - the pane that gave it up, when the closed one was dropped beside it;
+  - the nearest pane with no size on its line, the left or upper one
+    before the other. `files` above has `width=260`: it keeps its width,
+    and moves over when it lies in between;
+  - with sizes on every line, the last one. It has its own size again
+    once another pane opens.
+
+  The panes of a `repeat` share one line, which has no size. If one of them
+  is to keep its width, as a list of files does, say so once it is there:
+  `host.ui.keep_pane_width(pane)`.
 - **A pane goes anywhere, by its tab.** The mouse drags it, or a finger
   that held it still for half a second. A mark in the page's `accent`
   shows what the drop will do, and nothing moves before:

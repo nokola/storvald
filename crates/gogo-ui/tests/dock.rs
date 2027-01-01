@@ -774,8 +774,9 @@ fn a_hidden_pane_has_no_say_in_sizes() {
     fx.set_visible(b, false);
     assert_eq!(fx.rect("c").w.0, 801.0, "the last one that shows takes what is left");
     let (mark, _) = fx.drag(tab_center(&fx, a), (985.0, 200.0));
-    assert!(mark.is_some());
-    assert!((fx.rect("c").w.0 - fx.rect("a").w.0).abs() <= 1.0, "{:?} {:?}", fx.rect("c"), fx.rect("a"));
+    assert_eq!(mark.map(|mark| mark.w.0), Some(400.5), "half of what shows");
+    assert_eq!(fx.rect("a").w.0, 400.0, "it lies where the mark was, less half of the bar");
+    assert_eq!(fx.rect("c").w.0, 601.0, "and the place it left goes to the pane beside that");
 
     let mut fx = Fx::new(&dock("Tabs t width=500 { Pane a title=\"A\", min_width=50 { } Pane b title=\"B\", min_width=400 { } } Pane c title=\"C\" { }"));
     let b: NodeId = fx.id("b");
@@ -913,6 +914,330 @@ fn a_pane_splits_a_group() {
     fx.touch(Phase::Down, 100.0, bar);
     fx.touch(Phase::Up, 100.0, bar - 50.0);
     assert_eq!(fx.rect_of(b).h.0 - fx.rect("files").h.0, 100.0);
+}
+
+/// A tree of files with a width, open files, and an outline with a width.
+const ROW: &str = "View v {
+    Dock work width=fill, height=fill {
+        template Tab $title=\"\" { Label text=$title }
+        layout Row {
+            Pane files title=\"Files\", width=200, min_width=60 { }
+            Tabs editors {
+                repeat open by $item.path { Pane file title=$item.name { Label body text=$item.name } }
+            }
+            Pane outline title=\"Outline\", width=300, min_width=60 { }
+        }
+    }
+}
+";
+
+impl Fx {
+    /// `ROW` with room for many panes, `files` open in the order given.
+    fn row(files: &[&str]) -> Fx {
+        let mut fx = Fx::loaded(ROW);
+        fx.view = RectEpx::new(0.0, 0.0, 3000.0, 401.0);
+        fx.open(files);
+        fx.frame();
+        fx
+    }
+
+    /// Drags the tab of `pane` to the side `side` of the pane `beside`.
+    ///
+    /// Returns whether it landed there.
+    fn put_beside(&mut self, pane: NodeId, side: Side, beside: NodeId) -> bool {
+        let room: RectEpx = self.rect_of(beside);
+        // Past the Dock's own edge, which has a mark of its own.
+        let at: (f32, f32) = match side {
+            Side::Left => (room.x.0 + 12.0, 200.0),
+            Side::Right => (room.right().0 - 12.0, 200.0),
+            Side::Top => (room.center().x.0, room.y.0 + 3.0),
+            Side::Bottom => (room.center().x.0, room.bottom().0 - 3.0),
+        };
+        let (mark, _) = self.drag(tab_center(self, pane), at);
+        mark.is_some()
+    }
+
+    /// The panes that show, from left to right, with the width of each.
+    fn widths(&self, panes: &[NodeId]) -> Vec<(NodeId, f32)> {
+        let mut shown: Vec<NodeId> = panes.iter().copied().filter(|pane| self.rect_of(*pane).w.0 > 0.0).collect();
+        shown.sort_by(|a, b| self.rect_of(*a).x.0.total_cmp(&self.rect_of(*b).x.0));
+        shown.into_iter().map(|pane| (pane, self.rect_of(pane).w.0)).collect()
+    }
+
+    fn width(&self, name: &str) -> f32 {
+        let pane: NodeId = if name.ends_with(".rs") { self.pane_of(name) } else { self.id(name) };
+        self.rect_of(pane).w.0
+    }
+}
+
+/// A closed pane gives its room to the pane at its left, and all others keep
+/// their width: also a tree of files that was dragged to where it is, whose box
+/// has a share of the row and no width.
+#[test]
+fn a_closed_panes_room_goes_to_one_neighbor() {
+    for files_box in [SavedBox { width: Some(700.0), ..SavedBox::default() }, SavedBox { fill: Some(0.7), ..SavedBox::default() }] {
+        let mut fx = Fx::row(&["chat.rs", "test.rs"]);
+        let tabs = |name: &str| vec![name.to_string()];
+        let boxes: Vec<SavedBox> = vec![
+            SavedBox { tabs: tabs("files"), ..files_box },
+            SavedBox { name: Some("editors".to_string()), tabs: tabs("file:chat.rs"), fill: Some(1.1), ..SavedBox::default() },
+            SavedBox { tabs: tabs("file:test.rs"), fill: Some(1.2), ..SavedBox::default() },
+            SavedBox { tabs: tabs("outline"), width: Some(300.0), ..SavedBox::default() },
+        ];
+        let mut saved = SavedLayout::default();
+        saved.parts.insert("work".to_string(), SavedPart::Row(boxes));
+        fx.rt.restore_layout(&fx.page, &saved);
+        fx.frame();
+        let (files, chat, test): (f32, f32, f32) = (fx.width("files"), fx.width("chat.rs"), fx.width("test.rs"));
+        assert!(files > 500.0 && test > 500.0);
+        fx.open(&["chat.rs"]);
+        fx.frame();
+        assert_eq!((fx.width("files"), fx.width("outline")), (files, 300.0));
+        assert!((fx.width("chat.rs") - chat - test - 1.0).abs() < 0.01, "its room and the bar's");
+    }
+}
+
+/// Of two files beside a closed one, the left one takes its room. A layout that
+/// was restored does not say which pane gave up room for which.
+#[test]
+fn the_pane_at_the_left_takes_the_room_first() {
+    let mut fx = Fx::row(&["a.rs", "b.rs", "c.rs"]);
+    let group = |path: &str, name: Option<&str>| SavedBox { name: name.map(str::to_string), tabs: vec![format!("file:{path}")], fill: Some(1.0), ..SavedBox::default() };
+    let sized = |name: &str, width: f32| SavedBox { tabs: vec![name.to_string()], width: Some(width), ..SavedBox::default() };
+    let mut saved = SavedLayout::default();
+    saved.parts.insert("work".to_string(), SavedPart::Row(vec![sized("files", 200.0), group("a.rs", Some("editors")), group("b.rs", None), group("c.rs", None), sized("outline", 300.0)]));
+    fx.rt.restore_layout(&fx.page, &saved);
+    fx.frame();
+    let (a, b, c): (f32, f32, f32) = (fx.width("a.rs"), fx.width("b.rs"), fx.width("c.rs"));
+    assert!(a > 500.0 && b > 500.0 && c > 500.0);
+    fx.open(&["a.rs", "c.rs"]);
+    fx.frame();
+    assert!((fx.width("a.rs") - a - b - 1.0).abs() < 0.01 && (fx.width("c.rs") - c).abs() < 0.01, "{} {}", fx.width("a.rs"), fx.width("c.rs"));
+    assert_eq!((fx.width("files"), fx.width("outline")), (200.0, 300.0));
+}
+
+/// The outline is to be 37 wide and shows 60, its `min_width=`, as files lie
+/// beside it. They close: it is 300 again, and the two files at the left keep
+/// the one the width it had, the other all that is left.
+#[test]
+fn a_pane_held_at_its_least_width_grows_back() {
+    let mut fx = Fx::row(&["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"]);
+    let outline: NodeId = fx.id("outline");
+    assert!(fx.put_beside(fx.pane_of("b.rs"), Side::Right, fx.pane_of("a.rs")));
+    for path in ["c.rs", "d.rs", "e.rs"] {
+        let pane: NodeId = fx.pane_of(path);
+        assert!(fx.rt.move_pane_beside(&fx.page, pane, outline, Side::Right), "{path}");
+        fx.frame();
+    }
+    let (a, b): (f32, f32) = (fx.width("a.rs"), fx.width("b.rs"));
+    assert_eq!(fx.width("outline"), 60.0);
+    let mut open: Vec<&str> = vec!["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"];
+    while open.len() > 2 {
+        open.pop();
+        fx.open(&open);
+        fx.frame();
+    }
+    assert_eq!(fx.width("outline"), 300.0);
+    assert!((fx.width("a.rs") - a).abs() < 0.01 && fx.width("b.rs") >= b - 0.01, "{} {} {:?}", fx.width("a.rs"), fx.width("b.rs"), (a, b));
+}
+
+/// `w` opens at the left of `y` and takes half of it, then `v` at the left of
+/// `w`. Both closed, in either order, `y` is as wide as before, and `x` at the
+/// left never changes: `v` took its room from `w`, and that had it from `y`.
+#[test]
+fn room_goes_back_through_a_pane_that_closed_before() {
+    for order in [["w.rs", "v.rs"], ["v.rs", "w.rs"]] {
+        let mut open: Vec<&str> = vec!["x.rs", "y.rs", "w.rs", "v.rs"];
+        let mut fx = Fx::row(&open);
+        let [x, y, w, v]: [NodeId; 4] = ["x.rs", "y.rs", "w.rs", "v.rs"].map(|path| fx.pane_of(path));
+        assert!(fx.put_beside(y, Side::Right, x));
+        let before: (f32, f32) = (fx.width("x.rs"), fx.width("y.rs"));
+        assert!(fx.put_beside(w, Side::Left, y) && fx.put_beside(v, Side::Left, w));
+        assert!(fx.width("y.rs") < before.1 * 0.6);
+        for closed in order {
+            open.retain(|path| *path != closed);
+            fx.open(&open);
+            fx.frame();
+            assert!((fx.width("x.rs") - before.0).abs() < 0.01, "{order:?}, {closed}: {} {before:?}", fx.width("x.rs"));
+        }
+        assert!((fx.width("y.rs") - before.1).abs() < 0.01, "{order:?}: {} {before:?}", fx.width("y.rs"));
+    }
+}
+
+/// Panes that open beside another and close, in any order, leave every width as
+/// it was: the room goes back to the pane that gave it, or where that one
+/// closed before, to the one that stands in for it.
+#[test]
+fn closing_panes_undoes_opening_them() {
+    const OPEN: [&str; 4] = ["a.rs", "b.rs", "c.rs", "d.rs"];
+    // Where b, c and d open, each beside which pane.
+    let layouts: [[(&str, Side); 3]; 4] = [
+        [("a.rs", Side::Right), ("b.rs", Side::Right), ("c.rs", Side::Right)],
+        [("a.rs", Side::Left), ("b.rs", Side::Left), ("b.rs", Side::Right)],
+        [("files", Side::Right), ("b.rs", Side::Right), ("files", Side::Right)],
+        [("outline", Side::Left), ("outline", Side::Right), ("files", Side::Left)],
+    ];
+    let orders: [[usize; 3]; 6] = [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]];
+    for (layout, order) in layouts.iter().flat_map(|layout| orders.map(|order| (layout, order))) {
+        let mut fx = Fx::row(&OPEN);
+        let before: [f32; 2] = [fx.width("files"), fx.width("outline")];
+        for (path, (beside, side)) in OPEN[1..].iter().zip(layout) {
+            let beside: NodeId = if beside.ends_with(".rs") { fx.pane_of(beside) } else { fx.id(beside) };
+            let pane: NodeId = fx.pane_of(path);
+            assert!(fx.put_beside(pane, *side, beside), "{path} {layout:?}");
+        }
+        assert!(fx.width("a.rs") > 100.0);
+        let mut open: Vec<&str> = OPEN.to_vec();
+        for closed in order {
+            open.retain(|path| *path != OPEN[closed]);
+            fx.open(&open);
+            fx.frame();
+        }
+        let after: [f32; 2] = [fx.width("files"), fx.width("outline")];
+        assert!(before.iter().zip(after).all(|(before, after)| (before - after).abs() < 0.01), "{layout:?} closed {order:?}: {before:?} {after:?}");
+        assert!((fx.width("a.rs") - 2498.0).abs() < 0.01, "{layout:?} closed {order:?}: {}", fx.width("a.rs"));
+    }
+}
+
+/// A pane between two that keep their width: the nearest other takes its room,
+/// and the one in between moves over. An item's pane that code marked keeps its
+/// width as one with a `width=` does.
+#[test]
+fn panes_that_keep_their_width_move_over() {
+    let mut fx = Fx::row(&["a.rs", "tree.rs", "b.rs"]);
+    let (tree, b): (NodeId, NodeId) = (fx.pane_of("tree.rs"), fx.pane_of("b.rs"));
+    assert!(fx.rt.keep_pane_width(tree) && !fx.rt.keep_pane_width(fx.id("v")));
+    assert!(fx.put_beside(tree, Side::Right, fx.pane_of("a.rs")) && fx.put_beside(b, Side::Right, tree));
+    let tree_x: f32 = fx.rect_of(tree).x.0;
+    let (a_width, b_width): (f32, f32) = (fx.width("a.rs"), fx.width("b.rs"));
+    fx.open(&["a.rs", "tree.rs"]);
+    fx.frame();
+    // It gave half of its room to `b.rs`, and has it back.
+    assert!((fx.width("tree.rs") - 2.0 * b_width - 1.0).abs() < 0.01 && (fx.width("a.rs") - a_width).abs() < 0.01);
+    // A layout that is put back says nothing of the mark: the page need not
+    // say it again.
+    let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+    fx.rt.restore_layout(&fx.page, &saved);
+    // Now it has the width it is to keep, with a pane from the outline beside it.
+    fx.open(&["a.rs", "tree.rs", "b.rs"]);
+    fx.frame();
+    assert!(fx.put_beside(fx.pane_of("b.rs"), Side::Left, fx.id("outline")));
+    let (tree_width, b_width): (f32, f32) = (fx.width("tree.rs"), fx.width("b.rs"));
+    fx.touch(Phase::Down, fx.rect("outline").x.0 - 0.5, 200.0);
+    fx.touch(Phase::Up, fx.rect("outline").x.0 - 100.5, 200.0);
+    let outline: f32 = fx.width("outline");
+    fx.open(&["a.rs", "tree.rs"]);
+    fx.frame();
+    assert_eq!((fx.width("tree.rs"), fx.width("outline")), (tree_width, outline), "both keep what they have, the outline what it was given by hand");
+    assert!((fx.width("a.rs") - a_width - (b_width - 100.0) - 1.0).abs() < 0.01, "{} {a_width} {b_width}", fx.width("a.rs"));
+    assert!(fx.rect_of(tree).x.0 > tree_x - 100.0);
+}
+
+/// Panes opened, moved, sized and closed at random: a close changes the width
+/// of one pane that holds files, and a pane with a width only ever grows back to
+/// that. No room is left over.
+#[test]
+fn any_close_changes_one_pane() {
+    const PATHS: [&str; 6] = ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs"];
+    for seed in 0..12_u32 {
+        let mut random = random_from(seed);
+        let mut open: Vec<&str> = PATHS[..3].to_vec();
+        let mut fx = Fx::row(&open);
+        // The width each of the two has by the file, or by hand.
+        let mut own: [f32; 2] = [200.0, 300.0];
+        for step in 0..60 {
+            let what: String = format!("seed {seed}, step {step}");
+            let sized: [NodeId; 2] = [fx.id("files"), fx.id("outline")];
+            let all: Vec<NodeId> = sized.into_iter().chain(open.iter().map(|path| fx.pane_of(path))).collect();
+            let before: Vec<(NodeId, f32)> = fx.widths(&all);
+            match random(5) {
+                0 | 1 if open.len() > 1 => {
+                    let closed: &str = open.remove(random(open.len()));
+                    let gone: NodeId = fx.pane_of(closed);
+                    let had_place: bool = before.iter().any(|(pane, _)| *pane == gone);
+                    fx.open(&open);
+                    fx.frame();
+                    let after: Vec<(NodeId, f32)> = fx.widths(&all);
+                    let changed: Vec<(NodeId, f32, f32)> = before.iter().filter(|(pane, _)| *pane != gone).filter_map(|(pane, was)| after.iter().find(|(of, _)| of == pane).map(|(_, is)| (*pane, *was, *is))).filter(|(_, was, is)| (was - is).abs() > 0.05).collect();
+                    assert!(changed.iter().all(|(_, was, is)| is > was), "{what}: {changed:?}");
+                    assert!(changed.iter().filter(|(pane, ..)| !sized.contains(pane)).count() <= 1, "{what}: {changed:?}");
+                    assert!(had_place || changed.is_empty(), "{what}: {changed:?}");
+                    for (pane, _, is) in changed {
+                        assert!(sized.iter().zip(own).all(|(of, own)| *of != pane || is <= own + 0.05), "{what}: wider than it was set");
+                    }
+                }
+                2 if open.len() < PATHS.len() => {
+                    open.push(PATHS.into_iter().find(|path| !open.contains(path)).expect("one is closed"));
+                    fx.open(&open);
+                    fx.frame();
+                }
+                3 => {
+                    // A bar between two panes, moved by hand.
+                    let at: usize = random(before.len() - 1);
+                    let bar: f32 = fx.rect_of(before[at].0).right().0 + 0.5;
+                    fx.touch(Phase::Down, bar, 200.0);
+                    fx.touch(Phase::Up, bar + random(160) as f32 - 80.0, 200.0);
+                    for (pane, own) in sized.iter().zip(&mut own) {
+                        if before[at].0 == *pane || before[at + 1].0 == *pane {
+                            *own = fx.rect_of(*pane).w.0;
+                        }
+                    }
+                }
+                _ => {
+                    let pane: NodeId = fx.pane_of(open[random(open.len())]);
+                    let beside: NodeId = before[random(before.len())].0;
+                    if fx.rect_of(pane).w.0 > 0.0 && pane != beside && fx.rect_of(beside).w.0 > 260.0 {
+                        fx.put_beside(pane, [Side::Left, Side::Right][random(2)], beside);
+                    }
+                }
+            }
+            let right: f32 = all.iter().filter(|pane| fx.rect_of(**pane).w.0 > 0.0).map(|pane| fx.rect_of(*pane).right().0).fold(0.0, f32::max);
+            assert!((right - 3000.0).abs() < 0.1 || open.len() < 2, "{what}: no room is left over, {right}");
+        }
+    }
+}
+
+/// Panes dropped on all four sides of others, moved and closed at random, until
+/// no file is open: the tree and the outline are as wide as the file has them,
+/// whatever was split and joined in between.
+#[test]
+fn closing_every_file_gives_every_width_back() {
+    const PATHS: [&str; 6] = ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs"];
+    for seed in 0..30_u32 {
+        let mut random = random_from(seed);
+        let mut open: Vec<&str> = PATHS.to_vec();
+        let mut fx = Fx::row(&open);
+        while !open.is_empty() {
+            for _ in 0..3 {
+                let all: Vec<NodeId> = [fx.id("files"), fx.id("outline")].into_iter().chain(open.iter().map(|path| fx.pane_of(path))).filter(|pane| fx.rect_of(*pane).w.0 > 0.0).collect();
+                let pane: NodeId = fx.pane_of(open[random(open.len())]);
+                let beside: NodeId = all[random(all.len())];
+                let side: Side = [Side::Left, Side::Right, Side::Top, Side::Bottom][random(4)];
+                // Room for the least sizes: a box cut off says nothing.
+                let room: RectEpx = fx.rect_of(beside);
+                if fx.rect_of(pane).w.0 > 0.0 && pane != beside && room.w.0 > 130.0 && room.h.0 > 120.0 {
+                    fx.put_beside(pane, side, beside);
+                }
+            }
+            open.remove(random(open.len()));
+            fx.open(&open);
+            fx.frame();
+        }
+        let (files, outline): (RectEpx, RectEpx) = (fx.rect("files"), fx.rect("outline"));
+        assert!((files.w.0 - 200.0).abs() < 0.05 && (outline.w.0 - 300.0).abs() < 0.05, "seed {seed}: {files:?} {outline:?}");
+    }
+}
+
+/// Numbers that look random and are the same in every run: each call gives one
+/// below `below`.
+fn random_from(seed: u32) -> impl FnMut(usize) -> usize {
+    let mut state: u32 = seed * 7919 + 1;
+    move |below: usize| -> usize {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state as usize % below
+    }
 }
 
 /// What code writes on a Dock's strips, a zoom, is on each: on one made by a
@@ -1093,7 +1418,7 @@ fn half_of_what_was_left_goes_to_a_dropped_pane() {
     let one: NodeId = fx.id("one");
     fx.drag(tab_center(&fx, one), (980.0, 200.0));
     assert_eq!((fx.rect("two").x.0, fx.rect("two").w.0), (0.0, 100.0));
-    assert_eq!((fx.rect("three").w.0, fx.rect("one").w.0), (450.0, 450.0));
+    assert_eq!((fx.rect("three").w.0, fx.rect("one").w.0), (500.5, 399.5), "the place `one` left goes to `three`");
 }
 
 /// A split that is left in a split of the same way becomes part of it: a

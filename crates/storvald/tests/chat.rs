@@ -2721,6 +2721,7 @@ fn the_rest_of_a_text_opens_at_the_right_of_a_high_chat() {
     let of_chat: NodeId = pane(&program, &chat);
     assert!(program.with_child_page(shown_box(&program), |_: &mut ProjectPage, host| assert!(host.ui.move_pane_beside(PROJECT.side_pane, of_chat, turbodot::gogo::Side::Right))));
     frames(&mut program);
+    drag_bar_of(&mut program, of_chat, Epx(-150.0));
     let before: RectEpx = rect(&program, of_chat);
     assert!(before.h > before.w && rect(&program, PROJECT.side_pane).x >= before.right(), "higher than wide, the tree at its right: {before:?}");
 

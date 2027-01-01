@@ -827,6 +827,20 @@ impl PageUi {
         self.runtime.open_new_panes_beside(&self.page, pane)
     }
 
+    /// Has `pane`, a pane of a Dock's `repeat`, keep its width as the one
+    /// beside it closes, as a pane does whose line writes a `width=`: the room
+    /// goes to another (`gogo_ui::Runtime::keep_pane_width`).
+    ///
+    /// Needed by a page that shows another page's list of files among the files
+    /// that open and close: the items of a `repeat` share one line.
+    ///
+    /// Gotcha: holds while its item stays, wherever the pane is dragged.
+    ///
+    /// Returns false for a node that is no pane of a Dock.
+    pub fn keep_pane_width(&mut self, pane: impl NodeName) -> bool {
+        self.runtime.keep_pane_width(pane)
+    }
+
     /// Moves `pane`, a pane of a Dock, into a new group of tabs at the side
     /// `side` of the group `beside` is in, as the person does who drags its tab
     /// there (`gogo_ui::Runtime::move_pane_beside`).

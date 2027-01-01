@@ -10916,6 +10916,9 @@ impl Runtime {
             self.size_line_boxes(page);
         }
         let page: &Page = page;
+        if !self.docks.is_empty() {
+            self.note_dock_rooms(page, rects);
+        }
         self.glide_in_place(rects);
         if !self.docks.is_empty() && self.docks.iter().any(|dock| !dock.windows.is_empty()) {
             self.seat_pane_windows(rects);

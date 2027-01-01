@@ -5,7 +5,7 @@
 //! the drop will do: a line between two tabs, or a tint of the room the pane
 //! will get. So a step of a drag lays out nothing.
 
-use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow, PaneWindowId, Part, is_strip, strip_in};
+use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow, PaneWindowId, Part, RoomSharing, is_strip, strip_in, with_along};
 use crate::draw::{Draw, Side, mul_alpha};
 use crate::input::{Event, EventKind, event_action};
 use crate::layout::{RectEpx, laying_kind, rows_box};
@@ -758,7 +758,7 @@ impl Dock {
             }
             TabDrop::Beside(..) | TabDrop::Edge(..) | TabDrop::Window { .. } => {
                 let id: u32 = self.new_id();
-                let made = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home, tabs, picked }) };
+                let made = Part::new(id, Len::Fill(1.0), Holds::Group(Group { home, tabs, picked }));
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
@@ -809,7 +809,7 @@ impl Dock {
             }
             TabDrop::Beside(..) | TabDrop::Edge(..) => {
                 let id: u32 = self.new_id();
-                let made = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: vec![tab], picked: 0 }) };
+                let made = Part::new(id, Len::Fill(1.0), Holds::Group(Group { home: NO_PART, tabs: vec![tab], picked: 0 }));
                 match drop {
                     TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
                     TabDrop::Edge(side, size, in_root) => self.put_at_edge(page, self.root_of(in_root), side, size, made),
@@ -887,31 +887,52 @@ impl Dock {
     }
 
     /// Puts `made` at the side `side` of the group `id`, which gives it half
-    /// of its room.
+    /// of its room. No other box changes its size.
     fn put_beside(&mut self, page: &Page, id: u32, side: Side, mut made: Part) {
         let root: usize = self.root_of(id);
         if self.root_at(root).id == id {
             self.wrap_root_at(root, side.is_sideways());
         }
         let next: u32 = self.new_id();
+        let sharing: RoomSharing<'_> = self.sharing(page);
+        let along: usize = usize::from(!side.is_sideways());
+        // Sizes of a pane window it comes from say nothing here.
+        made.forget_rooms();
         let around: Option<&mut Part> = self.find_mut(&|part| matches!(&part.holds, Holds::Split { parts, .. } if parts.iter().any(|part| part.id == id)));
-        let Some(Holds::Split { is_sideways, parts }) = around.map(|part| &mut part.holds) else { return };
+        let Some((Holds::Split { is_sideways, parts }, whole)) = around.map(|part| (&mut part.holds, part.room)) else { return };
         let Some(at) = parts.iter().position(|part| part.id == id) else { return };
+        let half_of = |size: Epx| -> Epx { ((size - sharing.bar) * 0.5).max(Epx::ZERO) };
+        let half_room: Option<[Epx; 2]> = parts[at].room.map(|room| with_along(room, along, half_of(room[along])));
         if *is_sideways == side.is_sideways() {
+            let has_rooms: bool = sharing.are_rooms_known(along, whole, parts);
             give_rest_to_last(page, parts);
-            let half: Len = match parts[at].size {
-                Len::Exact(size) => Len::Exact(size * 0.5),
+            let keeps_size: bool = sharing.keeps_size(&parts[at], *is_sideways);
+            let beside: &mut Part = &mut parts[at];
+            let half: Len = match beside.size {
+                Len::Exact(size) => Len::Exact(half_of(size)),
                 Len::Fill(share) => Len::Fill(share * 0.5),
                 other => other,
             };
-            (parts[at].size, made.size) = (half, half);
+            if keeps_size && let Len::Exact(size) = beside.size {
+                beside.own_size = beside.own_size.or(Some(size));
+            }
+            (beside.size, beside.room) = (half, half_room);
+            (made.size, made.room, made.origin) = (half, half_room, Some(id));
             parts.insert(if side.is_before() { at } else { at + 1 }, made);
+            if has_rooms {
+                let keep_size: Vec<bool> = parts.iter().map(|part| sharing.keeps_size(part, *is_sideways)).collect();
+                sharing.size_by_rooms(along, parts, &keep_size, None, 0.0);
+            }
             return;
         }
-        let around = Part { id: next, size: parts[at].size, node: NO_NODE, holds: Holds::Split { is_sideways: side.is_sideways(), parts: Vec::new() } };
-        let mut beside: Part = std::mem::replace(&mut parts[at], around);
-        beside.size = Len::Fill(1.0);
-        if let Holds::Split { parts: inside, .. } = &mut parts[at].holds {
+        let mut beside: Part = std::mem::replace(&mut parts[at], Part::new(next, Len::Fill(1.0), Holds::Split { is_sideways: side.is_sideways(), parts: Vec::new() }));
+        // The new split has the place of the group: what belongs to that goes
+        // to it.
+        let around: &mut Part = &mut parts[at];
+        (around.size, around.room, around.origin, around.own_size) = (beside.size, beside.room, beside.origin.take(), beside.own_size.take());
+        (beside.size, beside.room) = (Len::Fill(1.0), half_room);
+        (made.room, made.origin) = (half_room, Some(id));
+        if let Holds::Split { parts: inside, .. } = &mut around.holds {
             *inside = if side.is_before() { vec![made, beside] } else { vec![beside, made] };
         }
     }
@@ -922,9 +943,22 @@ impl Dock {
         if !matches!(&self.root_at(root).holds, Holds::Split { is_sideways, .. } if *is_sideways == side.is_sideways()) {
             self.wrap_root_at(root, side.is_sideways());
         }
-        let Holds::Split { parts, .. } = &mut self.root_at_mut(root).holds else { return };
+        let sharing: RoomSharing<'_> = self.sharing(page);
+        let along: usize = usize::from(!side.is_sideways());
+        made.forget_rooms();
+        let root: &mut Part = self.root_at_mut(root);
+        let whole: Option<[Epx; 2]> = root.room;
+        let Holds::Split { parts, .. } = &mut root.holds else { return };
         give_rest_to_last(page, parts);
+        // The `fill` boxes give the room, each by its share.
+        let given: Epx = size + sharing.bar;
+        let filled = |part: &Part| -> bool { matches!(part.size, Len::Fill(_)) && !part.is_folded(page) };
+        let total: Epx = parts.iter().filter(|part| filled(part)).filter_map(|part| part.room).fold(Epx::ZERO, |sum, room| sum + room[along]);
+        for part in parts.iter_mut().filter(|part| filled(part)) {
+            part.room = part.room.map(|room| with_along(room, along, room[along] * (1.0 - given.0 / total.0.max(1.0)).max(0.0)));
+        }
         made.size = Len::Exact(size);
+        made.room = whole.map(|whole| with_along(whole, along, size));
         parts.insert(if side.is_before() { 0 } else { parts.len() }, made);
     }
 }

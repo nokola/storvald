@@ -38,6 +38,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Fixed: "Folder names in tabs" shows the names as you turn it on**, not after you picked another
   project.
 - **Fixed: zoomed tabs ran under the buttons beside them**, when many were open.
+- **The widths you set stay as you close what lies beside them**: one neighbor takes the room, the
+  left one first, and a file opened beside another gives its room back. A project's tree keeps its
+  width. The same in a `Dock` of your own.
 - **Fixed: Storvald closed at every start** once two Claudes had held one conversation.
 - **Fixed: a chat said "Storvald's keeper of programs ended" when Claude read a large picture**, and
   your next message started a second Claude beside the first, which worked on unseen. A chat or a

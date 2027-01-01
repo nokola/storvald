@@ -452,6 +452,8 @@ pub(crate) struct Dock {
     /// Its place in `Page::docks`.
     pub(crate) plan: usize,
     pub(crate) root: Part,
+    /// How thick the bar between two boxes is, at the last layout.
+    pub(crate) bar: Epx,
     /// What the next box made gets as its `Part::id`.
     next_id: u32,
     /// The group used last: code that asks for the picked pane and the tab
@@ -501,6 +503,20 @@ pub(crate) struct Part {
     /// The node it is shown with. `NO_NODE` until the next `settle`.
     pub node: NodeId,
     pub holds: Holds,
+    /// How wide and high it is on the screen, in the units of a written size:
+    /// at the last layout, with what moved in the Dock since. Zero: it was
+    /// hidden. `None`: no layout had it yet.
+    ///
+    /// Needed by the boxes that keep their size as another one goes
+    /// (`RoomSharing::take_out`): a share says nothing about a size.
+    pub room: Option<[Epx; 2]>,
+    /// The id of the box it took its room from, as it was put beside that one
+    /// (`Dock::put_beside`): it gets the room back.
+    pub origin: Option<u32>,
+    /// How large it was before others were put beside it, for a box that keeps
+    /// its size (`RoomSharing::keeps_size`): it grows back to that and no further.
+    /// `None`: it is as large as the file or the person made it.
+    pub own_size: Option<Epx>,
 }
 
 #[derive(Clone, Debug)]
@@ -532,6 +548,8 @@ pub(crate) struct DockTab {
     /// Code hid it (`Runtime::set_visible`), or its line says so: it keeps
     /// its place, and neither its tab nor the pane shows.
     pub is_hidden: bool,
+    /// Code said so (`Runtime::keep_pane_width`).
+    pub keeps_width: bool,
 }
 
 impl DockTab {
@@ -571,6 +589,25 @@ impl Group {
 }
 
 impl Part {
+    pub fn new(id: u32, size: Len, holds: Holds) -> Part {
+        Part { id, size, node: NO_NODE, holds, room: None, origin: None, own_size: None }
+    }
+
+    /// A box for panes of the file's box `home`, with none in it yet.
+    fn empty_group(id: u32, size: Len, home: u32) -> Part {
+        Part::new(id, size, Holds::Group(Group { home, tabs: Vec::new(), picked: 0 }))
+    }
+
+    /// Nobody knows how large it is, and what is in it, any more.
+    pub(crate) fn forget_rooms(&mut self) {
+        self.each_mut(&mut |part| (part.room, part.origin, part.own_size) = (None, None, None));
+    }
+
+    /// Whether the box `id` is this one, or lies in it.
+    fn holds_box(&self, id: u32) -> bool {
+        self.find(&|part| part.id == id).is_some()
+    }
+
     pub fn group(&self) -> Option<&Group> {
         match &self.holds {
             Holds::Group(group) => Some(group),
@@ -662,21 +699,243 @@ impl Part {
     /// place and size.
     ///
     /// Returns whether this box is to go as well.
-    fn prune(&mut self, page: &Page) -> bool {
+    fn prune(&mut self, sharing: &mut RoomSharing<'_>) -> bool {
+        let whole: Option<[Epx; 2]> = self.room;
         match &mut self.holds {
-            Holds::Group(group) => group.tabs.is_empty() && !stays(page, group.home),
+            Holds::Group(_) => {}
             Holds::Split { is_sideways, parts } => {
-                parts.retain_mut(|part| !part.prune(page));
-                lift_shares(*is_sideways, parts);
-                if parts.len() > 1 {
-                    return false;
+                for part in &mut *parts {
+                    part.prune(sharing);
                 }
-                let Some(only) = parts.pop() else { return true };
-                (self.id, self.node, self.holds) = (only.id, only.node, only.holds);
-                false
+                while let Some(at) = parts.iter().position(|part| part.is_to_go(sharing.page)) {
+                    sharing.take_out(*is_sideways, whole, parts, at);
+                }
+                lift_shares(*is_sideways, parts);
+                if parts.len() == 1
+                    && let Some(only) = parts.pop()
+                {
+                    (self.id, self.node, self.holds) = (only.id, only.node, only.holds);
+                }
             }
         }
+        self.is_to_go(sharing.page)
     }
+
+    /// Whether nothing is in the box any more, and it is none that the file
+    /// writes as a `Tabs`: the next `prune` takes it away.
+    fn is_to_go(&self, page: &Page) -> bool {
+        match &self.holds {
+            Holds::Group(group) => group.tabs.is_empty() && !stays(page, group.home),
+            Holds::Split { parts, .. } => parts.is_empty(),
+        }
+    }
+}
+
+/// What shares out the room of a Dock's boxes as one comes or goes
+/// (`Part::prune`, `Dock::put_beside`).
+pub(crate) struct RoomSharing<'a> {
+    page: &'a Page,
+    plan: DockPlan,
+    /// How thick the bar between two boxes is.
+    pub(crate) bar: Epx,
+    /// Each box that went, and the one that stands in for it where it was a
+    /// `Part::origin`.
+    heirs: Vec<(u32, Option<u32>)>,
+}
+
+impl RoomSharing<'_> {
+    /// Takes the box at `at` out of `parts`, the boxes of a split, and gives its
+    /// room to one of the others.
+    ///
+    /// Needed because the sizes of the others are the person's work: a closed
+    /// pane that left its room to every box changed all of them.
+    ///
+    /// The room goes, in this order, to: a box beside it that keeps its size
+    /// and lost some of it as another was put beside it, up to what it had; the
+    /// box it took its room from, when that is beside it; the nearest box that
+    /// does not keep its size, the left or upper one before the other.
+    ///
+    /// Gotcha: with none but boxes that keep their size, one with a share takes
+    /// it. With sizes in epx alone nothing is written: the last box is shown as
+    /// large as what is left (`Dock::write_looks`).
+    ///
+    /// `whole`: the split's own room.
+    fn take_out(&mut self, is_sideways: bool, whole: Option<[Epx; 2]>, parts: &mut Vec<Part>, at: usize) {
+        let along: usize = usize::from(!is_sideways);
+        let has_rooms: bool = self.are_rooms_known(along, whole, parts);
+        let gone: Part = parts.remove(at);
+        let origin: Option<u32> = self.heir_of(gone.origin);
+        // Those that stay and show, the nearest first, the one before it ahead
+        // of the one after it.
+        let stays_open = |at: &usize| -> bool { !parts[*at].is_to_go(self.page) && !parts[*at].is_folded(self.page) };
+        let (mut before, mut after) = ((0..at).rev().filter(stays_open), (at..parts.len()).filter(stays_open));
+        let (mut nearest, mut beside): (Vec<usize>, [Option<usize>; 2]) = (Vec::new(), [None; 2]);
+        loop {
+            let pair: [Option<usize>; 2] = [before.next(), after.next()];
+            if pair == [None; 2] {
+                break;
+            }
+            if nearest.is_empty() {
+                beside = pair;
+            }
+            nearest.extend(pair.into_iter().flatten());
+        }
+        let keeps_size: Vec<bool> = parts.iter().map(|part| self.keeps_size(part, is_sideways)).collect();
+        let origin_at: Option<usize> = origin.and_then(|id| nearest.iter().copied().find(|at| parts[*at].holds_box(id)));
+        let mut free: Epx = match (has_rooms, gone.room, gone.size) {
+            (true, Some(room), _) => room[along] + self.bar,
+            (false, _, Len::Exact(size)) => size,
+            _ => Epx::ZERO,
+        };
+        // It was hidden: what shows has all the room already.
+        let had_no_room: bool = gone.room.is_some_and(|room| room[along] <= Epx::ZERO);
+        let mut taker: Option<usize> = None;
+        if !had_no_room {
+            for at in origin_at.into_iter().chain(beside.into_iter().flatten()) {
+                let part: &mut Part = &mut parts[at];
+                let (Some(own), Len::Exact(size)) = (part.own_size, part.size) else { continue };
+                // A least size may show it larger than its own number.
+                let shown: Epx = part.room.filter(|_| has_rooms).map_or(size, |room| room[along]);
+                let grown: Epx = (own - shown).min(free).max(Epx::ZERO);
+                if grown > Epx::ZERO {
+                    part.size = Len::Exact(shown + grown);
+                    part.room = part.room.map(|room| with_along(room, along, shown + grown));
+                }
+                part.own_size = part.own_size.filter(|own| *own > shown + grown);
+                free -= grown;
+            }
+            let origin_beside: Option<usize> = origin_at.filter(|at| beside.contains(&Some(*at)));
+            let in_order = || origin_beside.into_iter().chain(nearest.iter().copied());
+            // One put here by this same move has the size its mark showed.
+            taker = in_order().find(|at| !keeps_size[*at] && parts[*at].node != NO_NODE).or_else(|| in_order().find(|at| !keeps_size[*at])).or_else(|| in_order().find(|at| matches!(parts[*at].size, Len::Fill(_))));
+            if let Some(at) = taker {
+                let part: &mut Part = &mut parts[at];
+                match (has_rooms, part.size, gone.size) {
+                    (true, _, _) => part.room = part.room.map(|room| with_along(room, along, room[along] + free)),
+                    (false, Len::Fill(share), Len::Fill(more)) => part.size = Len::Fill(share + more),
+                    (false, Len::Exact(size), Len::Exact(_)) => part.size = Len::Exact(size + free),
+                    _ => {}
+                }
+                if has_rooms && let (Len::Exact(_), Some(room)) = (part.size, part.room) {
+                    part.size = Len::Exact(room[along]);
+                }
+            }
+            if has_rooms {
+                let share: f32 = if let Len::Fill(share) = gone.size { share } else { 0.0 };
+                self.size_by_rooms(along, parts, &keeps_size, taker, share);
+            }
+        }
+        let heir: Option<u32> = origin.or_else(|| taker.or(nearest.first().copied()).map(|at| parts[at].id));
+        self.heirs.push((gone.id, heir));
+    }
+
+    /// Writes sizes that give the boxes of a split the room `Part::room` says
+    /// they have: an epx for one that keeps its size, a share for the others.
+    ///
+    /// Needed because `fill` boxes share what is left: without it each would
+    /// change with a box that comes or goes, or with the bar beside it.
+    ///
+    /// `taker`: made `fill` where no box that may change is. `more`: a share
+    /// that went with a box. The sum of all shares stays what it was.
+    pub(crate) fn size_by_rooms(&self, along: usize, parts: &mut [Part], keeps_size: &[bool], taker: Option<usize>, more: f32) {
+        let room_of = |part: &Part| -> Epx { part.room.map_or(Epx::ZERO, |room| room[along]) };
+        let share_of = |part: &Part| -> Option<f32> { if let Len::Fill(share) = part.size && !part.is_folded(self.page) { Some(share) } else { None } };
+        let shares: f32 = more + parts.iter().filter_map(share_of).sum::<f32>();
+        let flexible: Option<usize> = taker.filter(|at| !keeps_size[*at]).or_else(|| (0..parts.len()).find(|at| !keeps_size[*at] && !parts[*at].is_folded(self.page)));
+        if let Some(flexible) = flexible {
+            for (part, keeps_size) in parts.iter_mut().zip(keeps_size) {
+                if *keeps_size && share_of(part).is_some() {
+                    part.size = Len::Exact(room_of(part));
+                }
+            }
+            if !parts.iter().any(|part| share_of(part).is_some()) {
+                parts[flexible].size = Len::Fill(1.0);
+            }
+        }
+        let total: Epx = parts.iter().filter(|part| share_of(part).is_some()).map(room_of).fold(Epx::ZERO, |sum, room| sum + room);
+        if total <= Epx::ZERO {
+            return;
+        }
+        let shares: f32 = if shares > 0.0 { shares } else { 1.0 };
+        for part in parts.iter_mut().filter(|part| share_of(part).is_some()) {
+            part.size = Len::Fill(shares * room_of(part).0 / total.0);
+        }
+    }
+
+    /// Whether the sizes of `parts` on the screen are known, and are those of
+    /// the boxes that show now: together with the bars they are as long as
+    /// their split.
+    ///
+    /// Needed because boxes can come, hide and go between two layouts, and a
+    /// window too small for the least sizes cuts its boxes off.
+    ///
+    /// Gotcha: a box that is to go still has its room.
+    pub(crate) fn are_rooms_known(&self, along: usize, whole: Option<[Epx; 2]>, parts: &[Part]) -> bool {
+        let mut sum: Epx = Epx::ZERO;
+        let mut count: usize = 0;
+        for part in parts {
+            let is_to_go: bool = part.is_to_go(self.page);
+            if !is_to_go && part.is_folded(self.page) {
+                continue;
+            }
+            match part.room {
+                Some(room) if room[along] > Epx::ZERO => (sum, count) = (sum + room[along], count + 1),
+                // Hidden at the last layout, and gone since.
+                Some(_) if is_to_go => {}
+                _ => return false,
+            }
+        }
+        whole.is_some_and(|whole| (whole[along] - sum - self.bar * count.saturating_sub(1) as f32).0.abs() < 2.0)
+    }
+
+    /// Whether the box `part` is one whose size along its split the file or the
+    /// person sets: a pane with a `width=` (`height=` in a Column), as a
+    /// project's tree is, and a `Tabs` or a split with a size that holds it. The
+    /// others, a `fill`, hold what opens and closes.
+    ///
+    /// Needed because the box's own size does not tell: a pane dragged to another
+    /// place has half of a box's room there, a share.
+    pub(crate) fn keeps_size(&self, part: &Part, is_sideways: bool) -> bool {
+        match &part.holds {
+            Holds::Group(group) => {
+                // An empty `Tabs` is where panes open. Any other group with none
+                // is about to go: a box that came from it changes nothing.
+                let is_empty_tabs: bool = group.tabs.is_empty() && stays(self.page, group.home);
+                !is_empty_tabs && group.tabs.iter().filter(|tab| !tab.is_hidden).all(|tab| (is_sideways && tab.keeps_width) || has_written_size(self.page, &self.plan, tab.place, is_sideways))
+            }
+            // Side by side, one that may change takes what comes. One over the
+            // other, all are as wide as the one that keeps its width.
+            Holds::Split { is_sideways: way, parts } if *way == is_sideways => parts.iter().filter(|part| !part.is_folded(self.page)).all(|part| self.keeps_size(part, is_sideways)),
+            Holds::Split { parts, .. } => parts.iter().any(|part| self.keeps_size(part, is_sideways)),
+        }
+    }
+
+    /// The box that stands in for `origin`, which may have gone.
+    fn heir_of(&self, origin: Option<u32>) -> Option<u32> {
+        self.heirs.iter().fold(origin, |origin, (gone, heir)| if origin == Some(*gone) { *heir } else { origin })
+    }
+}
+
+/// `room` with `size` along its split.
+pub(crate) fn with_along(room: [Epx; 2], along: usize, size: Epx) -> [Epx; 2] {
+    let mut room: [Epx; 2] = room;
+    room[along] = size;
+    room
+}
+
+/// Whether the file writes a size on the pane with the place `place`, or on a box
+/// around it, for a Row (`width=`) or for a Column (`height=`).
+fn has_written_size(page: &Page, plan: &DockPlan, place: u16, is_sideways: bool) -> bool {
+    let mut at: u32 = home_of(page, plan, place).unwrap_or(NO_PART);
+    while at != NO_PART {
+        let part: &DockPart = &page.dock_parts[at as usize];
+        let is_along: bool = part.parent != NO_PART && (page.dock_parts[part.parent as usize].kind == Kind::Row) == is_sideways;
+        if is_along && matches!(part.size, Len::Exact(_)) {
+            return true;
+        }
+        at = part.parent;
+    }
+    false
 }
 
 /// Puts the boxes of a split that lies in `parts` the same way in its place,
@@ -738,7 +997,7 @@ fn tab_in(page: &Page, pane: NodeId) -> NodeId {
 /// The pane the file writes out on the line `line`, as its group starts
 /// with it.
 fn written_tab(page: &Page, line: &DockPane) -> DockTab {
-    DockTab { place: line.place, key: None, pane: line.node, tab: tab_in(page, line.node), is_hidden: line.is_hidden }
+    DockTab { place: line.place, key: None, pane: line.node, tab: tab_in(page, line.node), is_hidden: line.is_hidden, keeps_width: false }
 }
 
 /// A key as a saved layout writes it.
@@ -813,7 +1072,7 @@ fn strip_scrolling_in_dock(page: &Page, rows: NodeId) -> Option<NodeId> {
 impl Dock {
     /// The Dock at `plan` of `Page::docks`, as its file writes it.
     pub(crate) fn from_file(page: &Page, plan: usize) -> Dock {
-        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), recent: Vec::new(), wanted: None, is_stale: true, lit: NO_PART, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
+        let mut dock = Dock { plan, root: Part::empty_group(0, Len::Fill(1.0), NO_PART), bar: Epx::ZERO, next_id: 1, active: 0, used: Vec::new(), recent: Vec::new(), wanted: None, is_stale: true, lit: NO_PART, is_changed: false, on_strips: Vec::new(), windows: Vec::new(), has_window_news: false, outside_drop: None };
         dock.root = dock.part_from_file(page, page.docks[plan].parts.0);
         dock.active = dock.first_group(page);
         dock
@@ -840,7 +1099,7 @@ impl Dock {
                 Holds::Group(Group { home: at, tabs, picked })
             }
         };
-        Part { id, size: part.size, node: NO_NODE, holds }
+        Part::new(id, part.size, holds)
     }
 
     /// The first group that has room on screen; with every pane hidden, the
@@ -960,7 +1219,7 @@ impl Dock {
         }
         let is_first: bool = page.dock_parts[first as usize..].iter().position(|part| part.parent == first).is_none_or(|at| first + at as u32 == top);
         let id: u32 = self.new_id();
-        let made = Part { id, size: page.dock_parts[top as usize].size, node: NO_NODE, holds: Holds::Group(Group { home, tabs: Vec::new(), picked: 0 }) };
+        let made = Part::empty_group(id, page.dock_parts[top as usize].size, home);
         let is_empty: bool = self.root.group().is_some_and(|group| group.tabs.is_empty() && group.home == NO_PART);
         if is_empty {
             self.root = Part { size: Len::Fill(1.0), ..made };
@@ -983,8 +1242,8 @@ impl Dock {
     /// Puts a new split around everything in the root `at` (`root_at`).
     pub(crate) fn wrap_root_at(&mut self, at: usize, is_sideways: bool) {
         let id: u32 = self.new_id();
-        let around = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Split { is_sideways, parts: Vec::new() } };
         let root: &mut Part = self.root_at_mut(at);
+        let around = Part { room: root.room, ..Part::new(id, Len::Fill(1.0), Holds::Split { is_sideways, parts: Vec::new() }) };
         let mut inside: Part = std::mem::replace(root, around);
         inside.size = Len::Fill(1.0);
         if let Holds::Split { parts, .. } = &mut root.holds {
@@ -1060,21 +1319,40 @@ impl Dock {
         }
     }
 
+    /// What a box needs that comes or goes.
+    pub(crate) fn sharing<'a>(&self, page: &'a Page) -> RoomSharing<'a> {
+        RoomSharing { page, plan: page.docks[self.plan], bar: self.bar, heirs: Vec::new() }
+    }
+
+    /// Notes how large each box is in `rects`, the places of a layout.
+    pub(crate) fn note_rooms(&mut self, rects: &[RectEpx], res: &Resolved, bar: NodeId) {
+        if bar != NO_NODE {
+            self.bar = rects[bar].w.min(rects[bar].h) / res.zoom_of(bar);
+        }
+        self.each_mut(&mut |part| {
+            part.room = Some(if part.node == NO_NODE { [Epx::ZERO; 2] } else { [rects[part.node].w, rects[part.node].h].map(|size| size / res.zoom_of(part.node)) });
+        });
+    }
+
     /// Takes away what holds no pane any more.
     pub(crate) fn prune(&mut self, page: &Page) {
-        if self.root.prune(page) {
+        let mut sharing: RoomSharing<'_> = self.sharing(page);
+        if self.root.prune(&mut sharing) {
             let id: u32 = self.new_id();
-            self.root = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) };
+            self.root = Part::empty_group(id, Len::Fill(1.0), NO_PART);
         }
         self.root.size = Len::Fill(1.0);
         // A pane window with no pane left closes.
         let before: usize = self.windows.len();
         self.windows.retain_mut(|window| {
-            let is_gone: bool = window.root.prune(page) || window.root.find(&|part| part.group().is_some_and(|group| !group.tabs.is_empty())).is_none();
+            let is_gone: bool = window.root.prune(&mut sharing) || window.root.find(&|part| part.group().is_some_and(|group| !group.tabs.is_empty())).is_none();
             window.root.size = Len::Fill(1.0);
             !is_gone
         });
         self.has_window_news |= self.windows.len() != before;
+        if !sharing.heirs.is_empty() {
+            self.each_mut(&mut |part| part.origin = sharing.heir_of(part.origin).filter(|heir| !part.holds_box(*heir)));
+        }
         self.leave_folded(page);
         let used: Vec<(u16, u32)> = std::mem::take(&mut self.used);
         self.used = used.into_iter().filter(|(_, id)| self.find(&|part| part.id == *id).is_some()).collect();
@@ -1143,7 +1421,7 @@ impl Dock {
                     None => group.tabs.iter().position(|tab| tab.place == place),
                 };
                 let at: usize = beside.unwrap_or(group.tabs.len());
-                group.put(at, DockTab { place, key: Some(key.clone()), pane: *pane, tab: tab_in(page, *pane), is_hidden: false });
+                group.put(at, DockTab { place, key: Some(key.clone()), pane: *pane, tab: tab_in(page, *pane), is_hidden: false, keeps_width: false });
             }
         }
         if let Some((of, key)) = self.wanted.clone()
@@ -1491,6 +1769,34 @@ impl Dock {
         saved
     }
 
+    /// The items whose panes keep their width because code said so
+    /// (`Runtime::keep_pane_width`), each with its `repeat`'s place.
+    ///
+    /// Needed as a layout is put back: that makes every tab anew, and a saved
+    /// layout does not say which ones these are (`keep_width_of`).
+    fn items_that_keep_width(&self) -> Vec<(u16, ItemKey)> {
+        let mut items: Vec<(u16, ItemKey)> = Vec::new();
+        self.each(&mut |part| {
+            let tabs = part.group().into_iter().flat_map(|group| &group.tabs).filter(|tab| tab.keeps_width);
+            items.extend(tabs.filter_map(|tab| Some((tab.place, tab.key.clone()?))));
+        });
+        items
+    }
+
+    /// Has the panes of `items` keep their width, as `items_that_keep_width`
+    /// gave them.
+    fn keep_width_of(&mut self, items: &[(u16, ItemKey)]) {
+        if items.is_empty() {
+            return;
+        }
+        self.each_mut(&mut |part| {
+            let Holds::Group(group) = &mut part.holds else { return };
+            for tab in &mut group.tabs {
+                tab.keeps_width |= items.iter().any(|(place, key)| *place == tab.place && tab.key.as_ref() == Some(key));
+            }
+        });
+    }
+
     /// Puts back the layout `saved`. Names the file does not have are left
     /// out; a pane of the file it does not name goes where the file has it.
     ///
@@ -1506,14 +1812,14 @@ impl Dock {
         for inside in saved {
             let Some(window) = inside.window else { continue };
             let mut root: Part = self.part_from_saved(page, inside, is_sideways, &mut placed);
-            let is_empty: bool = root.prune(page) || root.find(&|part| part.group().is_some_and(|group| !group.tabs.is_empty())).is_none();
+            let is_empty: bool = root.prune(&mut self.sharing(page)) || root.find(&|part| part.group().is_some_and(|group| !group.tabs.is_empty())).is_none();
             if !is_empty {
                 root.size = Len::Fill(1.0);
                 windows.push((root, window));
             }
         }
         let id: u32 = self.new_id();
-        self.root = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Split { is_sideways, parts } };
+        self.root = Part::new(id, Len::Fill(1.0), Holds::Split { is_sideways, parts });
         self.has_window_news |= !self.windows.is_empty();
         self.windows.clear();
         self.used.clear();
@@ -1570,13 +1876,13 @@ impl Dock {
                 }
                 let is_hidden: bool = saved.hidden.contains(text);
                 group.tabs.push(match key {
-                    Some(key) => DockTab { place: pane.place, key: Some(ItemKey::Str(key.to_string())), pane: NO_NODE, tab: NO_NODE, is_hidden },
+                    Some(key) => DockTab { place: pane.place, key: Some(ItemKey::Str(key.to_string())), pane: NO_NODE, tab: NO_NODE, is_hidden, keeps_width: false },
                     None => DockTab { is_hidden, ..written_tab(page, pane) },
                 });
             }
             Holds::Group(group)
         };
-        Part { id, size, node: NO_NODE, holds }
+        Part::new(id, size, holds)
     }
 }
 
@@ -1992,6 +2298,28 @@ impl Runtime {
         false
     }
 
+    /// Has `pane`, a pane of a Dock's `repeat`, keep its width as the one
+    /// beside it closes, as a pane does whose line writes a `width=`: the room
+    /// goes to another.
+    ///
+    /// Needed by a page that shows another page's list of files among the files
+    /// that open and close: the items of a `repeat` share one line.
+    ///
+    /// Gotcha: holds while its item stays, wherever the pane is dragged, and
+    /// through a layout that is put back. A group keeps its width when all its
+    /// panes do.
+    ///
+    /// Returns `false` for a node that is no pane of a Dock.
+    pub fn keep_pane_width(&mut self, pane: impl NodeName) -> bool {
+        let pane: NodeId = pane.node();
+        self.docks.iter_mut().any(|dock| {
+            let found = dock.group_mut(|_, group| group.tabs.iter().any(|tab| tab.pane == pane));
+            let Some(tab) = found.and_then(|(_, group)| group.tabs.iter_mut().find(|tab| tab.pane == pane)) else { return false };
+            tab.keeps_width = true;
+            true
+        })
+    }
+
     /// The tab of the pane at `place` with `key`, wherever it sits in the
     /// Dock `dock`.
     pub(crate) fn dock_tab(&self, page: &Page, dock: NodeId, place: u16, key: Option<&ItemKey>) -> Option<NodeId> {
@@ -2040,6 +2368,19 @@ impl Runtime {
         None
     }
 
+    /// Notes how large the boxes of each Dock are in `rects`, the last
+    /// layout's places: a box that comes or goes then changes no other than the
+    /// one that gives or takes the room.
+    pub(crate) fn note_dock_rooms(&mut self, page: &Page, rects: &[RectEpx]) {
+        let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        for dock in &mut docks {
+            let own: &[NodeId] = self.row_slots(page.docks[dock.plan].bars);
+            let bar: NodeId = self.dock_bars.iter().find(|split| own.contains(&split.bar)).map_or(NO_NODE, |split| split.bar);
+            dock.note_rooms(rects, &self.resolved, bar);
+        }
+        self.docks = docks;
+    }
+
     /// Takes the size a bar gave `node` into its Dock's layout.
     ///
     /// Returns whether `node` is a box of a Dock.
@@ -2051,7 +2392,7 @@ impl Runtime {
         };
         for dock in &mut self.docks {
             if let Some(part) = dock.find_mut(&|part| part.node == node) {
-                part.size = size;
+                (part.size, part.own_size) = (size, None);
                 dock.is_changed = true;
                 return true;
             }
@@ -2458,6 +2799,7 @@ impl Runtime {
         } else {
             saved
         };
+        let keep_width: Vec<(u16, ItemKey)> = self.docks[at].items_that_keep_width();
         let windows: Vec<(Part, SavedWindow)> = self.docks[at].restore(page, is_sideways, saved);
         for (root, window) in windows {
             self.next_pane_window += 1;
@@ -2469,6 +2811,7 @@ impl Runtime {
             self.docks[at].open_window(PaneWindow::new(id, root, place, None, at_desktop));
         }
         self.take_rows_of_dock(page, at, true);
+        self.docks[at].keep_width_of(&keep_width);
         let docks: Vec<Dock> = std::mem::take(&mut self.docks);
         docks[at].write_looks_of_panes(self, page);
         self.docks = docks;
@@ -2481,8 +2824,10 @@ impl Runtime {
             if !self.docks[at].is_changed {
                 continue;
             }
+            let keep_width: Vec<(u16, ItemKey)> = self.docks[at].items_that_keep_width();
             self.docks[at] = Dock::from_file(page, self.docks[at].plan);
             self.take_rows_of_dock(page, at, false);
+            self.docks[at].keep_width_of(&keep_width);
             let docks: Vec<Dock> = std::mem::take(&mut self.docks);
             docks[at].write_looks_of_panes(self, page);
             self.docks = docks;
