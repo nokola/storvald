@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit 2b17081380f2c04b674afeb11b72313633bd1d02: instructions by function, 8782689 in all.
+# `dock_bar_step` at commit 2b17081380f2c04b674afeb11b72313633bd1d02: instructions by function, 8782701 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -15,7 +15,7 @@
 89176 <gogo_ui::layout::LookCopy>::diff
 79548 <gogo_ui::layout::Lay>::stack_min'2
 78936 <gogo_ui::layout::Lay>::inner_inset
-76269 __memcpy_avx_unaligned_erms
+76281 __memcpy_avx_unaligned_erms
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 64050 <gogo_ui::layout::Lay>::content_min'2
