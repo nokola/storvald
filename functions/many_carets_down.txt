@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 9f275aae106a2dacdf5c8c5c8f154d217ee97cd9: instructions by function, 3373448445 in all.
+# `many_carets_down` at commit b4f8958f2e99ca28de60e95f9ad57df2d96acc7a: instructions by function, 3373448453 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -111,7 +111,7 @@
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 29370 core::unicode::unicode_data::conversions::to_lower
-28877 __memcmp_avx2_movbe
+28885 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>
