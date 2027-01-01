@@ -1,4 +1,4 @@
-# `line_typed` at commit 0835b2d2258dbabd990627c9474d74155c91ada1: instructions by function, 522859 in all.
+# `line_typed` at commit 90d145781add248adcab693caa506515f813b340: instructions by function, 522874 in all.
 # A function's own code only: what it calls is counted at the called function.
 67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -51,7 +51,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2268 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2161 __memcmp_avx2_movbe
+2176 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -429,7 +429,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x0000000005245680
+24 0x0000000005249680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::ast::AstValue>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>

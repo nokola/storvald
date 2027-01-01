@@ -1,4 +1,4 @@
-# `scroll_step` at commit 0835b2d2258dbabd990627c9474d74155c91ada1: instructions by function, 3421004 in all.
+# `scroll_step` at commit 90d145781add248adcab693caa506515f813b340: instructions by function, 3421025 in all.
 # A function's own code only: what it calls is counted at the called function.
 723683 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 82592 <gogo_ui::layout::LookCopy>::diff
-68862 __memcpy_avx_unaligned_erms
+68850 __memcpy_avx_unaligned_erms
 43727 gogo_ui::runtime::resolve_into
 33453 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
@@ -52,7 +52,7 @@
 457 <gogo_ui::layout::LayoutCache>::patch
 370 <gogo_ui::runtime::Runtime>::tick
 359 <gogo_ui::input::Input>::tell_kept
-307 <gogo_ui::input::Input>::touch_press
+326 <gogo_ui::input::Input>::touch_press
 298 <gogo_ui::runtime::Runtime>::frame_retained
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 240 <gogo_ui::input::Input>::tick
@@ -73,10 +73,10 @@
 123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 116 gogo_ui::layout::scroll_axes_of
+111 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 110 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 105 <gogo_ui::input::Input>::follow_runtime
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-101 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 98 gogo_ui::draw::walk::{closure#2}
 95 <gogo_ui::runtime::Runtime>::root_pose
@@ -132,6 +132,7 @@
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 8 <core::option::Option<gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA>>::or_else::<gogo_ui::draw::walk::{closure#8}>
 4 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>
+4 <gogo_ui::input::Input>::touch_press::{closure#13}
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
 1 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
 1 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::identity

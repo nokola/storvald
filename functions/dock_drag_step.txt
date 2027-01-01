@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit 0835b2d2258dbabd990627c9474d74155c91ada1: instructions by function, 562966 in all.
+# `dock_drag_step` at commit 90d145781add248adcab693caa506515f813b340: instructions by function, 562947 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -26,8 +26,8 @@
 1122 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 660 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 559 <gogo_ui::runtime::Resolved>::gone_by_id
-440 <gogo_ui::dock::Dock>::landing_of
 429 <gogo_ui::page::Placement>::write
+411 <gogo_ui::dock::Dock>::landing_of
 410 <gogo_ui::runtime::Runtime>::frame_retained
 370 <gogo_ui::runtime::Runtime>::tick
 306 <gogo_ui::input::Input>::tell_kept
@@ -50,10 +50,10 @@
 123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 113 <gogo_ui::input::Input>::follow_runtime
+111 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 105 <gogo_ui::dock::Part>::each_mut::<<gogo_ui::dock::Dock>::note_rooms::{closure#0}>'2
 105 <gogo_ui::dock::Part>::is_folded
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-101 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 91 <turbodot::pages::PageStack>::pointer_to

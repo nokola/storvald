@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 0835b2d2258dbabd990627c9474d74155c91ada1: instructions by function, 113112 in all.
+# `leave_and_come_back` at commit 90d145781add248adcab693caa506515f813b340: instructions by function, 113120 in all.
 # A function's own code only: what it calls is counted at the called function.
 10532 _int_free_merge_chunk
 9123 <gogo_ui::runtime::Runtime>::tick
@@ -83,7 +83,7 @@
 165 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 154 <turbodot::program::Program<storvald_perf::AppState>>::start_way
 148 gogo_ui::runtime::compose_anim::{closure#0}
-143 <turbodot::program::Program<storvald_perf::AppState>>::free_body
+146 <turbodot::program::Program<storvald_perf::AppState>>::free_body
 139 storvald_perf::counts::counted::<storvald_perf::scenarios::leave_and_come_back::{closure#0}>::{closure#0}
 120 <gogo_ui::runtime::Resolved>::prop_as_written
 120 <turbodot::pages::PageStack>::order_top
@@ -95,7 +95,7 @@
 98 <turbodot::program::Program<storvald_perf::AppState>>::page_covers_screen
 87 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 86 <gogo_ui::runtime::Resolved>::override_of_by_id
-77 <turbodot::program::Program<storvald_perf::AppState>>::back_body
+82 <turbodot::program::Program<storvald_perf::AppState>>::back_body
 76 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
 75 core::ptr::drop_glue::<turbodot::pages::PageUi>
@@ -147,7 +147,7 @@
 9 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
 9 core::ptr::drop_glue::<core::option::Option<gogo_ui::menu::OpenedMenu>>
 8 <alloc::vec::Vec<gogo_ui::anim::Tween>>::retain::<<gogo_ui::runtime::Runtime>::start_player::{closure#7}>
-7 core::ptr::drop_glue::<turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler>>
+7 core::ptr::drop_glue::<alloc::string::String>
 6 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 3 <<turbodot::program::Program<storvald_perf::AppState>>::end_child_page::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_arrival::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once

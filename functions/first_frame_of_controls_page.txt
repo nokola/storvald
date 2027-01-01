@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit 0835b2d2258dbabd990627c9474d74155c91ada1: instructions by function, 4177519 in all.
+# `first_frame_of_controls_page` at commit 90d145781add248adcab693caa506515f813b340: instructions by function, 4178215 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-134973 __memcpy_avx_unaligned_erms
+135669 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 94590 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -337,7 +337,7 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-76 0x0000000005245680
+76 0x0000000005249680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 73 <gogo_ui::runtime::Runtime>::is_page_slot_playing

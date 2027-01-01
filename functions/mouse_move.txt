@@ -1,4 +1,4 @@
-# `mouse_move` at commit 0835b2d2258dbabd990627c9474d74155c91ada1: instructions by function, 119738 in all.
+# `mouse_move` at commit 90d145781add248adcab693caa506515f813b340: instructions by function, 119739 in all.
 # A function's own code only: what it calls is counted at the called function.
 17185 gogo_ui::runtime::resolve_into
 16283 gogo_ui::draw::walk'2
@@ -72,7 +72,7 @@
 95 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
-83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample_body
+84 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample_body
 80 <gogo_ui::runtime::Resolved>::slider_value
 76 <gogo_ui::runtime::Runtime>::compose_motion
 74 <gogo_ui::draw::DrawCache>::run
