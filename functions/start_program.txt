@@ -1,7 +1,7 @@
-# `start_program` at commit b4209bb82ae33c863e76c870530935546d0e7809: instructions by function, 813896 in all.
+# `start_program` at commit 17f35203f98220fb2e267be40ffba55ed2e3e52d: instructions by function, 813904 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-104658 __memcpy_avx_unaligned_erms
+104656 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-705 __memcmp_avx2_movbe
+711 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -539,7 +539,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x0000000005232680
+34 0x0000000005236680
 34 <gogo_ui::runtime::Runtime>::rest_page_slots
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout
@@ -565,12 +565,12 @@
 30 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 30 <gogo_ui::runtime::Resolved>::letter_spacing
 30 <gogo_ui::runtime::Runtime>::take_settled_arrangements
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 <gogo_ui::runtime::Runtime>::root_pose
 29 harfrust::ot::shaper::categorize
 28 <read_fonts::TableDirectory>::table_records
 27 <swash::font::FontRef>::glyph_metrics
 26 <read_fonts::tables::layout::ScriptList>::script_records
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(gogo_ui::page::NodeId, f32)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, f32), core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::AutoDriver>, <gogo_ui::runtime::Runtime>::new::{closure#1}>, <gogo_ui::runtime::Runtime>::new::{closure#2}>>>::from_iter
 25 <read_fonts::model::font::InstanceBuilder>::build
 25 <turbodot::pages::PageUi>::root_pose

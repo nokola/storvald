@@ -1,4 +1,4 @@
-# `line_typed` at commit b4209bb82ae33c863e76c870530935546d0e7809: instructions by function, 523415 in all.
+# `line_typed` at commit 17f35203f98220fb2e267be40ffba55ed2e3e52d: instructions by function, 523331 in all.
 # A function's own code only: what it calls is counted at the called function.
 67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
@@ -152,7 +152,6 @@
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 244 harfrust::ot::lookup::walk_single
 244 parley::analysis::analyze_text::<()>
-241 <gogo_ui::input::Input>::tell_kept
 241 gogo_text::parley_parts::place_line::<u16>
 240 <alloc::raw_vec::RawVec<(u32, u8)>>::grow_one
 240 <alloc::raw_vec::RawVec<(u64, usize)>>::grow_one
@@ -175,6 +174,7 @@
 201 <gogo_ui::runtime::Resolved>::kind_default_of
 200 parley::layout::line_break::hanging_whitespace::<u16>
 200 roundf
+199 <gogo_ui::input::Input>::tell_kept
 196 <parley::resolve::ResolveContext>::resolve_property::<()>
 196 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 193 <gogo_edit::edit::TextEdit>::change
@@ -221,10 +221,10 @@
 146 <gogo_edit::edit::TextEdit>::replace_each
 144 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
 140 <parley::builder::StyleRunBuilder<u16>>::push_modified_style::<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<parley::style::StyleProperty<u16>>, 6>>>
+138 <gogo_ui::input::Input>::key
 138 <gogo_ui::layout::Lay>::inner_inset
 138 <parley::layout::line_break::BreakLines<()>>::new
 138 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
-137 <gogo_ui::input::Input>::key
 135 <gogo_ui::runtime::Resolved>::color_by_id
 134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -299,12 +299,12 @@
 87 <icu_segmenter::line::LineSegmenterBorrowed>::segment_str
 87 gogo_ui::runtime::compose_anim
 85 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<u16>>, parley::shape::shape_text<u16>::{closure#0}>>>::spec_extend
+85 <gogo_ui::input::Input>::key_in_document
 84 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 84 <parley::resolve::ResolveContext>::stack
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
 84 parley_engine::shape::shaper::language_to_harfrust
 82 <gogo_ui::document::Measure>::of
-82 <gogo_ui::input::Input>::push_event
 82 <parley::resolve::ResolvedStyle<()>>::as_layout_style
 82 gogo_ui::draw::clips
 82 gogo_ui::runtime::settle_seats
@@ -368,7 +368,6 @@
 54 gogo_ui::layout::document_view
 54 parley_engine::shape::shaper::features_to_harfrust
 53 <gogo_edit::language::LineScan>::inside
-52 <gogo_ui::input::Input>::key_in_document
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 core::ptr::drop_glue::<gogo_ui::syntax::CodeColors>
 51 <gogo_edit::edit::Editing>::put
@@ -418,16 +417,16 @@
 32 core::ptr::drop_glue::<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<parley::style::StyleProperty<u16>>, 6>>>
 31 <gogo_ui::runtime::Resolved>::text_size
 30 <alloc::vec::Vec<core::ops::range::Range<usize>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::ops::range::Range<usize>, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<alloc::vec::into_iter::IntoIter<usize>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#0}>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#1}>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#2}>>>::from_iter
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 <alloc::vec::Vec<core::option::Option<parlance::font_family::FontFamily>> as core::ops::drop::Drop>::drop
 28 <gogo_ui::document::DocumentView>::place_link
 27 <gogo_edit::changes::Changes>::apply
 26 <gogo_ui::input::Input>::menu_key
 26 <gogo_ui::layout::Lay>::placement
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x0000000005232680
+24 0x0000000005236680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::ast::AstValue>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
@@ -438,13 +437,13 @@
 23 <[u8]>::repeat
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 23 <gogo_ui::document::DocumentView>::set_colors
+23 <gogo_ui::input::Input>::key_for_menus
 22 <gogo_edit::edit::TextEdit>::run
 22 <gogo_ui::input::Input>::tabs_key
 22 <gogo_ui::input::Input>::takes_every_key
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 21 <gogo_ui::document::edit::Editing>::run
-21 <gogo_ui::input::Input>::key_for_menus
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 20 gogo_ui::document::edit::edit_key
 19 <alloc::vec::Vec<gogo_edit::edit::ClosedPair>>::retain::<<gogo_edit::edit::TextEdit>::forget_left_pairs::{closure#0}>

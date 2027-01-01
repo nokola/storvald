@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit b4209bb82ae33c863e76c870530935546d0e7809: instructions by function, 4177480 in all.
+# `first_frame_of_controls_page` at commit 17f35203f98220fb2e267be40ffba55ed2e3e52d: instructions by function, 4177467 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
@@ -323,7 +323,6 @@
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 127 <gogo_ui::runtime::Runtime>::glide_in_place
-122 <gogo_ui::input::Input>::tell_kept
 120 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
 112 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -332,12 +331,13 @@
 105 <gogo_ui::input::Input>::tick
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
+101 <gogo_ui::input::Input>::tell_kept
 98 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-76 0x0000000005232680
+76 0x0000000005236680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 73 <gogo_ui::runtime::Runtime>::is_page_slot_playing
@@ -351,7 +351,7 @@
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 47 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>

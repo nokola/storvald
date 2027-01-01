@@ -1,4 +1,4 @@
-# `letter_typed` at commit b4209bb82ae33c863e76c870530935546d0e7809: instructions by function, 655057 in all.
+# `letter_typed` at commit 17f35203f98220fb2e267be40ffba55ed2e3e52d: instructions by function, 654973 in all.
 # A function's own code only: what it calls is counted at the called function.
 59732 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
@@ -176,7 +176,6 @@
 247 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 244 parley::analysis::analyze_text::<()>
-241 <gogo_ui::input::Input>::tell_kept
 240 <alloc::raw_vec::RawVec<(u32, u8)>>::grow_one
 240 <alloc::raw_vec::RawVec<(u64, usize)>>::grow_one
 240 <gogo_ui::document::DocumentView>::range_for
@@ -198,6 +197,7 @@
 204 fontique::fallback::canonical_locale
 201 <gogo_ui::runtime::Resolved>::kind_default_of
 200 <gogo_ui::rich::RichText>::clear
+199 <gogo_ui::input::Input>::tell_kept
 196 <parley::resolve::ResolveContext>::resolve_property::<()>
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::document::DocumentView>::lay_out::{closure#13}
@@ -234,9 +234,9 @@
 147 <std::sys::sync::once::futex::Once>::call
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 146 <gogo_edit::edit::TextEdit>::replace_each
+138 <gogo_ui::input::Input>::key
 138 <gogo_ui::layout::Lay>::inner_inset
 138 <parley::layout::line_break::BreakLines<()>>::new
-137 <gogo_ui::input::Input>::key
 135 <gogo_ui::runtime::Resolved>::color_by_id
 134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 132 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -305,12 +305,12 @@
 87 gogo_ui::document::read_start_of_code_line
 87 gogo_ui::runtime::compose_anim
 85 <alloc::vec::Vec<core::option::Option<parlance::font_family::FontFamily>> as core::ops::drop::Drop>::drop
+85 <gogo_ui::input::Input>::key_in_document
 84 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
 84 parley_engine::shape::shaper::language_to_harfrust
 83 <gogo_ui::document::DocumentView>::words_size
 82 <gogo_ui::document::Measure>::of
-82 <gogo_ui::input::Input>::push_event
 82 <parley::resolve::ResolvedStyle<()>>::as_layout_style
 82 gogo_ui::draw::clips
 82 gogo_ui::runtime::settle_seats
@@ -369,7 +369,6 @@
 54 gogo_ui::layout::document_view
 54 parley_engine::shape::shaper::features_to_harfrust
 52 <gogo_ui::blocks::Blocks>::push_block
-52 <gogo_ui::input::Input>::key_in_document
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 <parley::resolve::ResolveContext>::variations
 52 core::ptr::drop_glue::<gogo_ui::syntax::CodeColors>
@@ -419,16 +418,16 @@
 32 __rustc::__rust_no_alloc_shim_is_unstable_v2
 31 <gogo_ui::runtime::Resolved>::text_size
 30 <alloc::vec::Vec<core::ops::range::Range<usize>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::ops::range::Range<usize>, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<alloc::vec::into_iter::IntoIter<usize>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#0}>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#1}>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#2}>>>::from_iter
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 <gogo_ui::document::DocumentView>::place_link
 27 <gogo_edit::changes::Changes>::apply
 26 <gogo_edit::changes::Changes>::copy
 26 <gogo_ui::input::Input>::menu_key
 26 <gogo_ui::layout::Lay>::placement
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 gogo_edit::letters::next_letter
-24 0x0000000005232680
+24 0x0000000005236680
 24 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 24 <alloc::raw_vec::RawVec<gogo_ui::ast::AstValue>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter
@@ -437,11 +436,11 @@
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 23 <gogo_ui::document::DocumentView>::set_colors
+23 <gogo_ui::input::Input>::key_for_menus
 22 <gogo_ui::input::Input>::tabs_key
 22 <gogo_ui::input::Input>::takes_every_key
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-21 <gogo_ui::input::Input>::key_for_menus
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 19 <alloc::vec::Vec<gogo_edit::edit::ClosedPair>>::retain::<<gogo_edit::edit::TextEdit>::forget_left_pairs::{closure#0}>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
