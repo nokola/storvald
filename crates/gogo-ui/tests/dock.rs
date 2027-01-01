@@ -2228,10 +2228,14 @@ fn a_pane_from_outside_lands_in_an_empty_group() {
 fn the_label_of_a_drag_stays_in_the_window() {
     let mut fx = Fx::work(&["a.rs"]);
     let room: RectEpx = RectEpx::new(0.0, 0.0, 900.0, 600.0);
-    let label = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), "main.rs", &FixedAdvance);
+    let label = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), "main.rs", "", &FixedAdvance);
     let plate = |label: &gogo_ui::DragLabel, x: f32, y: f32| -> RectEpx {
-        let [_, Draw::Quad { rect, .. }, ..] = label.draws(PointEpx::new(x, y), room) else { panic!("a plate under the words") };
-        rect
+        let mut plate: RectEpx = RectEpx::ZERO;
+        label.draws(PointEpx::new(x, y), room, |draws| {
+            let [_, Draw::Quad { rect, .. }, ..] = draws else { panic!("a plate under the words") };
+            plate = *rect;
+        });
+        plate
     };
     let free: RectEpx = plate(&label, 300.0, 200.0);
     assert!(free.x.0 > 300.0 && free.y.0 > 200.0 && free.x.0 < 330.0 && free.y.0 < 230.0, "beside the pointer, not under it: {free:?}");
@@ -2239,10 +2243,22 @@ fn the_label_of_a_drag_stays_in_the_window() {
         let rect: RectEpx = plate(&label, x, y);
         assert!(rect.x.0 >= 0.0 && rect.y.0 >= 0.0 && rect.right() <= room.right() && rect.bottom() <= room.bottom() && rect.w == free.w, "{x} {y}: {rect:?}");
     }
-    let words = label.draws(PointEpx::new(300.0, 200.0), room).into_iter().find_map(|draw| if let Draw::Text { text, .. } = draw { Some(fx.page.str(text).to_string()) } else { None });
-    assert_eq!(words.as_deref(), Some("main.rs"));
-    let long = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), &"a long title ".repeat(20), &FixedAdvance);
+    // Each line: its words, where it is, how large they are.
+    let lines = |fx: &Fx, label: &gogo_ui::DragLabel| -> Vec<(String, RectEpx, Epx)> {
+        let mut lines = Vec::new();
+        label.draws(PointEpx::new(300.0, 200.0), room, |draws| lines = draws.iter().filter_map(|draw| if let Draw::Text { text, rect, font_size, .. } = draw { Some((fx.page.str(*text).to_string(), *rect, *font_size)) } else { None }).collect());
+        lines
+    };
+    assert!(matches!(&lines(&fx, &label)[..], [(name, ..)] if name == "main.rs"));
+    let long = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), &"a long title ".repeat(20), "", &FixedAdvance);
     assert!(plate(&long, 300.0, 200.0).w.0 <= 260.0);
+
+    let with_hint = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), "main.rs", "Esc to cancel", &FixedAdvance);
+    let [(name, of_name, large), (hint, of_hint, small)] = &lines(&fx, &with_hint)[..] else { panic!("two lines") };
+    assert_eq!((name.as_str(), hint.as_str()), ("main.rs", "Esc to cancel"));
+    let around: RectEpx = plate(&with_hint, 300.0, 200.0);
+    assert!(of_hint.y >= of_name.bottom() && of_hint.bottom() < around.bottom() && of_hint.x == of_name.x && small < large, "under the name, smaller: {of_name:?} {of_hint:?}");
+    assert!(around.w > free.w && around.h > free.h, "the plate holds both");
 }
 
 /// A pane window has a title bar the Dock draws: a row over its panes, as

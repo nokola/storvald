@@ -19,6 +19,9 @@ use crate::side_rows::RowKey;
 use crate::ui::project_tree_page::{Handler, NAMES, PAGE, Theme};
 use crate::zoom_parts;
 
+/// The line under the name of a row that is dragged.
+const HOW_TO_CANCEL_DRAG: &str = "Esc or drag over window title to cancel";
+
 /// What the tree shows from its start, before its project's page reaches it.
 pub(crate) struct TreeStart {
     pub name: String,
@@ -146,7 +149,7 @@ impl ProjectTreePage {
             }
         });
         if let Some(words) = words {
-            host.drag_as_pane(key, &words);
+            host.drag_as_pane(key, &words, HOW_TO_CANCEL_DRAG);
         }
     }
 

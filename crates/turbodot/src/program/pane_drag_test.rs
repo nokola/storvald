@@ -39,13 +39,13 @@ impl Page<()> for ShelfPage {
     fn handle(&mut self, host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
         match event.handler {
             ui::shelf_test_page::Handler::BookPressed(key) => {
-                assert!(!host.drag_as_pane(key.clone(), "a press drags nothing"));
+                assert!(!host.drag_as_pane(key.clone(), "a press drags nothing", ""));
                 self.pressed.push(key);
             }
             ui::shelf_test_page::Handler::BookDraggedOut(key, _) => {
                 let ItemKey::Str(name) = &key else { panic!("a book's key is its name") };
                 let words: String = format!("Book {name}");
-                assert!(host.drag_as_pane(key, &words));
+                assert!(host.drag_as_pane(key, &words, "Esc to cancel"));
             }
         }
     }
@@ -313,7 +313,7 @@ impl Page<()> for ListAndDockPage {
         match event.handler {
             ui::list_and_dock_test_page::Handler::NameDraggedOut(key, _) => {
                 assert!(host.panes_from_outside().is_empty(), "nothing is let go yet");
-                assert!(host.drag_as_pane(key, "Book"));
+                assert!(host.drag_as_pane(key, "Book", ""));
             }
             ui::list_and_dock_test_page::Handler::NameArrived => {
                 let came: Vec<String> = host.panes_from_outside().into_iter().filter_map(|pane| if let OutsidePane::Row(ItemKey::Str(name)) = pane { Some(name) } else { None }).collect();

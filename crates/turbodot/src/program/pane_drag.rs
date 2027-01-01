@@ -25,7 +25,8 @@ pub(crate) struct AskedPaneDrag {
     /// The page whose code asked.
     pub page: PageId,
     pub pane: OutsidePane,
-    pub words: String,
+    pub name: String,
+    pub hint: String,
 }
 
 /// A row or a tab that a pointer drags as a pane.
@@ -106,7 +107,7 @@ impl<A: App> Program<A> {
         };
         let measure = self.assets.page_measure(self.window.px_per_epx);
         let page_ui: &mut PageUi = self.stack.get_mut(asked.page);
-        let label: DragLabel = DragLabel::new(&mut page_ui.page, page_ui.runtime.resolved(), &asked.words, &measure);
+        let label: DragLabel = DragLabel::new(&mut page_ui.page, page_ui.runtime.resolved(), &asked.name, &asked.hint, &measure);
         self.stack.let_go_of(touch.id);
         let began_in: WindowId = place.window.unwrap_or(self.facts.window_in_turn);
         self.pane_drag = Some(Box::new(PaneDrag { pointer: touch.id, page: asked.page, pane: asked.pane, from: (row.0, list), label, began_in, place, told: None }));
@@ -303,7 +304,8 @@ impl<A> Program<A> {
     pub(super) fn list_drag_label<'a>(&'a self, window: WindowId, room: gogo_ui::SizeEpx, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let Some(drag) = self.pane_drag.as_deref() else { return };
         if drag.place.window.unwrap_or(drag.began_in) == window {
-            f(&drag.label.draws(drag.place.at, RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: room.w, h: room.h }), &self.stack.get(drag.page).page);
+            let page: &'a gogo_ui::Page = &self.stack.get(drag.page).page;
+            drag.label.draws(drag.place.at, RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: room.w, h: room.h }, |draws| f(draws, page));
         }
     }
 

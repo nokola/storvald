@@ -29,6 +29,7 @@ const LINE_EPX: Epx = Epx(2.0);
 const DRAG_OUT_EPX: Epx = Epx(24.0);
 const TINT_OPACITY: f32 = 0.25;
 const LABEL_FONT_SIZE_EPX: Epx = Epx(13.0);
+const HINT_FONT_SIZE_EPX: Epx = Epx(11.0);
 const LABEL_PAD_EPX: PointEpx = PointEpx { x: Epx(10.0), y: Epx(5.0) };
 /// A longer name is cut: the label covers the marks under it.
 const LABEL_MOST_WIDTH_EPX: Epx = Epx(260.0);
@@ -39,6 +40,7 @@ const LABEL_PLATE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA
 const LABEL_BORDER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0x28]);
 const LABEL_SHADOW: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x50]);
 const LABEL_WORDS: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xFF]);
+const HINT_WORDS: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xA8]);
 
 /// What a pointer drags.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,35 +144,42 @@ pub(crate) struct DropMark {
     holder: NodeId,
 }
 
-/// The words beside a pointer that drags something which stays where it is, as
-/// a row of a `List` (`on:drag_out=`): a dark plate with a shadow, as gogo's
-/// edit bar has, so it reads over a light page and a dark one.
+/// The name beside a pointer that drags something which stays where it is, as
+/// a row of a `List` (`on:drag_out=`), with a smaller line under it: a dark
+/// plate with a shadow, as gogo's edit bar has, so it reads over a light page
+/// and a dark one.
 ///
-/// Needed so a person sees what they hold. A host draws it over all its
-/// pages, for the pointer goes over any of them.
+/// Needed so a person sees what they hold, and how to let it be. A host draws
+/// it over all its pages, for the pointer goes over any of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DragLabel {
-    words: StrId,
+    name: StrId,
+    name_height: Epx,
+    /// `None`: no second line.
+    hint: Option<StrId>,
     font: StrId,
     size: SizeEpx,
 }
 
 impl DragLabel {
-    /// The label that says `words`, in the font of `page`, which keeps them
-    /// among its texts. `look`: the page's, of its last frame.
-    pub fn new(page: &mut Page, look: &Resolved, words: &str, measure: &dyn TextMeasure) -> DragLabel {
+    /// The label that says `name`, and `hint` under it (`""`: nothing), in the
+    /// font of `page`, which keeps both among its texts. `look`: the page's, of
+    /// its last frame.
+    pub fn new(page: &mut Page, look: &Resolved, name: &str, hint: &str, measure: &dyn TextMeasure) -> DragLabel {
         let font: StrId = look.font(page, NodeId::new(0)).unwrap_or(NO_STR);
-        let of_words: SizeEpx = measure.measure(words, LABEL_FONT_SIZE_EPX, None, Some(page.str(font)).filter(|font| !font.is_empty()));
-        let size: SizeEpx = SizeEpx { w: (of_words.w + LABEL_PAD_EPX.x * 2.0).min(LABEL_MOST_WIDTH_EPX), h: of_words.h + LABEL_PAD_EPX.y * 2.0 };
-        DragLabel { words: page.intern(words), font, size }
+        let size_of = |words: &str, font_size: Epx| measure.measure(words, font_size, None, Some(page.str(font)).filter(|font| !font.is_empty()));
+        let of_name: SizeEpx = size_of(name, LABEL_FONT_SIZE_EPX);
+        let of_hint: SizeEpx = if hint.is_empty() { SizeEpx { w: Epx::ZERO, h: Epx::ZERO } } else { size_of(hint, HINT_FONT_SIZE_EPX) };
+        let size: SizeEpx = SizeEpx { w: (of_name.w.max(of_hint.w) + LABEL_PAD_EPX.x * 2.0).min(LABEL_MOST_WIDTH_EPX), h: of_name.h + of_hint.h + LABEL_PAD_EPX.y * 2.0 };
+        DragLabel { name: page.intern(name), name_height: of_name.h, hint: (!hint.is_empty()).then(|| page.intern(hint)), font, size }
     }
 
-    /// The label's own draw commands, below and right of a pointer at `at`,
-    /// and whole inside `room`. `at` may be outside `room`: the label then
-    /// lies at the nearest edge.
+    /// Hands `draw` the label's own commands, below and right of a pointer at
+    /// `at`, and whole inside `room`. `at` may be outside `room`: the label
+    /// then lies at the nearest edge.
     ///
     /// WARNING: draw them with the page `new` got: it has the words.
-    pub fn draws(&self, at: PointEpx, room: RectEpx) -> [Draw; 5] {
+    pub fn draws(&self, at: PointEpx, room: RectEpx, draw: impl FnOnce(&[Draw])) {
         let inside = |wanted: Epx, start: Epx, end: Epx, size: Epx| wanted.min(end - size).max(start);
         let plate: RectEpx = RectEpx {
             x: inside(at.x + LABEL_FROM_POINTER_EPX.x, room.x, room.right(), self.size.w),
@@ -179,14 +188,18 @@ impl DragLabel {
             h: self.size.h,
         };
         let shadow: RectEpx = RectEpx { x: plate.x - Epx(1.0), y: plate.y + Epx(1.0), w: plate.w + Epx(2.0), h: plate.h + Epx(2.0) };
-        let words: RectEpx = RectEpx { x: plate.x + LABEL_PAD_EPX.x, y: plate.y, w: plate.w - LABEL_PAD_EPX.x * 2.0, h: plate.h };
-        [
-            Draw::Quad { rect: shadow, color: LABEL_SHADOW, corner: LABEL_CORNER_EPX + Epx(1.0), border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT },
-            Draw::Quad { rect: plate, color: LABEL_PLATE, corner: LABEL_CORNER_EPX, border: Epx(1.0), border_color: LABEL_BORDER },
-            Draw::ClipPush(words),
-            Draw::Text { rect: words, text: self.words, key: NO_KEY, font_size: LABEL_FONT_SIZE_EPX, color: LABEL_WORDS, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.font, clip: ClipText::End },
-            Draw::ClipPop,
-        ]
+        let words: RectEpx = RectEpx { x: plate.x + LABEL_PAD_EPX.x, y: plate.y + LABEL_PAD_EPX.y, w: plate.w - LABEL_PAD_EPX.x * 2.0, h: plate.h - LABEL_PAD_EPX.y * 2.0 };
+        let line = |rect: RectEpx, text: StrId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA| Draw::Text { rect, text, key: NO_KEY, font_size, color, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.font, clip: ClipText::End };
+        let shadow: Draw = Draw::Quad { rect: shadow, color: LABEL_SHADOW, corner: LABEL_CORNER_EPX + Epx(1.0), border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT };
+        let plate: Draw = Draw::Quad { rect: plate, color: LABEL_PLATE, corner: LABEL_CORNER_EPX, border: Epx(1.0), border_color: LABEL_BORDER };
+        let name: Draw = line(RectEpx { h: self.name_height, ..words }, self.name, LABEL_FONT_SIZE_EPX, LABEL_WORDS);
+        match self.hint {
+            Some(hint) => {
+                let under_name: RectEpx = RectEpx { y: words.y + self.name_height, h: words.h - self.name_height, ..words };
+                draw(&[shadow, plate, Draw::ClipPush(words), name, line(under_name, hint, HINT_FONT_SIZE_EPX, HINT_WORDS), Draw::ClipPop]);
+            }
+            None => draw(&[shadow, plate, Draw::ClipPush(words), name, Draw::ClipPop]),
+        }
     }
 }
 

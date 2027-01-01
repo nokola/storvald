@@ -151,7 +151,8 @@ fn a_conversation_let_go_beside_a_file_is_kept() {
 }
 
 /// A folder, a list and a row let go over the tree open nothing, and no name
-/// follows the mouse for a folder. Esc ends a drag.
+/// follows the mouse for a folder. Esc ends a drag, and so does the window's
+/// title.
 ///
 /// Red when a folder that is dragged by accident opens as an empty tab, or a
 /// person cannot change their mind.
@@ -171,6 +172,22 @@ fn a_drag_that_ends_in_nothing_opens_nothing() {
     let file: RowKey = RowKey::File("a.rs".to_string());
     let over_tree: PointEpx = row_rect(&program, &RowKey::NewTerminal).center();
     drag_row(&mut program, &file, over_tree);
+    // As the line under its name says: over the window's title, on a project's
+    // tab and beside them all.
+    let tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
+    for over_title in [tab.center(), PointEpx { x: tab.right() + Epx(200.0), y: tab.center().y }] {
+        let t: f64 = take_row(&mut program, &file);
+        program.touch(Phase::Move, to, t + 0.2);
+        frame(&mut program);
+        assert!(content(&program).runtime.drop_mark(&content(&program).page).is_some());
+        program.touch(Phase::Move, over_title, t + 0.3);
+        frame(&mut program);
+        assert!(content(&program).runtime.drop_mark(&content(&program).page).is_none(), "no place is marked any more");
+        while program.take_windows_ask().is_some() {}
+        program.touch(Phase::Up, over_title, t + 0.4);
+        frames(&mut program);
+        assert!(program.take_windows_ask().is_none(), "nor a window of its own");
+    }
     let t: f64 = take_row(&mut program, &file);
     program.touch(Phase::Move, to, t + 0.2);
     assert!(program.back(), "Esc ends it");
@@ -261,14 +278,15 @@ fn the_name_of_a_dragged_row_is_drawn_over_the_panes() {
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let t: f64 = take_row(&mut program, &RowKey::File("boosters.rs".to_string()));
     let to: PointEpx = at_the_right(&program);
-    let to: PointEpx = PointEpx { x: to.x - Epx(60.0), y: to.y };
+    // So far in that the window's edge does not push the plate.
+    let to: PointEpx = PointEpx { x: to.x - Epx(240.0), y: to.y };
     program.touch(Phase::Move, to, t + 0.2);
     frames(&mut program);
     let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the page is drawn");
     picture.save_png(&std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join("dragged_row.png")).expect("the picture is saved");
     let (left, top): (u32, u32) = (to.x.0 as u32 + 12, to.y.0 as u32 + 18);
-    let pixels: Vec<[u8; 4]> = (top..top + 24).flat_map(|y| (left..picture.width.min(left + 90)).map(move |x| (x, y))).map(|(x, y)| picture.at(x, y)).collect();
+    let pixels: Vec<[u8; 4]> = (top..top + 42).flat_map(|y| (left..picture.width.min(left + 90)).map(move |x| (x, y))).map(|(x, y)| picture.at(x, y)).collect();
     let is_plate = |pixel: &&[u8; 4]| pixel.iter().zip(PLATE).all(|(of, wanted)| of.abs_diff(wanted) < 12);
-    assert!(pixels.iter().filter(is_plate).count() > 800, "a plate there");
+    assert!(pixels.iter().filter(is_plate).count() > 1600, "a plate there, for two lines");
     assert!(pixels.iter().filter(|pixel| pixel[..3].iter().all(|channel| *channel > 220)).count() > 60, "with white letters on it");
 }

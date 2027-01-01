@@ -3812,8 +3812,9 @@ List picker select=many, spacing=4 {
   It comes once, with the pointer still down. The row stays where it is,
   no `activate` follows, and that drag does not scroll the List. Your code
   says what the drag is for: on TurboDot `host.drag_as_pane(key,
-  "main.rs")` has the row's name follow the pointer, and the `Dock` it is
-  let go over opens it there (`on:pane_from_outside=`, § Dock).
+  "main.rs", "Esc to cancel")` has the row's name follow the pointer, and
+  the `Dock` it is let go over opens it there (`on:pane_from_outside=`,
+  § Dock).
 - **Gestures** (user call, 2026-07-15): tap or Enter/Space on an item
   ALWAYS fires `activate` on the row; selection is the mode's side effect
   — `one` selects it (tapping the selected item never deselects — radio
@@ -4282,8 +4283,9 @@ View page {
     two keys.
   - **A row of a list comes the same way**, on every system. In the handler
     of a List's or a Tree's `on:drag_out=`, `host.drag_as_pane(key,
-    "main.rs")` has a label with those words follow the pointer, and each
-    Dock under it that has this line shows its mark. Let go there, its page
+    "main.rs", "Esc to cancel")` has that name follow the pointer, with the
+    smaller line under it (`""`: none), and each Dock under it that has
+    `on:pane_from_outside=` shows its mark. Let go there, its page
     hears the event and opens what the key stands for. It gets the key as
     `OutsidePane::Row(key)`: from `with_page_of_outside_panes` for a list
     in another page, from `host.panes_from_outside()` for a list in its

@@ -689,3 +689,14 @@ sub-line.
       `a_pane_from_outside_lands_in_an_empty_group`,
       `a_docks_rows_are_its_panes_not_those_of_a_list_in_one`. Not tried by Claude:
       a real mouse over two windows and over the desktop.
+  - The user, 2027-01-01: "sounds good. Also under the file name mention "Esc or
+    drag over window title to cancel". That way it's discoverable."
+    - BUILT 2027-01-01, in those words, small and dim under the name.
+      `host.drag_as_pane(key, "main.rs", "Esc to cancel")`: the line is the app's
+      own, `""` for none. Over the title, on a project's tab too, no place is
+      marked and letting go does nothing. On macOS and Linux the title is the
+      system's, and a drag let go there opened a window: it gives up there too now.
+    - Limit: a pane's own window has its tabs in the title, and a row let go there
+      becomes one of them. The mark shows it.
+    - Checks, each seen red: `the_label_of_a_drag_stays_in_the_window`,
+      `a_drag_that_ends_in_nothing_opens_nothing`. Not tried: macOS and Linux.

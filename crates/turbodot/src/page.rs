@@ -357,7 +357,7 @@ impl<'a, A: 'static> Host<'a, A> {
     }
 
     /// Has the person go on dragging what they just dragged out of a list or a
-    /// strip, as a pane: a label with `words` follows the pointer, and each
+    /// strip, as a pane: a label with `name` follows the pointer, and each
     /// `Dock` under it whose line says `on:pane_from_outside=` shows where the
     /// pane lands. Let go there, that Dock's page hears the event and opens
     /// what `pane` names in this page: this page itself
@@ -372,17 +372,20 @@ impl<'a, A: 'static> Host<'a, A> {
     /// Needed by a list of files or a project's tree: a person drags a row to
     /// where they want it open, and only this page knows what the row is.
     ///
+    /// `hint`: a smaller line under the name, for what nobody would guess, as
+    /// how to cancel; `""` for none.
+    ///
     /// ```text
-    /// Handler::RowDraggedOut(key, _) => _ = host.drag_as_pane(key, "main.rs"),
+    /// Handler::RowDraggedOut(key, _) => _ = host.drag_as_pane(key, "main.rs", "Esc to cancel"),
     /// ```
     ///
     /// WARNING: call in the handler of `on:drag_out=`, while the pointer is
     /// down.
     ///
     /// Returns false, with nothing dragged, anywhere else.
-    pub fn drag_as_pane(&mut self, pane: impl Into<gogo_ui::dock::OutsidePane>, words: &str) -> bool {
+    pub fn drag_as_pane(&mut self, pane: impl Into<gogo_ui::dock::OutsidePane>, name: &str, hint: &str) -> bool {
         if self.nav.is_dragged_out {
-            self.nav.pane_drag = Some(Box::new(crate::program::AskedPaneDrag { page: self.device.page, pane: pane.into(), words: words.to_string() }));
+            self.nav.pane_drag = Some(Box::new(crate::program::AskedPaneDrag { page: self.device.page, pane: pane.into(), name: name.to_string(), hint: hint.to_string() }));
         }
         self.nav.is_dragged_out
     }

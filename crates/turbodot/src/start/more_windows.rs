@@ -670,9 +670,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         };
         #[cfg(not(target_os = "windows"))]
         let under: Option<(usize, gogo_ui::PointPx)> = windows.iter().enumerate().find_map(|(at, (_, window, _))| {
-            let (corner, size) = (window.inner_position().ok()?, window.inner_size());
-            let inside: gogo_ui::PointPx = gogo_ui::PointPx::new((pointer.x - corner.x) as f32, (pointer.y - corner.y) as f32);
-            ((0.0..size.width as f32).contains(&inside.x.0) && (0.0..size.height as f32).contains(&inside.y.0)).then_some((at, inside))
+            // With the title the system draws: over it a person gives the drag
+            // up, and gets no new window.
+            let (frame, size) = (window.outer_position().ok()?, window.outer_size());
+            let is_over: bool = (frame.x..frame.x + size.width as i32).contains(&pointer.x) && (frame.y..frame.y + size.height as i32).contains(&pointer.y);
+            let corner = window.inner_position().ok()?;
+            is_over.then(|| (at, gogo_ui::PointPx::new((pointer.x - corner.x) as f32, (pointer.y - corner.y) as f32)))
         });
         let grab: PointPx = NEW_PANE_WINDOW_GRAB_EPX * self.px_per_epx();
         let at_desktop = gogo_ui::dock::DesktopPoint { x: pointer.x - grab.x.0.round() as i32, y: pointer.y - grab.y.0.round() as i32 };

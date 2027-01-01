@@ -1654,7 +1654,7 @@ pub mod desk {
                 Handler::NotePressed(ItemKey::Str(title)) => self.open_note(host, &title),
                 // Dragged out of the list: its name follows the pointer, and
                 // the Dock shows where the note will open.
-                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title),
+                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title, "Esc to cancel"),
                 // Let go over the Dock: the note opens where the mark was.
                 Handler::NoteArrived => {
                     for pane in host.panes_from_outside() {

@@ -1726,7 +1726,7 @@ List files width=fill, height=fill, on:activate=FilePressed, on:drag_out=FileDra
 }
 ```
 
-A row leaves once the mouse moves 4 epx, or with a finger that held it still for half a second: `Handler::FileDraggedOut(key, at)`. The row stays in the list, and no `on:activate=` follows. With TurboDot, `host.drag_as_pane(key, "main.rs")` has those words follow the pointer, and the `Dock` the person lets go over opens the file there (`on:pane_from_outside=`).
+A row leaves once the mouse moves 4 epx, or with a finger that held it still for half a second: `Handler::FileDraggedOut(key, at)`. The row stays in the list, and no `on:activate=` follows. With TurboDot, `host.drag_as_pane(key, "main.rs", "Esc to cancel")` has the name follow the pointer, with the smaller line under it, and the `Dock` the person lets go over opens the file there (`on:pane_from_outside=`).
 
 <!-- event edit -->
 While a value changes and nothing is decided yet: at each letter typed in a field, at each step of a slider's drag. `change` comes once at the end.
@@ -1796,7 +1796,7 @@ In the handler, with TurboDot:
 
 A pane the file writes by itself has no row to take away: its page gives what the pane shows, and hides it. Without the line, a pane let go over the Dock stays in its window. Windows only: no other system moves a window with the pointer.
 
-**A row of a list**, on every system: its page calls `host.drag_as_pane(key, "main.rs")` in the handler of `on:drag_out=`. Let go here, the row comes as `OutsidePane::Row(key)`, and this page opens what the key stands for. For a list in this same page, `host.panes_from_outside()` gives it.
+**A row of a list**, on every system: its page calls `host.drag_as_pane(key, "main.rs", "Esc to cancel")` in the handler of `on:drag_out=`. Let go here, the row comes as `OutsidePane::Row(key)`, and this page opens what the key stands for. For a list in this same page, `host.panes_from_outside()` gives it.
 
 <!-- event pointer, event pointer_multi -->
 A press on a box that the code handles itself, from the touch to the lift, at each move: a drawing, a map, a knob. The box needs `interactive=true`.
@@ -12195,7 +12195,7 @@ title was let go.
 ```rust
                 // Dragged out of the list: its name follows the pointer, and
                 // the Dock shows where the note will open.
-                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title),
+                Handler::NoteDraggedOut(ItemKey::Str(title), _) => _ = host.drag_as_pane(ItemKey::from(title.as_str()), &title, "Esc to cancel"),
                 // Let go over the Dock: the note opens where the mark was.
                 Handler::NoteArrived => {
                     for pane in host.panes_from_outside() {
