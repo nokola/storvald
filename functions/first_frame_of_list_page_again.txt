@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 20c70b4539ceaab0ad2a955e5c548201ff8cfcec: instructions by function, 8495451 in all.
+# `first_frame_of_list_page_again` at commit 3a6154d36741e0b81624bface3355996ec81ea20: instructions by function, 8494621 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -14,8 +14,8 @@
 111503 <gogo_ui::layout::Lay>::place_stack'2
 109789 <gogo_ui::runtime::Resolved>::gone_by_id
 82533 _int_malloc
-82228 <gogo_ui::layout::Lay>::stack_min'2
-81999 <gogo_ui::layout::Lay>::stack_min
+81826 <gogo_ui::layout::Lay>::stack_min'2
+81591 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 69513 <gogo_ui::runtime::Resolved>::kind_default_of
 63189 gogo_ui::runtime::declared_value
@@ -47,7 +47,7 @@
 14948 gogo_text::parley_parts::laid_key
 13838 gogo_ui::draw::own_opacity
 13398 <gogo_ui::layout::Lay>::put_fitted
-13315 <gogo_ui::runtime::Resolved>::push_override
+13287 <gogo_ui::runtime::Resolved>::push_override
 13038 <gogo_ui::runtime::Resolved>::color_by_id
 12797 gogo_ui::runtime::deref
 12524 <gogo_ui::layout::Lay>::measure_plain
@@ -123,7 +123,7 @@
 198 gogo_ui::runtime::kind_visual_default
 196 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 195 <turbodot::pages::PageUi>::frame
-170 0x0000000005230680
+170 0x0000000005232680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
@@ -161,7 +161,7 @@
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one

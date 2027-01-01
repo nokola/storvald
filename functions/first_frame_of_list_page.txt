@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 20c70b4539ceaab0ad2a955e5c548201ff8cfcec: instructions by function, 17283407 in all.
+# `first_frame_of_list_page` at commit 3a6154d36741e0b81624bface3355996ec81ea20: instructions by function, 17282577 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483570 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232958 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -37,9 +37,9 @@
 93704 fontique::collection::query::load_bucket
 93436 <fontique::charmap::Charmap>::map::<char>
 91684 gogo_text::parley_parts::place_line::<()>
-82228 <gogo_ui::layout::Lay>::stack_min'2
-81999 <gogo_ui::layout::Lay>::stack_min
 81866 _int_malloc
+81826 <gogo_ui::layout::Lay>::stack_min'2
+81591 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 73814 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 70740 harfrust::normalize::normalize
@@ -142,7 +142,7 @@
 13471 free
 13398 <gogo_ui::layout::Lay>::put_fitted
 13332 <gogo_text::parley_parts::ParleyParts>::lay_out_places
-13315 <gogo_ui::runtime::Resolved>::push_override
+13287 <gogo_ui::runtime::Resolved>::push_override
 13038 <gogo_ui::runtime::Resolved>::color_by_id
 12928 <parlance::script::Script as core::str::traits::FromStr>::from_str
 12900 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
@@ -324,7 +324,7 @@
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-142 0x0000000005230680
+142 0x0000000005232680
 129 <gogo_ui::anim::Player>::apply_at
 129 <gogo_ui::runtime::Runtime>::compose_motion
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -355,7 +355,7 @@
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
