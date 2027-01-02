@@ -1,4 +1,4 @@
-# `text_change` at commit 682bd4e1f207d7ceef44d924c57d15fd3d040246: instructions by function, 68503 in all.
+# `text_change` at commit a4274a15f614accbb2a7a49a55b9c0ee00386776: instructions by function, 68709 in all.
 # A function's own code only: what it calls is counted at the called function.
 14601 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5701 <gogo_ui::page::Page>::prop_by_id
 5575 <gogo_ui::runtime::Resolved>::prop_as_written
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3119 __memcpy_avx_unaligned_erms
+3249 __memcpy_avx_unaligned_erms
 2244 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
@@ -15,13 +15,13 @@
 766 <gogo_ui::draw::DrawCache>::patch
 748 gogo_ui::draw::walk
 598 <gogo_ui::layout::LookCopy>::diff
-529 <gogo_ui::layout::LayoutCache>::patch
+554 <gogo_ui::layout::LayoutCache>::patch
 466 gogo_ui::runtime::settle_seats
 370 <gogo_ui::runtime::Runtime>::tick
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
 313 <gogo_ui::runtime::Resolved>::follow
-291 <gogo_ui::layout::Lay>::size_at_flag
+297 <gogo_ui::layout::Lay>::size_at_flag
 280 <gogo_ui::layout::Lay>::text_extent
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 270 gogo_text::parley_parts::layout_key
@@ -34,7 +34,7 @@
 199 <gogo_ui::runtime::Resolved>::color_by_id
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
-179 <gogo_ui::layout::Lay>::content_min
+186 <gogo_ui::layout::Lay>::content_min
 177 gogo_ui::runtime::compose_anim
 174 <gogo_ui::runtime::Resolved>::font
 170 <turbodot::pages::PageUi>::frame
@@ -47,8 +47,8 @@
 140 <gogo_text::TextEngine>::measured_keyed
 138 <gogo_ui::layout::Lay>::inner_inset
 126 gogo_ui::runtime::shown_for_key
+125 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
-123 <gogo_ui::runtime::Runtime>::resolve_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 roundf
@@ -89,12 +89,13 @@
 48 <alloc::raw_vec::RawVec<char>>::grow_one
 47 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 46 <gogo_ui::runtime::Runtime>::set_screen
+45 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 44 <turbodot::pages::PageStack>::one_and_other_slots
 44 gogo_ui::draw::text_align
-43 <turbodot::pages::PageStack>::next_selects
-43 core::ptr::drop_glue::<gogo_ui::layout::Tables>
+43 <turbodot::pages::PageStack>::next_document_events
 42 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
+38 core::ptr::drop_glue::<gogo_ui::layout::CodeWords>
 36 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 35 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
@@ -103,10 +104,10 @@
 33 <turbodot::pages::PageStack>::get_mut
 31 gogo_ui::draw::push_shown
 30 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
 28 gogo_ui::font_style::split_style
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
