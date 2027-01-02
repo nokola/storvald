@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 5b7d1b3dfbc5e1b9cb6fed73a6b7bd85387f5cd7: instructions by function, 148333 in all.
+# `open_controls_page` at commit 85e2bd380c75c0bdcae0c4d716cce39759adc870: instructions by function, 148334 in all.
 # A function's own code only: what it calls is counted at the called function.
-73277 __memcpy_avx_unaligned_erms
+73289 __memcpy_avx_unaligned_erms
 7861 <gogo_ui::runtime::Runtime>::new
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 5673 _int_malloc
@@ -23,7 +23,7 @@
 686 <gogo_ui::runtime::Runtime>::play_entrances
 668 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 616 <gogo_ui::runtime::Resolved>::gone_by_id
-605 <gogo_ui::input::Input>::touch_press
+604 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
 550 __memcmp_avx2_movbe
@@ -33,7 +33,7 @@
 418 <gogo_ui::input::Input>::tell_kept
 396 gogo_ui::draw::hit_walk::<false, false>
 384 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
-373 <gogo_ui::input::Input>::touch
+367 <gogo_ui::input::Input>::touch
 342 <turbodot::program::Program<storvald_perf::AppState>>::make
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 318 gogo_ui::draw::hit_under_splitters
@@ -153,7 +153,6 @@
 4 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::keeps_state
 4 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::plays_entrances
 4 __rustc::__rust_dealloc
-4 gogo_ui::input::menu::is_in_open_menu
 3 <<turbodot::program::Program<storvald_perf::AppState>>::put_asleep::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time

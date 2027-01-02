@@ -1,4 +1,4 @@
-# `text_change` at commit 5b7d1b3dfbc5e1b9cb6fed73a6b7bd85387f5cd7: instructions by function, 68476 in all.
+# `text_change` at commit 85e2bd380c75c0bdcae0c4d716cce39759adc870: instructions by function, 68478 in all.
 # A function's own code only: what it calls is counted at the called function.
 14601 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -22,8 +22,8 @@
 345 <gogo_ui::runtime::Resolved>::kind_default_of
 313 <gogo_ui::runtime::Resolved>::follow
 297 <gogo_ui::layout::Lay>::size_at_flag
-280 <gogo_ui::layout::Lay>::text_extent
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+278 <gogo_ui::layout::Lay>::text_extent
 270 gogo_text::parley_parts::layout_key
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 250 <gogo_ui::runtime::Runtime>::frame_retained
@@ -35,11 +35,11 @@
 193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
 186 <gogo_ui::layout::Lay>::content_min
+177 <gogo_ui::runtime::Resolved>::font
 177 gogo_ui::runtime::compose_anim
-174 <gogo_ui::runtime::Resolved>::font
 170 <turbodot::pages::PageUi>::frame
 160 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
-153 <gogo_ui::layout::LayoutCache>::run
+150 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 144 gogo_ui::draw::seen_in_depth
@@ -103,10 +103,10 @@
 33 <turbodot::pages::PageStack>::get_mut
 31 gogo_ui::draw::push_shown
 30 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
 28 gogo_ui::font_style::split_style
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
