@@ -30,8 +30,10 @@ What changed in Storvald for the people who use it, newest first.
   Open Existing later.
 - **Fixed: tabs stayed scrolled after the window grew**, so the first ones, Home too, were out of view
   with room for them at the right. Lists and texts no longer show empty room past their end either.
-- **Pick how Storvald looks, in Settings**: "Background" has a darker color behind text, chats and
-  terminals, and "Project tabs" and "File tabs" have a light edge or one in the accent color.
+- **Storvald is darker, with purple buttons and links.** For the look of before, open Settings: pick
+  "Dark gray" under "Background" and the blue under "Accent color".
+- **Pick how tabs look, in Settings**: "Project tabs" and "File tabs" have a subtle edge or one in the
+  accent color.
 - **Bold words are Roboto's own bold letters**, in tabs, titles, chats and `.md` files. Before, they were
   the regular letters drawn thicker.
 - **Bold words inside a text are in your font family's bold file**, where the font is a `font_family`:

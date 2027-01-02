@@ -17,11 +17,11 @@ $projectName = ""
 // The person is in another project, which shows beside this one, or in Home
 // (`src/project_page/new_tab_buttons.rs`).
 arrangement in_other_project
-// The picked tab has the light edge of a project's tab ("File tabs" in
-// Settings). With the one before it is `light_tabs_in_other_project`: a page is
+// The picked tab has the subtle edge of a project's tab ("File tabs" in
+// Settings). With the one before it is `subtle_tabs_in_other_project`: a page is
 // in one arrangement at a time.
-arrangement light_tabs
-arrangement light_tabs_in_other_project
+arrangement subtle_tabs
+arrangement subtle_tabs_in_other_project
 
 View projectPage background=$back {
     Dock panes can_drag_pane_to_new_window=true, width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept, on:pane_from_outside=PanesArrived {
@@ -58,12 +58,12 @@ View projectPage background=$back {
                     }
                 }
             }
-            when light_tabs {
+            when subtle_tabs {
                 pickedEdge.color = #FFFFFF1A
                 pickedEdge.height = 1
                 pickedEdge.margin_top = 1
             }
-            when light_tabs_in_other_project {
+            when subtle_tabs_in_other_project {
                 pickedEdge.color = #FFFFFF1A
                 pickedEdge.height = 1
                 pickedEdge.margin_top = 1
@@ -102,7 +102,7 @@ View projectPage background=$back {
             }
             when selected newTabs.visibility = visible
             when in_other_project newTabsRoom.visibility = gone
-            when light_tabs_in_other_project newTabsRoom.visibility = gone
+            when subtle_tabs_in_other_project newTabsRoom.visibility = gone
         }
         template Splitter color=$rule
         // The title bar of the window a pane is dragged into: the window's

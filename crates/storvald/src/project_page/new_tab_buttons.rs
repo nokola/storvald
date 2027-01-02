@@ -62,8 +62,8 @@ impl ProjectPage {
         host.ui.runtime.go(match (host.app.settings.file_tabs, self.is_in_other_project) {
             (TabStyle::Accent, false) => Arrangement::Base,
             (TabStyle::Accent, true) => Arrangement::InOtherProject,
-            (TabStyle::Light, false) => Arrangement::LightTabs,
-            (TabStyle::Light, true) => Arrangement::LightTabsInOtherProject,
+            (TabStyle::Subtle, false) => Arrangement::SubtleTabs,
+            (TabStyle::Subtle, true) => Arrangement::SubtleTabsInOtherProject,
         });
     }
 }

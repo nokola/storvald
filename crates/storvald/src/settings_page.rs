@@ -264,11 +264,11 @@ impl Page<AppState> for SettingsPage {
             Accent::Gray => AccentColor::Gray,
         });
         host.ui.runtime.pick(NAMES.project_tabs, match settings.project_tabs {
-            TabStyle::Light => ProjectTabs::ProjectTabsLight,
+            TabStyle::Subtle => ProjectTabs::ProjectTabsSubtle,
             TabStyle::Accent => ProjectTabs::ProjectTabsAccent,
         });
         host.ui.runtime.pick(NAMES.file_tabs, match settings.file_tabs {
-            TabStyle::Light => FileTabs::FileTabsLight,
+            TabStyle::Subtle => FileTabs::FileTabsSubtle,
             TabStyle::Accent => FileTabs::FileTabsAccent,
         });
         let picked: Updates = match host.app.updates_from() {
@@ -338,13 +338,13 @@ impl Page<AppState> for SettingsPage {
             }),
             Handler::ProjectTabsPicked(picked) => SettingsPage::set_look(host, |settings| {
                 settings.project_tabs = match picked {
-                    ProjectTabs::ProjectTabsLight => TabStyle::Light,
+                    ProjectTabs::ProjectTabsSubtle => TabStyle::Subtle,
                     ProjectTabs::ProjectTabsAccent => TabStyle::Accent,
                 }
             }),
             Handler::FileTabsPicked(picked) => SettingsPage::set_look(host, |settings| {
                 settings.file_tabs = match picked {
-                    FileTabs::FileTabsLight => TabStyle::Light,
+                    FileTabs::FileTabsSubtle => TabStyle::Subtle,
                     FileTabs::FileTabsAccent => TabStyle::Accent,
                 }
             }),

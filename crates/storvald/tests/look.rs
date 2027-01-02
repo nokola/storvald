@@ -69,7 +69,7 @@ fn edges(program: &Program<AppState>) -> [f32; 3] {
 }
 
 /// A pick in Settings shows at once in the window behind it, and at the next
-/// start: a darker background behind every page, and the other edge on the
+/// start: another background behind every page, and the other edge on the
 /// picked tab, of projects and of files each for itself.
 ///
 /// Red when a pick shows only after a restart, turns the other kind of tabs too,
@@ -82,13 +82,13 @@ fn the_background_and_the_tabs_are_picked_in_settings() {
     open_and_keep(&mut program, "b.txt");
     let color = |hex: u32| Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 0xFF])));
     let backgrounds = |program: &Program<AppState>| [background(content(program)), background(file_ui(program, "b.txt"))];
-    assert_eq!((backgrounds(&program), edges(&program)), ([color(0x26282E), color(0x26282E)], [1.0, 0.0, 2.0]));
+    assert_eq!((backgrounds(&program), edges(&program)), ([color(0x17181C), color(0x17181C)], [1.0, 0.0, 2.0]), "a first start");
 
-    pick(&mut program, SETTINGS.background.node(), SETTINGS.darker);
-    assert_eq!((backgrounds(&program), edges(&program)), ([color(0x17181C), color(0x17181C)], [1.0, 0.0, 2.0]));
+    pick(&mut program, SETTINGS.background.node(), SETTINGS.dark_gray);
+    assert_eq!((backgrounds(&program), edges(&program)), ([color(0x26282E), color(0x26282E)], [1.0, 0.0, 2.0]));
     pick(&mut program, SETTINGS.project_tabs.node(), SETTINGS.project_tabs_accent);
     assert_eq!(edges(&program), [2.0, 0.0, 2.0]);
-    pick(&mut program, SETTINGS.file_tabs.node(), SETTINGS.file_tabs_light);
+    pick(&mut program, SETTINGS.file_tabs.node(), SETTINGS.file_tabs_subtle);
     assert_eq!(edges(&program), [2.0, 0.0, 1.0]);
     program.quitting();
     drop(program);
@@ -96,12 +96,12 @@ fn the_background_and_the_tabs_are_picked_in_settings() {
     let mut again: Program<AppState> = place.start();
     frames(&mut again);
     let settings = &again.app().settings;
-    assert_eq!((settings.background, settings.project_tabs, settings.file_tabs), (Background::Darker, TabStyle::Accent, TabStyle::Light));
-    assert_eq!((backgrounds(&again), edges(&again)), ([color(0x17181C), color(0x17181C)], [2.0, 0.0, 1.0]));
-    pick(&mut again, SETTINGS.background.node(), SETTINGS.dark_gray);
-    pick(&mut again, SETTINGS.project_tabs.node(), SETTINGS.project_tabs_light);
+    assert_eq!((settings.background, settings.project_tabs, settings.file_tabs), (Background::DarkGray, TabStyle::Accent, TabStyle::Subtle));
+    assert_eq!((backgrounds(&again), edges(&again)), ([color(0x26282E), color(0x26282E)], [2.0, 0.0, 1.0]));
+    pick(&mut again, SETTINGS.background.node(), SETTINGS.darker);
+    pick(&mut again, SETTINGS.project_tabs.node(), SETTINGS.project_tabs_subtle);
     pick(&mut again, SETTINGS.file_tabs.node(), SETTINGS.file_tabs_accent);
-    assert_eq!((backgrounds(&again), edges(&again)), ([color(0x26282E), color(0x26282E)], [1.0, 0.0, 2.0]));
+    assert_eq!((backgrounds(&again), edges(&again)), ([color(0x17181C), color(0x17181C)], [1.0, 0.0, 2.0]));
 }
 
 /// The colors of the discs of "Accent color", as the Settings window shows them.
@@ -134,8 +134,7 @@ fn brightness(color: Color_Straight_Srgb_4xU8_RGBA) -> f32 {
 }
 
 /// A press on a disc of "Accent color" colors every window at once with that
-/// disc's color, and the next start has it. Blue is the color Storvald's pages
-/// are written in. A page of the person's own, in its preview, keeps the accent
+/// disc's color, and the next start has it. A first start is purple. A page of the person's own, in its preview, keeps the accent
 /// its file says.
 ///
 /// Red when a pick shows only after a restart, a disc shows another color than
@@ -160,7 +159,7 @@ fn the_accent_color_is_picked_in_settings() {
         assert_eq!(program.app().settings.accent, accent);
         shown.push(edge(&program));
     }
-    assert_eq!(shown[7], first, "Blue is the one a first start has");
+    assert_eq!(shown[0], first, "Purple is the one a first start has");
     shown.rotate_right(1);
     assert_eq!(shown, discs(&mut program), "each disc has the color it gives");
     // White words on a button of it, and a link of it over the lighter background.
@@ -225,7 +224,7 @@ fn the_looks_are_drawn() {
     open_and_keep(&mut program, "main.rs");
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
-    for (name, background, accent, project_tabs, file_tabs, behind) in [("gray", Background::DarkGray, Accent::Blue, TabStyle::Light, TabStyle::Accent, [0x26, 0x28, 0x2E, 0xFF]), ("darker", Background::Darker, Accent::Purple, TabStyle::Accent, TabStyle::Light, [0x17, 0x18, 0x1C, 0xFF])] {
+    for (name, background, accent, project_tabs, file_tabs, behind) in [("gray", Background::DarkGray, Accent::Blue, TabStyle::Subtle, TabStyle::Accent, [0x26, 0x28, 0x2E, 0xFF]), ("darker", Background::Darker, Accent::Purple, TabStyle::Accent, TabStyle::Subtle, [0x17, 0x18, 0x1C, 0xFF])] {
         assert!(program.with_page(|_: &mut ShellPage, host| {
             host.app.set_look(|settings| (settings.background, settings.accent, settings.project_tabs, settings.file_tabs) = (background, accent, project_tabs, file_tabs)).expect("the settings can be written");
             ShellPage::show_look(host);
