@@ -26,7 +26,10 @@ What changed in Storvald for the people who use it, newest first.
   when one starts to work, and a chat that asks you something counts as working. A press on Build
   builds at any time.
 - **Home shows your recent projects as boxes**, each with the letter and color of its tab. The X on a
-  box takes the project off the list and deletes nothing: Open Existing brings it back.
+  box takes the project off the list and deletes nothing: press Undo beside "Removed from list.", or
+  Open Existing later.
+- **Fixed: tabs stayed scrolled after the window grew**, so the first ones, Home too, were out of view
+  with room for them at the right. Lists and texts no longer show empty room past their end either.
 - **Pick how Storvald looks, in Settings**: "Background" has a darker color behind text, chats and
   terminals, and "Project tabs" and "File tabs" have a light edge or one in the accent color.
 - **Bold words are Roboto's own bold letters**, in tabs, titles, chats and `.md` files. Before, they were

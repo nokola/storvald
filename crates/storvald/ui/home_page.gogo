@@ -51,10 +51,21 @@ View homePage background=$space {
             }
             Panel recent width=fill, height=fill, padding=48 {
                 Column spacing=12, width=fill, height=fill {
-                    Label recentTitle text="Recent projects", font_size=13, font_color=$dim
-                    List recentList width=fill, height=fill {
+                    // As wide as two boxes. 24: as high as "Undo", so no box
+                    // moves as that comes and goes.
+                    Row width=fill, max_width=592, height=24, halign=left {
+                        Label recentTitle text="Recent projects", width=fill, font_size=13, font_color=$dim, valign=center
+                        // For some seconds after an X (`src/home_page.rs`).
+                        Row removed spacing=10, valign=center, visibility=gone {
+                            Label text="Removed from list.", font_size=13, font_color=$dim, valign=center
+                            Button undoRemove .QuietButton text="Undo", font_size=12, padding=4, padding_left=10, padding_right=10, valign=center, on:activate=UndoRemove
+                        }
+                    }
+                    // Two boxes side by side at most: a wide window then shows
+                    // them close together, with no long row to read. 14 more for
+                    // the scroll bar.
+                    List recentList width=fill, max_width=606, height=fill, halign=left {
                         empty { Label noRecent text="No project opened yet", font_size=15, font_color=$dim }
-                        // Side by side, as many as fit.
                         layout Flow spacing=10 {
                             repeat projects as $project by $project.path {
                                 ListItem .ProjectBox on:activate=OpenRecent {

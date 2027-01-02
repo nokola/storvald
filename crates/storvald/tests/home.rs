@@ -4,13 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, REMOVED_NOTE, STAR_COUNT};
+use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT, UNDO_SHOWS_SEC};
 use storvald::settings::Settings;
 use storvald::settings_page::{KEY_FOLDER_TITLE, SETTINGS_WINDOW, SettingsPage};
 use storvald::ui::{home_page, settings_page, settings_window_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, RectEpx, prop};
-use turbodot::prelude::ItemKey;
+use turbodot::prelude::{Epx, ItemKey, SizeEpx};
 use turbodot::{Gpu, Picture, PlatformAsk, Program, SoundAsk, WindowId, WindowsAsk};
 
 use crate::place::own_folder::own_folder;
@@ -470,8 +470,7 @@ fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
 
 /// Each recent project is a box: two side by side where they fit, each with the
 /// mark of its tab and a path that stays in it. The X takes the project off the
-/// list and opens nothing, here and at the next start. Its folder stays, and the
-/// page says so.
+/// list and opens nothing, here and at the next start. Its folder stays.
 ///
 /// Red when the X opens the project, deletes its folder, or when the project is
 /// back after a restart.
@@ -497,11 +496,99 @@ fn the_x_on_a_recent_project_takes_it_off_the_list() {
     program.tap(x, 4.0);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(recent_rows(&program), [notes.display().to_string()]);
-    assert_eq!(program.ui().text_of(HOME.note), Some(format!("Moon Lander {REMOVED_NOTE}").as_str()));
+    assert!(rect(&program, HOME.undo_remove).w > Epx::ZERO, "it can be put back");
     assert!(lander.is_dir(), "its folder stays");
     assert_eq!(program.app().tabs.projects.len(), 2, "and its tab");
     drop(program);
     assert_eq!(recent_rows(&shown_with(Some(data))), [notes.display().to_string()], "at the next start too");
+}
+
+/// However wide the window, two boxes lie side by side and no more.
+///
+/// Red when a person has to read along a long row to find a project.
+#[test]
+fn recent_projects_lie_close_together_in_a_wide_window() {
+    let folder: PathBuf = test_folder("wide");
+    let mut program: Program<AppState> = shown();
+    run(&mut program, 1.0);
+    for (at, name) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+        let project: PathBuf = project_in(&folder, name);
+        pick(&mut program, HOME.open_existing, Some(&project), 2.0 + at as f64);
+    }
+    for (width, across) in [(2560.0, 2), (1100.0, 2), (800.0, 1)] {
+        for _ in 0..3 {
+            program.frame(SizeEpx { w: Epx(width), h: Epx(800.0) }, 1.0 / 60.0);
+        }
+        let boxes: Vec<RectEpx> = program.ui().rows(HOME.projects).into_iter().map(|row| rect(&program, row)).collect();
+        assert_eq!(boxes.iter().filter(|other| other.y == boxes[0].y).count(), across, "{width} wide: {boxes:?}");
+        assert_eq!((boxes[0].x, rect(&program, HOME.recent_title).x), (Epx(360.0 + 48.0), Epx(360.0 + 48.0)), "{width} wide: both beside the menu");
+    }
+}
+
+/// "Undo" puts the project taken off last back in its place, here and in the
+/// settings. It goes away by itself, but not while the mouse or the keyboard is
+/// on it, and at once when a project opens; no box moves with it.
+///
+/// Red when "Undo" goes as the person reaches it, puts the project first, or
+/// stays for good.
+#[test]
+fn undo_puts_a_project_back_for_a_while() {
+    let folder: PathBuf = test_folder("undo");
+    let data: PathBuf = folder.join("data");
+    let mut program: Program<AppState> = shown_with(Some(data.clone()));
+    run(&mut program, 1.0);
+    let projects: Vec<PathBuf> = ["a", "b", "c", "d"].into_iter().map(|name| project_in(&folder, name)).collect();
+    for (at, project) in projects.iter().enumerate() {
+        pick(&mut program, HOME.open_existing, Some(project), 2.0 + at as f64);
+    }
+    run(&mut program, 0.5);
+    let all: Vec<String> = projects.iter().rev().map(|project| project.display().to_string()).collect();
+    assert_eq!(recent_rows(&program), all);
+    let is_offered = |program: &Program<AppState>| rect(program, HOME.undo_remove).w > Epx::ZERO;
+    let x = |program: &mut Program<AppState>, row: usize, t: f64| {
+        let button: NodeId = HOME.projects.at(program.ui().rows(HOME.projects)[row]).remove;
+        program.tap(button, t);
+        frame(program, 1.0 / 60.0);
+    };
+    let first_box = |program: &Program<AppState>| rect(program, program.ui().rows(HOME.projects)[0]);
+    let place: RectEpx = first_box(&program);
+    assert!(!is_offered(&program));
+
+    x(&mut program, 1, 10.0);
+    assert_eq!((recent_rows(&program), is_offered(&program)), (vec![all[0].clone(), all[2].clone(), all[3].clone()], true));
+    assert_eq!(first_box(&program), place, "no box moves");
+    program.tap(HOME.undo_remove, 11.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!((recent_rows(&program), is_offered(&program)), (all.clone(), false), "in its place");
+    assert_eq!(recent_rows(&shown_with(Some(data.clone()))), all, "and in the settings");
+
+    // Of two it brings back the last.
+    x(&mut program, 0, 12.0);
+    run(&mut program, UNDO_SHOWS_SEC - 1.0);
+    x(&mut program, 2, 13.0);
+    run(&mut program, UNDO_SHOWS_SEC - 1.0);
+    assert!(is_offered(&program), "its own time");
+    let on_it: PointEpx = rect(&program, HOME.undo_remove).center();
+    program.hover(on_it);
+    run(&mut program, UNDO_SHOWS_SEC);
+    assert!(is_offered(&program), "the mouse is on it");
+    program.hover(PointEpx { x: Epx(5.0), y: Epx(5.0) });
+    assert!(program.with_page(|_: &mut HomePage, host| host.focus(HOME.undo_remove)));
+    run(&mut program, UNDO_SHOWS_SEC);
+    assert!(is_offered(&program), "the keyboard is on it");
+    program.tap(HOME.undo_remove, 14.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(recent_rows(&program), all[1..]);
+
+    program.hover(PointEpx { x: Epx(5.0), y: Epx(5.0) });
+    x(&mut program, 0, 15.0);
+    run(&mut program, UNDO_SHOWS_SEC + 0.5);
+    assert!(!is_offered(&program), "its time is over");
+    assert_eq!(recent_rows(&program), all[2..]);
+    x(&mut program, 1, 16.0);
+    pick(&mut program, HOME.open_existing, Some(&projects[0]), 17.0);
+    assert!(!is_offered(&program), "a project opened");
+    assert_eq!(recent_rows(&program), [all[3].clone(), all[2].clone()]);
 }
 
 /// The recent projects as they are drawn, the mouse over one of them: at

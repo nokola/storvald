@@ -466,6 +466,16 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Puts `folder` back among the recent projects at `place`
+    /// (`Settings::put_back_recent`), and writes the settings.
+    ///
+    /// Returns why the settings could not be written. The list in memory is
+    /// changed either way.
+    pub fn put_back_recent_project(&mut self, folder: PathBuf, place: usize) -> Result<(), String> {
+        self.settings.put_back_recent(folder, place);
+        self.write_settings()
+    }
+
     /// Takes `folder` out of the open projects: its tab closes. It
     /// stays among the recent ones, and how its page was left is kept for
     /// the next time it is opened (`OpenTabs::close`). Its chats go on until Claude's turn in

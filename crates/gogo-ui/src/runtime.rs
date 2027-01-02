@@ -1237,6 +1237,13 @@ pub struct Runtime {
     /// Needed because a List with fewer rows than before would stay
     /// scrolled past its end, showing nothing there.
     pub(crate) rows_changed: Vec<NodeId>,
+    /// The Scrolls, Lists and strips of tabs that stand scrolled. One that is
+    /// back at its start leaves with the next layout.
+    ///
+    /// Needed so that a frame asks these few whether they still hold as much as
+    /// they are scrolled by (`bring_scrolled_into_range`), and not every box of
+    /// the page.
+    scrolled_boxes: Vec<NodeId>,
     /// The boxes a finger pans or a glide moves now. Written by `Input`
     /// (`Input::tell_kept`): their offset is the gesture's.
     pub(crate) moving_scrolls: Vec<NodeId>,
@@ -1900,6 +1907,7 @@ impl Runtime {
             scroll: vec![PointEpx::ZERO; page.nodes.len()],
             scroll_clamp_pending: Vec::new(),
             rows_changed: Vec::new(),
+            scrolled_boxes: Vec::new(),
             moving_scrolls: Vec::new(),
             scroll_bars: ScrollBars::default(),
             pane_sizes: Vec::new(),
@@ -2363,6 +2371,8 @@ impl Runtime {
             pending_settle: _,
             scroll_clamp_pending: _,
             rows_changed: _,
+            // Reset: the first resolve finds them by their offsets.
+            scrolled_boxes: _,
             moving_scrolls: _,
             scroll_bars: _,
             pane_sizes,
@@ -4955,19 +4965,77 @@ impl Runtime {
                 continue;
             }
             self.rows_changed.swap_remove(at);
-            let offset: PointEpx = self.scroll[list];
-            if offset == PointEpx::ZERO {
+            is_moved |= self.bring_into_range(page, rects, list);
+        }
+        is_moved
+    }
+
+    /// Brings the offset of each scrolled box into its range, by `rects`, a
+    /// layout that placed a box anew.
+    ///
+    /// Needed for a box that grew, and for one whose content got smaller: with
+    /// the window wide again, the tabs of a strip scrolled before stayed out of
+    /// view at its left, with room for them at its right.
+    ///
+    /// Not asked: a box a finger or a glide moves, which brings it back itself;
+    /// one that is gone, which shows again where it was; and a Document, whose
+    /// own lay-out follows this one.
+    ///
+    /// Returns whether one moved: the frame is then resolved and laid out once
+    /// more.
+    fn bring_scrolled_into_range(&mut self, page: &Page, rects: &[RectEpx]) -> bool {
+        let mut is_moved: bool = false;
+        let mut at: usize = 0;
+        while at < self.scrolled_boxes.len() {
+            let node: NodeId = self.scrolled_boxes[at];
+            if self.scroll[node] == PointEpx::ZERO {
+                self.scrolled_boxes.swap_remove(at);
                 continue;
             }
-            let range: [Epx; 2] = crate::input::scroll_range(page, &self.resolved, rects, list);
-            let inside: PointEpx = PointEpx { x: offset.x.clamp(Epx::ZERO, range[0]), y: offset.y.clamp(Epx::ZERO, range[1]) };
-            if inside != offset {
-                self.scroll[list] = inside;
-                self.dirty = true;
-                is_moved = true;
+            at += 1;
+            let is_shown: bool = rects[node].w > Epx::ZERO && rects[node].h > Epx::ZERO;
+            if is_shown && page.nodes[node].kind != Kind::Document && !self.moving_scrolls.contains(&node) {
+                is_moved |= self.bring_into_range(page, rects, node);
             }
         }
         is_moved
+    }
+
+    /// Brings the offset of `node` into its range, by `rects`, along the ways it
+    /// scrolls now. A strip that an arrangement turned into a column keeps how
+    /// far it was sideways, for when it is a strip again.
+    ///
+    /// Returns whether it moved.
+    fn bring_into_range(&mut self, page: &Page, rects: &[RectEpx], node: NodeId) -> bool {
+        let offset: PointEpx = self.scroll[node];
+        if offset == PointEpx::ZERO {
+            return false;
+        }
+        let range: [Epx; 2] = crate::input::scroll_range(page, &self.resolved, rects, node);
+        let (pans_x, pans_y): (bool, bool) = crate::layout::scroll_axes_of(page, &self.resolved, node);
+        let inside: PointEpx = PointEpx { x: if pans_x { offset.x.clamp(Epx::ZERO, range[0]) } else { offset.x }, y: if pans_y { offset.y.clamp(Epx::ZERO, range[1]) } else { offset.y } };
+        if inside == offset {
+            return false;
+        }
+        self.scroll[node] = inside;
+        self.dirty = true;
+        true
+    }
+
+    /// Notes the boxes the last resolve found at another offset than before
+    /// (`Runtime::scrolled_boxes`).
+    fn note_scrolled_boxes(&mut self) {
+        // A whole resolve names none.
+        if self.resolve_changes.full {
+            self.scrolled_boxes.clear();
+            self.scrolled_boxes.extend(self.scroll.iter().enumerate().filter(|(_, offset)| **offset != PointEpx::ZERO).map(|(at, _)| NodeId::from_index(at)));
+            return;
+        }
+        for node in &self.resolve_changes.scrolled {
+            if !self.scrolled_boxes.contains(node) {
+                self.scrolled_boxes.push(*node);
+            }
+        }
     }
 
     /// Gives the items in view their rows, in every List with
@@ -11085,7 +11153,7 @@ impl Runtime {
         self.give_family_files(page);
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
-        let is_scrolled: bool = self.debug_layout_stats().moved > 0;
+        let (is_scrolled, is_placed): (bool, bool) = (self.debug_layout_stats().moved > 0, self.debug_layout_stats().placed > 0);
         self.show_scrolled_bars(page);
         // A Tabs whose pick changed pans to its picked tab in this frame:
         // the pan is a change of the look, so the frame is resolved and
@@ -11093,7 +11161,8 @@ impl Runtime {
         // changes of one resolve would miss the first one's).
         //
         // The same for a row code scrolls to, for a List that has fewer
-        // rows and was scrolled past its new end, and for a List with
+        // rows and was scrolled past its new end, for a scrolled box that
+        // grew or holds less, and for a List with
         // `row_height=` whose box the layout found another size than
         // before (its first frame): its rows are made now and shown in
         // this frame.
@@ -11105,6 +11174,7 @@ impl Runtime {
         is_again |= self.menu.is_some() && self.scroll_to_menu_item(page, rects);
         is_again |= !self.row_reveals.is_empty() && self.reveal_rows(page, rects);
         is_again |= !self.rows_changed.is_empty() && self.bring_offsets_into_range(page, rects);
+        is_again |= is_placed && self.bring_scrolled_into_range(page, rects);
         // What was under the mouse, in a box that zoomed.
         is_again |= is_zoomed && crate::zoom::scroll_back(self, page, rects);
         if self.has_windows {
@@ -11422,6 +11492,7 @@ impl Runtime {
         let mut r: Resolved = std::mem::take(&mut self.resolved);
         resolve_into(page, self, &mut r);
         self.resolved = r;
+        self.note_scrolled_boxes();
         if !page.text_templates.is_empty() {
             self.note_changed_template_boxes();
         }

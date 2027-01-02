@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use turbodot::gogo::runtime::HOVERED;
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw};
 use turbodot::prelude::*;
 
@@ -46,11 +47,9 @@ pub const OPENED_NOTE: &str = "is first among the recent projects.";
 /// folder is not there.
 pub const GONE_NOTE: &str = "cannot be found: the folder was moved or deleted, or its drive is not connected.";
 
-/// What the page says, after a project's name, when the person took it off the
-/// recent ones.
-///
-/// Needed because an X on a project could mean that its files go.
-pub const REMOVED_NOTE: &str = "is off this list. Nothing was deleted: Open Existing brings it back.";
+/// How long "Undo" shows after the X on a recent project. "Open Existing"
+/// brings the project back after that.
+pub const UNDO_SHOWS_SEC: f32 = 10.0;
 
 /// Storvald's music, carried inside the program: it plays, again and
 /// again, while the music switch is on, on every page.
@@ -66,13 +65,25 @@ struct Star {
     depth: f32,
 }
 
-/// Home page: its stars, and the side of its music switch.
+/// A project the person took off the recent ones, while "Undo" puts it back.
+struct Removed {
+    folder: PathBuf,
+    /// Where it was in the list, from 0.
+    place: usize,
+    /// How long "Undo" still shows.
+    left_sec: f32,
+}
+
+/// Home page: its stars, the side of its music switch, and what "Undo" puts
+/// back.
 pub struct HomePage {
     stars: Vec<Star>,
     /// Last number the page's own row of numbers gave (`next_unit`).
     random: u32,
     /// Side of the music switch.
     pub is_music_on: bool,
+    /// `None`: "Undo" does not show.
+    removed: Option<Removed>,
 }
 
 impl Default for HomePage {
@@ -80,7 +91,7 @@ impl Default for HomePage {
     /// start: a test and a picture of the page find each star where the
     /// run before had it.
     fn default() -> HomePage {
-        let mut page: HomePage = HomePage { stars: Vec::with_capacity(STAR_COUNT), random: 0x9E37_79B9, is_music_on: false };
+        let mut page: HomePage = HomePage { stars: Vec::with_capacity(STAR_COUNT), random: 0x9E37_79B9, is_music_on: false, removed: None };
         for _ in 0..STAR_COUNT {
             let depth: f32 = NEAREST_DEPTH + page.next_unit() * (1.0 - NEAREST_DEPTH);
             let star: Star = page.new_star(depth);
@@ -151,6 +162,7 @@ impl HomePage {
             host.ui.set_text(NAMES.note, &format!("{} {GONE_NOTE}", folder.display()));
             return;
         }
+        self.drop_undo(host);
         let name: String = project_name(&folder);
         let kept: Result<(), String> = host.app.open_project(folder.clone());
         self.show_recent_projects(host);
@@ -164,15 +176,50 @@ impl HomePage {
         host.ui.set_text(NAMES.note, &note);
     }
 
-    /// Takes the project in `folder` off the recent ones, and says under the
-    /// menu that nothing else of it went.
-    fn remove_recent(&self, host: &mut Host<AppState>, folder: &Path) {
-        let note: String = match host.app.forget_recent_project(folder) {
-            Ok(()) => format!("{} {REMOVED_NOTE}", project_name(folder)),
-            Err(why) => cannot("save the list of recent projects", why),
-        };
+    /// Takes the project in `folder` off the recent ones. "Undo" shows over the
+    /// boxes for a while, for this project alone.
+    fn remove_recent(&mut self, host: &mut Host<AppState>, folder: PathBuf) {
+        let Some(place) = host.app.settings.recent_projects.iter().position(|recent| *recent == folder) else { return };
+        let kept: Result<(), String> = host.app.forget_recent_project(&folder);
+        self.removed = Some(Removed { folder, place, left_sec: UNDO_SHOWS_SEC });
+        host.ui.set_visible(NAMES.removed, true);
+        self.show_changed_list(host, kept);
+    }
+
+    /// Puts the project taken off last back where it was in the list.
+    fn undo_remove(&mut self, host: &mut Host<AppState>) {
+        let Some(Removed { folder, place, .. }) = self.removed.take() else { return };
+        let kept: Result<(), String> = host.app.put_back_recent_project(folder, place);
+        host.ui.set_visible(NAMES.removed, false);
+        self.show_changed_list(host, kept);
+    }
+
+    /// Shows the list, and under the menu why it could not be saved.
+    fn show_changed_list(&self, host: &mut Host<AppState>, kept: Result<(), String>) {
         self.show_recent_projects(host);
-        host.ui.set_text(NAMES.note, &note);
+        host.ui.set_text(NAMES.note, &kept.map_or_else(|why| cannot("save the list of recent projects", why), |()| String::new()));
+    }
+
+    /// Takes "Undo" away: the project stays off the list.
+    fn drop_undo(&mut self, host: &mut Host<AppState>) {
+        if self.removed.take().is_some() {
+            host.ui.set_visible(NAMES.removed, false);
+        }
+    }
+
+    /// Takes "Undo" away once its time is over. That stands still while the
+    /// mouse or the keyboard is on it, so it never goes as the person reaches
+    /// it.
+    fn follow_undo(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        let Some(removed) = &mut self.removed else { return };
+        let undo: NodeId = NAMES.undo_remove;
+        if host.ui.runtime.has(undo, HOVERED) || host.ui.input.focused() == Some(undo) {
+            return;
+        }
+        removed.left_sec -= dt_sec;
+        if removed.left_sec <= 0.0 {
+            self.drop_undo(host);
+        }
     }
 
     /// Opens the page of a new game or app. It goes where the last one did,
@@ -222,6 +269,7 @@ impl Page<AppState> for HomePage {
     /// The recent projects too: a new one may have been made in a page over
     /// this one.
     fn show(&mut self, host: &mut Host<AppState>) {
+        self.drop_undo(host);
         self.show_recent_projects(host);
         host.ui.set_text(NAMES.note, "");
         HomePage::show_needed(host);
@@ -251,7 +299,8 @@ impl Page<AppState> for HomePage {
             }
             // A row's key is its project's path.
             Handler::OpenRecent(ItemKey::Str(path)) => self.open_project(host, PathBuf::from(path)),
-            Handler::RemoveRecent(ItemKey::Str(path)) => self.remove_recent(host, Path::new(&path)),
+            Handler::RemoveRecent(ItemKey::Str(path)) => self.remove_recent(host, PathBuf::from(path)),
+            Handler::UndoRemove => self.undo_remove(host),
             Handler::OpenRecent(ItemKey::Int(_)) | Handler::RemoveRecent(ItemKey::Int(_)) => {}
         }
     }
@@ -265,11 +314,12 @@ impl Page<AppState> for HomePage {
         }
     }
 
-    /// Moves the stars and asks for them to be drawn again. TurboDot
-    /// calls it only while the page is drawn: under a page that covers
-    /// the window the stars stand still.
+    /// Moves the stars, asks for them to be drawn again, and counts how long
+    /// "Undo" still shows. TurboDot calls it only while the page is drawn:
+    /// under a page that covers the window the stars stand still.
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         self.fly(dt_sec);
+        self.follow_undo(host, dt_sec);
         host.ui.surface_changed(NAMES.stars);
     }
 

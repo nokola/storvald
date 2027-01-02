@@ -326,6 +326,16 @@ impl Settings {
         self.recent_projects.retain(|recent| recent != folder);
     }
 
+    /// Puts `folder` back among the recent projects at `place`, where it was
+    /// before `forget_recent`, or last in a list that is shorter now. One that
+    /// is listed again stays where it is.
+    pub fn put_back_recent(&mut self, folder: PathBuf, place: usize) {
+        if !self.recent_projects.contains(&folder) {
+            self.recent_projects.insert(place.min(self.recent_projects.len()), folder);
+            self.recent_projects.truncate(RECENT_PROJECT_LIMIT);
+        }
+    }
+
     /// The project in `folder` runs live.
     ///
     /// Returns whether that is news.
