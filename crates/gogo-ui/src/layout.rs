@@ -774,8 +774,9 @@ pub(crate) struct Lay<'a> {
     /// the pass (`LayoutCache::toolbar_cut`).
     toolbar_cuts: Vec<(NodeId, u32)>,
     /// What a `CodeLines` measures (`code_lines_min`). In a cell: a Document
-    /// that hugs its words writes them in the midst of a measure.
-    code_words: RefCell<CodeWords>,
+    /// that hugs its words writes them in the midst of a measure. `None` until
+    /// a block of code with a template is laid out, so other pages do not pay.
+    code_words: RefCell<Option<Box<CodeWords>>>,
 }
 
 /// The words of the block of code that a `template CodeBlock` is laid out for.
@@ -800,9 +801,13 @@ pub(crate) struct CodeLook {
     pub(crate) is_folded: bool,
 }
 
-impl Default for CodeWords {
-    fn default() -> CodeWords {
-        CodeWords { words: RichText::new(), in_page: NO_RICH, look: CodeLook { font_size: Epx::ZERO, font: NO_STR, zoom: 1.0, is_folded: true } }
+impl CodeWords {
+    /// Has `kept` hold the block of code that is laid out next, and makes it at
+    /// the first one.
+    fn in_look(kept: &mut Option<Box<CodeWords>>, in_page: RichId, look: CodeLook) -> &mut CodeWords {
+        let code: &mut CodeWords = kept.get_or_insert_with(|| Box::new(CodeWords { words: RichText::new(), in_page, look }));
+        (code.in_page, code.look) = (in_page, look);
+        code
     }
 }
 
@@ -833,7 +838,7 @@ struct Tables {
     box_room: Vec<BoxRoom>,
     box_places: Vec<(NodeId, RectEpx)>,
     toolbar_cuts: Vec<(NodeId, u32)>,
-    code_words: CodeWords,
+    code_words: Option<Box<CodeWords>>,
 }
 
 /// The tables a plain `layout` works in, kept by a caller that lays out
@@ -2157,13 +2162,11 @@ impl<'a> Lay<'a> {
     /// longest word: a long path folds, and the buttons beside it stay in the
     /// block.
     fn code_lines_min(&self, id: NodeId, room: Option<Epx>) -> (Epx, Epx) {
-        let code: Ref<'_, CodeWords> = self.code_words.borrow();
+        let code: Ref<'_, Option<Box<CodeWords>>> = self.code_words.borrow();
+        // No block was laid out yet: the template's own row, which shows nothing.
+        let Some(code) = code.as_deref() else { return (Epx::ZERO, Epx::ZERO) };
         let words: RichStr<'_> = if code.in_page == NO_RICH { code.words.as_rich_str() } else { self.page.rich(code.in_page) };
         let CodeLook { font_size, font, zoom, is_folded } = code.look;
-        // No block was laid out yet: the template's own row, which shows nothing.
-        if font_size == Epx::ZERO {
-            return (Epx::ZERO, Epx::ZERO);
-        }
         let font: Option<&str> = (font != NO_STR).then(|| self.page.str(font));
         let placement: &Placement = self.placement(id);
         let is_hugging: bool = matches!(placement.width, Len::Hug(_));
@@ -2177,8 +2180,8 @@ impl<'a> Lay<'a> {
     /// Writes the words of a block of code, for the `CodeLines` of the template
     /// that is laid out next.
     pub(crate) fn write_code(&self, look: CodeLook, write: impl FnOnce(&mut RichText)) {
-        let mut code: RefMut<'_, CodeWords> = self.code_words.borrow_mut();
-        (code.in_page, code.look) = (NO_RICH, look);
+        let mut code: RefMut<'_, Option<Box<CodeWords>>> = self.code_words.borrow_mut();
+        let code: &mut CodeWords = CodeWords::in_look(&mut code, NO_RICH, look);
         write(&mut code.words);
     }
 
@@ -4486,8 +4489,7 @@ impl LayoutCache {
     pub(crate) fn place_apart(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, node: NodeId, room: RectEpx, code: Option<(RichId, CodeLook)>, rects: &mut [RectEpx]) {
         let mut lay = Lay::new(page, res, text, std::mem::take(&mut self.tables));
         if let Some((in_page, look)) = code {
-            let words: &mut CodeWords = lay.code_words.get_mut();
-            (words.in_page, words.look) = (in_page, look);
+            CodeWords::in_look(lay.code_words.get_mut(), in_page, look);
         }
         lay.place_in_no_layout(node, room);
         (self.pans[node.index()], self.parts[node.index()], self.rects[node.index()]) = (PointEpx::ZERO, room, room);

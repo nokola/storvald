@@ -615,6 +615,12 @@ What was built, 2027-01-01:
 - **The cookbook, looked at**: all 462 examples of the cards and the cookbook
   build and were drawn on sheets. 12 drew nothing and got something to see: a
   background, a size, a button with the style.
+- **Speed**: GitHub's count of instructions went up at `a4274a15`: a page that
+  opens +0.56 %, a text that changes +0.30 %, a letter typed in a Document
+  +0.25 %. The first two had the words a `CodeLines` measures in each page's
+  layout: only a page with such a template has them since. The third is the
+  Document's layout in two steps, `settle` and `show_settled`: left as it is,
+  1,600 instructions a letter.
 - LATER, as agreed: a button that opens an example as a file of its own.
 
 Both need one thing of gogo: a `template CodeBlock` that says where the code's
