@@ -26,6 +26,12 @@ Run the smallest check that can catch what the change can break:
   background; fix a red job at once.
 - The report says which of these ran and which did not.
 
+- One build of everything at a time. After a change in gogo, the tests here
+  take 20 GB while they compile and FanRust's 25 GB: run one, then the other.
+  On 2027-01-02 both at once took all the memory of the user's PC. The compiler
+  crashed, and so did the Storvald they worked in ("storvald was hung as I was
+  clicking around tasks and crashed").
+
 - To see a test go red, break the code here, not in a copy: a copy builds
   every outside crate again. One break, that one test, two minutes at most.
   Then put the code back and look at `git diff`: the user builds from this

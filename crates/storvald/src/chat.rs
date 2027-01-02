@@ -9,7 +9,7 @@
 //! it (`keeper`): the next window hears it again (`Chat::reattach`), with what
 //! it did in its turn so far, and what this one noted of it (`ChatNote`).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, TaskStart, ToolCall, ToolEnd};
+use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, KeptTask, TaskEnd, TaskStart, ToolCall, ToolEnd};
 use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
 use crate::chat_text::{ToolLine, ToolOutcome, in_item, plain, said_by_the_agent, said_by_the_person, short_number, stopped, used};
@@ -75,6 +75,9 @@ pub struct Piece {
     /// a Storvald that did not keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// What the use of a tool started to work on beside the turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<KeptTask>,
     /// All a tool wrote, until it is written into a file of its own.
     #[serde(skip)]
     pub whole: Option<WholeText>,
@@ -83,7 +86,7 @@ pub struct Piece {
 impl Piece {
     /// Words alone, finished `at`.
     pub fn new(at: String, by: Author, text: String) -> Piece {
-        Piece { at, by, text, pictures: Vec::new(), outcome: None, command: None, whole: None }
+        Piece { at, by, text, pictures: Vec::new(), outcome: None, command: None, task: None, whole: None }
     }
 
     /// The use of a tool that ended `at`, as `line` tells it.
@@ -200,6 +203,10 @@ pub struct Steps {
     pub read_to: u64,
     /// Those that run now.
     pub running: Vec<Step>,
+    /// What works beside the turn now, and how the tasks before ended: a step may
+    /// have started one (`Step::follow_task`).
+    pub background: Arc<Background>,
+    pub task_ends: HashMap<String, TaskEnd>,
 }
 
 /// What Claude does now, for the line under a chat.
@@ -364,6 +371,8 @@ struct State {
     /// What tasks of this turn were started with, by their ids, until the agent
     /// lists them among those at work.
     starts: Vec<(String, TaskStart)>,
+    /// How the tasks ended that did since this chat's program runs, by their ids.
+    task_ends: HashMap<String, TaskEnd>,
     remote_control: RemoteControl,
     /// Why its program could not start, or what the person asked of Claude
     /// Code itself could not be: Remote Control, another model. "" when
@@ -422,12 +431,16 @@ impl State {
 
     /// The use of a tool ended with `end`: what it started to work on beside the
     /// turn knows its command from now on.
-    fn notes_start(&mut self, call: &ToolCall, end: &ToolEnd) {
-        let Some((id, start)) = TaskStart::of(call, end) else { return };
+    ///
+    /// Returns that task, for the line of the tool's use.
+    fn notes_start(&mut self, call: &ToolCall, end: &ToolEnd) -> Option<KeptTask> {
+        let (id, start): (String, TaskStart) = TaskStart::of(call, end)?;
+        let kept = KeptTask { id: id.clone(), output: start.output.clone() };
         match self.background.tasks.iter().position(|task| task.id == id) {
             Some(at) => Arc::make_mut(&mut self.background).tasks[at].start = Some(start),
             None => self.starts.push((id, start)),
         }
+        Some(kept)
     }
 
     /// How long `tool` has run, in whole seconds. 0 while the person is asked
@@ -532,8 +545,9 @@ impl State {
                 // What was heard of a task before stays with it.
                 for task in &mut background.tasks {
                     match self.background.tasks.iter().find(|known| known.id == task.id) {
-                        Some(known) => (task.since, task.uses, task.last_tool, task.start) = (known.since.clone(), known.uses, known.last_tool.clone(), known.start.clone()),
+                        Some(known) => (task.since, task.began_ms, task.uses, task.last_tool, task.start) = (known.since.clone(), known.began_ms, known.uses, known.last_tool.clone(), known.start.clone()),
                         None => {
+                            task.began_ms = clock_ms();
                             task.since = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
                             task.start = self.starts.iter().position(|(id, _)| *id == task.id).map(|at| self.starts.swap_remove(at).1);
                         }
@@ -546,6 +560,7 @@ impl State {
                     (task.uses, task.last_tool) = (uses, last_tool);
                 }
             }
+            AgentEvent::TaskEnded { id, end } => drop(self.task_ends.insert(id, end)),
             AgentEvent::StopTaskFailed(why) => self.trouble = cannot("stop the agent", why),
             AgentEvent::RemoteControl(news) => self.remote_control.hear(news),
             AgentEvent::RemoteControlFailed(why) if self.remote_control == RemoteControl::Connecting => {
@@ -1007,18 +1022,18 @@ impl Chat {
     /// WARNING: reads the disk when a step ended since. Call it only for a group
     /// that shows.
     pub fn steps(&self, group: usize, read_to: u64) -> Steps {
-        let (bytes, running): (Range<u64>, Vec<Step>) = {
+        let (bytes, now): (Range<u64>, Steps) = {
             let state = self.state();
             let running: Vec<Step> = if group == state.number_of_group() { state.running(&self.project) } else { Vec::new() };
-            (state.groups.get(group).cloned().unwrap_or_default(), running)
+            (state.groups.get(group).cloned().unwrap_or_default(), Steps { ended: Vec::new(), read_to, running, background: state.background.clone(), task_ends: state.task_ends.clone() })
         };
         let bytes: Range<u64> = bytes.start.max(read_to)..bytes.end;
         if bytes.is_empty() {
-            return Steps { ended: Vec::new(), read_to, running };
+            return now;
         }
         // An error: the file is gone, and its steps with it.
         let lines: Vec<u8> = read_part(&self.file, &bytes).unwrap_or_default();
-        Steps { ended: pieces_at(&lines).filter_map(|(piece, _)| Step::of(&piece)).collect(), read_to: bytes.end, running }
+        Steps { ended: pieces_at(&lines).filter_map(|(piece, _)| Step::of(&piece)).collect(), read_to: bytes.end, ..now }
     }
 
     /// What Claude said since the person said something, and why it stopped, in
@@ -1375,9 +1390,9 @@ impl Chat {
             AgentEvent::Used(id, end) => {
                 if let Some(at) = state.uses.iter().position(|tool| tool.id == id) {
                     let tool: ToolInUse = state.uses.remove(at);
-                    state.notes_start(&tool.call, &end);
+                    let task: Option<KeptTask> = state.notes_start(&tool.call, &end);
                     let line: ToolLine = used(&tool.call, &end, &self.project, &self.session, &id, state.seconds_of(&tool));
-                    self.add(&mut state, &Piece::of_tool(now(), line));
+                    self.add(&mut state, &Piece { task, ..Piece::of_tool(now(), line) });
                 }
                 state.uses_tools_or_thinks();
             }
@@ -1409,7 +1424,7 @@ impl Chat {
                 state.thinks();
             }
             AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, cannot("compact the conversation", why)),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) => state.hear_about_itself(event, &self.models),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::TaskEnded { .. } | AgentEvent::StopTaskFailed(_) => state.hear_about_itself(event, &self.models),
             AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => {
                 let is_ended: bool = event == AgentEvent::RemoteControl(RemoteNews::Ended);
                 state.hear_about_itself(event, &self.models);
@@ -1495,7 +1510,7 @@ impl Chat {
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
             AgentEvent::ConversationIs(id) => state.conversation = Some(id),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) => state.hear_about_itself(event, &self.models),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::TaskEnded { .. } => state.hear_about_itself(event, &self.models),
             AgentEvent::Compacts => state.doing = Doing::Compacting { since: Instant::now() },
             AgentEvent::Compacted(_) => state.thinks(),
             // The note has them as they were last.
@@ -1617,7 +1632,7 @@ fn ends_a_line(file: &mut std::fs::File) -> std::io::Result<bool> {
 }
 
 /// The moment now by the clock, in ms since 1970.
-fn clock_ms() -> u64 {
+pub(crate) fn clock_ms() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
 

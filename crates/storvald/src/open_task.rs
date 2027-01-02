@@ -4,13 +4,11 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use turbodot::Waker;
-
 use crate::agent::{Background, Task, TaskStart};
-use crate::chat_text::{about_task, said_by_the_agent};
+use crate::chat::clock_ms;
+use crate::chat_text::{about_task, said_by_the_agent, worked_for};
 use crate::cut_text::{FileEnd, Lines, WholeText, block, end_of_file, link_to_all, take_link_to_all};
 use crate::end_in_view::EndInView;
-use crate::seconds_ticker::SecondsTicker;
 use crate::steps::SHOWN_LINES;
 
 /// Where the link over the last lines leads: to all of them, which are written to
@@ -23,25 +21,26 @@ const LOOK_AFTER: Duration = Duration::from_millis(900);
 /// The task that shows in full.
 pub(crate) struct OpenTask {
     task: Task,
-    /// It ended, or was stopped.
-    is_over: bool,
+    /// What its first line says once it is over: how it ended, or how long it
+    /// worked. `None` while it is at work.
+    ended: Option<String>,
     /// How long its file was when it was read last. `None`: there was no file.
     bytes: Option<u64>,
     looked: Instant,
     /// Keeps the newest lines in view.
     pub(crate) end: EndInView,
-    /// Wakes the window once a second, to look at the file, until the task is
-    /// over: nothing else does once Claude's turn is.
-    _ticker: Option<SecondsTicker>,
 }
 
 impl OpenTask {
-    pub(crate) fn new(task: Task, waker: Waker) -> OpenTask {
-        let now: Instant = Instant::now();
-        let ticker: Option<SecondsTicker> = task.start.as_ref().is_some_and(|start| start.output.is_some()).then(|| SecondsTicker::start(waker, now));
-        let mut open = OpenTask { task, is_over: false, bytes: None, looked: now, end: EndInView::default(), _ticker: ticker };
+    /// `task` in full. `ended`: what its first line says of one that is over.
+    pub(crate) fn new(task: Task, ended: Option<String>) -> OpenTask {
+        let mut open = OpenTask { task, ended, bytes: None, looked: Instant::now(), end: EndInView::default() };
         open.bytes = open.bytes_now();
         open
+    }
+
+    pub(crate) fn is_at_work(&self) -> bool {
+        self.ended.is_none()
     }
 
     fn output(&self) -> Option<&Path> {
@@ -59,7 +58,11 @@ impl OpenTask {
     pub(crate) fn take(&mut self, background: &Background) -> bool {
         match background.tasks.iter().find(|task| task.id == self.task.id) {
             Some(task) if *task != self.task => self.task = task.clone(),
-            None if !self.is_over => (self.is_over, self._ticker, self.bytes) = (true, None, self.bytes_now()),
+            None if self.is_at_work() => {
+                let time: String = worked_for(&self.task, clock_ms());
+                self.ended = Some(if time.is_empty() { "Ended".to_string() } else { format!("Ended after {time}") });
+                self.bytes = self.bytes_now();
+            }
             _ => return false,
         }
         true
@@ -68,7 +71,7 @@ impl OpenTask {
     /// Whether it wrote more since this was asked last. Looks at its file once a
     /// second at most: call it in each frame.
     pub(crate) fn has_written_more(&mut self) -> bool {
-        if self.is_over || self.looked.elapsed() < LOOK_AFTER {
+        if !self.is_at_work() || self.looked.elapsed() < LOOK_AFTER {
             return false;
         }
         self.looked = Instant::now();
@@ -82,7 +85,7 @@ impl OpenTask {
 
     /// Since when it works and how far it is, or that it is over.
     pub(crate) fn time(&self) -> String {
-        if self.is_over { "Ended".to_string() } else { about_task(&self.task) }
+        self.ended.clone().unwrap_or_else(|| about_task(&self.task, clock_ms()))
     }
 
     /// All there is of it, in Markdown: its command and the last lines it wrote,
@@ -96,7 +99,7 @@ impl OpenTask {
         match self.output().map(|path| end_of_file(path, SHOWN_LINES)) {
             None => {}
             Some(None) => parts.push("*What it wrote is no longer on the disk.*".to_string()),
-            Some(Some(FileEnd { text, .. })) if text.is_empty() => parts.push(if self.is_over { "*It wrote nothing.*" } else { "*It has written nothing yet.*" }.to_string()),
+            Some(Some(FileEnd { text, .. })) if text.is_empty() => parts.push(if self.is_at_work() { "*It has written nothing yet.*" } else { "*It wrote nothing.*" }.to_string()),
             Some(Some(FileEnd { text, is_cut })) => {
                 if is_cut {
                     parts.push(format!("The last lines. [Open all it wrote beside the chat]({ALL_IT_WROTE})"));

@@ -12489,6 +12489,11 @@ struct StateAnim {
 /// In `Resolved::tail_newest` and `tail_older`: no entry.
 const NO_TAIL_ENTRY: u32 = u32::MAX;
 
+/// How many entries the tail has at most when a debug build checks a lookup
+/// against all of it (`Resolved::override_of`).
+#[cfg(debug_assertions)]
+const TAIL_CHECKED_UP_TO: usize = 256;
+
 /// Written by hand so `clone_from` copies INTO a host's existing buffers
 /// (a derived `Clone` would allocate a fresh snapshot per frame, which
 /// the retained resolve exists to avoid — B36-DES stage 2).
@@ -12710,10 +12715,16 @@ impl Resolved {
             debug_assert!(older == NO_TAIL_ENTRY || older < at, "the tail's chain of node {} goes forward: {at} to {older}", node.index());
             at = older;
         }
-        // The chain against the whole tail read back to front, at every
-        // lookup of a debug build: an entry pushed past `push_override`
-        // shows here, in whichever test reads it first.
-        debug_assert_eq!(in_tail, self.overrides[tail.min(self.overrides.len())..].iter().rev().find(|(n, p)| *n == node && p.key == key).map(|(_, p)| p.value), "the tail's chain of node {} disagrees with the tail for {key:?}", node.index());
+        // The chain against the whole tail read back to front, at the
+        // lookups of a debug build: an entry pushed past `push_override`
+        // shows here, in whichever test reads it first. Not for a long tail:
+        // a page whose code wrote a thousand values made each frame of a
+        // debug build nine times slower with this check.
+        #[cfg(debug_assertions)]
+        if let Some(entries) = self.overrides.get(tail..).filter(|entries| entries.len() <= TAIL_CHECKED_UP_TO) {
+            let read_back: Option<Value> = entries.iter().rev().find(|(n, p)| *n == node && p.key == key).map(|(_, p)| p.value);
+            assert_eq!(in_tail, read_back, "the tail's chain of node {} disagrees with the tail for {key:?}", node.index());
+        }
         if in_tail.is_some() {
             return in_tail;
         }

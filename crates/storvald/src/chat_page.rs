@@ -331,7 +331,7 @@ impl ChatPage {
             self.in_use_bytes = in_use.len();
             self.find.text_changed();
         }
-        self.sheet.follow(host, &chat, &self.folder);
+        self.sheet.follow(host, &chat, &self.folder, &look.background);
         host.ui.set_visible(NAMES.nothing_said, self.shown == 0 && self.in_use_bytes == 0);
         self.end.keep(host.ui, NAMES.talk, !more.is_empty() || look != self.look);
         host.ui.set_visible(NAMES.to_end, self.end.has_gone_back());
@@ -1007,7 +1007,7 @@ impl Page<AppState> for ChatPage {
             }
             Handler::StepPressed(key) => {
                 let ItemKey::Str(key) = key else { return };
-                let file: Option<String> = key.parse().ok().and_then(|at| self.sheet.press(host, &self.folder, at));
+                let file: Option<String> = key.parse().ok().and_then(|at| self.sheet.press(host, &self.folder, &self.look.background, at));
                 if let Some(address) = file {
                     self.open_file(host, &address);
                 }
@@ -1144,7 +1144,7 @@ impl Page<AppState> for ChatPage {
             Handler::LinkPressed(link) => {
                 let Some(address) = host.ui.link_url(NAMES.talk, link).map(str::to_string) else { return };
                 if let (Some(group), Some(chat)) = (group_at(&address), self.chat.clone()) {
-                    if let Some(file) = self.sheet.open_steps(host, &chat, &self.folder, group) {
+                    if let Some(file) = self.sheet.open_steps(host, &chat, &self.folder, &self.look.background, group) {
                         self.open_file(host, &file);
                     }
                 } else if let Some(path) = chat_pictures::shown_large(&address) {

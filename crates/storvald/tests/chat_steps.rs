@@ -376,7 +376,7 @@ fn a_press_on_a_background_task_shows_what_it_wrote_so_far() {
     std::fs::write(&output, format!("{lines}done\n")).expect("its last line");
     works(&["a2"]);
     until(&mut program, |program| step_in_full(program, &session).ends_with("\ndone\n```"));
-    assert_eq!(chat_ui(&program, &session).text_of(CHAT.sheet_time), Some("Ended"));
+    assert!(chat_ui(&program, &session).text_of(CHAT.sheet_time).expect("its time").starts_with("Ended after "));
     frames(&mut program);
     assert!(program.back());
     frames(&mut program);
@@ -393,6 +393,128 @@ fn a_press_on_a_background_task_shows_what_it_wrote_so_far() {
     assert!(program.back());
     frames(&mut program);
     assert!(!is_there(&program, &session, CHAT.sheet));
+    std::fs::remove_file(&output).expect("the file is deleted");
+}
+
+/// Presses all that the sheet has, in an order that looks random, while steps and
+/// tasks come and end and one of them writes. No frame takes long, and Esc always
+/// leads back to the chat.
+///
+/// Red when Storvald hangs as a person clicks around tasks.
+#[test]
+fn clicking_around_steps_and_tasks_never_hangs() {
+    let place: Place = Place::new("steps_around", &["boss.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    let output: std::path::PathBuf = std::env::temp_dir().join(format!("storvald_around_{}.output", std::process::id()));
+    std::fs::write(&output, "").expect("its file");
+    uses(&claude, "t", "Bash", json!({ "command": "cargo build" }));
+    claude.say(json!({ "type": "user", "tool_use_result": { "backgroundTaskId": "b0", "backgroundOutputPath": output }, "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "started", "is_error": false }] } }));
+    let mut seed: u32 = 7;
+    let mut random = |under: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as usize % under
+    };
+    let (mut longest, mut wrote): (Duration, String) = (Duration::ZERO, String::new());
+    for round in 0..150 {
+        match random(4) {
+            0 => {
+                let count: usize = random(5);
+                claude.say(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": (0..count).map(|at| json!({ "task_id": format!("b{at}"), "task_type": "local_bash", "description": format!("Task {at}") })).collect::<Vec<_>>() }));
+            }
+            1 => {
+                let id: String = format!("s{round}");
+                runs(&claude, &id, "Look", "ls");
+                if random(3) > 0 {
+                    ends(&claude, &id, &"a line\n".repeat(random(900)), false);
+                }
+            }
+            2 => {
+                wrote.push_str(&format!("line {round}\n").repeat(random(200)));
+                std::fs::write(&output, &wrote).expect("it writes");
+            }
+            _ => {}
+        }
+        let ui: &PageUi = chat_ui(&program, &session);
+        let layout = ui.layout().expect("laid out");
+        let rows = ui.rows(CHAT.steps).into_iter().chain(ui.rows(CHAT.tasks));
+        let parts: Vec<RectEpx> = [CHAT.tasks_line, CHAT.agents, CHAT.sheet_back, CHAT.sheet_close, CHAT.sheet_shade, CHAT.step_text].into_iter().chain(rows).map(|node| layout.rect(node)).filter(|rect| rect.h > Epx::ZERO && rect.w > Epx::ZERO).collect();
+        let began = std::time::Instant::now();
+        match random(8) {
+            0 => drop(program.back()),
+            1 => press_last_link(&mut program, &session),
+            _ if !parts.is_empty() => {
+                let part: RectEpx = parts[random(parts.len())];
+                tap_at(&mut program, PointEpx { x: part.x + part.w * (random(100) as f32 / 100.0), y: part.y + part.h * (random(100) as f32 / 100.0) });
+            }
+            _ => frame(&mut program),
+        }
+        longest = longest.max(began.elapsed());
+    }
+    for _ in 0..3 {
+        if is_there(&program, &session, CHAT.sheet) {
+            assert!(program.back());
+            frames(&mut program);
+        }
+    }
+    assert!(!is_there(&program, &session, CHAT.sheet), "Esc leads back to the chat");
+    assert!(longest < Duration::from_secs(5), "a press took {longest:?}");
+    std::fs::remove_file(&output).expect("the file is deleted");
+}
+
+/// A command that Claude sent to the background turns in the list of steps until it
+/// ends, says for how long it has worked, and then how it ended. A press on it shows
+/// what it wrote, also in a new window, which does not know how it ended.
+///
+/// Red when it shows as done the moment it began, when its time stands still, or
+/// when a build that failed has a green dot.
+#[test]
+fn a_command_in_the_background_turns_until_it_ends() {
+    let place: Place = Place::new("steps_background", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Build it");
+    let output: std::path::PathBuf = std::env::temp_dir().join(format!("storvald_background_{}.output", std::process::id()));
+    std::fs::write(&output, "error: no boss\n").expect("its file");
+    let works = |ids: &[&str]| claude.say(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": ids.iter().map(|id| json!({ "task_id": id, "task_type": "local_bash", "description": "Build" })).collect::<Vec<_>>() }));
+    uses(&claude, "t1", "Bash", json!({ "command": "cargo build", "description": "Build", "run_in_background": true }));
+    works(&["b1"]);
+    claude.say(json!({ "type": "user", "tool_use_result": { "backgroundTaskId": "b1", "backgroundOutputPath": output }, "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "started", "is_error": false }] } }));
+    runs(&claude, "t2", "Look", "ls");
+    ends(&claude, "t2", "boss.rs", false);
+    until(&mut program, |program| talk(program, &session).contains("Ran 2 commands"));
+    frames(&mut program);
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    assert!(steps_shown(&program, &session)[0].starts_with("runs | Build | cargo build | in the background · "), "{:?}", steps_shown(&program, &session));
+    assert_eq!(steps_shown(&program, &session)[1], "worked | Look | ls");
+    until(&mut program, |program| steps_shown(program, &session)[0].ends_with(" · 2s"));
+    press_step(&mut program, &session, 0);
+    frames(&mut program);
+    const IN_FULL: &str = "```sh\ncargo build\n```\n\n```\nerror: no boss\n```";
+    assert_eq!((title(&program, &session).as_str(), step_in_full(&program, &session).as_str()), ("Build", IN_FULL));
+    assert!(program.back());
+    frames(&mut program);
+    assert_eq!(steps_shown(&program, &session).len(), 2, "back to the steps, not to the tasks");
+
+    works(&[]);
+    claude.say(json!({ "type": "user", "origin": { "kind": "task-notification" }, "message": { "content": "<task-notification>\n<task-id>b1</task-id>\n<status>failed</status>\n</task-notification>" } }));
+    until(&mut program, |program| steps_shown(program, &session)[0] == "failed | Build | cargo build | in the background · failed");
+    reply("It failed.").into_iter().for_each(|line| claude.say(line));
+    until(&mut program, |program| talk(program, &session).ends_with("It failed."));
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !talk(program, &session).is_empty());
+    frames(&mut again);
+    press_line_of(&mut again, &session, "Ran 2 commands");
+    frames(&mut again);
+    assert_eq!(steps_shown(&again, &session)[0], "ended | Build | cargo build | in the background");
+    press_step(&mut again, &session, 0);
+    frames(&mut again);
+    assert_eq!(step_in_full(&again, &session), IN_FULL);
     std::fs::remove_file(&output).expect("the file is deleted");
 }
 
@@ -685,5 +807,9 @@ fn steps_are_drawn() {
     let build: NodeId = chat_ui(&program, &session).rows(CHAT.tasks)[1];
     press(&mut program, &session, build);
     draw(&gpu, &mut program, "steps_task.png");
+    press(&mut program, &session, CHAT.sheet_close);
+    frames(&mut program);
+    press_last_link(&mut program, &session);
+    draw(&gpu, &mut program, "steps_background.png");
     std::fs::remove_file(&output).expect("the file is deleted");
 }

@@ -5,12 +5,13 @@
 //! A step is read from the Markdown that the chat's file keeps of it
 //! (`chat_text::used`), so a chat from before there were groups has them too.
 
-use crate::agent::ToolCall;
+use crate::agent::{Background, KeptTask, Task, TaskEnd, TaskStart, ToolCall};
 use crate::chat::{Author, Piece};
-use crate::chat_text::{DIM, ToolOutcome, command_of, from_plain, in_use, plain, said_by_the_agent, start_of_command, take_time, time_spent};
+use crate::chat_text::{DIM, ToolOutcome, command_of, from_plain, in_use, plain, said_by_the_agent, start_of_command, take_time, time_spent, worked_for};
 use crate::cut_text::{Lines, block, first_lines, take_link_to_all};
 use crate::ui::chat_page::Bullet;
 
+use std::collections::HashMap;
 use std::path::Path;
 
 /// How many lines of what a step wrote show over the chat. All of a longer text
@@ -81,6 +82,16 @@ pub enum StepEnd {
     NotKept,
 }
 
+impl From<TaskEnd> for StepEnd {
+    fn from(end: TaskEnd) -> StepEnd {
+        match end {
+            TaskEnd::Worked => StepEnd::Worked,
+            TaskEnd::Failed => StepEnd::Failed,
+            TaskEnd::Stopped => StepEnd::Stopped,
+        }
+    }
+}
+
 impl StepEnd {
     /// What its line says of it, after a `:` there.
     fn words(self) -> &'static str {
@@ -142,6 +153,9 @@ pub struct Step {
     wrote: Option<Wrote>,
     /// What an older Storvald kept of what it wrote, in Markdown.
     body: String,
+    /// What it started to work on beside the turn. The step itself was over at
+    /// once then; `end` is that task's (`follow_task`).
+    pub task: Option<KeptTask>,
 }
 
 impl Step {
@@ -168,6 +182,7 @@ impl Step {
         if let Some(command) = &piece.command {
             (step.command, step.is_command_whole) = (command.clone(), true);
         }
+        step.task = piece.task.clone();
         Some(step)
     }
 
@@ -191,7 +206,7 @@ impl Step {
         let (tool, with): (&str, &str) = first.split_once(' ').unwrap_or((first, ""));
         let (tool, with): (String, &str) = (from_plain(tool), with.trim());
         let sort: Sort = Sort::of(&tool);
-        let mut step = Step { sort, tool, about: String::new(), command: String::new(), is_command_whole: false, file: None, changed: String::new(), end, time: time.to_string(), wrote: wrote.map(|(lines, address)| Wrote { address: address.to_string(), lines }), body: body.to_string() };
+        let mut step = Step { sort, tool, about: String::new(), command: String::new(), is_command_whole: false, file: None, changed: String::new(), end, time: time.to_string(), wrote: wrote.map(|(lines, address)| Wrote { address: address.to_string(), lines }), body: body.to_string(), task: None };
         if let Some(title) = with.strip_prefix("**").and_then(|with| with.strip_suffix("**")) {
             step.about = from_plain(title);
             step.command = code_in(second.trim()).to_string();
@@ -269,9 +284,38 @@ impl Step {
         }
     }
 
-    /// How it ended, when it did not work, and how long it ran: `failed · 34s`.
+    /// Takes in how the task it started does, if it started one: whether that is
+    /// among those at work (`background`) and how long it has worked by `now_ms`,
+    /// or how it ended, where `ends` says it.
+    ///
+    /// Needed because Claude Code is done with such a use of a tool at once: a
+    /// command that runs for an hour would show as one that worked.
+    ///
+    /// Returns whether another end or time shows now.
+    pub fn follow_task(&mut self, background: &Background, ends: &HashMap<String, TaskEnd>, now_ms: u64) -> bool {
+        let Some(kept) = &self.task else { return false };
+        let (end, time): (StepEnd, String) = match background.tasks.iter().find(|task| task.id == kept.id) {
+            Some(task) => (StepEnd::Running, worked_for(task, now_ms)),
+            None => (ends.get(&kept.id).map_or(StepEnd::NotKept, |end| StepEnd::from(*end)), String::new()),
+        };
+        let is_new: bool = (end, &time) != (self.end, &self.time);
+        (self.end, self.time) = (end, time);
+        is_new
+    }
+
+    /// The task it started, with all that is known once it is not at work any
+    /// more. `None` for a step that started none, or a helper.
+    pub fn task_it_started(&self) -> Option<Task> {
+        let KeptTask { id, output } = self.task.clone()?;
+        output.as_ref()?;
+        let start = TaskStart { tool: self.tool.clone(), asked: self.command.clone(), output };
+        Some(Task { id, is_command: true, what: self.title(), start: Some(start), ..Task::default() })
+    }
+
+    /// Where it works when that is beside the turn, how it ended, when it did not
+    /// work, and how long it ran: `failed · 34s`, `in the background · 2m 10s`.
     pub fn end_and_time(&self) -> String {
-        [self.end.words(), &self.time].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ")
+        [if self.task.is_some() { "in the background" } else { "" }, self.end.words(), &self.time].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ")
     }
 
     /// All there is of it, in Markdown: the whole command, then what it wrote.

@@ -156,11 +156,12 @@ pub fn take_time(line: &str) -> (&str, &str) {
     line.strip_suffix("</span>").and_then(|line| line.rsplit_once(&start)).unwrap_or((line, ""))
 }
 
-/// How long something has taken, in few letters: `23s`, `1m 23s`.
+/// How long something has taken, in few letters: `23s`, `1m 23s`, `1h 2m 3s`.
 pub fn time_spent(seconds: u64) -> String {
-    match seconds / 60 {
-        0 => format!("{seconds}s"),
-        minutes => format!("{minutes}m {}s", seconds % 60),
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => format!("{seconds}s"),
+        (0, minutes) => format!("{minutes}m {}s", seconds % 60),
+        (hours, minutes) => format!("{hours}h {minutes}m {}s", seconds % 60),
     }
 }
 
@@ -174,10 +175,10 @@ pub fn short_number(number: u64) -> String {
 }
 
 /// What of a task Claude has at work stands under its name: what kind of
-/// helper it is, since when, and what it did so far. Of a command since when:
-/// the list's title says what it is.
-pub fn about_task(task: &Task) -> String {
-    let since = |word: &str| if task.since.is_empty() { String::new() } else { format!("{word} {}", task.since) };
+/// helper it is, since when and how long that is by `now_ms`, and what it did so
+/// far. Of a command since when: the list's title says what it is.
+pub fn about_task(task: &Task, now_ms: u64) -> String {
+    let since = |word: &str| [if task.since.is_empty() { String::new() } else { format!("{word} {}", task.since) }, worked_for(task, now_ms)].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
     if task.is_command {
         return since("Since");
     }
@@ -189,6 +190,12 @@ pub fn about_task(task: &Task) -> String {
         uses => format!("{uses} steps, last {}", task.last_tool),
     };
     [kind.to_string(), since, uses.trim_end_matches([',', ' ']).trim_end_matches(", last").to_string()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+/// How long `task` has worked by `now_ms`, in milliseconds since 1970: `1m 23s`.
+/// Empty where nobody kept when it began.
+pub fn worked_for(task: &Task, now_ms: u64) -> String {
+    if task.began_ms == 0 { String::new() } else { time_spent(now_ms.saturating_sub(task.began_ms) / 1000) }
 }
 
 /// `words` the person said: a quote, each line on a line of its own. Under
@@ -440,6 +447,14 @@ fn how_much_changed(change: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Red when a task does not say for how long it has run.
+    #[test]
+    fn a_task_says_since_when_and_for_how_long() {
+        let task = Task { is_command: true, since: "06:45".to_string(), began_ms: 1_000, ..Task::default() };
+        assert_eq!(about_task(&task, 3_724_500), "Since 06:45 · 1h 2m 3s");
+        assert_eq!(about_task(&Task { began_ms: 0, ..task }, 3_724_500), "Since 06:45", "an older Storvald kept no moment");
+    }
+
     /// Red when what stands under a line starts at the chat's left edge, or loses
     /// the spaces its lines start with.
     #[test]
@@ -461,8 +476,8 @@ mod tests {
     /// Red when a minute shows as 60 seconds or more, or a time under a
     /// minute with a "0m".
     #[test]
-    fn a_time_spent_is_seconds_then_minutes_and_seconds() {
-        assert_eq!([0, 23, 59, 60, 83, 3725].map(time_spent), ["0s", "23s", "59s", "1m 0s", "1m 23s", "62m 5s"]);
+    fn a_time_spent_is_seconds_then_minutes_then_hours() {
+        assert_eq!([0, 23, 59, 60, 83, 3725].map(time_spent), ["0s", "23s", "59s", "1m 0s", "1m 23s", "1h 2m 5s"]);
     }
     use serde_json::json;
 

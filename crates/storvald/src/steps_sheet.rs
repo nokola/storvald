@@ -5,16 +5,19 @@
 //! full has a long text, and is large, in the middle. Picture: `sheetLayer` in
 //! `ui/chat_page.gogo`.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::time::Instant;
 
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::agent::{Background, Task};
-use crate::chat::{Chat, Steps};
+use crate::agent::{Background, Task, TaskEnd};
+use crate::chat::{Chat, Steps, clock_ms};
 use crate::chat_text::about_task;
 use crate::cut_text::whole_text;
 use crate::open_task::{OpenTask, what};
+use crate::seconds_ticker::SecondsTicker;
 use crate::steps::{Step, StepEnd, StepGroup, title_of};
 use crate::ui::chat_page::NAMES;
 
@@ -86,12 +89,30 @@ impl OpenGroup {
         let ended_before: usize = self.ended.len();
         self.ended.extend(now.ended);
         (self.read_to, self.running) = (now.read_to, now.running);
+        self.follow_tasks(&now.background, &now.task_ends);
         let Some(opened) = opened.filter(|_| self.opened.is_some_and(|at| at >= ended_before)) else { return false };
         // Two that run the same show the same.
         let new_ones = || self.ended.iter().chain(&self.running).enumerate().skip(ended_before);
         let running_first = new_ones().filter(|(at, _)| *at >= self.ended.len()).chain(new_ones().filter(|(at, _)| *at < self.ended.len()));
         self.opened = running_first.into_iter().find(|(_, step)| step.is_same_use_as(&opened)).map(|(at, _)| at);
         self.opened.and_then(|at| self.step(at)) != Some(&opened)
+    }
+
+    /// Takes in how the tasks do that its steps started.
+    ///
+    /// Returns whether a row shows something else now.
+    fn follow_tasks(&mut self, background: &Background, ends: &HashMap<String, TaskEnd>) -> bool {
+        let now_ms: u64 = clock_ms();
+        let mut is_new: bool = false;
+        for step in &mut self.ended {
+            is_new |= step.follow_task(background, ends, now_ms);
+        }
+        is_new
+    }
+
+    /// Whether a task works on that one of its steps started.
+    fn has_task_at_work(&self) -> bool {
+        self.ended.iter().any(|step| step.end == StepEnd::Running)
     }
 
     /// The rows of its steps, each with its place as its key.
@@ -120,20 +141,27 @@ impl OpenGroup {
     }
 }
 
-/// What the sheet shows.
+/// The list the sheet shows, or that one of in full.
 #[derive(Default)]
 enum Shown {
     #[default]
     Nothing,
     Steps(OpenGroup),
-    /// What works beside Claude, and the one of them that shows in full.
-    Tasks(Option<OpenTask>),
+    /// What works beside Claude.
+    Tasks,
 }
 
 /// The sheet of one chat's page.
 #[derive(Default)]
 pub(crate) struct StepsSheet {
     shown: Shown,
+    /// The task that shows in full in place of the list: one of those at work, or
+    /// one that a step of the group started.
+    task: Option<OpenTask>,
+    /// Wakes the window once a second while the time of a task shows, and the
+    /// second it showed last. Nothing else does once Claude's turn is over.
+    clock: Option<SecondsTicker>,
+    second: u64,
     /// The most height of what the sheet holds under its first line, as written
     /// last.
     rows_room: Epx,
@@ -161,15 +189,15 @@ impl StepsSheet {
     ///
     /// Returns where a link to the file leads that the only step read, for the
     /// page to open: no sheet shows then.
-    pub(crate) fn open_steps(&mut self, host: &mut Host<AppState>, chat: &Chat, project: &Path, number: usize) -> Option<String> {
+    pub(crate) fn open_steps(&mut self, host: &mut Host<AppState>, chat: &Chat, project: &Path, background: &Background, number: usize) -> Option<String> {
         self.place_at_press(host, NAMES.talk);
         let mut group = OpenGroup { number, ended: Vec::new(), read_to: 0, running: Vec::new(), serial: chat.steps_serial(), opened: None };
         group.take(chat.steps(number, 0));
         let is_one: bool = group.ended.len() + group.running.len() == 1;
         let is_running: bool = !group.running.is_empty();
-        self.shown = Shown::Steps(group);
+        (self.shown, self.task) = (Shown::Steps(group), None);
         if is_one {
-            return self.press(host, project, 0);
+            return self.press(host, project, background, 0);
         }
         self.show(host, project);
         host.ui.set_scroll(NAMES.step_rows, PointEpx::ZERO);
@@ -180,18 +208,25 @@ impl StepsSheet {
         None
     }
 
-    /// The step in the row `at` was pressed: shows it in full.
+    /// The step in the row `at` was pressed: shows it in full, or the task that it
+    /// started. `background`: what works beside Claude.
     ///
     /// Returns where a link to the file leads that the step read, in place of
     /// that: the page opens it, and the sheet closes.
-    pub(crate) fn press(&mut self, host: &mut Host<AppState>, project: &Path, at: usize) -> Option<String> {
+    pub(crate) fn press(&mut self, host: &mut Host<AppState>, project: &Path, background: &Background, at: usize) -> Option<String> {
         let Shown::Steps(group) = &mut self.shown else { return None };
         let step: &Step = group.step(at)?;
         if let Some(file) = step.file_it_read().map(str::to_string) {
             self.close(host);
             return Some(file);
         }
+        let at_work: Option<&Task> = step.task.as_ref().and_then(|kept| background.tasks.iter().find(|task| task.id == kept.id));
+        let task: Option<OpenTask> = at_work.map(|task| OpenTask::new(task.clone(), None)).or_else(|| Some(OpenTask::new(step.task_it_started()?, Some(step.end_and_time()))));
         group.opened = Some(at);
+        if let Some(task) = task {
+            self.show_in_full(host, task);
+            return None;
+        }
         self.show(host, project);
         host.ui.set_scroll(NAMES.step_text, PointEpx::ZERO);
         host.focus(NAMES.step_text);
@@ -205,34 +240,38 @@ impl StepsSheet {
     }
 
     fn list_tasks(&mut self, host: &mut Host<AppState>, background: &Background) {
-        self.shown = Shown::Tasks(None);
+        (self.shown, self.task) = (Shown::Tasks, None);
         StepsSheet::show_tasks(host, background);
         self.show_parts(host);
     }
 
-    /// The task `task` was pressed in the list: shows it in full, the newest it
-    /// wrote in view.
+    /// The task `task` was pressed in the list: shows it in full.
     pub(crate) fn press_task(&mut self, host: &mut Host<AppState>, task: &Task) {
-        self.shown = Shown::Tasks(Some(OpenTask::new(task.clone(), host.waker())));
+        self.show_in_full(host, OpenTask::new(task.clone(), None));
+    }
+
+    /// Shows `task` in place of the list, the newest it wrote in view.
+    fn show_in_full(&mut self, host: &mut Host<AppState>, task: OpenTask) {
+        self.task = Some(task);
         self.show_task(host, true);
         host.focus(NAMES.step_text);
     }
 
     /// The task that shows in full.
     pub(crate) fn open_task(&self) -> Option<&OpenTask> {
-        if let Shown::Tasks(open) = &self.shown { open.as_ref() } else { None }
+        self.task.as_ref()
     }
 
     /// Shows the task that is open, its newest lines in view until the person
     /// scrolls back. `has_news`: it wrote more, or works no longer.
     fn show_task(&mut self, host: &mut Host<AppState>, has_news: bool) {
-        let Shown::Tasks(Some(task)) = &mut self.shown else { return };
+        let Some(task) = &mut self.task else { return };
         if has_news {
             host.ui.set_markdown(NAMES.step_text, &task.in_full());
             host.ui.set_text(NAMES.sheet_title, task.title());
-            host.ui.set_text(NAMES.sheet_time, &task.time());
             host.ui.set_visible(NAMES.sheet_time, true);
         }
+        host.ui.set_text(NAMES.sheet_time, &task.time());
         task.end.keep_of_new_text(host.ui, NAMES.step_text, has_news);
         if has_news {
             self.show_parts(host);
@@ -253,7 +292,7 @@ impl StepsSheet {
     ///
     /// Returns false when no sheet shows.
     pub(crate) fn back(&mut self, host: &mut Host<AppState>, project: &Path, background: &Background) -> bool {
-        if self.open_task().is_some() && !background.is_none() {
+        if self.task.take().is_some() && matches!(self.shown, Shown::Tasks) && !background.is_none() {
             self.list_tasks(host, background);
             host.focus(NAMES.prompt);
             return true;
@@ -285,7 +324,7 @@ impl StepsSheet {
         if !self.is_open() {
             return;
         }
-        self.shown = Shown::Nothing;
+        (self.shown, self.task, self.clock) = (Shown::Nothing, None, None);
         host.ui.set_visible(NAMES.sheet_layer, false);
         host.ui.set_checked(NAMES.agents, false);
         // Many rows, and a text that can be long: nothing of them is kept.
@@ -293,25 +332,47 @@ impl StepsSheet {
         host.ui.set_markdown(NAMES.step_text, "");
     }
 
-    /// Shows what is new of the group: a step that ended, a second that passed. Or
-    /// what the task that shows wrote since. Call it in each frame.
-    pub(crate) fn follow(&mut self, host: &mut Host<AppState>, chat: &Chat, project: &Path) {
-        if let Shown::Tasks(Some(task)) = &mut self.shown {
+    /// Whether a second has passed since this was asked last. Has the window woken
+    /// for the next one while the time of a task shows that is at work: one in
+    /// full, one of `background`, or one that a step of the group started.
+    fn is_new_second(&mut self, host: &Host<AppState>, background: &Background) -> bool {
+        let shows_a_time: bool = match (&self.task, &self.shown) {
+            (Some(task), _) => task.is_at_work(),
+            (None, Shown::Nothing) => false,
+            (None, Shown::Tasks) => !background.is_none(),
+            (None, Shown::Steps(group)) => group.has_task_at_work(),
+        };
+        if shows_a_time != self.clock.is_some() {
+            self.clock = shows_a_time.then(|| SecondsTicker::start(host.waker(), Instant::now()));
+        }
+        let second: u64 = clock_ms() / 1000;
+        shows_a_time && std::mem::replace(&mut self.second, second) != second
+    }
+
+    /// Shows what is new: a step that ended, a second that passed, what the task
+    /// that shows wrote since. Call it in each frame. `background`: what works
+    /// beside Claude.
+    pub(crate) fn follow(&mut self, host: &mut Host<AppState>, chat: &Chat, project: &Path, background: &Background) {
+        let is_new_second: bool = self.is_new_second(host, background);
+        if let Some(task) = &mut self.task {
             let has_news: bool = task.has_written_more();
             self.show_task(host, has_news);
+        } else if is_new_second && matches!(self.shown, Shown::Tasks) {
+            StepsSheet::show_tasks(host, background);
         }
         let Shown::Steps(group) = &mut self.shown else { return };
         let serial: u64 = chat.steps_serial();
-        if std::mem::replace(&mut group.serial, serial) == serial {
+        if std::mem::replace(&mut group.serial, serial) == serial && !is_new_second {
             return;
         }
         let now: Steps = chat.steps(group.number, group.read_to);
-        if now.ended.is_empty() && now.running == group.running {
+        let is_a_task_new: bool = group.follow_tasks(&now.background, &now.task_ends);
+        if now.ended.is_empty() && now.running == group.running && !is_a_task_new {
             return;
         }
         let is_at_end: bool = host.ui.scroll_of(NAMES.step_rows).y >= host.ui.scroll_range(NAMES.step_rows).y - Epx(2.0);
         let is_opened_new: bool = group.take(now);
-        if group.opened.is_some() && !is_opened_new {
+        if self.task.is_some() || (group.opened.is_some() && !is_opened_new) {
             return;
         }
         self.show(host, project);
@@ -329,14 +390,12 @@ impl StepsSheet {
 
     /// Shows what works beside Claude now, where that list or one of them shows.
     pub(crate) fn tasks_changed(&mut self, host: &mut Host<AppState>, background: &Background) {
-        match &mut self.shown {
-            Shown::Tasks(None) => StepsSheet::show_tasks(host, background),
-            Shown::Tasks(Some(task)) => {
-                if task.take(background) {
-                    self.show_task(host, true);
-                }
+        if let Some(task) = &mut self.task {
+            if task.take(background) {
+                self.show_task(host, true);
             }
-            Shown::Nothing | Shown::Steps(_) => {}
+        } else if matches!(self.shown, Shown::Tasks) {
+            StepsSheet::show_tasks(host, background);
         }
     }
 
@@ -345,7 +404,7 @@ impl StepsSheet {
             let what: &str = what(task);
             // A task from before an update has no number, and nothing to stop it by.
             let stop_shows: &str = if task.id.is_empty() { "gone" } else { "visible" };
-            let fields = [("id", key_of_task(at, task)), ("what", what.to_string()), ("about", about_task(task)), ("stop_shows", stop_shows.to_string()), ("stop_name", format!("Stop {what}"))];
+            let fields = [("id", key_of_task(at, task)), ("what", what.to_string()), ("about", about_task(task, clock_ms())), ("stop_shows", stop_shows.to_string()), ("stop_name", format!("Stop {what}"))];
             Item::Record(fields.map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
         };
         let rows: Vec<Item> = background.tasks.iter().enumerate().map(row).collect();
@@ -374,11 +433,7 @@ impl StepsSheet {
 
     /// Whether the sheet shows one step or task in full, and not a list.
     fn is_in_full(&self) -> bool {
-        match &self.shown {
-            Shown::Nothing => false,
-            Shown::Steps(group) => group.opened.is_some(),
-            Shown::Tasks(open) => open.is_some(),
-        }
+        self.task.is_some() || matches!(&self.shown, Shown::Steps(group) if group.opened.is_some())
     }
 
     /// Writes which side of the talk the sheet is at, and how wide it is.
@@ -391,7 +446,7 @@ impl StepsSheet {
     /// Shows the part of the sheet that is filled, and no other.
     fn show_parts(&self, host: &mut Host<AppState>) {
         let is_in_full: bool = self.is_in_full();
-        let (is_steps, is_tasks): (bool, bool) = (matches!(self.shown, Shown::Steps(_)), matches!(self.shown, Shown::Tasks(_)));
+        let (is_steps, is_tasks): (bool, bool) = (matches!(self.shown, Shown::Steps(_)), matches!(self.shown, Shown::Tasks));
         // The only step of its group opens with no list before it.
         let has_back: bool = is_in_full && !matches!(&self.shown, Shown::Steps(group) if group.ended.len() + group.running.len() == 1);
         for (part, is_shown) in [(NAMES.sheet_layer, self.is_open()), (NAMES.step_rows, is_steps && !is_in_full), (NAMES.step_text, is_in_full), (NAMES.tasks_list, is_tasks && !is_in_full), (NAMES.sheet_back, has_back)] {

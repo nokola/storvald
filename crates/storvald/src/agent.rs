@@ -170,8 +170,10 @@ pub struct Task {
     pub what: String,
     /// The kind of helper it is (`general-purpose`). Empty for a command.
     pub kind: String,
-    /// When a chat heard of it first (`14:05`).
+    /// When a chat heard of it first (`14:05`), and that moment in milliseconds
+    /// since 1970. 0: an older Storvald kept none.
     pub since: String,
+    pub began_ms: u64,
     /// How often it used a tool, and which one last. Nothing for a command.
     pub uses: u64,
     pub last_tool: String,
@@ -179,6 +181,36 @@ pub struct Task {
     /// before this kept nothing of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<TaskStart>,
+}
+
+/// How a task ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskEnd {
+    Worked,
+    Failed,
+    /// Somebody stopped it, or its agent ended first.
+    Stopped,
+}
+
+impl TaskEnd {
+    /// The tasks that `words`, which Claude Code says to its agent, tell the end
+    /// of, by their ids.
+    ///
+    /// Gotcha: the agent hears more ends than a chat does. Those that come within
+    /// its turn stand in no line of its own.
+    fn all_in(words: &str) -> Vec<(String, TaskEnd)> {
+        let of = |note: &str| {
+            let part = |name: &str| Some(note.split_once(&format!("<{name}>"))?.1.split_once(&format!("</{name}>"))?.0.trim().to_string());
+            let end: TaskEnd = match part("status")?.as_str() {
+                "completed" => TaskEnd::Worked,
+                "failed" => TaskEnd::Failed,
+                "killed" | "stopped" => TaskEnd::Stopped,
+                _ => return None,
+            };
+            Some((part("task-id")?, end))
+        };
+        words.split("<task-notification>").skip(1).filter_map(of).collect()
+    }
 }
 
 /// What a task was started with.
@@ -191,6 +223,16 @@ pub struct TaskStart {
     pub asked: String,
     /// The file on this PC that a command writes to as it runs. `None` for a
     /// helper: what it finds comes with its answer.
+    pub output: Option<PathBuf>,
+}
+
+/// The task that a tool's use started, as the use's line in a chat's file keeps
+/// it. The line has the command already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptTask {
+    pub id: String,
+    /// As `TaskStart::output`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<PathBuf>,
 }
 
@@ -422,6 +464,8 @@ pub enum AgentEvent {
     /// What it has at work beside its turn now. `Task::since` is empty, and so
     /// is what a task did: `TaskDid` says that.
     Background(Background),
+    /// The task with this id ended, and how.
+    TaskEnded { id: String, end: TaskEnd },
     /// The task with this id used a tool, this one: so many uses by now.
     TaskDid { id: String, uses: u64, last_tool: String },
     /// A task could not be ended (`Agent::stop_task`), and why.
@@ -735,6 +779,9 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
             // ("[Request interrupted by user]"). So is the summary it goes on
             // from, with no mark.
             let words: String = text_in(&line["message"]["content"]);
+            if line["origin"]["kind"] == "task-notification" {
+                TaskEnd::all_in(&words).into_iter().for_each(|(id, end)| hear(AgentEvent::TaskEnded { id, end }));
+            }
             let is_the_persons: bool = line["isSynthetic"] != true && (line["origin"].is_null() || line["origin"]["kind"] == "human") && !words.starts_with(['[', '<']) && !words.starts_with(SUMMARY);
             if is_the_persons && !words.trim().is_empty() {
                 hear(AgentEvent::SaidElsewhere(words));
@@ -829,6 +876,11 @@ mod tests {
         // Its file stays empty on Windows: Claude Code links it to another.
         let helper = |status: &str| started("Agent", json!({ "prompt": "Look at a" }), json!({ "status": status, "agentId": "a", "outputFile": "/tmp/tasks/a.output" }));
         assert_eq!(helper("async_launched"), Some(("a".to_string(), TaskStart { tool: "Agent".to_string(), asked: "Look at a".to_string(), output: None })));
+        let ended = |words: &str| heard(json!({ "type": "user", "origin": { "kind": "task-notification" }, "message": { "content": words } }));
+        let note = |id: &str, status: &str| format!("<task-notification>\n<task-id>{id}</task-id>\n<status>{status}</status>\n</task-notification>");
+        let end = |id: &str, end: TaskEnd| AgentEvent::TaskEnded { id: id.to_string(), end };
+        assert_eq!(ended(&[note("a", "completed"), note("b", "failed"), note("c", "killed")].join("\n")), [end("a", TaskEnd::Worked), end("b", TaskEnd::Failed), end("c", TaskEnd::Stopped)]);
+        assert_eq!(ended("<task-notification>\n<task-id>m</task-id>\n<event>a line</event>\n</task-notification>"), [], "a monitor saw something");
         assert_eq!((helper("completed"), started("Bash", json!({ "command": "ls" }), json!({ "stdout": "a" }))), (None, None));
 
         let on = heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": REMOTE_ON_ID, "response": { "session_url": "https://claude.ai/code/s1", "bridge_epoch": 1 } } }));
