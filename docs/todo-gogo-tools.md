@@ -622,7 +622,7 @@ What was built, 2027-01-01:
   push before both, there: a page that opens -0.02 %, a text that changes
   +0.03 %, a letter typed +0.09 %. The job is red at `6216b14c` for two counts
   that move with any change of the program (`color_code`, all in `memcmp`, and
-  `first_frame_of_list_page_again`): each is at or under what it was before both.
+  `first_frame_of_list_page_again`): -0.63 % and +0.03 % against before both.
 - LATER, as agreed: a button that opens an example as a file of its own.
 
 Both need one thing of gogo: a `template CodeBlock` that says where the code's
