@@ -6,6 +6,8 @@
 
 use std::collections::HashSet;
 
+use crate::code_fences::{CodeFences, MarkdownLine};
+
 /// The status of one item of a tracker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -129,16 +131,12 @@ pub fn progress_of(text: &str) -> Option<Progress> {
     // The list lines the current one is under: how far each is in, and
     // whether it has a status.
     let mut above: Vec<(usize, bool)> = Vec::new();
-    let mut is_code: bool = false;
+    let mut fences: CodeFences<'_> = CodeFences::default();
     for line in text.lines() {
+        if fences.read(line) != MarkdownLine::Words {
+            continue;
+        }
         let body: &str = line.trim_start();
-        if body.starts_with("```") || body.starts_with("~~~") {
-            is_code = !is_code;
-            continue;
-        }
-        if is_code {
-            continue;
-        }
         let found: Option<(Option<&str>, Status)> = if body.starts_with('|') {
             row_item(body)
         } else {
@@ -282,9 +280,12 @@ TODO in a sentence, and DONE in another.
 - a point with TODO in it
 - TODOS are many, TODO_LIST is a name, DONE/TODO is a pair
 - Decided and done are words
-```
+````md
 - TODO in code
 ```
+- TODO in a block of that code
+```
+````
 - TODO the one item
   - DECIDED 2026-12-14 (the user): a note under it
     - DONE a note under the note

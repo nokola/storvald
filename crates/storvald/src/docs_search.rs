@@ -9,7 +9,8 @@ use std::sync::LazyLock;
 use turbodot::gogo::GogoWord;
 use turbodot::gogo::find_any_case;
 
-use crate::gogo_docs::{DocsPage, address, is_fence, pages, sort_in_words};
+use crate::code_fences::{CodeFences, MarkdownLine};
+use crate::gogo_docs::{DocsPage, address, pages, sort_in_words};
 
 /// How much of a line the list shows, in letters: the rest is cut, on both sides
 /// of the words.
@@ -124,20 +125,23 @@ fn as_words(text: &str) -> String {
 /// The lines of `text`, Markdown, as a person reads them (`Plain::lines`).
 fn plain_lines(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
-    let mut is_in_block: bool = false;
+    let mut fences: CodeFences<'_> = CodeFences::default();
     // The next line goes on with the paragraph before it.
     let mut goes_on: bool = false;
     for line in text.lines() {
         let own: &str = line.trim();
-        if is_fence(line) {
-            (is_in_block, goes_on) = (!is_in_block, false);
-            continue;
-        }
-        if is_in_block {
-            if !own.is_empty() {
-                lines.push(own.to_string());
+        match fences.read(line) {
+            MarkdownLine::Words => {}
+            MarkdownLine::Fence => {
+                goes_on = false;
+                continue;
             }
-            continue;
+            MarkdownLine::Code => {
+                if !own.is_empty() {
+                    lines.push(own.to_string());
+                }
+                continue;
+            }
         }
         // An empty line, or the one under the head of a table.
         if own.is_empty() || own.starts_with("|--") || own.starts_with("|:-") || own == "---" {

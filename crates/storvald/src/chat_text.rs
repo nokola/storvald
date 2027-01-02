@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::agent::{Answerer, Asked, DENIED, Task, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
+use crate::code_fences::CodeFences;
 use crate::cut_text::{Lines, WholeText, block, cut, first_lines, link_to_all, ticks_in};
 use crate::ui::chat_page::Bullet;
 
@@ -194,18 +195,12 @@ pub fn said_by_the_person(words: &str, pictures: &[String]) -> String {
 /// `words` of the agent, with a block of code it left open closed: what
 /// comes after it would read as code.
 pub fn said_by_the_agent(words: &str) -> String {
-    let mut open: Option<&str> = None;
+    let mut fences: CodeFences<'_> = CodeFences::default();
     for line in words.lines() {
-        let line: &str = line.trim_start();
-        let marks: usize = line.bytes().take_while(|byte| *byte == b'`').count();
-        match open {
-            None if marks >= 3 => open = Some(&line[..marks]),
-            Some(opened) if marks >= opened.len() && line[marks..].trim().is_empty() => open = None,
-            _ => {}
-        }
+        fences.read(line);
     }
-    match open {
-        Some(marks) => format!("{}\n{marks}", words.trim_end()),
+    match fences.missing_end() {
+        Some(end) => format!("{}\n{end}", words.trim_end()),
         None => words.trim_end().to_string(),
     }
 }
@@ -476,6 +471,8 @@ mod tests {
         assert_eq!(said_by_the_person("Make it fire\n\n```rust\nfn x() {", &[]), "> Make it fire  \n>   \n> ```rust  \n> fn x() {");
         assert_eq!(said_by_the_agent("Here:\n```rust\nfn x() {}\n"), "Here:\n```rust\nfn x() {}\n```");
         assert_eq!(said_by_the_agent("Here:\n````md\n```\na\n```\n````\nDone.\n"), "Here:\n````md\n```\na\n```\n````\nDone.");
+        let with_code_in_code: &str = "So:\n\n```gogo\nDocument a text=rich\"\"\"\n        ```sh\n        ls\n        ```\n    \"\"\"\n```\n\nDone.";
+        assert_eq!(said_by_the_agent(with_code_in_code), with_code_in_code, "no block is open");
         assert_eq!(plain("a_b [x] 1*2"), "a\\_b \\[x\\] 1\\*2");
     }
 

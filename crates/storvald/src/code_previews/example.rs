@@ -283,7 +283,7 @@ fn as_markdown<'a>(said: impl Iterator<Item = &'a Diagnostic>, file: &ExampleFil
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gogo_docs::is_fence;
+    use crate::code_fences::{CodeFences, MarkdownLine};
 
     /// The examples of `book`, Markdown: the words after `gogo` on the line that
     /// starts each, and its code.
@@ -292,7 +292,9 @@ mod tests {
         let mut rest: &str = book;
         while let Some(at) = rest.find("```gogo") {
             let (info, code): (&str, &str) = rest[at + "```gogo".len()..].split_once('\n').expect("its code");
-            let end: usize = code.split_inclusive('\n').take_while(|line| !is_fence(line)).map(str::len).sum();
+            let mut fences: CodeFences<'_> = CodeFences::default();
+            fences.read("```");
+            let end: usize = code.split_inclusive('\n').take_while(|line| fences.read(line) == MarkdownLine::Code).map(str::len).sum();
             examples.push((info.trim(), &code[..end]));
             rest = code[end..].split_once('\n').expect("its end").1;
         }

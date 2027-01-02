@@ -6221,7 +6221,9 @@ them?").
 Local properties override the style, so exceptions stay one-liners:
 
 ```gogo
-style ToolButton min_height=36, background=charcoal
+$plate = #34495E
+
+style ToolButton min_height=36, tap_pulse=true, background=$plate
 
 Button undoButton .ToolButton text="Undo"
 Button bigButton  .ToolButton text="Huge", min_height=72

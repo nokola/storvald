@@ -98,6 +98,8 @@ What changed in Storvald for the people who use it, newest first.
 - **In a gogo page of your own, a `Document` has its text on its line**: `text=rich"""…"""` is
   Markdown, with headings, lists and blocks of code, and `text="…"` is plain text. A text that your
   code writes takes its place. Each `Document` in gogo's docs now shows the text of its example.
+- **Fixed: the rest of a chat showed as one block of code** after a message of Claude's with a block
+  of code inside gogo code.
 - **Fixed: the colors of a Markdown file turned wrong after gogo code with a Markdown text in it**,
   where that text had a block of code of its own.
 - **Fixed, in a gogo page of your own: words that fold ran over what is under them** in a box with a

@@ -100,6 +100,7 @@ pub mod chat_pictures;
 pub mod chat_text;
 pub mod claude_anims;
 pub mod claude_code;
+mod code_fences;
 mod code_previews;
 pub mod conversations;
 pub mod crash_page;

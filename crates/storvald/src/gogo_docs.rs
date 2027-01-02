@@ -10,6 +10,8 @@ use std::sync::LazyLock;
 
 use turbodot::gogo::{GogoWord, WordSort};
 
+use crate::code_fences::{CodeFences, MarkdownLine};
+
 /// Every page: what it is of, then what it says. `<!-- property padding,
 /// property padding_left -->` is of two words, `<!-- chapter _values -->` of
 /// none, `<!-- question How do I …? -->` the answer to that.
@@ -169,23 +171,15 @@ fn example_and_rest(card: &str) -> (&str, String) {
     (&card[start..end], format!("\n{}\n\n{after}", card[..start].trim_end()))
 }
 
-/// Whether `line` of a page of the docs starts or ends a block of code. Further in
-/// than 3 spaces it is a line of an example: a Document's text has such blocks too.
-pub(crate) fn is_fence(line: &str) -> bool {
-    line.trim_start_matches(' ').starts_with("```") && !line.starts_with("    ")
-}
-
 /// `text`, a page, with each word of gogo's in it that stands as code
 /// (`` `padding=` ``) a link to that word's page, once: `word:property/padding`.
 /// `own`: the word the page is of, no link.
 fn with_links(text: &str, own: Option<GogoWord>) -> String {
     let mut linked: Vec<GogoWord> = own.into_iter().collect();
     let mut out: String = String::with_capacity(text.len() + 512);
-    let mut is_in_block: bool = false;
+    let mut fences: CodeFences<'_> = CodeFences::default();
     for line in text.split_inclusive('\n') {
-        let is_fence: bool = is_fence(line);
-        is_in_block ^= is_fence;
-        if is_in_block || is_fence {
+        if fences.read(line) != MarkdownLine::Words {
             out.push_str(line);
             continue;
         }
