@@ -1,9 +1,9 @@
 //! A row of one page dragged as a pane (`Host::drag_as_pane`) over the `Dock`
 //! of another, run with no real window.
 
-use gogo_ui::dock::{DesktopPoint, OutsidePane};
+use gogo_ui::dock::{DesktopPlace, DesktopPoint, OutsidePane};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{Draw, Epx, NodeId, Phase, PointEpx, RectEpx};
+use gogo_ui::{DragLabel, Draw, Epx, NodeId, Phase, PointEpx, RectEpx};
 
 use crate::screen::SizeEpx;
 use crate::start::tests::ui;
@@ -16,7 +16,7 @@ const SHELF: ui::shelf_test_page::Names = ui::shelf_test_page::NAMES;
 const OTHER_DESK: crate::WindowName = crate::WindowName::new("other desk");
 /// Over the open files of a desk, near their right edge: a drop there splits
 /// them.
-const RIGHT_OF_FILES: PointEpx = PointEpx { x: Epx(780.0), y: Epx(300.0) };
+pub(crate) const RIGHT_OF_FILES: PointEpx = PointEpx { x: Epx(780.0), y: Epx(300.0) };
 
 fn items(field: &str, names: &[String]) -> Vec<Item> {
     names.iter().map(|name| Item::Record(vec![(field.to_string(), ItemValue::Str(name.clone()))])).collect()
@@ -39,13 +39,13 @@ impl Page<()> for ShelfPage {
     fn handle(&mut self, host: &mut Host<'_, ()>, event: PageEvent<Self::Handler>) {
         match event.handler {
             ui::shelf_test_page::Handler::BookPressed(key) => {
-                assert!(!host.drag_as_pane(key.clone(), "a press drags nothing", ""));
+                assert!(!host.drag_as_pane(key.clone(), DragLabel { name: "a press drags nothing", ..DragLabel::default() }));
                 self.pressed.push(key);
             }
             ui::shelf_test_page::Handler::BookDraggedOut(key, _) => {
                 let ItemKey::Str(name) = &key else { panic!("a book's key is its name") };
                 let words: String = format!("Book {name}");
-                assert!(host.drag_as_pane(key, &words, "Esc to cancel"));
+                assert!(host.drag_as_pane(key, DragLabel { name: &words, icon: None, hint: "Esc to cancel" }));
             }
         }
     }
@@ -53,12 +53,12 @@ impl Page<()> for ShelfPage {
 
 /// A page with a Dock of open files and a shelf beside them. It opens a book
 /// let go over its files.
-struct DeskPage {
+pub(crate) struct DeskPage {
     files: Vec<String>,
 }
 
 impl DeskPage {
-    fn of(files: &[&str]) -> DeskPage {
+    pub(crate) fn of(files: &[&str]) -> DeskPage {
         DeskPage { files: files.iter().map(|file| file.to_string()).collect() }
     }
 
@@ -115,7 +115,7 @@ fn book(program: &mut Program<()>, name: &str) -> PointEpx {
 }
 
 /// Takes the book `c` with the mouse, and holds it a little to the right.
-fn take_c(program: &mut Program<()>) -> PointEpx {
+pub(crate) fn take_c(program: &mut Program<()>) -> PointEpx {
     let start: PointEpx = book(program, "c");
     let held: PointEpx = PointEpx { x: start.x + Epx(20.0), y: start.y };
     program.touch(Phase::Down, start, 1.0);
@@ -125,7 +125,7 @@ fn take_c(program: &mut Program<()>) -> PointEpx {
     held
 }
 
-fn files(program: &Program<()>) -> Vec<String> {
+pub(crate) fn files(program: &Program<()>) -> Vec<String> {
     program.page::<DeskPage>().expect("the desk").files.clone()
 }
 
@@ -223,28 +223,28 @@ fn a_finger_drags_a_row_it_held_still() {
 }
 
 /// Let go outside every window, a row's pane gets a window of its own, where
-/// the host said on the desktop. A host that shows one window alone opens
-/// nothing.
+/// the host said on the desktop and as large. A host that shows one window
+/// alone opens nothing.
 ///
 /// Red when a file dragged out of the window onto another monitor is gone, or
 /// opens where nobody looks.
 #[test]
 fn a_row_let_go_outside_gets_a_window() {
     let outside: PointEpx = PointEpx::new(1500.0, 200.0);
-    let at: DesktopPoint = DesktopPoint { x: 2100, y: 80 };
+    let (at, size): (DesktopPoint, SizeEpx) = (DesktopPoint { x: 2100, y: 80 }, SizeEpx::new(480.0, 270.0));
     let mut program: Program<()> = desk();
     take_c(&mut program);
     program.touch(Phase::Move, outside, 1.2);
     frames(&mut program);
     assert!(!has_mark(&program));
     assert!(label(&program).expect("its name stays at the window's edge").1.right() <= VIEW.w);
-    program.tell_window_under_dragged_pane(None, Some(at));
+    program.tell_window_under_dragged_pane(None, Some(DesktopPlace { corner: at, size }));
     program.touch(Phase::Up, outside, 1.3);
     program.frame(VIEW, DT);
     assert_eq!(files(&program), ["a", "b", "c"]);
     let Some(WindowsAsk::OpenPaneWindow { of, at_desktop, options, .. }) = program.take_windows_ask() else { panic!("the program asks for a window") };
     assert_eq!((of, at_desktop, options.held_at), (WindowId::FIRST, Some(at), None));
-    assert!(options.size.w > Epx(500.0), "as large as the open files: {:?}", options.size);
+    assert_eq!(options.size, size);
 
     let mut program: Program<()> = desk();
     program.set_shows_one_window(true);
@@ -252,6 +252,69 @@ fn a_row_let_go_outside_gets_a_window() {
     program.touch(Phase::Up, outside, 1.3);
     frames(&mut program);
     assert_eq!(files(&program), ["a", "b"]);
+}
+
+/// What the window of a dragged pane draws, 480 by 270 epx: the words of each
+/// text and where it is. Nothing while none shows.
+fn window_of_dragged(program: &Program<()>) -> Vec<(String, RectEpx)> {
+    let mut texts: Vec<(String, RectEpx)> = Vec::new();
+    if let Some(lists) = program.dragged_pane_lists(SizeEpx::new(480.0, 270.0)).filter(|_| program.is_pane_dragged_as_window()) {
+        gogo_wgpu::DrawLists::for_each_list(&lists, &mut |draws, page| {
+            texts.extend(draws.iter().filter_map(|draw| if let Draw::Text { rect, text, .. } = draw { Some((page.str(*text).to_string(), *rect)) } else { None }));
+        });
+    }
+    texts
+}
+
+/// Where the host's windows follow the pointer, what is dragged outside them is
+/// a window with the row's name in its title bar, and the name at the edge of
+/// the window it came from is gone. Back over that window the name is beside
+/// the pointer again. Nothing opens for it before the person lets go, and Esc
+/// takes it away. Where no Dock gives a pane a window, the name stays at the
+/// edge.
+///
+/// Red when a file dragged onto the desktop is seen nowhere near the mouse, or
+/// a terminal that is dragged out and given up starts.
+#[test]
+fn a_row_dragged_outside_is_a_window() {
+    let outside: PointEpx = PointEpx::new(1500.0, 200.0);
+    let mut program: Program<()> = desk();
+    program.set_can_windows_follow_pointer(true);
+    take_c(&mut program);
+    assert!(!program.is_pane_dragged_as_window(), "over the window it came from");
+    program.touch(Phase::Move, outside, 1.2);
+    frames(&mut program);
+    let stamp: u64 = program.picture_stamp_of_turn();
+    let [(name, of_name), (hint, of_hint)] = &window_of_dragged(&program)[..] else { panic!("its name and how to cancel") };
+    assert_eq!((name.as_str(), hint.as_str()), ("Book c", "Esc to cancel"));
+    assert!(of_name.bottom() <= Epx(36.0) && of_hint.y > Epx(100.0), "one in the title bar, one in the page: {of_name:?} {of_hint:?}");
+    assert!(label(&program).is_none() && !has_mark(&program));
+    program.touch(Phase::Move, PointEpx::new(1600.0, 300.0), 1.3);
+    frames(&mut program);
+    assert_eq!(program.picture_stamp_of_turn(), stamp, "the window it came from is not drawn for it");
+
+    program.touch(Phase::Move, RIGHT_OF_FILES, 1.4);
+    frames(&mut program);
+    assert!(window_of_dragged(&program).is_empty() && label(&program).is_some() && has_mark(&program));
+    program.touch(Phase::Move, outside, 1.5);
+    assert!(program.is_pane_dragged_as_window());
+    assert!(program.back(), "Esc ends it");
+    frames(&mut program);
+    assert!(!program.is_pane_dragged_as_window() && !program.is_dragged_pane_opening());
+    assert_eq!((files(&program), program.take_windows_ask()), (vec!["a".to_string(), "b".to_string()], None));
+    take_c(&mut program);
+    program.touch(Phase::Up, outside, 2.0);
+    assert!(program.is_dragged_pane_opening() && program.take_windows_ask().is_none(), "the page took it, and its window comes with the next layout");
+    program.frame(VIEW, DT);
+    assert!(!program.is_dragged_pane_opening() && matches!(program.take_windows_ask(), Some(WindowsAsk::OpenPaneWindow { .. })));
+
+    let mut alone: Program<()> = desk();
+    alone.set_can_windows_follow_pointer(true);
+    alone.set_shows_one_window(true);
+    take_c(&mut alone);
+    alone.touch(Phase::Move, outside, 1.2);
+    frames(&mut alone);
+    assert!(!alone.is_pane_dragged_as_window() && label(&alone).is_some());
 }
 
 /// Dragged over another window of the program, a row opens there: the mark
@@ -313,7 +376,7 @@ impl Page<()> for ListAndDockPage {
         match event.handler {
             ui::list_and_dock_test_page::Handler::NameDraggedOut(key, _) => {
                 assert!(host.panes_from_outside().is_empty(), "nothing is let go yet");
-                assert!(host.drag_as_pane(key, "Book", ""));
+                assert!(host.drag_as_pane(key, DragLabel { name: "Book", ..DragLabel::default() }));
             }
             ui::list_and_dock_test_page::Handler::NameArrived => {
                 let came: Vec<String> = host.panes_from_outside().into_iter().filter_map(|pane| if let OutsidePane::Row(ItemKey::Str(name)) = pane { Some(name) } else { None }).collect();

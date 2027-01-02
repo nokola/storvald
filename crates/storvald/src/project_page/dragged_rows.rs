@@ -25,17 +25,18 @@ pub(super) enum RowLetGo {
 }
 
 impl ProjectPage {
-    /// The words beside the pointer that drags the row `key`.
+    /// The words beside the pointer that drags the row `key`, and the icon at
+    /// their left: as the row has them in the tree.
     ///
     /// Returns `None` for a row that opens no tab: a folder, a list, a
     /// sentence. It is not dragged.
-    pub(crate) fn words_of_dragged(&self, key: &RowKey) -> Option<String> {
+    pub(crate) fn words_and_icon_of_dragged(&self, key: &RowKey) -> Option<(String, Option<ImageKey>)> {
         let row: &SideRow = self.side_rows.iter().find(|row| row.key == *key)?;
         let opens_tab: bool = match key {
             RowKey::NewSession | RowKey::Create | RowKey::NewTerminal | RowKey::LiveRun | RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) => true,
             key => row.is_leaf && key.path().is_some(),
         };
-        opens_tab.then(|| row.title.trim_start_matches("+ ").to_string())
+        opens_tab.then(|| (row.title.trim_start_matches("+ ").to_string(), icon_of_row(row, self.progress_of_row(row))))
     }
 
     /// Takes the row of a tree that the person let go of over this page's

@@ -1,6 +1,7 @@
 //! A row or a tab that the person drags as a pane (`Host::drag_as_pane`):
 //! a label with its name follows the pointer, and the page whose `Dock` it is
-//! let go over opens it there.
+//! let go over opens it there. Outside every window, where windows follow the
+//! pointer, the label is a window of its own (`is_pane_dragged_as_window`).
 //!
 //! Needed because gogo's own drag moves a pane that is open. A row of a list
 //! is none yet: only the page's code knows what opens for it, and the `Dock`
@@ -11,8 +12,8 @@
 //! the row's own page, with the list and the `Dock` in one file
 //! (`Host::panes_from_outside`).
 
-use gogo_ui::dock::{DesktopPoint, OutsidePane};
-use gogo_ui::{DragLabel, Draw, Epx, Event, NO_NODE, NodeId, Phase, PointEpx, RectEpx, Touch};
+use gogo_ui::dock::{DesktopPlace, OutsidePane};
+use gogo_ui::{DragLabel, DragPlate, Draw, Epx, Event, NO_NODE, NodeId, Phase, PointEpx, RectEpx, SizeEpx, Touch};
 
 use super::Program;
 use crate::app::App;
@@ -26,6 +27,7 @@ pub(crate) struct AskedPaneDrag {
     pub page: PageId,
     pub pane: OutsidePane,
     pub name: String,
+    pub icon: Option<gogo_ui::ImageKey>,
     pub hint: String,
 }
 
@@ -40,7 +42,10 @@ pub(crate) struct PaneDrag {
     /// `Tabs`.
     from: (PageId, NodeId),
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
-    label: DragLabel,
+    label: DragPlate,
+    /// Whether the pane gets a window of its own when it is let go outside
+    /// every one (`drop_dragged_pane_outside`).
+    gets_window: bool,
     /// The window the drag began in: the system sends the pointer there
     /// until it lifts, wherever it is.
     began_in: WindowId,
@@ -63,7 +68,7 @@ struct DragPlace {
 #[derive(Clone, Copy, Debug)]
 struct ToldPlace {
     under: Option<(WindowId, PointEpx)>,
-    at_desktop: Option<DesktopPoint>,
+    outside: Option<DesktopPlace>,
 }
 
 impl<A: App> Program<A> {
@@ -79,14 +84,15 @@ impl<A: App> Program<A> {
     /// Says which window of the program is under the pointer that drags a
     /// pane, and where in it, from the top left of its inside. Called before
     /// the sample is handed on (`pointer`). `under`: `None` outside every one.
-    /// `at_desktop`: where a window opens if the person lets go there.
+    /// `outside`: where a window opens if the person lets go outside, and how
+    /// large; `None`: where the host puts it, as large as the open panes.
     ///
     /// Needed because the system sends the pointer to the window the drag
     /// began in, also over another one. Not told, the program takes the
     /// window whose turn it is, and the room around it as outside.
-    pub fn tell_window_under_dragged_pane(&mut self, under: Option<(WindowId, PointEpx)>, at_desktop: Option<DesktopPoint>) {
+    pub fn tell_window_under_dragged_pane(&mut self, under: Option<(WindowId, PointEpx)>, outside: Option<DesktopPlace>) {
         if let Some(drag) = self.pane_drag.as_mut() {
-            drag.told = Some(ToldPlace { under, at_desktop });
+            drag.told = Some(ToldPlace { under, outside });
         }
     }
 
@@ -107,10 +113,12 @@ impl<A: App> Program<A> {
         };
         let measure = self.assets.page_measure(self.window.px_per_epx);
         let page_ui: &mut PageUi = self.stack.get_mut(asked.page);
-        let label: DragLabel = DragLabel::new(&mut page_ui.page, page_ui.runtime.resolved(), &asked.name, &asked.hint, &measure);
+        let label: DragPlate = DragPlate::new(&mut page_ui.page, page_ui.runtime.resolved(), &DragLabel { name: &asked.name, icon: asked.icon, hint: &asked.hint }, &measure);
+        let gets_window: bool = !self.windows.shows_one_window && self.page_and_those_around(asked.page).any(|page| self.stack.get(page).runtime.gives_outside_panes_a_window(&self.stack.get(page).page));
         self.stack.let_go_of(touch.id);
+        self.windows.is_dragged_pane_opening = false;
         let began_in: WindowId = place.window.unwrap_or(self.facts.window_in_turn);
-        self.pane_drag = Some(Box::new(PaneDrag { pointer: touch.id, page: asked.page, pane: asked.pane, from: (row.0, list), label, began_in, place, told: None }));
+        self.pane_drag = Some(Box::new(PaneDrag { pointer: touch.id, page: asked.page, pane: asked.pane, from: (row.0, list), label, gets_window, began_in, place, told: None }));
         // What the mouse was over is lit no more.
         let mut heard: Vec<(PageId, Event)> = Vec::new();
         self.stack.unhover(&mut heard);
@@ -155,7 +163,7 @@ impl<A: App> Program<A> {
                     self.show_landing_in(window, &drag, None);
                     self.drop_dragged_pane(window, place.at, *drag);
                 } else {
-                    self.drop_dragged_pane_outside(*drag, told.and_then(|told| told.at_desktop));
+                    self.drop_dragged_pane_outside(*drag, told.and_then(|told| told.outside));
                 }
             }
         }
@@ -253,19 +261,24 @@ impl<A: App> Program<A> {
     /// outside, and gives one a window, opens it in a window of its own.
     ///
     /// Gotcha: nothing happens where the host shows one window alone.
-    fn drop_dragged_pane_outside(&mut self, drag: PaneDrag, at_desktop: Option<DesktopPoint>) {
-        if self.windows.shows_one_window {
+    fn drop_dragged_pane_outside(&mut self, drag: PaneDrag, place: Option<DesktopPlace>) {
+        if !drag.gets_window {
             return;
         }
-        let mut next: Option<PageId> = Some(drag.page);
-        while let Some(page) = next {
+        let pages: Vec<PageId> = self.page_and_those_around(drag.page).collect();
+        for page in pages {
             let page_ui: &mut PageUi = self.stack.get_mut(page);
-            let event: Option<Event> = page_ui.runtime.drop_outside_pane_in_window(&page_ui.page, page_ui.kept.rects(), at_desktop);
+            let event: Option<Event> = page_ui.runtime.drop_outside_pane_in_window(&page_ui.page, page_ui.kept.rects(), place);
             if let Some(event) = event {
+                self.windows.is_dragged_pane_opening = true;
                 return self.hand_outside_panes(page, event, drag.page, vec![drag.pane]);
             }
-            next = self.parent_of.get(page.index()).copied().flatten().map(|(parent, _)| parent);
         }
+    }
+
+    /// Page `page`, then the page whose box it is in, and so on outwards.
+    fn page_and_those_around(&self, page: PageId) -> impl Iterator<Item = PageId> + '_ {
+        std::iter::successors(Some(page), |page| self.parent_of.get(page.index()).copied().flatten().map(|(parent, _)| parent))
     }
 
     /// Whether `at`, in the window whose turn it is, is over what `drag` was
@@ -296,14 +309,57 @@ impl<A: App> Program<A> {
 }
 
 impl<A> Program<A> {
+    /// Whether what the person drags as a pane is outside every window of the
+    /// program, and shows there as the window it gets when it is let go: the
+    /// host draws it (`dragged_pane_lists`) and moves it with the pointer.
+    ///
+    /// Needed so a person sees what they hold over the desktop too, where no
+    /// page is drawn. Nothing is opened for it yet: Esc leaves nothing behind.
+    ///
+    /// Returns false on a host whose windows do not follow the pointer
+    /// (`set_can_windows_follow_pointer`): the label stays at the edge of the
+    /// window the drag began in. False too where no Dock gives the pane a
+    /// window.
+    pub fn is_pane_dragged_as_window(&self) -> bool {
+        self.pane_drag.as_deref().is_some_and(|drag| self.is_outside_as_window(drag))
+    }
+
+    /// Whether a page took the dragged pane that the person just let go of
+    /// outside every window, and the next layout may ask for the pane's own
+    /// window (`WindowsAsk::OpenPaneWindow`).
+    ///
+    /// Needed by the host that shows a dragged pane as a window: that one goes
+    /// at once after Esc, and stays for a moment before the pane's own.
+    ///
+    /// Gotcha: it stays true where the page opens nothing for the pane. Wait
+    /// for a moment, not for the end of it.
+    pub fn is_dragged_pane_opening(&self) -> bool {
+        self.windows.is_dragged_pane_opening
+    }
+
+    fn is_outside_as_window(&self, drag: &PaneDrag) -> bool {
+        drag.place.window.is_none() && drag.gets_window && self.stack.can_windows_follow_pointer
+    }
+
+    /// What the window of a dragged pane draws, `size` large
+    /// (`is_pane_dragged_as_window`): a title bar with the pane's icon and
+    /// name, and an empty page.
+    ///
+    /// Returns `None` while no pane is dragged.
+    #[cfg(feature = "gpu")]
+    pub fn dragged_pane_lists(&self, size: SizeEpx) -> Option<DraggedPaneLists<'_>> {
+        let drag: &PaneDrag = self.pane_drag.as_deref()?;
+        Some(DraggedPaneLists { label: &drag.label, page: &self.stack.get(drag.page).page, size })
+    }
+
     /// Hands `f` what the label of a dragged pane draws in window `window`,
     /// `room` large, over every page of it. Nothing while no pane is dragged,
-    /// or it is over another window.
+    /// or it is over another window, or shows as a window itself.
     #[inline]
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
-    pub(super) fn list_drag_label<'a>(&'a self, window: WindowId, room: gogo_ui::SizeEpx, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+    pub(super) fn list_drag_label<'a>(&'a self, window: WindowId, room: SizeEpx, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let Some(drag) = self.pane_drag.as_deref() else { return };
-        if drag.place.window.unwrap_or(drag.began_in) == window {
+        if drag.place.window.unwrap_or(drag.began_in) == window && !self.is_outside_as_window(drag) {
             let page: &'a gogo_ui::Page = &self.stack.get(drag.page).page;
             drag.label.draws(drag.place.at, RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: room.w, h: room.h }, |draws| f(draws, page));
         }
@@ -312,6 +368,21 @@ impl<A> Program<A> {
     /// A number that changes as the label of a dragged pane moves, comes or
     /// goes in the window whose turn it is (`picture_stamp_of_turn`).
     pub(super) fn drag_label_stamp(&self) -> u64 {
-        self.pane_drag.as_deref().map_or(0, |drag| (u64::from(drag.place.at.x.0.to_bits()) << 32 | u64::from(drag.place.at.y.0.to_bits())) ^ (drag.place.window.map_or(0, |window| u64::from(window.0) + 1)).rotate_left(17))
+        self.pane_drag.as_deref().filter(|drag| !self.is_outside_as_window(drag)).map_or(0, |drag| (u64::from(drag.place.at.x.0.to_bits()) << 32 | u64::from(drag.place.at.y.0.to_bits())) ^ (drag.place.window.map_or(0, |window| u64::from(window.0) + 1)).rotate_left(17))
+    }
+}
+
+/// What the window of a dragged pane draws (`Program::dragged_pane_lists`).
+#[cfg(feature = "gpu")]
+pub struct DraggedPaneLists<'a> {
+    label: &'a DragPlate,
+    page: &'a gogo_ui::Page,
+    size: SizeEpx,
+}
+
+#[cfg(feature = "gpu")]
+impl gogo_wgpu::DrawLists for DraggedPaneLists<'_> {
+    fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+        self.label.window_draws(self.size, |draws| f(draws, self.page));
     }
 }

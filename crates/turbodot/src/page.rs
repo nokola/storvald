@@ -357,35 +357,35 @@ impl<'a, A: 'static> Host<'a, A> {
     }
 
     /// Has the person go on dragging what they just dragged out of a list or a
-    /// strip, as a pane: a label with `name` follows the pointer, and each
-    /// `Dock` under it whose line says `on:pane_from_outside=` shows where the
-    /// pane lands. Let go there, that Dock's page hears the event and opens
+    /// strip, as a pane: `label` follows the pointer, and each `Dock` under it
+    /// whose line says `on:pane_from_outside=` shows where the pane lands. Let go there, that Dock's page hears the event and opens
     /// what `pane` names in this page: this page itself
     /// (`panes_from_outside`), or another one (`with_page_of_outside_panes`).
     /// Let go outside every window, this page or the nearest one around it
     /// with such a Dock hears it, when its line also says
     /// `can_drag_pane_to_new_window=true`: the pane gets a window of its own.
-    /// Esc ends the drag. Letting go does nothing where no Dock takes the
+    /// On Windows that window goes along with the pointer before, with the
+    /// label in its title bar. Esc ends the drag. Letting go does nothing where no Dock takes the
     /// pane, and over what it came from: the list, or all of the list's page
     /// where the Dock is another page's.
     ///
     /// Needed by a list of files or a project's tree: a person drags a row to
     /// where they want it open, and only this page knows what the row is.
     ///
-    /// `hint`: a smaller line under the name, for what nobody would guess, as
-    /// how to cancel; `""` for none.
-    ///
     /// ```text
-    /// Handler::RowDraggedOut(key, _) => _ = host.drag_as_pane(key, "main.rs", "Esc to cancel"),
+    /// Handler::RowDraggedOut(key, _) => {
+    ///     let label = DragLabel { name: "main.rs", icon: Some(icons::RUST), hint: "Esc to cancel" };
+    ///     host.drag_as_pane(key, label);
+    /// }
     /// ```
     ///
     /// WARNING: call in the handler of `on:drag_out=`, while the pointer is
     /// down.
     ///
     /// Returns false, with nothing dragged, anywhere else.
-    pub fn drag_as_pane(&mut self, pane: impl Into<gogo_ui::dock::OutsidePane>, name: &str, hint: &str) -> bool {
+    pub fn drag_as_pane(&mut self, pane: impl Into<gogo_ui::dock::OutsidePane>, label: gogo_ui::DragLabel<'_>) -> bool {
         if self.nav.is_dragged_out {
-            self.nav.pane_drag = Some(Box::new(crate::program::AskedPaneDrag { page: self.device.page, pane: pane.into(), name: name.to_string(), hint: hint.to_string() }));
+            self.nav.pane_drag = Some(Box::new(crate::program::AskedPaneDrag { page: self.device.page, pane: pane.into(), name: label.name.to_string(), icon: label.icon, hint: label.hint.to_string() }));
         }
         self.nav.is_dragged_out
     }

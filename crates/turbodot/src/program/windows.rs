@@ -54,6 +54,10 @@ pub(crate) struct Windows {
     /// and not asleep, because windows show pane windows of it
     /// (`Program::put_behind`).
     pub(super) pages_behind: Vec<PageId>,
+    /// A page just took a dragged pane that the person let go of outside every
+    /// window, and the pane's window is not asked for yet
+    /// (`Program::is_dragged_pane_opening`).
+    pub(super) is_dragged_pane_opening: bool,
 }
 
 /// What the program keeps of a window while another has the turn.

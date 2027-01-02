@@ -5,11 +5,11 @@
 //! the drop will do: a line between two tabs, or a tint of the room the pane
 //! will get. So a step of a drag lays out nothing.
 
-use crate::dock::{DesktopPoint, Dock, DockTab, Group, Holds, NO_PART, OutsidePane, PaneWindow, PaneWindowId, Part, RoomSharing, is_strip, strip_in, with_along};
-use crate::draw::{ClipText, Draw, Side, TextAlign, mul_alpha};
+use crate::dock::{DesktopPlace, DesktopPoint, Dock, DockTab, Group, Holds, NO_PART, PANE_WINDOW_BAR_HEIGHT_EPX, OutsidePane, PaneWindow, PaneWindowId, Part, RoomSharing, is_strip, strip_in, with_along};
+use crate::draw::{ClipText, Draw, Fit, Sampling, Side, TextAlign, mul_alpha};
 use crate::input::{Event, EventKind, event_action};
 use crate::layout::{RectEpx, TextMeasure, laying_kind, rows_box};
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, Kind, Len, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Page, PropKey, StrId};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, Kind, Len, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Page, PropKey, StrId};
 use crate::runtime::{Resolved, Runtime};
 use crate::units::{Epx, PointEpx, SizeEpx};
 
@@ -36,7 +36,12 @@ const LABEL_MOST_WIDTH_EPX: Epx = Epx(260.0);
 /// Clear of the system's arrow, which is about this large.
 const LABEL_FROM_POINTER_EPX: PointEpx = PointEpx { x: Epx(12.0), y: Epx(18.0) };
 const LABEL_CORNER_EPX: Epx = Epx(4.0);
+/// As large as the icon of a file is in a list or on a tab.
+const LABEL_ICON_EPX: Epx = Epx(16.0);
+const LABEL_ICON_GAP_EPX: Epx = Epx(6.0);
 const LABEL_PLATE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x33, 0x33, 0x33, 0xF5]);
+/// Under the title bar of a dragged pane's window: an empty page.
+const WINDOW_PLATE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x22, 0x22, 0x22, 0xFF]);
 const LABEL_BORDER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0x28]);
 const LABEL_SHADOW: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x50]);
 const LABEL_WORDS: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xFF]);
@@ -144,34 +149,73 @@ pub(crate) struct DropMark {
     holder: NodeId,
 }
 
-/// The name beside a pointer that drags something which stays where it is, as
-/// a row of a `List` (`on:drag_out=`), with a smaller line under it: a dark
-/// plate with a shadow, as gogo's edit bar has, so it reads over a light page
-/// and a dark one.
+/// What a person sees of something they drag which stays where it is, as a row
+/// of a `List` (`on:drag_out=`): a name beside the pointer, an icon left of
+/// it, and a smaller line under it.
 ///
-/// Needed so a person sees what they hold, and how to let it be. A host draws
-/// it over all its pages, for the pointer goes over any of them.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DragLabel {
-    name: StrId,
-    name_height: Epx,
-    /// `None`: no second line.
-    hint: Option<StrId>,
-    font: StrId,
-    size: SizeEpx,
+/// ```text
+/// DragLabel { name: "main.rs", icon: Some(icons::RUST), hint: "Esc to cancel" }
+/// DragLabel { name: "main.rs", ..DragLabel::default() }
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DragLabel<'a> {
+    pub name: &'a str,
+    /// The icon that stands beside the name where it was taken. `None`: none.
+    pub icon: Option<ImageKey>,
+    /// What nobody would guess, as how to cancel. `""`: no second line.
+    pub hint: &'a str,
 }
 
-impl DragLabel {
-    /// The label that says `name`, and `hint` under it (`""`: nothing), in the
-    /// font of `page`, which keeps both among its texts. `look`: the page's, of
-    /// its last frame.
-    pub fn new(page: &mut Page, look: &Resolved, name: &str, hint: &str, measure: &dyn TextMeasure) -> DragLabel {
+/// A `DragLabel`, measured and ready to draw: on a dark plate with a shadow, as
+/// gogo's edit bar has, so it reads over a light page and a dark one.
+///
+/// Needed so a person sees what they hold, and how to let it be. A host draws
+/// it over all its pages, for the pointer goes over any of them, and where its
+/// windows follow the pointer as a window of its own outside them
+/// (`window_draws`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DragPlate {
+    name: StrId,
+    of_name: SizeEpx,
+    icon: Option<ImageKey>,
+    /// `None`: no second line.
+    hint: Option<StrId>,
+    of_hint: SizeEpx,
+    font: StrId,
+}
+
+impl DragPlate {
+    /// The plate of `label`, in the font of `page`, which keeps its words among
+    /// its texts. `look`: the page's, of its last frame.
+    pub fn new(page: &mut Page, look: &Resolved, label: &DragLabel<'_>, measure: &dyn TextMeasure) -> DragPlate {
         let font: StrId = look.font(page, NodeId::new(0)).unwrap_or(NO_STR);
-        let size_of = |words: &str, font_size: Epx| measure.measure(words, font_size, None, Some(page.str(font)).filter(|font| !font.is_empty()));
-        let of_name: SizeEpx = size_of(name, LABEL_FONT_SIZE_EPX);
-        let of_hint: SizeEpx = if hint.is_empty() { SizeEpx { w: Epx::ZERO, h: Epx::ZERO } } else { size_of(hint, HINT_FONT_SIZE_EPX) };
-        let size: SizeEpx = SizeEpx { w: (of_name.w.max(of_hint.w) + LABEL_PAD_EPX.x * 2.0).min(LABEL_MOST_WIDTH_EPX), h: of_name.h + of_hint.h + LABEL_PAD_EPX.y * 2.0 };
-        DragLabel { name: page.intern(name), name_height: of_name.h, hint: (!hint.is_empty()).then(|| page.intern(hint)), font, size }
+        let size_of = |words: &str, font_size: Epx| if words.is_empty() { SizeEpx { w: Epx::ZERO, h: Epx::ZERO } } else { measure.measure(words, font_size, None, Some(page.str(font)).filter(|font| !font.is_empty())) };
+        let (of_name, of_hint): (SizeEpx, SizeEpx) = (size_of(label.name, LABEL_FONT_SIZE_EPX), size_of(label.hint, HINT_FONT_SIZE_EPX));
+        DragPlate { name: page.intern(label.name), of_name, icon: label.icon, hint: (!label.hint.is_empty()).then(|| page.intern(label.hint)), of_hint, font }
+    }
+
+    /// The room the icon takes from the words, with the gap after it.
+    fn icon_room(&self) -> Epx {
+        if self.icon.is_some() { LABEL_ICON_EPX + LABEL_ICON_GAP_EPX } else { Epx::ZERO }
+    }
+
+    /// How high the line of the name is: no lower than the icon.
+    fn name_height(&self) -> Epx {
+        if self.icon.is_some() { self.of_name.h.max(LABEL_ICON_EPX) } else { self.of_name.h }
+    }
+
+    fn size(&self) -> SizeEpx {
+        SizeEpx { w: (self.icon_room() + self.of_name.w.max(self.of_hint.w) + LABEL_PAD_EPX.x * 2.0).min(LABEL_MOST_WIDTH_EPX), h: self.name_height() + self.of_hint.h + LABEL_PAD_EPX.y * 2.0 }
+    }
+
+    fn line(&self, rect: RectEpx, text: StrId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA) -> Draw {
+        Draw::Text { rect, text, key: NO_KEY, font_size, color, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.font, clip: ClipText::End }
+    }
+
+    /// The icon, at the left of `line` and in the middle of its height.
+    fn icon_in(&self, line: RectEpx) -> Option<Draw> {
+        let rect: RectEpx = RectEpx { x: line.x, y: line.y + (line.h - LABEL_ICON_EPX) / 2.0, w: LABEL_ICON_EPX, h: LABEL_ICON_EPX };
+        self.icon.map(|image| Draw::Image { rect, image, tint: LABEL_WORDS, fit: Fit::Contain, window: None, sampling: Sampling::Smooth })
     }
 
     /// Hands `draw` the label's own commands, below and right of a pointer at
@@ -181,26 +225,63 @@ impl DragLabel {
     /// WARNING: draw them with the page `new` got: it has the words.
     pub fn draws(&self, at: PointEpx, room: RectEpx, draw: impl FnOnce(&[Draw])) {
         let inside = |wanted: Epx, start: Epx, end: Epx, size: Epx| wanted.min(end - size).max(start);
-        let plate: RectEpx = RectEpx {
-            x: inside(at.x + LABEL_FROM_POINTER_EPX.x, room.x, room.right(), self.size.w),
-            y: inside(at.y + LABEL_FROM_POINTER_EPX.y, room.y, room.bottom(), self.size.h),
-            w: self.size.w,
-            h: self.size.h,
-        };
+        let size: SizeEpx = self.size();
+        let plate: RectEpx = RectEpx { x: inside(at.x + LABEL_FROM_POINTER_EPX.x, room.x, room.right(), size.w), y: inside(at.y + LABEL_FROM_POINTER_EPX.y, room.y, room.bottom(), size.h), w: size.w, h: size.h };
         let shadow: RectEpx = RectEpx { x: plate.x - Epx(1.0), y: plate.y + Epx(1.0), w: plate.w + Epx(2.0), h: plate.h + Epx(2.0) };
-        let words: RectEpx = RectEpx { x: plate.x + LABEL_PAD_EPX.x, y: plate.y + LABEL_PAD_EPX.y, w: plate.w - LABEL_PAD_EPX.x * 2.0, h: plate.h - LABEL_PAD_EPX.y * 2.0 };
-        let line = |rect: RectEpx, text: StrId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA| Draw::Text { rect, text, key: NO_KEY, font_size, color, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.font, clip: ClipText::End };
-        let shadow: Draw = Draw::Quad { rect: shadow, color: LABEL_SHADOW, corner: LABEL_CORNER_EPX + Epx(1.0), border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT };
-        let plate: Draw = Draw::Quad { rect: plate, color: LABEL_PLATE, corner: LABEL_CORNER_EPX, border: Epx(1.0), border_color: LABEL_BORDER };
-        let name: Draw = line(RectEpx { h: self.name_height, ..words }, self.name, LABEL_FONT_SIZE_EPX, LABEL_WORDS);
-        match self.hint {
-            Some(hint) => {
-                let under_name: RectEpx = RectEpx { y: words.y + self.name_height, h: words.h - self.name_height, ..words };
-                draw(&[shadow, plate, Draw::ClipPush(words), name, line(under_name, hint, HINT_FONT_SIZE_EPX, HINT_WORDS), Draw::ClipPop]);
-            }
-            None => draw(&[shadow, plate, Draw::ClipPush(words), name, Draw::ClipPop]),
-        }
+        let inner: RectEpx = RectEpx { x: plate.x + LABEL_PAD_EPX.x, y: plate.y + LABEL_PAD_EPX.y, w: plate.w - LABEL_PAD_EPX.x * 2.0, h: plate.h - LABEL_PAD_EPX.y * 2.0 };
+        let words: RectEpx = RectEpx { x: inner.x + self.icon_room(), w: inner.w - self.icon_room(), ..inner };
+        let of_name: RectEpx = RectEpx { h: self.name_height(), ..words };
+        let of_hint: RectEpx = RectEpx { y: words.y + of_name.h, h: words.h - of_name.h, ..words };
+        let all = [
+            Some(Draw::Quad { rect: shadow, color: LABEL_SHADOW, corner: LABEL_CORNER_EPX + Epx(1.0), border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }),
+            Some(Draw::Quad { rect: plate, color: LABEL_PLATE, corner: LABEL_CORNER_EPX, border: Epx(1.0), border_color: LABEL_BORDER }),
+            self.icon_in(RectEpx { h: of_name.h, ..inner }),
+            Some(Draw::ClipPush(words)),
+            Some(self.line(of_name, self.name, LABEL_FONT_SIZE_EPX, LABEL_WORDS)),
+            self.hint.map(|hint| self.line(of_hint, hint, HINT_FONT_SIZE_EPX, HINT_WORDS)),
+            Some(Draw::ClipPop),
+        ];
+        hand_on(all, draw);
     }
+
+    /// Hands `draw` the label as a window `size` large, from its top left: a
+    /// title bar with the icon and the name, where the first tab of a window
+    /// of a `Dock` is, and an empty page under it with the hint in its middle.
+    ///
+    /// Needed by a host that shows what is dragged outside its windows: a
+    /// person sees the window they get, and where, before they let go.
+    ///
+    /// WARNING: as `draws`.
+    pub fn window_draws(&self, size: SizeEpx, draw: impl FnOnce(&[Draw])) {
+        let window: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: size.w, h: size.h };
+        let bar: RectEpx = RectEpx { h: PANE_WINDOW_BAR_HEIGHT_EPX, ..window };
+        let in_bar: RectEpx = RectEpx { x: LABEL_ICON_GAP_EPX * 2.0, w: size.w - LABEL_ICON_GAP_EPX * 4.0, ..bar };
+        let words: RectEpx = RectEpx { x: in_bar.x + self.icon_room(), w: in_bar.w - self.icon_room(), ..in_bar };
+        let under: RectEpx = RectEpx { y: bar.h, h: size.h - bar.h, ..window };
+        let plate = |rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA| Draw::Quad { rect, color, corner: Epx::ZERO, border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT };
+        let of_hint: RectEpx = RectEpx { x: ((size.w - self.of_hint.w) / 2.0).max(Epx::ZERO), y: under.y + (under.h - self.of_hint.h) / 2.0, w: self.of_hint.w, h: self.of_hint.h };
+        let all = [
+            Some(plate(window, WINDOW_PLATE)),
+            Some(plate(bar, LABEL_PLATE)),
+            self.icon_in(in_bar),
+            Some(self.line(words, self.name, LABEL_FONT_SIZE_EPX, LABEL_WORDS)),
+            self.hint.map(|hint| self.line(of_hint, hint, HINT_FONT_SIZE_EPX, HINT_WORDS)),
+        ];
+        hand_on(all, draw);
+    }
+}
+
+/// Hands `draw` those of `all` that are there, in their order.
+///
+/// Needed so a step of a drag allocates nothing.
+fn hand_on<const COUNT: usize>(all: [Option<Draw>; COUNT], draw: impl FnOnce(&[Draw])) {
+    let mut draws: [Draw; COUNT] = [Draw::ClipPop; COUNT];
+    let mut count: usize = 0;
+    for made in all.into_iter().flatten() {
+        draws[count] = made;
+        count += 1;
+    }
+    draw(&draws[..count]);
 }
 
 /// The place among `tabs` a drop at `at` goes to, and the line that shows
@@ -577,12 +658,21 @@ impl Runtime {
         Some(Event { node: dock, kind: EventKind::PaneFromOutside, action: event_action(page, dock, "pane_from_outside") })
     }
 
+    /// Whether a Dock of the page gives a pane of another page that is let go
+    /// outside every window one of its own (`drop_outside_pane_in_window`).
+    pub fn gives_outside_panes_a_window(&self, page: &Page) -> bool {
+        self.docks.iter().any(|dock| {
+            let plan: &crate::dock::DockPlan = &page.docks[dock.plan];
+            plan.windows != NO_NODE && event_action(page, plan.dock, "pane_from_outside").is_some()
+        })
+    }
+
     /// The person let go of a pane of another page outside every window of
     /// the program. The first Dock whose line says both
     /// `on:pane_from_outside=` and `can_drag_pane_to_new_window=true` takes it
-    /// into a pane window of its own, as large as the group used last.
-    /// `at_desktop`: where the host's window opens; `None`: where the host
-    /// puts it.
+    /// into a pane window of its own. `place`: where the host's window opens,
+    /// and how large; `None`: where the host puts it, as large as the group
+    /// used last.
     ///
     /// Needed so that such a drop ends as a tab's does that is dragged out of
     /// the window.
@@ -590,11 +680,11 @@ impl Runtime {
     /// Returns the event for the page's handler, as `drop_outside_pane` does:
     /// `land_panes_from_outside` in it makes the window. `None`: no Dock here
     /// takes it.
-    pub fn drop_outside_pane_in_window(&mut self, page: &Page, rects: &[RectEpx], at_desktop: Option<DesktopPoint>) -> Option<Event> {
+    pub fn drop_outside_pane_in_window(&mut self, page: &Page, rects: &[RectEpx], place: Option<DesktopPlace>) -> Option<Event> {
         for at in 0..self.docks.len() {
             let dock: NodeId = page.docks[self.docks[at].plan].dock;
             let Some(action) = event_action(page, dock, "pane_from_outside") else { continue };
-            if let Some(drop) = self.new_pane_window_drop(page, rects, dock, at_desktop) {
+            if let Some(drop) = self.new_pane_window_drop(page, rects, dock, place) {
                 self.docks[at].outside_drop = Some(drop);
                 return Some(Event { node: dock, kind: EventKind::PaneFromOutside, action: Some(action) });
             }

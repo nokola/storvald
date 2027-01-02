@@ -63,7 +63,9 @@ sub-line.
 | DK18: The place of files stays, empty, beside other open files | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | `Project`, a chat, a file side by side: the chat closed leaves "Press a file to open it here." in the middle |
 | DK19: A dragged "Project" takes half of the pane it lands beside | P3 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | DESIGN | 300 wide at the left, it is 400 wide or more once let go at the right of a chat |
 | DK20: A row of "Project" dragged out becomes a tab where it is dropped | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | ASKED | dragging a file, a terminal or `New terminal` out of "Project" does nothing |
-| DK21: A row dragged out of the window goes along with its title | P2 | <span style='color:red'>TODO</span>: waits for the user's pick | ASKED | over the desktop the row's name stays at the window's edge, and nothing shows at the mouse until one lets go |
+| DK21: A row dragged out of the window goes along with its title | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | ASKED | over the desktop the row's name stays at the window's edge, and nothing shows at the mouse until one lets go |
+| DK22: The name beside a dragged row has the row's icon | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | ASKED | the plate shows words alone, the tree shows an icon before them |
+| DK23: A window dragged out is smaller | P2 | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 | ASKED | a pane dragged out of a maximized Storvald covers most of the screen |
 
 ## What others do
 
@@ -701,7 +703,7 @@ sub-line.
       becomes one of them. The mark shows it.
     - Checks, each seen red: `the_label_of_a_drag_stays_in_the_window`,
       `a_drag_that_ends_in_nothing_opens_nothing`. Not tried: macOS and Linux.
-- P2 · <span style='color:red'>TODO</span>: waits for the user's pick · **DK21: A row dragged out of the window goes along with its title.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 · **DK21: A row dragged out of the window goes along with its title.**
   The user, 2027-01-01: "when you drag row out, make sure to drag with the
   title".
   USER SEES today: inside Storvald the row's name follows the mouse. Over the
@@ -714,3 +716,41 @@ sub-line.
     `Create` start only when one lets go, so Esc leaves nothing behind. (2): the
     small plate with the name alone goes along over the desktop.
   - Another reading: the name did not show inside the window. Asked.
+  - GO 2027-01-01, the user: "yes, build 1."
+  - SHIPPED 2027-01-01. Once the mouse leaves Storvald, a window goes along
+    with it, held by its title: the row's icon and name there, an empty page
+    under it. Let go, and the row's own window opens in its place, as large.
+    Esc takes it away, and nothing was started for it.
+    - Other than proposed: back over Storvald that window hides, and the small
+      plate with the name shows beside the mouse again, with the mark. A
+      see-through window over the panes would cover what the mark shows.
+    - TurboDot draws the window (`Program::is_pane_dragged_as_window`,
+      `dragged_pane_lists`; `start/dragged_pane_window.rs`), so a page of any
+      app gets it with no line of its own. It takes neither the keyboard nor
+      the mouse.
+    - Windows alone. On macOS and Linux the name stays at the window's edge,
+      and the window opens when one lets go, as before.
+    - Checks: `a_row_dragged_outside_is_a_window`,
+      `it_goes_when_the_panes_own_window_is_there`, and with real windows
+      `a_dragged_row_is_a_real_window_outside`. Not tried: a person's mouse.
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 · **DK22: The name beside a dragged row has the row's icon.**
+  The user, 2027-01-01: "also while dragging in the small "ghost" mode with name
+  and "esc ..." - show the icon on the left of the name, similar to how it
+  appears in the treeview."
+  - SHIPPED 2027-01-01. The icon the row has in the tree. `+ New terminal`,
+    `+ New session` and `+ Create` have none there: they get their tab's.
+    `host.drag_as_pane(key, DragLabel { name, icon, hint })` takes it.
+    - Checks: `a_dragged_row_keeps_its_icon`,
+      `the_label_of_a_drag_stays_in_the_window`.
+- P2 · <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01 · **DK23: A window dragged out is smaller.**
+  The user, 2027-01-01: "when dragging out of screen - drag as smaller screen
+  than usual, maybe a quarter of the display size or something like that -
+  suggest options if any".
+  - SHIPPED 2027-01-01. Half as wide and half as high as the display under the
+    mouse: for a row exactly that, for a tab at most that (a narrow pane stays
+    narrow). A window that comes back at the next start keeps its size.
+    - Other ways, for the user to pick: (2) small while it is dragged, and as
+      large as the pane was once let go; (3) as large as the last window one
+      dragged out and resized.
+    - Checks: `a_window_dragged_out_is_no_larger_than_said`,
+      `a_row_let_go_outside_gets_a_window`.

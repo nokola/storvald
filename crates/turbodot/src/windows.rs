@@ -111,6 +111,11 @@ pub struct PaneWindowView {
     pub place: gogo_ui::RectEpx,
 }
 
+/// How much of a window's title bar a display must show across, in epx, for the
+/// window to open where it is told to: enough to take it by.
+#[cfg(feature = "window")]
+pub(crate) const LEAST_TITLE_WIDTH_EPX: f64 = 80.0;
+
 /// What a program asks of the loop that shows its windows
 /// (`Program::take_windows_ask`).
 ///

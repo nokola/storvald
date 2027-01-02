@@ -43,6 +43,7 @@ impl<A: App> Program<A> {
     #[cold]
     #[inline(never)]
     pub(super) fn follow_pane_windows(&mut self) {
+        self.windows.is_dragged_pane_opening = false;
         let mut found: Vec<(PageId, PaneWindowLook)> = Vec::new();
         for (id, page) in self.stack.iter() {
             found.extend(page.runtime.pane_windows(&page.page).into_iter().map(|look| (id, look)));

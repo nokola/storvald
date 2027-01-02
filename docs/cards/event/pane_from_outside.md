@@ -23,4 +23,4 @@ In the handler, with TurboDot:
 
 A pane the file writes by itself has no row to take away: its page gives what the pane shows, and hides it. Without the line, a pane let go over the Dock stays in its window. Windows only: no other system moves a window with the pointer.
 
-**A row of a list**, on every system: its page calls `host.drag_as_pane(key, "main.rs", "Esc to cancel")` in the handler of `on:drag_out=`. Let go here, the row comes as `OutsidePane::Row(key)`, and this page opens what the key stands for. For a list in this same page, `host.panes_from_outside()` gives it.
+**A row of a list**, on every system: its page calls `host.drag_as_pane(key, DragLabel { name: "main.rs", icon: None, hint: "Esc to cancel" })` in the handler of `on:drag_out=`. Let go here, the row comes as `OutsidePane::Row(key)`, and this page opens what the key stands for. For a list in this same page, `host.panes_from_outside()` gives it.

@@ -2112,20 +2112,23 @@ fn a_pane_from_outside_lands_where_the_dock_showed_its_mark() {
 
 /// A pane of another page let go outside every window of the program: a Dock
 /// that takes panes from outside, and lets its own leave it, puts the pane its
-/// page then makes into a pane window, as large as the group used last, where
-/// the host said on the desktop. A Dock that keeps its panes takes nothing.
+/// page then makes into a pane window, where the host said on the desktop and
+/// as large; with nothing said, as large as the group used last. A Dock that
+/// keeps its panes takes nothing.
 ///
 /// Red when a file dragged out of a project's tree onto the desktop does
 /// nothing, or opens as a tab in the program's own window.
 #[test]
 fn a_pane_from_outside_lands_in_a_window_of_its_own() {
     let at: gogo_ui::dock::DesktopPoint = gogo_ui::dock::DesktopPoint { x: 2100, y: 80 };
+    let size: gogo_ui::SizeEpx = gogo_ui::SizeEpx::new(480.0, 270.0);
+    let place = gogo_ui::dock::DesktopPlace { corner: at, size };
     let takes = |src: &str| src.replace("on:close=Closed {", "on:close=Closed, on:pane_from_outside=Arrived {");
     let mut fx = Fx::new(&takes(&work_page_with_pane_windows()));
     fx.open(&["a.rs", "b.rs"]);
     fx.frame();
     let files: RectEpx = fx.rect_of(fx.pane_of("a.rs"));
-    let event = fx.rt.drop_outside_pane_in_window(&fx.page, fx.kept.rects(), Some(at)).expect("the Dock takes it");
+    let event = fx.rt.drop_outside_pane_in_window(&fx.page, fx.kept.rects(), Some(place)).expect("the Dock takes it");
     assert_eq!((event.node, event.kind, fx.page.handler_name(&event)), (fx.id("work"), EventKind::PaneFromOutside, Some("Arrived")));
     fx.open(&["a.rs", "b.rs", "c.rs"]);
     let c: NodeId = fx.pane_of("c.rs");
@@ -2134,14 +2137,26 @@ fn a_pane_from_outside_lands_in_a_window_of_its_own() {
     fx.frame();
     let windows = fx.rt.pane_windows(&fx.page);
     assert_eq!(windows.iter().map(|window| (window.pane, window.at_desktop)).collect::<Vec<_>>(), [(c, Some(at))]);
-    assert!(windows[0].place.w == files.w && windows[0].place.h.0 >= files.h.0, "as large as the open files: {:?} {files:?}", windows[0].place);
+    assert_eq!(windows[0].place.size(), size, "as large as the host said");
     assert!(windows[0].place.contains(fx.rect_of(c).center()), "c.rs shows there");
     assert_eq!(fx.rect_of(fx.pane_of("a.rs")).w, files.w, "the files that were open stay where they are");
+
+    // A host that says no place: as large as the files that are open.
+    let mut anywhere = Fx::new(&takes(&work_page_with_pane_windows()));
+    anywhere.open(&["a.rs", "b.rs"]);
+    anywhere.frame();
+    anywhere.rt.drop_outside_pane_in_window(&anywhere.page, anywhere.kept.rects(), None).expect("the Dock takes it");
+    anywhere.open(&["a.rs", "b.rs", "c.rs"]);
+    let c: NodeId = anywhere.pane_of("c.rs");
+    assert!(anywhere.rt.land_panes_from_outside(&anywhere.page, &[c]));
+    anywhere.frame();
+    let windows = anywhere.rt.pane_windows(&anywhere.page);
+    assert!(windows[0].at_desktop.is_none() && windows[0].place.w == files.w && windows[0].place.h.0 >= files.h.0, "{:?} {files:?}", windows[0].place);
 
     let mut keeps = Fx::new(&takes(WORK));
     keeps.open(&["a.rs"]);
     keeps.frame();
-    assert!(keeps.rt.drop_outside_pane_in_window(&keeps.page, keeps.kept.rects(), Some(at)).is_none(), "no pane leaves this Dock");
+    assert!(keeps.rt.drop_outside_pane_in_window(&keeps.page, keeps.kept.rects(), Some(place)).is_none(), "no pane leaves this Dock");
 }
 
 /// A list in a pane of a Dock has a row with the key a pane has: the Dock's
@@ -2228,8 +2243,8 @@ fn a_pane_from_outside_lands_in_an_empty_group() {
 fn the_label_of_a_drag_stays_in_the_window() {
     let mut fx = Fx::work(&["a.rs"]);
     let room: RectEpx = RectEpx::new(0.0, 0.0, 900.0, 600.0);
-    let label = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), "main.rs", "", &FixedAdvance);
-    let plate = |label: &gogo_ui::DragLabel, x: f32, y: f32| -> RectEpx {
+    let label = gogo_ui::DragPlate::new(&mut fx.page, fx.rt.resolved(), &gogo_ui::DragLabel { name: "main.rs", hint: "", icon: None }, &FixedAdvance);
+    let plate = |label: &gogo_ui::DragPlate, x: f32, y: f32| -> RectEpx {
         let mut plate: RectEpx = RectEpx::ZERO;
         label.draws(PointEpx::new(x, y), room, |draws| {
             let [_, Draw::Quad { rect, .. }, ..] = draws else { panic!("a plate under the words") };
@@ -2244,21 +2259,57 @@ fn the_label_of_a_drag_stays_in_the_window() {
         assert!(rect.x.0 >= 0.0 && rect.y.0 >= 0.0 && rect.right() <= room.right() && rect.bottom() <= room.bottom() && rect.w == free.w, "{x} {y}: {rect:?}");
     }
     // Each line: its words, where it is, how large they are.
-    let lines = |fx: &Fx, label: &gogo_ui::DragLabel| -> Vec<(String, RectEpx, Epx)> {
+    let lines = |fx: &Fx, label: &gogo_ui::DragPlate| -> Vec<(String, RectEpx, Epx)> {
         let mut lines = Vec::new();
         label.draws(PointEpx::new(300.0, 200.0), room, |draws| lines = draws.iter().filter_map(|draw| if let Draw::Text { text, rect, font_size, .. } = draw { Some((fx.page.str(*text).to_string(), *rect, *font_size)) } else { None }).collect());
         lines
     };
     assert!(matches!(&lines(&fx, &label)[..], [(name, ..)] if name == "main.rs"));
-    let long = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), &"a long title ".repeat(20), "", &FixedAdvance);
+    let long = gogo_ui::DragPlate::new(&mut fx.page, fx.rt.resolved(), &gogo_ui::DragLabel { name: &"a long title ".repeat(20), hint: "", icon: None }, &FixedAdvance);
     assert!(plate(&long, 300.0, 200.0).w.0 <= 260.0);
 
-    let with_hint = gogo_ui::DragLabel::new(&mut fx.page, fx.rt.resolved(), "main.rs", "Esc to cancel", &FixedAdvance);
+    let with_hint = gogo_ui::DragPlate::new(&mut fx.page, fx.rt.resolved(), &gogo_ui::DragLabel { name: "main.rs", hint: "Esc to cancel", icon: None }, &FixedAdvance);
     let [(name, of_name, large), (hint, of_hint, small)] = &lines(&fx, &with_hint)[..] else { panic!("two lines") };
     assert_eq!((name.as_str(), hint.as_str()), ("main.rs", "Esc to cancel"));
     let around: RectEpx = plate(&with_hint, 300.0, 200.0);
     assert!(of_hint.y >= of_name.bottom() && of_hint.bottom() < around.bottom() && of_hint.x == of_name.x && small < large, "under the name, smaller: {of_name:?} {of_hint:?}");
     assert!(around.w > free.w && around.h > free.h, "the plate holds both");
+
+    // The icon is left of the name, level with it, and both lines start after
+    // it.
+    let icon: gogo_ui::ImageKey = gogo_ui::ImageKey::from_index(3);
+    let with_icon = gogo_ui::DragPlate::new(&mut fx.page, fx.rt.resolved(), &gogo_ui::DragLabel { name: "main.rs", hint: "Esc to cancel", icon: Some(icon) }, &FixedAdvance);
+    let icon_in = |draws: &[Draw]| -> RectEpx { draws.iter().find_map(|draw| if let Draw::Image { rect, image, .. } = draw { (*image == icon).then_some(*rect) } else { None }).expect("the icon") };
+    let mut of_icon: RectEpx = RectEpx::ZERO;
+    with_icon.draws(PointEpx::new(300.0, 200.0), room, |draws| of_icon = icon_in(draws));
+    let [(_, of_name, _), (_, of_hint, _)] = &lines(&fx, &with_icon)[..] else { panic!("two lines") };
+    assert!(of_icon.w.0 == 16.0 && of_icon.right() < of_name.x && of_hint.x == of_name.x && of_icon.center().y == of_name.center().y, "{of_icon:?} {of_name:?} {of_hint:?}");
+    assert_eq!(plate(&with_icon, 300.0, 200.0).w - around.w, of_name.x - of_icon.x, "the plate is wider by the icon's room");
+}
+
+/// What a person drags as a window of its own: a title bar with the icon and
+/// the name at its left, and the hint in the middle of the page under it. A
+/// name that is longer than the window is cut inside it.
+///
+/// Red when a file dragged onto the desktop is a window nobody can tell from
+/// another, or its name runs out of it.
+#[test]
+fn a_dragged_row_is_drawn_as_a_window() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let size = gogo_ui::SizeEpx::new(480.0, 270.0);
+    let window: RectEpx = RectEpx::new(0.0, 0.0, 480.0, 270.0);
+    for name in ["main.rs".to_string(), "a long title ".repeat(20)] {
+        let plate = gogo_ui::DragPlate::new(&mut fx.page, fx.rt.resolved(), &gogo_ui::DragLabel { name: &name, hint: "Esc to cancel", icon: Some(gogo_ui::ImageKey::from_index(3)) }, &FixedAdvance);
+        plate.window_draws(size, |draws| {
+            let [Draw::Quad { rect: all, .. }, Draw::Quad { rect: bar, .. }, Draw::Image { rect: of_icon, .. }, Draw::Text { rect: of_name, .. }, Draw::Text { rect: of_hint, .. }] = draws else { panic!("{draws:?}") };
+            assert_eq!(*all, window);
+            assert!(bar.y.0 == 0.0 && bar.w == window.w && bar.h.0 == 36.0, "{bar:?}");
+            assert!(of_icon.x.0 < 20.0 && of_icon.right() < of_name.x && of_name.right() < window.right(), "{of_icon:?} {of_name:?}");
+            assert!(of_icon.center().y == bar.center().y && of_name.center().y == bar.center().y);
+            let middle: PointEpx = of_hint.center();
+            assert!(middle.x == window.center().x && middle.y.0 == (36.0 + 270.0) / 2.0, "{of_hint:?}");
+        });
+    }
 }
 
 /// A pane window has a title bar the Dock draws: a row over its panes, as

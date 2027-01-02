@@ -11,6 +11,7 @@
 //! once, the project's page could not write the rows back.
 
 use turbodot::ChildPageBoxId;
+use turbodot::gogo::ImageKey;
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -138,18 +139,18 @@ impl ProjectTreePage {
         self.home
     }
 
-    /// The person drags the row `key` out of the tree: its name follows the
-    /// mouse, and the panes show where its tab opens
+    /// The person drags the row `key` out of the tree: its icon and its name
+    /// follow the mouse, and the panes show where its tab opens
     /// (`ProjectPage::take_row_from_outside`). Nothing for a folder.
     fn drag_row(&self, host: &mut Host<AppState>, key: ItemKey) {
-        let mut words: Option<String> = None;
+        let mut dragged: Option<(String, Option<ImageKey>)> = None;
         host.with_every_page(|project: &mut ProjectPage, host| {
             if project.is_home_of_tree(host, self.home) {
-                words = RowKey::of(&key).and_then(|row| project.words_of_dragged(&row));
+                dragged = RowKey::of(&key).and_then(|row| project.words_and_icon_of_dragged(&row));
             }
         });
-        if let Some(words) = words {
-            host.drag_as_pane(key, &words, HOW_TO_CANCEL_DRAG);
+        if let Some((name, icon)) = dragged {
+            host.drag_as_pane(key, DragLabel { name: &name, icon, hint: HOW_TO_CANCEL_DRAG });
         }
     }
 

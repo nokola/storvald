@@ -57,7 +57,7 @@ mod same_layout_test;
 #[cfg(all(test, feature = "window"))]
 mod windows_test;
 #[cfg(all(test, feature = "window"))]
-mod pane_drag_test;
+pub(crate) mod pane_drag_test;
 #[cfg(all(test, feature = "window"))]
 pub(crate) mod pane_windows_test;
 

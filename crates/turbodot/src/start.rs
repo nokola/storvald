@@ -51,6 +51,10 @@ use crate::title_bar;
 use crate::window_color;
 use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx, ZoomBy};
 
+#[cfg(target_os = "windows")]
+mod dragged_pane_window;
+#[cfg(target_os = "windows")]
+use dragged_pane_window::DraggedPaneWindow;
 mod loop_window;
 use loop_window::LoopWindow;
 mod more_windows;
@@ -1014,6 +1018,10 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// `held_window` over them (`Page::window_held_here`): they hear when
     /// the pointer leaves, and when the window is let go.
     held_over: Option<crate::WindowId>,
+    /// The window of a dragged pane outside the program's windows
+    /// (`follow_dragged_pane`), kept hidden while the mouse is back over one.
+    #[cfg(target_os = "windows")]
+    dragged_pane_window: Option<DraggedPaneWindow>,
     /// The step of the last frame, for the other windows' frames.
     last_dt: f32,
     ui: Ui<A>,
@@ -1147,6 +1155,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             is_more_window_moving: false,
             held_window: None,
             held_over: None,
+            #[cfg(target_os = "windows")]
+            dragged_pane_window: None,
             last_dt: 0.0,
             in_turn: LoopWindow {
                 window: None,
@@ -3371,6 +3381,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             if !self.more_windows.is_empty() {
                 self.redraw_more_windows(self.last_dt);
             }
+            #[cfg(target_os = "windows")]
+            self.redraw_dragged_pane_window();
         } else if self.draws_on_cpu() && self.is_inside() {
             self.redraw_cpu_inside();
         } else if self.draws_on_cpu() {

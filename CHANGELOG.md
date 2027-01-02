@@ -42,9 +42,13 @@ What changed in Storvald for the people who use it, newest first.
   app, "+ New terminal", "+ New session" or "+ Create". Its name follows the mouse and the panes show
   where it opens, in another project too. Let go outside Storvald, and it gets a window of its own.
   Esc gives up, and so does letting go over the window's title, as a line under the name says.
+- **A row you drag out of Storvald goes along as a window**, with its icon and name in the title
+  (Windows). A terminal or a session starts only when you let go.
+- **A tab or a row dragged out opens a smaller window**: at most half as wide and half as high as the
+  screen. Drag its edge for more.
 - **Rows of your own lists can be dragged out too**: `on:drag_out=` on a `List` or a `Tree`, and
-  `host.drag_as_pane(key, "main.rs", "Esc to cancel")` in its handler, open a row in a `Dock` where
-  it is let go.
+  `host.drag_as_pane(key, DragLabel { name: "main.rs", icon: None, hint: "Esc to cancel" })` in its
+  handler, open a row in a `Dock` where it is let go.
 - **Fixed: a tab you dragged in from another window was lost** when you let go of it beside an empty
   place.
 - **The widths you set stay as you close what lies beside them**: one neighbor takes the room, the

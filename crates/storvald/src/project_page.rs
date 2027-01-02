@@ -169,12 +169,7 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         // The last one has no row but with a field in it (`Naming::item`).
         RowKey::NewSession | RowKey::Create | RowKey::NewTerminal | RowKey::NewName => "action",
         RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) | RowKey::LiveRun => {
-            let icon: ImageKey = match row.key {
-                RowKey::Terminal(_) => icons::TERMINAL,
-                RowKey::LiveRun => icons::LIVE,
-                _ => icons::CLAUDE,
-            };
-            fields.push(("icon".to_string(), ItemValue::Picture(icon)));
+            fields.extend(icon_of_row(row, progress).map(|icon| ("icon".to_string(), ItemValue::Picture(icon))));
             // What waits for the person stands out.
             let (status, warning): (&str, &str) = if row.is_warning { ("", &row.status) } else { (&row.status, "") };
             fields.push(("status".to_string(), ItemValue::Str(status.to_string())));
@@ -183,9 +178,8 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         }
         RowKey::PrivateNote => "note",
         RowKey::Words(_) => "words",
-        RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) | RowKey::Elsewhere(path) => {
-            let name: &str = path.rsplit('/').next().unwrap_or(path);
-            fields.push(("icon".to_string(), ItemValue::Picture(icon_of(name, row.is_leaf, progress.filter(|_| row.is_leaf)))));
+        RowKey::File(_) | RowKey::Todo(_) | RowKey::AiFile(_) | RowKey::Elsewhere(_) => {
+            fields.extend(icon_of_row(row, progress).map(|icon| ("icon".to_string(), ItemValue::Picture(icon))));
             // A file that is there twice says that in the percent's place: one
             // is a rule or a skill, which tracks nothing.
             fields.push(("percent_text".to_string(), ItemValue::Str(if row.status.is_empty() { percent_text(progress) } else { row.status.clone() })));
@@ -201,6 +195,22 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
     };
     fields.push(("type".to_string(), ItemValue::Str(row_type.to_string())));
     Item::Record(fields)
+}
+
+/// The icon of a row of the side pane; for a row that makes something
+/// ("+ New terminal"), which shows none there, the one its tab gets.
+/// `progress`: as `item_of` takes it.
+///
+/// Returns `None` for a list, a group and a sentence.
+fn icon_of_row(row: &SideRow, progress: Option<&Progress>) -> Option<ImageKey> {
+    match &row.key {
+        RowKey::Terminal(_) | RowKey::NewTerminal => Some(icons::TERMINAL),
+        RowKey::LiveRun => Some(icons::LIVE),
+        RowKey::Create => Some(icons::CREATE),
+        RowKey::NewSession | RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) => Some(icons::CLAUDE),
+        RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) | RowKey::Elsewhere(path) => Some(icon_of(path.rsplit('/').next().unwrap_or(path), row.is_leaf, progress.filter(|_| row.is_leaf))),
+        RowKey::List(_) | RowKey::Group(_) | RowKey::NewName | RowKey::PrivateNote | RowKey::Words(_) => None,
+    }
 }
 
 /// Changes the tree's rows with `change`, which gets the host of the tree's
@@ -835,17 +845,22 @@ impl ProjectPage {
         self.show_rows(host);
     }
 
+    /// What the file of `row` tracks, or all of them for the list "Todos", as
+    /// far as counted.
+    fn progress_of_row(&self, row: &SideRow) -> Option<&Progress> {
+        match &row.key {
+            RowKey::List(List::Todos) => self.progress(""),
+            RowKey::File(path) | RowKey::Todo(path) => self.progress(path),
+            _ => None,
+        }
+    }
+
     /// The row `row` as the tree takes it.
     fn item(&self, row: &SideRow) -> Item {
         if let Some(item) = self.naming.as_ref().and_then(|naming| naming.item(row)) {
             return item;
         }
-        let progress: Option<&Progress> = match &row.key {
-            RowKey::List(List::Todos) => self.progress(""),
-            RowKey::File(path) | RowKey::Todo(path) => self.progress(path),
-            _ => None,
-        };
-        item_of(row, progress, self.ai_files.private.len())
+        item_of(row, self.progress_of_row(row), self.ai_files.private.len())
     }
 
     /// Puts the rows of every list together and hands them to the tree, with

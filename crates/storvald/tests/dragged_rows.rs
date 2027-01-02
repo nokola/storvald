@@ -7,14 +7,16 @@ use std::path::PathBuf;
 
 use place::*;
 use storvald::AppState;
+use storvald::file_icons::icon_of;
 use storvald::pane_kind::{CREATE_PATH, TREE_PATH, guest_path};
 use storvald::project_page::ProjectPage;
 use storvald::sessions::{chat_path, session_of_chat};
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::terminal_path;
+use storvald::ui::assets::icons;
 use storvald::ui::project_page::Pane;
-use turbodot::gogo::{NodeId, Phase, PointEpx, RectEpx};
-use turbodot::prelude::{Epx, ItemKey, PageUi};
+use turbodot::gogo::{Draw, ImageKey, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::prelude::{Epx, ItemKey, PageUi, SizeEpx};
 use turbodot::{Program, WindowsAsk};
 
 /// The pane with the path `path` in the project whose tab shows.
@@ -196,7 +198,33 @@ fn a_drag_that_ends_in_nothing_opens_nothing() {
     assert_eq!(open(&program).0, Vec::<String>::new());
 }
 
-/// A file let go outside Storvald's window opens in a window of its own.
+/// The icon a dragged row has in the tree is beside its name as it is dragged.
+/// "+ New terminal" and the others that make something have none there: they get
+/// the one of the tab they open.
+///
+/// Red when a person who drags a row sees its name alone.
+#[test]
+fn a_dragged_row_keeps_its_icon() {
+    let place: Place = Place::new("drag_icon", &["a.rs", "todo-plan.md"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    let to: PointEpx = at_the_right(&program);
+    let wanted: [(RowKey, ImageKey); 5] =
+        [(RowKey::File("a.rs".to_string()), icon_of("a.rs", true, None)), (RowKey::File("todo-plan.md".to_string()), icons::TODO), (RowKey::NewTerminal, icons::TERMINAL), (RowKey::NewSession, icons::CLAUDE), (RowKey::Create, icons::CREATE)];
+    for (key, icon) in wanted {
+        let t: f64 = take_row(&mut program, &key);
+        program.touch(Phase::Move, to, t + 0.2);
+        frame(&mut program);
+        let drawn: Vec<Vec<Draw>> = program.lists_for_renderer();
+        let label: &Vec<Draw> = drawn.last().expect("the label is drawn last");
+        assert!(label.iter().any(|draw| matches!(draw, Draw::Image { image, .. } if *image == icon)), "{key:?}: {label:?}");
+        assert!(program.back(), "Esc ends it");
+        program.touch(Phase::Up, to, t + 0.3);
+        frames(&mut program);
+    }
+}
+
+/// A file dragged outside Storvald's window is a window with its name, and let
+/// go there it opens in a window of its own.
 ///
 /// Red when a file dragged onto another monitor is not there.
 #[test]
@@ -206,7 +234,14 @@ fn a_file_let_go_outside_gets_a_window() {
     tap(&mut program, &RowKey::File("a.rs".to_string()));
     frames(&mut program);
     while program.take_windows_ask().is_some() {}
-    drag_row(&mut program, &RowKey::File("b.rs".to_string()), PointEpx::new(5000.0, 300.0));
+    program.set_can_windows_follow_pointer(true);
+    let (b, outside): (RowKey, PointEpx) = (RowKey::File("b.rs".to_string()), PointEpx::new(5000.0, 300.0));
+    let t: f64 = take_row(&mut program, &b);
+    program.touch(Phase::Move, outside, t + 0.2);
+    frame(&mut program);
+    assert!(program.is_pane_dragged_as_window());
+    program.touch(Phase::Up, outside, t + 0.3);
+    frames(&mut program);
     assert!(matches!(program.take_windows_ask(), Some(WindowsAsk::OpenPaneWindow { .. })));
     assert_eq!(page(&program).open_files(), ["a.rs", "b.rs"]);
 }
@@ -261,10 +296,11 @@ fn a_row_of_a_guest_tree_opens_where_it_is_let_go() {
 }
 
 /// The name of a dragged row is drawn beside the mouse over the page of an
-/// open file, under the tint of the place it lands in.
+/// open file, under the tint of the place it lands in. Outside the window the
+/// row is a window with its name in the title bar.
 ///
-/// Ignored unless asked for: it needs a GPU adapter. The picture is
-/// `target/pictures/dragged_row.png`.
+/// Ignored unless asked for: it needs a GPU adapter. The pictures are
+/// `target/pictures/dragged_row.png` and `dragged_row_outside.png`.
 ///
 /// Red when a person who drags a row sees no name, or one under the panes.
 #[test]
@@ -283,10 +319,20 @@ fn the_name_of_a_dragged_row_is_drawn_over_the_panes() {
     program.touch(Phase::Move, to, t + 0.2);
     frames(&mut program);
     let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the page is drawn");
-    picture.save_png(&std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join("dragged_row.png")).expect("the picture is saved");
+    let pictures: &std::path::Path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    picture.save_png(&pictures.join("dragged_row.png")).expect("the picture is saved");
     let (left, top): (u32, u32) = (to.x.0 as u32 + 12, to.y.0 as u32 + 18);
     let pixels: Vec<[u8; 4]> = (top..top + 42).flat_map(|y| (left..picture.width.min(left + 90)).map(move |x| (x, y))).map(|(x, y)| picture.at(x, y)).collect();
     let is_plate = |pixel: &&[u8; 4]| pixel.iter().zip(PLATE).all(|(of, wanted)| of.abs_diff(wanted) < 12);
     assert!(pixels.iter().filter(is_plate).count() > 1600, "a plate there, for two lines");
     assert!(pixels.iter().filter(|pixel| pixel[..3].iter().all(|channel| *channel > 220)).count() > 60, "with white letters on it");
+
+    program.set_can_windows_follow_pointer(true);
+    program.touch(Phase::Move, PointEpx::new(5000.0, 300.0), t + 0.3);
+    frames(&mut program);
+    let window: turbodot::Picture = gpu.draw_dragged_pane(&mut program, SizeEpx::new(720.0, 450.0)).expect("its window is drawn");
+    window.save_png(&pictures.join("dragged_row_outside.png")).expect("the picture is saved");
+    let bar: Vec<[u8; 4]> = (0..36).flat_map(|y| (0..200).map(move |x| (x, y))).map(|(x, y)| window.at(x, y)).collect();
+    assert!(bar.iter().filter(is_plate).count() > 6000, "a title bar");
+    assert!(bar.iter().filter(|pixel| pixel[..3].iter().all(|channel| *channel > 220)).count() > 60, "with its name");
 }

@@ -3812,8 +3812,9 @@ List picker select=many, spacing=4 {
   It comes once, with the pointer still down. The row stays where it is,
   no `activate` follows, and that drag does not scroll the List. Your code
   says what the drag is for: on TurboDot `host.drag_as_pane(key,
-  "main.rs", "Esc to cancel")` has the row's name follow the pointer, and
-  the `Dock` it is let go over opens it there (`on:pane_from_outside=`,
+  DragLabel { name: "main.rs", icon: Some(icons::RUST), hint: "Esc to
+  cancel" })` has the row's icon and name follow the pointer, and the
+  `Dock` it is let go over opens it there (`on:pane_from_outside=`,
   § Dock).
 - **Gestures** (user call, 2026-07-15): tap or Enter/Space on an item
   ALWAYS fires `activate` on the row; selection is the mode's side effect
@@ -4167,7 +4168,8 @@ View page {
   Dock's line. A tab dragged out of its strip, or the empty room of a
   strip with all its tabs, opens in a window of its own: a pane window.
   It opens under the pointer and follows it until the button lifts, and
-  lands where the person lets go (Windows).
+  lands where the person lets go (Windows). TurboDot opens it as large as
+  the pane was, and at most half as wide and half as high as the display.
   - Along its strip a tab goes to another place there, with a line
     between two tabs. It has its window once the pointer is out of the
     strip, as far as a press may shake (4 epx with a mouse).
@@ -4283,16 +4285,21 @@ View page {
     two keys.
   - **A row of a list comes the same way**, on every system. In the handler
     of a List's or a Tree's `on:drag_out=`, `host.drag_as_pane(key,
-    "main.rs", "Esc to cancel")` has that name follow the pointer, with the
-    smaller line under it (`""`: none), and each Dock under it that has
-    `on:pane_from_outside=` shows its mark. Let go there, its page
+    DragLabel { name: "main.rs", icon: Some(icons::RUST), hint: "Esc to
+    cancel" })` has that name follow the pointer, with the icon left of it
+    (`None`: none) and the smaller line under it (`""`: none), and each
+    Dock under it that has `on:pane_from_outside=` shows its mark. Let go
+    there, its page
     hears the event and opens what the key stands for. It gets the key as
     `OutsidePane::Row(key)`: from `with_page_of_outside_panes` for a list
     in another page, from `host.panes_from_outside()` for a list in its
     own.
   - Let go outside the program's windows, the row gets a window of its own,
-    where the Dock also says `can_drag_pane_to_new_window=true`. Esc ends
-    the drag, and a row let go over its list stays a row.
+    where the Dock also says `can_drag_pane_to_new_window=true`. On Windows
+    that window goes along with the pointer before, with the name in its
+    title bar; the page opens nothing until the person lets go. It is a
+    quarter of the display: half as wide and half as high. Esc ends the
+    drag, and a row let go over its list stays a row.
 - **The bars are there by themselves**, one between each two boxes, and
   they are `Splitter`s: the same grab room, cursor, keys and looks
   (Properties § Splitter). A `Splitter` line in a Dock does not build.

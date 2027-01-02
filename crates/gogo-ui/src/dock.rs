@@ -257,6 +257,14 @@ pub struct DesktopPoint {
     pub y: i32,
 }
 
+/// Where on the desktop a host opens a new window for a pane, and how large it
+/// is inside (`Runtime::drop_outside_pane_in_window`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DesktopPlace {
+    pub corner: DesktopPoint,
+    pub size: SizeEpx,
+}
+
 /// The rectangle of the pane window of `docks` that `at` lies in.
 pub(crate) fn pane_window_place_at(docks: &[Dock], at: PointEpx) -> Option<RectEpx> {
     docks.iter().flat_map(|dock| &dock.windows).find(|window| window.place.contains(at)).map(|window| window.place)
@@ -2589,14 +2597,14 @@ impl Runtime {
     }
 
     /// Where the next pane window lands that a pane from outside gets
-    /// (`Runtime::drop_outside_pane_in_window`): as large as the group of
-    /// `dock` the person used last, or its largest one before they used any.
-    /// `rects`: the last frame's.
+    /// (`Runtime::drop_outside_pane_in_window`): where and as large as `place`
+    /// says; with none, as large as the group of `dock` the person used last,
+    /// or its largest one before they used any. `rects`: the last frame's.
     ///
     /// Returns `None` for a Dock whose line does not say
     /// `can_drag_pane_to_new_window=true`: it is built with no box for a
     /// pane window.
-    pub(crate) fn new_pane_window_drop(&mut self, page: &Page, rects: &[RectEpx], dock: NodeId, at_desktop: Option<DesktopPoint>) -> Option<crate::tab_drag::TabDrop> {
+    pub(crate) fn new_pane_window_drop(&mut self, page: &Page, rects: &[RectEpx], dock: NodeId, place: Option<DesktopPlace>) -> Option<crate::tab_drag::TabDrop> {
         let at: usize = self.dock_at(page, dock)?;
         let dock_now: &Dock = &self.docks[at];
         if page.docks[dock_now.plan].windows == NO_NODE {
@@ -2609,9 +2617,10 @@ impl Runtime {
                 largest = rects[part.node].size();
             }
         });
-        let size: SizeEpx = used.map_or(largest, |node| rects[node].size());
+        let size: SizeEpx = place.map(|place| place.size).unwrap_or_else(|| used.map_or(largest, |node| rects[node].size()));
         self.next_pane_window += 1;
         let id: PaneWindowId = PaneWindowId(self.next_pane_window);
+        let at_desktop: Option<DesktopPoint> = place.map(|place| place.corner);
         let place: RectEpx = RectEpx { x: self.free_pane_window_corner(), y: Epx::ZERO, w: size.w, h: size.h };
         Some(crate::tab_drag::TabDrop::Window { id, place, held_at: None, at_desktop })
     }

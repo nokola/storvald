@@ -86,6 +86,59 @@ const PANE_WINDOW: WindowName = WindowName::new("pane window");
 /// on its first tab.
 const NEW_PANE_WINDOW_GRAB_EPX: PointEpx = PointEpx { x: gogo_ui::Epx(60.0), y: gogo_ui::Epx(18.0) };
 
+/// Where a window opens for a pane let go on the desktop
+/// (`new_pane_window_place`).
+pub(super) struct NewPaneWindowPlace {
+    /// Of the window with its frame, in px of the desktop.
+    pub(super) corner: gogo_ui::dock::DesktopPoint,
+    /// Of its inside, as the system counts on the display the mouse is on.
+    size: SizeEpx,
+    /// `size` in px.
+    #[cfg(target_os = "windows")]
+    pub(super) inside_px: PhysicalSize<u32>,
+}
+
+impl NewPaneWindowPlace {
+    pub(super) fn to_gogo(&self) -> gogo_ui::dock::DesktopPlace {
+        gogo_ui::dock::DesktopPlace { corner: self.corner, size: self.size }
+    }
+}
+
+/// What a window but the first draws (`present_window_in_turn`).
+#[derive(Clone, Copy)]
+pub(super) enum Shows {
+    Pages,
+    /// The pane window of this id: its page's draw commands from the pane
+    /// window's corner (`Program::pane_window_lists`). None of a page's GPU
+    /// work runs: the page's own window did that in this frame.
+    PaneWindow(crate::WindowId),
+    /// What the person drags as a pane (`Program::dragged_pane_lists`).
+    #[cfg(target_os = "windows")]
+    DraggedPane,
+}
+
+/// The size of a window that opens under the mouse, no larger than `most`, and
+/// the point of it the mouse holds: `grab`, or further left where the smaller
+/// window ends before it.
+#[cfg(any(test, target_os = "windows"))]
+fn held_at_most(size: SizeEpx, grab: PointEpx, most: SizeEpx) -> (SizeEpx, PointEpx) {
+    let size: SizeEpx = SizeEpx { w: size.w.min(most.w), h: size.h.min(most.h) };
+    (size, PointEpx { x: grab.x.min(size.w - NEW_PANE_WINDOW_GRAB_EPX.x), y: grab.y })
+}
+
+/// The corner of a new window whose point `grab` is under the mouse at
+/// `pointer`, on a display that ends at `right` and has the system's `scale`;
+/// all in px of the desktop.
+///
+/// Gotcha: within some px of the display's right edge the mouse is further in
+/// on the title bar. Needed because a window whose title shows less than
+/// `LEAST_TITLE_WIDTH_EPX` opens where the system puts it, not where the
+/// person let go.
+fn corner_under_pointer(pointer: (i32, i32), grab: PointPx, right: i32, scale: f64) -> gogo_ui::dock::DesktopPoint {
+    let least_title: i32 = (crate::windows::LEAST_TITLE_WIDTH_EPX * scale).ceil() as i32;
+    gogo_ui::dock::DesktopPoint { x: (pointer.0 - grab.x.0.round() as i32).min(right - least_title), y: pointer.1 - grab.y.0.round() as i32 }
+}
+
 /// What the pointer is over while it holds a window that shows a pane
 /// window (`under_held_pane_window`).
 #[cfg(target_os = "windows")]
@@ -102,7 +155,7 @@ struct UnderHeldPaneWindow {
 }
 
 /// A window's surface, and what the loop knows of it.
-struct WindowSurface {
+pub(super) struct WindowSurface {
     surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     needs_configure: bool,
@@ -117,11 +170,54 @@ impl MoreWindow {
     pub(super) fn first_window(&self) -> Option<&Arc<Window>> {
         self.kept.window.as_ref()
     }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn id(&self) -> crate::WindowId {
+        self.id
+    }
+
+    /// Whether it shows a pane window and was opened after the window whose
+    /// id has the number `newest`.
+    #[cfg(target_os = "windows")]
+    pub(super) fn is_pane_window_after(&self, newest: u32) -> bool {
+        self.is_pane_window && self.id.0 > newest
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn has_picture(&self) -> bool {
+        self.frames_drawn > 0
+    }
+
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn inside_size(&self) -> Option<PhysicalSize<u32>> {
+        self.kept.window.as_ref().map(|window| window.inner_size())
+    }
 }
 
 impl WindowSurface {
+    /// The surface of a new window: made and configured as `config` says at
+    /// its first picture, or by `Gfx::attach_surface`.
+    pub(super) fn new(config: wgpu::SurfaceConfiguration) -> WindowSurface {
+        WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None, pictures: WindowPictures::default() }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn size(&self) -> PhysicalSize<u32> {
+        PhysicalSize::new(self.config.width, self.config.height)
+    }
+
+    /// Has the next picture be `size` large.
+    #[cfg(target_os = "windows")]
+    pub(super) fn set_size(&mut self, size: PhysicalSize<u32>) {
+        let size: PhysicalSize<u32> = PhysicalSize::new(size.width.max(1), size.height.max(1));
+        if self.size() != size {
+            (self.config.width, self.config.height) = (size.width, size.height);
+            self.needs_configure = true;
+        }
+    }
+
     /// Swaps this with the surface `gfx` draws to.
-    fn swap_with(&mut self, gfx: &mut Gfx) {
+    pub(super) fn swap_with(&mut self, gfx: &mut Gfx) {
         std::mem::swap(&mut self.surface, &mut gfx.core.surface);
         std::mem::swap(&mut self.config, &mut gfx.core.config);
         std::mem::swap(&mut self.needs_configure, &mut gfx.needs_configure);
@@ -375,6 +471,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
             self.ask_for_frame();
         }
+        #[cfg(target_os = "windows")]
+        self.follow_dragged_pane(event_loop);
     }
 
     /// Makes the real window for the program's window `id` and shows it.
@@ -392,14 +490,23 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// was saved. It opens there when a screen of now shows enough of its
     /// title bar to take it by, and no larger than that screen: a monitor
     /// may be gone since.
+    ///
+    /// A window of a pane that the pointer holds, as of a tab dragged out, is
+    /// no larger than any new one of a dragged pane (`new_pane_window_place`).
     #[allow(clippy::too_many_arguments)]
-    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, options: WindowOptions, opener: crate::WindowId, is_pane_window: bool, at_desktop: Option<gogo_ui::dock::DesktopPoint>) {
+    fn open_more_window(&mut self, event_loop: &ActiveEventLoop, id: crate::WindowId, name: WindowName, #[allow(unused_mut)] mut options: WindowOptions, opener: crate::WindowId, is_pane_window: bool, at_desktop: Option<gogo_ui::dock::DesktopPoint>) {
         let close = |app: &mut Self| if is_pane_window { app.ui.program.close_pane_window(id) } else { app.ui.program.close_window(id) };
         let Some(gfx) = self.gfx.as_ref().filter(|_| !cfg!(target_os = "android") && !self.is_inside()) else {
             close(self);
             return;
         };
-        let mut config: wgpu::SurfaceConfiguration = gfx.core.config.clone();
+        let config: wgpu::SurfaceConfiguration = gfx.core.config.clone();
+        #[cfg(target_os = "windows")]
+        if let Some(grab) = options.held_at.as_mut().filter(|_| is_pane_window)
+            && let Some(most) = crate::window_place::pointer_on_screen().and_then(|pointer| self.new_pane_window_place(pointer))
+        {
+            (options.size, *grab) = held_at_most(options.size, *grab, most.size);
+        }
         let title: &str = if is_pane_window { self.options.title.as_str() } else { options.title.as_str() };
         #[allow(unused_mut)]
         let mut attrs = Window::default_attributes().with_title(title).with_visible(false).with_inner_size(LogicalSize::new(f64::from(options.size.w.0), f64::from(options.size.h.0)));
@@ -445,8 +552,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             place.settle(&window);
         }
         let size: PhysicalSize<u32> = window.inner_size();
-        config.width = size.width.max(1);
-        config.height = size.height.max(1);
+        let config: wgpu::SurfaceConfiguration = wgpu::SurfaceConfiguration { width: size.width.max(1), height: size.height.max(1), ..config };
         let kept: LoopWindow = LoopWindow {
             window: Some(window.clone()),
             // Made with what every new window gets
@@ -471,7 +577,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // A pane window's place is kept by its page's layout, in no file.
             window_place: place.filter(|_| !is_pane_window),
         };
-        let surface: WindowSurface = WindowSurface { surface: None, config, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None, pictures: WindowPictures::default() };
+        let surface: WindowSurface = WindowSurface::new(config);
         let title: String = if is_pane_window { self.options.title.clone() } else { options.title };
         self.more_windows.push(MoreWindow { id, name, title, pane_name: String::new(), kept, surface, winit_id: window.id(), frames_drawn: 0, picture_stamp: 0, is_picture_due: true, was_moving: false, is_pane_window, is_hidden: false, #[cfg(target_os = "windows")] is_see_through: false });
         let at: usize = self.more_windows.len() - 1;
@@ -649,9 +755,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn held_window_moved(&mut self, _at: usize) {}
 
     /// Tells the program which of its windows is under the mouse, which drags
-    /// a pane (`Program::tell_window_under_dragged_pane`), and where on the
-    /// desktop a window opens whose first tab is then under the mouse. Called
-    /// before each sample of that mouse, with any window in turn.
+    /// a pane (`Program::tell_window_under_dragged_pane`), and outside all of
+    /// them where on the desktop the pane's window opens
+    /// (`new_pane_window_place`). Called before each sample of that mouse, with
+    /// any window in turn.
     ///
     /// Nothing for a program with no window of its own, which another program
     /// shows: the program itself knows its one window.
@@ -677,9 +784,41 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             let corner = window.inner_position().ok()?;
             is_over.then(|| (at, gogo_ui::PointPx::new((pointer.x - corner.x) as f32, (pointer.y - corner.y) as f32)))
         });
-        let grab: PointPx = NEW_PANE_WINDOW_GRAB_EPX * self.px_per_epx();
-        let at_desktop = gogo_ui::dock::DesktopPoint { x: pointer.x - grab.x.0.round() as i32, y: pointer.y - grab.y.0.round() as i32 };
-        self.ui.program.tell_window_under_dragged_pane(under.map(|(at, inside)| (windows[at].0, inside / windows[at].2)), Some(at_desktop));
+        let outside: Option<NewPaneWindowPlace> = if under.is_none() { self.new_pane_window_place(pointer) } else { None };
+        self.ui.program.tell_window_under_dragged_pane(under.map(|(at, inside)| (windows[at].0, inside / windows[at].2)), outside.map(|place| place.to_gogo()));
+    }
+
+    /// Where a window opens for a pane dragged to `pointer` of the desktop: its
+    /// first tab under the mouse, and a quarter of the display there, half as
+    /// wide and half as high. With any window in turn.
+    ///
+    /// Needed because a window as large as the pane was, dragged out of a
+    /// maximized program, covers all the person wants to put it beside.
+    ///
+    /// Returns `None` when the system names no display.
+    pub(super) fn new_pane_window_place(&self, pointer: winit::dpi::PhysicalPosition<i32>) -> Option<NewPaneWindowPlace> {
+        let window: &Arc<Window> = self.in_turn.window.as_ref()?;
+        let is_on = |display: &winit::monitor::MonitorHandle| {
+            let (corner, size) = (display.position(), display.size());
+            (corner.x..corner.x + size.width as i32).contains(&pointer.x) && (corner.y..corner.y + size.height as i32).contains(&pointer.y)
+        };
+        let display = window.available_monitors().find(is_on).or_else(|| window.current_monitor())?;
+        let (size, scale): (PhysicalSize<u32>, f64) = (display.size(), display.scale_factor());
+        let inside_px: PhysicalSize<u32> = PhysicalSize::new((size.width / 2).max(1), (size.height / 2).max(1));
+        let grab: PointPx = NEW_PANE_WINDOW_GRAB_EPX * self.px_per_epx_at_scale(scale);
+        Some(NewPaneWindowPlace {
+            corner: corner_under_pointer((pointer.x, pointer.y), grab, display.position().x + size.width as i32, scale),
+            size: SizeEpx::new((f64::from(inside_px.width) / scale) as f32, (f64::from(inside_px.height) / scale) as f32),
+            #[cfg(target_os = "windows")]
+            inside_px,
+        })
+    }
+
+    /// Device px per epx of a window on a display of the system's `scale`, as
+    /// large as the person has the window whose turn it is.
+    pub(super) fn px_per_epx_at_scale(&self, scale: f64) -> PxPerEpx {
+        let here: f64 = self.in_turn.window.as_ref().map_or(scale, |window| window.scale_factor());
+        PxPerEpx(self.px_per_epx().0 * (scale / here) as f32)
     }
 
     /// Every window of the program that shows, the one in turn first, each
@@ -1056,7 +1195,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             title_bar::note_pane_window_place(&self.ui.program, id, window, px_per_epx);
         }
         self.title_pane_window_in_turn(id);
-        self.present_window_in_turn(px_per_epx, screen, Some(id))?;
+        self.present_window_in_turn(px_per_epx, screen, Shows::PaneWindow(id))?;
         let more: &mut MoreWindow = &mut self.more_windows[self.more_in_turn?];
         if more.frames_drawn == 0 {
             log::info!("TURBODOT_WINDOW window `{}`: first picture, {}x{} px", more.name.as_str(), screen.w, screen.h);
@@ -1134,7 +1273,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if !self.is_picture_due_in_turn(stamp, is_moving, is_screen_changed) {
             return Some(false);
         }
-        self.present_window_in_turn(px_per_epx, screen, None)?;
+        self.present_window_in_turn(px_per_epx, screen, Shows::Pages)?;
         if let Some(at) = self.more_in_turn {
             let more: &mut MoreWindow = &mut self.more_windows[at];
             if more.frames_drawn == 0 {
@@ -1151,14 +1290,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Draws the picture of the window whose turn it is, which is not the
     /// first, and shows it: `screen` px, at `px_per_epx`.
     ///
-    /// `pane_window`: the window shows that pane window. It draws its page's
-    /// draw commands from the pane window's corner
-    /// (`Program::pane_window_lists`), and runs none of a page's GPU work:
-    /// the page's own window did in this frame. `None`: a window with pages.
-    ///
     /// Returns `None` when no picture was shown: the window's screen had no
-    /// room for one, or the pane window is closed.
-    fn present_window_in_turn(&mut self, px_per_epx: PxPerEpx, screen: WholeSizePx, pane_window: Option<crate::WindowId>) -> Option<()> {
+    /// room for one, or the pane window is closed, or no pane is dragged.
+    pub(super) fn present_window_in_turn(&mut self, px_per_epx: PxPerEpx, screen: WholeSizePx, shows: Shows) -> Option<()> {
         let frame: wgpu::SurfaceTexture = self.acquire_window_frame()?;
         if !self.gfx.as_ref().is_some_and(|gfx| gfx.is_surface_colored) {
             let color: [u8; 3] = self.color_with_no_frame();
@@ -1170,12 +1304,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
         }
         let gfx: &mut Gfx = self.gfx.as_mut()?;
-        match pane_window {
-            Some(id) => {
+        match shows {
+            Shows::PaneWindow(id) => {
                 let lists = self.ui.program.pane_window_lists(id)?;
                 gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &lists, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
             }
-            None => {
+            #[cfg(target_os = "windows")]
+            Shows::DraggedPane => {
+                let lists = self.ui.program.dragged_pane_lists(screen.to_size_px() / px_per_epx)?;
+                gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &lists, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+            }
+            Shows::Pages => {
                 self.ui.program.gpu_draw(&mut gfx.core.ui_renderer, &gfx.core.program_gpu);
                 gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &self.ui.program, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
             }
@@ -1244,6 +1383,33 @@ mod tests {
         assert_eq!(title_of_pane_window("notes.txt", "Storvald"), "notes.txt - Storvald");
         assert_eq!(title_of_pane_window("", "Storvald"), "Storvald");
         assert_eq!(title_of_pane_window("notes.txt", ""), "notes.txt");
+    }
+
+    /// A new window's title is under the mouse, and near the right edge of the
+    /// display as much of it shows as a window needs to open there.
+    ///
+    /// Red when a file let go at the edge of the screen opens somewhere else.
+    #[test]
+    fn a_new_windows_title_is_under_the_mouse_and_on_the_display() {
+        use gogo_ui::dock::DesktopPoint;
+        let corner = |x: i32, scale: f32| corner_under_pointer((x, 300), NEW_PANE_WINDOW_GRAB_EPX * PxPerEpx(scale), 1920, f64::from(scale));
+        assert_eq!(corner(1000, 1.0), DesktopPoint { x: 940, y: 282 });
+        assert_eq!(corner(1000, 1.5), DesktopPoint { x: 910, y: 273 });
+        assert_eq!((corner(1919, 1.0).x, corner(1919, 1.5).x), (1840, 1800), "80 and 120 px of it show");
+    }
+
+    /// The window of a tab dragged out is as large as its pane was, and no
+    /// larger than a quarter of the display. The mouse stays on it.
+    ///
+    /// Red when a tab dragged out of a maximized program covers the screen, or
+    /// its window opens beside the mouse that holds it.
+    #[test]
+    fn a_window_dragged_out_is_no_larger_than_said() {
+        let most: SizeEpx = SizeEpx::new(960.0, 540.0);
+        let held = |w: f32, h: f32, grab_x: f32| held_at_most(SizeEpx::new(w, h), PointEpx::new(grab_x, 12.0), most);
+        assert_eq!(held(1800.0, 1000.0, 70.0), (most, PointEpx::new(70.0, 12.0)));
+        assert_eq!(held(300.0, 1000.0, 70.0), (SizeEpx::new(300.0, 540.0), PointEpx::new(70.0, 12.0)), "one side alone");
+        assert_eq!(held(1800.0, 1000.0, 1500.0).1, PointEpx::new(900.0, 12.0));
     }
 
     /// How long a frame of the first window takes with no second window,

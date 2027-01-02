@@ -24,4 +24,4 @@ List files width=fill, height=fill, on:activate=FilePressed, on:drag_out=FileDra
 }
 ```
 
-A row leaves once the mouse moves 4 epx, or with a finger that held it still for half a second: `Handler::FileDraggedOut(key, at)`. The row stays in the list, and no `on:activate=` follows. With TurboDot, `host.drag_as_pane(key, "main.rs", "Esc to cancel")` has the name follow the pointer, with the smaller line under it, and the `Dock` the person lets go over opens the file there (`on:pane_from_outside=`).
+A row leaves once the mouse moves 4 epx, or with a finger that held it still for half a second: `Handler::FileDraggedOut(key, at)`. The row stays in the list, and no `on:activate=` follows. With TurboDot, `host.drag_as_pane(key, DragLabel { name: "main.rs", icon: Some(icons::RUST), hint: "Esc to cancel" })` has the name follow the pointer, with the icon left of it and the smaller line under it, and the `Dock` the person lets go over opens the file there (`on:pane_from_outside=`).

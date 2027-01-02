@@ -23,7 +23,7 @@ const LEAST_SIDE_EPX: f64 = 120.0;
 
 /// How much of a window's title bar a screen must show, in epx, across
 /// and down: enough to take the window by.
-const LEAST_TITLE_EPX: (f64, f64) = (80.0, 16.0);
+const LEAST_TITLE_EPX: (f64, f64) = (crate::windows::LEAST_TITLE_WIDTH_EPX, 16.0);
 
 /// A title bar's height, about, in epx.
 const TITLE_EPX: f64 = 30.0;
@@ -232,13 +232,13 @@ impl KeptWindowPlace {
 #[cfg(test)]
 pub(crate) use on_windows::is_see_through;
 #[cfg(target_os = "windows")]
-pub(crate) use on_windows::{maximized_size, pointer_on_screen, set_see_through, show_maximized, topmost_window_at, window_under_pointer};
+pub(crate) use on_windows::{hide, let_mouse_through, maximized_size, pointer_on_screen, set_see_through, show_maximized, show_over_all, topmost_window_at, window_under_pointer};
 
 #[cfg(target_os = "windows")]
 mod on_windows {
     use windows_sys::Win32::Foundation::{POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_HWNDNEXT, GWL_EXSTYLE, GetAncestor, GetClientRect, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowPlacement, IsIconic, LWA_ALPHA, SW_SHOWMAXIMIZED, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_EX_LAYERED, WindowFromPoint};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_HWNDNEXT, GWL_EXSTYLE, GetAncestor, GetClientRect, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowPlacement, HWND_TOPMOST, IsIconic, LWA_ALPHA, SW_HIDE, SW_SHOWMAXIMIZED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_EX_LAYERED, WindowFromPoint};
     use winit::dpi::{LogicalSize, PhysicalSize};
     use winit::window::Window;
 
@@ -269,6 +269,53 @@ mod on_windows {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED as isize));
                 true
             }
+        }
+    }
+
+    /// Has the mouse pass through `window` to what is under it, and the window
+    /// come and go at once, with no fade. Called before it is shown.
+    ///
+    /// Needed for a window the loop moves with the mouse: the system would
+    /// name that window as the one under the mouse, and a pane could be let go
+    /// over nothing else.
+    pub(crate) fn let_mouse_through(window: &Window) {
+        use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
+
+        if let Err(why) = window.set_cursor_hittest(false) {
+            log::warn!("TURBODOT_WINDOW the mouse does not pass through a window: {why}");
+        }
+        let Some(hwnd) = hwnd_of(window) else { return };
+        // Windows' BOOL: four bytes.
+        let is_disabled: i32 = 1;
+        // SAFETY: `hwnd` is this process's live window; `is_disabled` outlives
+        // the call. The style above shows no window before its alpha is said.
+        unsafe {
+            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED as u32, std::ptr::from_ref(&is_disabled).cast(), 4);
+        }
+    }
+
+    /// Shows `window` over every other one with its corner at `corner` of the
+    /// desktop and its inside `inside` large, and leaves the keyboard where it
+    /// is.
+    ///
+    /// Needed in place of winit's calls: those give a window the keyboard as
+    /// they show it, and the window the person drags from would lose Esc.
+    ///
+    /// WARNING: for a window with no title bar of the system's
+    /// (`title_bar::take_title_bar_off`).
+    pub(crate) fn show_over_all(window: &Window, corner: (i32, i32), inside: PhysicalSize<u32>) {
+        let Some(hwnd) = hwnd_of(window) else { return };
+        let (across, down): (i32, i32) = title_bar::frame_size(hwnd);
+        // SAFETY: `hwnd` is this process's live window.
+        unsafe { SetWindowPos(hwnd, HWND_TOPMOST, corner.0, corner.1, inside.width as i32 + across, inside.height as i32 + down, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+    }
+
+    /// Takes a window off the screen that `show_over_all` showed.
+    pub(crate) fn hide(window: &Window) {
+        if let Some(hwnd) = hwnd_of(window) {
+            // SAFETY: `hwnd` is this process's live window.
+            unsafe { ShowWindow(hwnd, SW_HIDE) };
         }
     }
 
