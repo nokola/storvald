@@ -165,8 +165,11 @@ View chatPage background=$back {
                     font_size=12, font_color=$ink, visibility=gone
                 // Over what was said, so nothing in it moves: the steps of a group, one
                 // of them in full, or what works beside Claude (`src/steps_sheet.rs`).
-                // A press beside the sheet closes it.
-                Layers sheetLayer width=fill, height=fill, visibility=gone {
+                // Code says how wide the sheet is and where: a list at the right, level
+                // with the press, one step in the middle. A press beside the sheet
+                // closes it.
+                // `overlay=true`: a list that grows asks the chat for no room.
+                Layers sheetLayer width=fill, height=fill, overlay=true, visibility=gone {
                     Button sheetShade width=fill, height=fill, background=#00000080, corner_radius=0, accessibility_name="Close", on:activate=SheetClosed
                     Layers width=fill, height=fill, padding=12 {
                         Column sheet width=fill, height=hug, max_width=860, halign=center, valign=top,
@@ -215,20 +218,6 @@ View chatPage background=$back {
                             }
                             Document stepText width=fill, height=hug, max_height=1, padding=12, font_size=13, font_color=$ink, text_theme=ChatText, visibility=gone,
                                 accessibility_name="Step", on:run_activate=StepLinkPressed {
-                                template CodeBlock for_type=sh {
-                                    Row width=fill, spacing=4 {
-                                        CodeLines padding=3, padding_left=5
-                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
-                                        Button runCode .CodeTool, text="Run", valign=top, on:activate=RunCode
-                                    }
-                                }
-                                template CodeBlock for_type=powershell {
-                                    Row width=fill, spacing=4 {
-                                        CodeLines padding=3, padding_left=5
-                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
-                                        Button runCode .CodeTool, text="Run", valign=top, on:activate=RunCode
-                                    }
-                                }
                                 template CodeBlock {
                                     Row width=fill, spacing=4 {
                                         CodeLines padding=3, padding_left=5

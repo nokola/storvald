@@ -174,10 +174,15 @@ pub fn short_number(number: u64) -> String {
 }
 
 /// What of a task Claude has at work stands under its name: what kind of
-/// helper it is, since when, and what it did so far.
+/// helper it is, since when, and what it did so far. Of a command since when:
+/// the list's title says what it is.
 pub fn about_task(task: &Task) -> String {
-    let kind: &str = if task.is_command { "Command" } else if task.kind.is_empty() { "Agent" } else { &task.kind };
-    let since: String = if task.since.is_empty() { String::new() } else { format!("since {}", task.since) };
+    let since = |word: &str| if task.since.is_empty() { String::new() } else { format!("{word} {}", task.since) };
+    if task.is_command {
+        return since("Since");
+    }
+    let kind: &str = if task.kind.is_empty() { "Agent" } else { &task.kind };
+    let since: String = since("since");
     let uses: String = match task.uses {
         0 => String::new(),
         1 => format!("1 step, {}", task.last_tool),

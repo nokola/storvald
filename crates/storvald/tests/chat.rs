@@ -1546,7 +1546,7 @@ fn what_claude_says_is_read_out() {
     assert_eq!(again.take_platform_ask(), None);
 }
 
-/// The line says how many agents and commands work beside Claude's turn. The
+/// The line says how many agents and tasks work beside Claude's turn. The
 /// turn Claude begins by itself when one is done shows as any other, and a chat
 /// whose tab is closed goes on until then.
 ///
@@ -1562,13 +1562,13 @@ fn agents_in_the_background_are_counted_and_not_cut_off() {
     let tasks = |kinds: &[(&str, &str)]| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": kinds.iter().enumerate().map(|(at, (kind, what))| json!({ "task_id": at.to_string(), "task_type": kind, "description": what, "subagent_type": (*kind == "local_agent").then_some("general-purpose") })).collect::<Vec<_>>() });
     claude.say(tasks(&[("local_agent", "Look at level 1"), ("local_bash", "Wait"), ("local_agent", "Look at level 2")]));
     reply("Both are looked at.").into_iter().for_each(|line| claude.say(line));
-    until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 2 · Commands: 1");
+    until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 2 · Tasks: 1");
     assert!(is_there(&program, &session, CHAT.agents_work) && !is_there(&program, &session, CHAT.agents_rest) && !is_there(&program, &session, CHAT.stop));
     assert_eq!(working_on(&program), ["  New session [busy]"]);
 
     // Claude's turn is over: its last words have a line that says what goes on.
     frames(&mut program);
-    assert_eq!((chat_ui(&program, &session).text_of(CHAT.tasks_line), is_there(&program, &session, CHAT.tasks_line)), (Some("3 running tasks ›"), true));
+    assert_eq!((chat_ui(&program, &session).text_of(CHAT.tasks_line), is_there(&program, &session, CHAT.tasks_line)), (Some("2 agents, 1 background task ›"), true));
     press(&mut program, &session, CHAT.tasks_line);
     frame(&mut program);
     assert!(is_there(&program, &session, CHAT.tasks_list));
@@ -1584,7 +1584,7 @@ fn agents_in_the_background_are_counted_and_not_cut_off() {
     let at_work = |program: &Program<AppState>| -> Vec<(String, String)> { tasks_shown(program, &session).into_iter().map(|(what, about, _)| (what, about)).collect() };
     let words: Vec<(String, String)> = at_work(&program);
     assert_eq!(words.iter().map(|(what, _)| what.as_str()).collect::<Vec<_>>(), ["Look at level 1", "Wait", "Look at level 2"]);
-    assert!(words[0].1.starts_with("general-purpose · since ") && words[1].1.starts_with("Command · since "), "{words:?}");
+    assert!(words[0].1.starts_with("general-purpose · since ") && words[1].1.starts_with("Since "), "{words:?}");
     claude.say(json!({ "type": "system", "subtype": "task_progress", "task_id": "2", "usage": { "tool_uses": 12 }, "last_tool_name": "Read" }));
     until(&mut program, |program| at_work(program)[2].1.ends_with(" · 12 steps, last Read"));
     press(&mut program, &session, CHAT.agents);

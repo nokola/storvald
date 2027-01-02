@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::claude_code::ProgramStart;
 use crate::programs::{FromProgram, HearProgram, Programs};
+use crate::steps::counted;
 
 /// What a chat asks of its agent. Each call returns at once: what comes of
 /// it is heard as events.
@@ -141,18 +142,18 @@ impl Background {
         self.tasks.iter().filter(|task| !task.is_command).count()
     }
 
-    /// Commands: a build, a server.
+    /// Commands: a build, a server. A person reads "tasks": "Commands" are what
+    /// the agent waits for in its turn.
     pub fn commands(&self) -> usize {
         self.tasks.len() - self.agents()
     }
 
-    /// All of them in few words: `2 running tasks`. `None` when none runs.
+    /// All of them in few words: `3 background tasks`, and with helpers among
+    /// them `2 agents, 1 background task`. `None` when none runs.
     pub fn in_words(&self) -> Option<String> {
-        match self.tasks.len() {
-            0 => None,
-            1 => Some("1 running task".to_string()),
-            count => Some(format!("{count} running tasks")),
-        }
+        let parts = [(self.agents(), "agent"), (self.commands(), "background task")];
+        let words: Vec<String> = parts.into_iter().filter(|(count, _)| *count > 0).map(|(count, thing)| counted(count, thing)).collect();
+        (!words.is_empty()).then(|| words.join(", "))
     }
 }
 

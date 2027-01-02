@@ -281,7 +281,7 @@ impl Step {
         if self.is_command_whole && !self.command.is_empty() {
             parts.push(block(if self.tool == "PowerShell" { "powershell" } else { "sh" }, &self.command));
         } else if !self.command.is_empty() {
-            // No block with "Run": several lines may stand on this one.
+            // No block with "Copy": several lines may stand on this one.
             parts.push(start_of_command(&self.command));
             if self.command.ends_with(" …") {
                 parts.push("*Only the start of this command was kept.*".to_string());
@@ -320,7 +320,7 @@ fn shown_of(wrote: &Wrote, text: &str) -> Vec<String> {
 }
 
 /// `count` things: `1 line`, `53 lines`.
-fn counted(count: usize, thing: &str) -> String {
+pub(crate) fn counted(count: usize, thing: &str) -> String {
     if count == 1 { format!("1 {thing}") } else { format!("{count} {thing}s") }
 }
 

@@ -254,6 +254,72 @@ fn a_press_on_the_line_shows_the_steps_over_the_talk() {
     assert!(!is_there(&program, &session, CHAT.sheet) && is_there(&program, &session, CHAT.find.root));
 }
 
+/// The steps of a group show at the right of the talk, their middle level with the
+/// line that was pressed, which stays in view. A list that grows moves no row while
+/// there is room under it. One step in full is larger and in the middle of the talk,
+/// with no "Run", and Esc leads back to the list where it was. What works in the
+/// background, which a button under the talk opens, ends where the talk does.
+///
+/// Red when a list opens at the top of the chat or over the line that was pressed.
+#[test]
+fn a_list_opens_beside_the_line_that_was_pressed() {
+    let place: Place = Place::new("steps_place", &["boss.rs"]);
+    // "Agents" shows under the message once Claude Code said which model answers.
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    let filler = |from: usize| (from..from + 8).map(|line| format!("{line}. One.")).collect::<Vec<_>>().join("\n\n");
+    says(&claude, &filler(1));
+    runs(&claude, "t1", "Build", "cargo build");
+    runs(&claude, "t2", "Test", "cargo test");
+    ends(&claude, "t1", "built", false);
+    until(&mut program, |program| talk(program, &session).contains("'>Test ›"));
+    frames(&mut program);
+    let pressed: RectEpx = press_line_of(&mut program, &session, "Test ›");
+    frames(&mut program);
+    let area: RectEpx = place_of(&program, &session, CHAT.talk_area);
+    let sheet = |program: &Program<AppState>| place_of(program, &session, CHAT.sheet);
+    let list: RectEpx = sheet(&program);
+    assert!((list.center().y - pressed.center().y).0.abs() < 1.5, "level with the press: {list:?} for {pressed:?}");
+    assert!((area.right() - list.right() - Epx(12.0)).0.abs() < 0.5 && list.x > area.x + area.w * 0.4, "at the right, and the line shows: {list:?} in {area:?}");
+
+    runs(&claude, "t3", "Look", "ls");
+    until(&mut program, |program| steps_shown(program, &session).len() == 3);
+    frames(&mut program);
+    assert!(sheet(&program).y == list.y && sheet(&program).h > list.h, "its rows stay: {:?} after {list:?}", sheet(&program));
+    let grown: RectEpx = sheet(&program);
+    press_step(&mut program, &session, 0);
+    frames(&mut program);
+    let step: RectEpx = sheet(&program);
+    let (middle, center): (PointEpx, PointEpx) = (area.center(), step.center());
+    assert!((center.x - middle.x).0.abs() < 1.5 && (center.y - middle.y).0.abs() < 1.5 && step.w > grown.w, "one step: {step:?} in {area:?}");
+    let ui: &PageUi = chat_ui(&program, &session);
+    let buttons: Vec<&str> = ui.page.descendants(CHAT.step_text.node()).filter(|node| ui.page.nodes[node.index()].kind == Kind::Button).filter_map(|node| ui.text_of(node)).collect();
+    assert!(buttons.contains(&"Copy") && !buttons.contains(&"Run"), "{buttons:?}");
+    assert!(program.back());
+    frames(&mut program);
+    assert_eq!(sheet(&program), grown, "the list where it was");
+    assert!(program.back());
+    frames(&mut program);
+
+    let tasks = |count: usize| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": (0..count).map(|at| json!({ "task_id": at.to_string(), "task_type": "local_bash", "description": format!("Wait {at}") })).collect::<Vec<_>>() });
+    claude.say(tasks(3));
+    until(&mut program, |program| chat_ui(program, &session).text_of(CHAT.tasks_line) == Some("3 background tasks ›"));
+    assert_eq!(chat_ui(&program, &session).text_of(CHAT.agents_count), Some("Agents: 0 · Tasks: 3"));
+    frames(&mut program);
+    press(&mut program, &session, CHAT.agents);
+    frames(&mut program);
+    let area: RectEpx = place_of(&program, &session, CHAT.talk_area);
+    for count in [3, 40, 1] {
+        claude.say(tasks(count));
+        until(&mut program, |program| tasks_shown(program, &session).len() == count);
+        frames(&mut program);
+        let list: RectEpx = sheet(&program);
+        assert!((area.bottom() - list.bottom() - Epx(12.0)).0.abs() < 0.5 && list.y >= area.y + Epx(11.5), "{count} tasks: {list:?} in {area:?}");
+    }
+}
+
 /// A press on a step, or Enter on it, shows all of its command and what it wrote.
 /// Esc goes back to the steps, closes them, and only then asks whether to stop
 /// Claude. A step that runs stays the one that shows as others end, and then shows
@@ -449,10 +515,13 @@ fn a_chat_from_before_has_groups() {
 
 /// Presses the line of steps whose words start with `words`.
 #[track_caller]
-fn press_line_of(program: &mut Program<AppState>, session: &str, words: &str) {
+fn press_line_of(program: &mut Program<AppState>, session: &str, words: &str) -> RectEpx {
     let ui: &PageUi = chat_ui(program, session);
     let line: RectEpx = ui.draws.iter().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { ui.page.rich(*rich).text().starts_with(words).then_some(*rect) } else { None }).unwrap_or_else(|| panic!("no line with {words}"));
-    tap_at(program, PointEpx { x: line.x + Epx(10.0), y: line.center().y });
+    let at: PointEpx = PointEpx { x: line.x + Epx(10.0), y: line.center().y };
+    program.hover(at);
+    tap_at(program, at);
+    line
 }
 
 /// The line of a group while it runs and after, its steps in the sheet, one of

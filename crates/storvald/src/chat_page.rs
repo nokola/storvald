@@ -422,11 +422,11 @@ impl ChatPage {
         ChatPage::say(host, NAMES.context_nearly_full, if is_nearly_full { &words } else { "" });
     }
 
-    /// Shows how many agents work in the background, and how many commands when
-    /// there are any. `is_there`: as `show_about_claude` has it.
+    /// Shows how many agents work in the background, and how many tasks when there
+    /// are any. `is_there`: as `show_about_claude` has it.
     fn show_background(host: &mut Host<AppState>, is_there: bool, background: &Background) {
-        let commands: String = if background.commands() > 0 { format!(" · Commands: {}", background.commands()) } else { String::new() };
-        host.ui.set_text(NAMES.agents_count, &format!("Agents: {}{commands}", background.agents()));
+        let tasks: String = if background.commands() > 0 { format!(" · Tasks: {}", background.commands()) } else { String::new() };
+        host.ui.set_text(NAMES.agents_count, &format!("Agents: {}{tasks}", background.agents()));
         host.ui.set_visible(NAMES.agents, is_there);
         host.ui.set_visible(NAMES.agents_rest, background.is_none());
         host.ui.set_visible(NAMES.agents_work, !background.is_none());
@@ -944,7 +944,7 @@ impl Page<AppState> for ChatPage {
             self.talk_room = room;
             host.ui.runtime.set_prop(NAMES.talk, prop::MAX_HEIGHT, room);
         }
-        self.sheet.fit(host, room, layout.rect(NAMES.sheet_head).h / zoom);
+        self.sheet.fit(host, layout, zoom);
         // No further than out of view: a scroll far up writes nothing here.
         let scrolled_back: Epx = (host.ui.scroll_range(NAMES.talk).y - host.ui.scroll_of(NAMES.talk).y).max(Epx::ZERO);
         let moved_down: Epx = scrolled_back.min(layout.rect(NAMES.doing_line).h) / zoom;
@@ -994,14 +994,14 @@ impl Page<AppState> for ChatPage {
             }
             Handler::AgentsToggled(is_on) => {
                 if is_on {
-                    self.sheet.open_tasks(host, &self.look.background);
+                    self.sheet.open_tasks(host, &self.look.background, NAMES.agents);
                 } else {
                     self.sheet.close(host);
                 }
                 host.focus(NAMES.prompt);
             }
             Handler::TasksLinePressed => {
-                self.sheet.open_tasks(host, &self.look.background);
+                self.sheet.open_tasks(host, &self.look.background, NAMES.tasks_line);
                 host.focus(NAMES.prompt);
             }
             Handler::StepPressed(key) => {

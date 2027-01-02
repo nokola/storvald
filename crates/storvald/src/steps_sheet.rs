@@ -1,6 +1,9 @@
 //! The sheet over a chat: the steps of a group, one of them in full, or what
 //! works beside Claude (docs/todo-claude.md/CL108). It lies over what was said,
-//! so nothing there moves. Picture: `sheetLayer` in `ui/chat_page.gogo`.
+//! so nothing there moves. A list is at the talk's right, level with the press
+//! that opened it, and the line pressed stays in view. One step in full has a
+//! long text, and is large, in the middle. Picture: `sheetLayer` in
+//! `ui/chat_page.gogo`.
 
 use std::path::Path;
 
@@ -14,9 +17,23 @@ use crate::cut_text::whole_text;
 use crate::steps::{Step, StepEnd, StepGroup, title_of};
 use crate::ui::chat_page::NAMES;
 
-/// What lies between the sheet and the edges of the talk, above and under it
-/// (`margin=` in the page's file), with the sheet's own border.
-const AROUND: Epx = Epx(26.0);
+/// What stays free of the talk over the sheet, and as much under it (`padding=`
+/// in the page's file).
+const AROUND: Epx = Epx(12.0);
+
+/// The sheet's border, above and under what it holds.
+const BORDERS: Epx = Epx(2.0);
+
+/// How much of the talk's width a list takes, and its least and most width.
+///
+/// Needed so the line that was pressed can be read beside the list, in a narrow
+/// chat too. In a very narrow one the list has the room there is.
+const LIST_PART_OF_TALK: f32 = 0.55;
+const LIST_WIDTH_AT_LEAST: Epx = Epx(420.0);
+const LIST_WIDTH_AT_MOST: Epx = Epx(620.0);
+
+/// The most width of one step in full.
+const STEP_WIDTH: Epx = Epx(860.0);
 
 /// The height of the sheet's first line with a title of one line.
 const ONE_LINE_HEAD: Epx = Epx(48.0);
@@ -104,8 +121,20 @@ enum Shown {
 #[derive(Default)]
 pub(crate) struct StepsSheet {
     shown: Shown,
-    /// The height of the talk, as the lists' heights were written for last.
-    room: Epx,
+    /// The most height of what the sheet holds under its first line, as written
+    /// last.
+    rows_room: Epx,
+    /// The most width of a list in the talk as wide as it is.
+    list_width: Epx,
+    /// How far down the window the press was that opened the list.
+    pressed_at: Epx,
+    /// Where that list has its top when there is room, under `AROUND`. `None`
+    /// until its first layout says how high it is.
+    ///
+    /// Kept from then on, so a list that grows while Claude works moves no row.
+    list_top: Option<Epx>,
+    /// Where the sheet's top is, as written last.
+    top: Epx,
 }
 
 impl StepsSheet {
@@ -120,6 +149,7 @@ impl StepsSheet {
     /// Returns where a link to the file leads that the only step read, for the
     /// page to open: no sheet shows then.
     pub(crate) fn open_steps(&mut self, host: &mut Host<AppState>, chat: &Chat, project: &Path, number: usize) -> Option<String> {
+        self.place_at_press(host, NAMES.talk);
         let mut group = OpenGroup { number, ended: Vec::new(), read_to: 0, running: Vec::new(), serial: chat.steps_serial(), opened: None };
         group.take(chat.steps(number, 0));
         let is_one: bool = group.ended.len() + group.running.len() == 1;
@@ -155,11 +185,21 @@ impl StepsSheet {
         None
     }
 
-    /// Shows what works beside Claude.
-    pub(crate) fn open_tasks(&mut self, host: &mut Host<AppState>, background: &Background) {
+    /// Shows what works beside Claude. `pressed`: the button that asked for it.
+    pub(crate) fn open_tasks(&mut self, host: &mut Host<AppState>, background: &Background, pressed: NodeId) {
+        self.place_at_press(host, pressed);
         self.shown = Shown::Tasks;
         StepsSheet::show_tasks(host, background);
         self.show_parts(host);
+    }
+
+    /// The list that opens now has its middle level with the press on `pressed`:
+    /// where the mouse is, or the middle of `pressed` when a key or a finger
+    /// pressed it.
+    fn place_at_press(&mut self, host: &Host<AppState>, pressed: NodeId) {
+        let Some(pressed) = host.ui.layout().map(|layout| layout.rect(pressed)) else { return };
+        self.pressed_at = host.device.mouse_at().filter(|at| pressed.contains(*at)).map_or(pressed.center().y, |at| at.y);
+        self.list_top = None;
     }
 
     /// Back, from a step to all of its group, and from there to the chat.
@@ -271,13 +311,22 @@ impl StepsSheet {
         self.show_parts(host);
     }
 
+    /// Whether the sheet shows one step in full, and not a list.
+    fn is_step(&self) -> bool {
+        matches!(&self.shown, Shown::Steps(group) if group.opened.is_some())
+    }
+
+    /// Writes which side of the talk the sheet is at, and how wide it is.
+    fn place_sideways(&self, host: &mut Host<AppState>) {
+        let (side, width): (prop::Halign, Epx) = if self.is_step() { (prop::Halign::Center, STEP_WIDTH) } else { (prop::Halign::Right, self.list_width) };
+        host.ui.runtime.set_prop(NAMES.sheet, prop::HALIGN, side);
+        host.ui.runtime.set_prop(NAMES.sheet, prop::MAX_WIDTH, width);
+    }
+
     /// Shows the part of the sheet that is filled, and no other.
     fn show_parts(&self, host: &mut Host<AppState>) {
-        let (is_list, is_step, is_tasks): (bool, bool, bool) = match &self.shown {
-            Shown::Steps(group) => (group.opened.is_none(), group.opened.is_some(), false),
-            Shown::Tasks => (false, false, true),
-            Shown::Nothing => (false, false, false),
-        };
+        let is_step: bool = self.is_step();
+        let (is_list, is_tasks): (bool, bool) = (matches!(self.shown, Shown::Steps(_)) && !is_step, matches!(self.shown, Shown::Tasks));
         let has_back: bool = is_step && matches!(&self.shown, Shown::Steps(group) if group.ended.len() + group.running.len() > 1);
         for (part, is_shown) in [(NAMES.sheet_layer, self.is_open()), (NAMES.step_rows, is_list), (NAMES.step_text, is_step), (NAMES.tasks_list, is_tasks), (NAMES.sheet_back, has_back)] {
             host.ui.set_visible(part, is_shown);
@@ -285,24 +334,44 @@ impl StepsSheet {
         if !is_step {
             host.ui.set_visible(NAMES.sheet_time, false);
         }
+        self.place_sideways(host);
         host.ui.set_checked(NAMES.agents, is_tasks);
     }
 
-    /// Gives the sheet's lists the room there is: `talk`, the height of what was
-    /// said, and `head`, that of the sheet's first line, in sizes as the file
-    /// writes them. Call it after each layout, also while no sheet shows: the
-    /// first frame of one has its size.
+    /// Gives the sheet's lists the room there is in the talk, and the sheet its
+    /// place. Call it after each layout, also while no sheet shows: the first
+    /// frame of one has its size. `zoom`: the chat's, between the sizes of
+    /// `layout` and those the page's file writes.
     ///
-    /// Needed because each is as tall as what it holds (`height=hug`), and such a
-    /// box takes its most height as a number.
-    pub(crate) fn fit(&mut self, host: &mut Host<AppState>, talk: Epx, head: Epx) {
-        let room: Epx = (talk - head.max(ONE_LINE_HEAD) - AROUND).max(Epx(40.0));
-        if room == self.room {
+    /// Needed because each list is as tall as what it holds (`height=hug`), and
+    /// such a box takes its most height as a number. How high the sheet is, and so
+    /// where its middle is, only a layout says.
+    pub(crate) fn fit(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>, zoom: f32) {
+        let talk: RectEpx = layout.rect(NAMES.talk_area);
+        let room: Epx = talk.h / zoom - AROUND * 2.0;
+        let head: Epx = layout.rect(NAMES.sheet_head).h / zoom;
+        let rows_room: Epx = (room - head.max(ONE_LINE_HEAD) - BORDERS).max(Epx(40.0));
+        if rows_room != self.rows_room {
+            self.rows_room = rows_room;
+            for list in [NAMES.step_rows, NAMES.step_text, NAMES.tasks_list] {
+                host.ui.runtime.set_prop(list, prop::MAX_HEIGHT, rows_room);
+            }
+        }
+        let list_width: Epx = (talk.w / zoom * LIST_PART_OF_TALK).max(LIST_WIDTH_AT_LEAST).min(LIST_WIDTH_AT_MOST);
+        if list_width != self.list_width {
+            self.list_width = list_width;
+            self.place_sideways(host);
+        }
+        if !self.is_open() {
             return;
         }
-        self.room = room;
-        for list in [NAMES.step_rows, NAMES.step_text, NAMES.tasks_list] {
-            host.ui.runtime.set_prop(list, prop::MAX_HEIGHT, room);
+        let height: Epx = layout.rect(NAMES.sheet).h / zoom;
+        let lowest: Epx = (room - height).max(Epx::ZERO);
+        let wanted: Epx = if self.is_step() { lowest / 2.0 } else { *self.list_top.get_or_insert((self.pressed_at - talk.y) / zoom - AROUND - height / 2.0) };
+        let top: Epx = wanted.min(lowest).max(Epx::ZERO);
+        if top != self.top {
+            self.top = top;
+            host.ui.runtime.set_prop(NAMES.sheet, prop::MARGIN_TOP, top);
         }
     }
 }

@@ -94,12 +94,12 @@ What changed in Storvald for the people who use it, newest first.
 - **All that Claude does between two messages is one line in a chat**: "Running 3 commands 34s", then
   "Ran 5 commands, read boss.rs · 1 failed". A ring turns beside it while something runs, then a dot
   says how the last one ended: green, or red when it failed. Chats from before have it too.
-- **Press that line to see each step**, over the chat, so nothing in it moves. Press a step to see all
-  of its command, with Copy and Run, and what it wrote or changed. Esc goes one step back. More than
-  400 lines open in a tab beside the chat, where you can search them.
-- **"2 running tasks" stands under a chat's last words** while agents or commands work beside Claude,
-  also once Claude's turn is over. Press it to see what each does, or to stop one. "Agents" under the
-  message opens the same list, which no longer pushes the message box up.
+- **Press that line to see each step** in a list beside it, over the chat, so nothing in it moves.
+  Press a step to see all of its command, with Copy, and what it wrote or changed. Esc goes one step
+  back. More than 400 lines open in a tab beside the chat, where you can search them.
+- **"3 background tasks" stands under a chat's last words** while commands or agents work beside
+  Claude, also once Claude's turn is over. Press it to see what each does, or to stop one. "Agents: 0 ·
+  Tasks: 3" under the message opens the same list, which no longer pushes the message box up.
 - **Fixed, in a gogo page of your own: typing went nowhere** after code took away the row that had the
   keyboard and gave the keyboard to another control at once.
 - **Copy and Run stand in the corner of the commands Claude gives you** in a chat. Run types them into
