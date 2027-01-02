@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 3373633962 in all.
+# `many_carets_down` at commit f0d942ce9633937180b43687efb064deb428fe75: instructions by function, 3373633967 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -212,7 +212,7 @@
 4806 parley_engine::shape::shaper::features_to_harfrust
 4539 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 4539 harfrust::ot::gpos::position_finish_offsets
-4400 0x0000000005251680
+4400 0x0000000005252680
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
 3760 floorf
@@ -231,7 +231,7 @@
 1612 gogo_ui::document::push_draws::{closure#4}
 1602 harfrust::plan::features_equivalent
 1344 <alloc::raw_vec::RawVec<(u32, u8)>>::grow_one
-1112 <gogo_ui::document::DocumentView>::settle
+1117 <gogo_ui::document::DocumentView>::settle
 1097 gogo_ui::runtime::resolve_into
 1068 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
 1068 <harfrust::buffer::Buffer>::set_post_context
@@ -288,7 +288,7 @@
 105 <gogo_ui::input::Input>::follow_runtime
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 104 <gogo_ui::layout::LookCopy>::follow
-102 <gogo_ui::document::DocumentView>::settle::{closure#14}
+102 <gogo_ui::document::DocumentView>::settle::{closure#15}
 99 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#1}>
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>

@@ -1,4 +1,4 @@
-# `letter_typed` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 655771 in all.
+# `letter_typed` at commit f0d942ce9633937180b43687efb064deb428fe75: instructions by function, 655790 in all.
 # A function's own code only: what it calls is counted at the called function.
 59732 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
@@ -58,7 +58,7 @@
 2324 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2090 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 2028 <parley_engine::shape::atom::ShapedSlice>::atom_at_char
-2007 <gogo_ui::document::DocumentView>::settle
+2011 <gogo_ui::document::DocumentView>::settle
 1920 <parley::layout::data::LayoutData<()>>::process_shaped_run
 1911 <parley::builder::StyleRunBuilder<u16>>::push_modified_style::<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<parley::style::StyleProperty<u16>>, 6>>>
 1911 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
@@ -82,7 +82,7 @@
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
 1097 gogo_ui::runtime::resolve_into
-1077 __memcmp_avx2_movbe
+1092 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
@@ -201,7 +201,7 @@
 199 <gogo_ui::input::Input>::tell_kept
 196 <parley::resolve::ResolveContext>::resolve_property::<()>
 193 <gogo_ui::draw::DrawCache>::emit
-192 <gogo_ui::document::DocumentView>::settle::{closure#14}
+192 <gogo_ui::document::DocumentView>::settle::{closure#15}
 192 <parlance::script::Script as core::str::traits::FromStr>::from_str
 191 <alloc::vec::Vec<core::option::Option<parlance::font_family::FontFamily>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::option::Option<parlance::font_family::FontFamily>, core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<gogo_ui::rich::TextFormat>, core::slice::iter::Iter<core::option::Option<&gogo_text::parley_parts::Face>>>, <gogo_text::parley_parts::ParleyParts>::build_rich::{closure#3}>>>::from_iter
 189 gogo_ui::runtime::shown_for_key
@@ -431,7 +431,7 @@
 25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 gogo_edit::letters::next_letter
-24 0x0000000005251680
+24 0x0000000005252680
 24 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 24 <alloc::raw_vec::RawVec<gogo_ui::ast::AstValue>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter

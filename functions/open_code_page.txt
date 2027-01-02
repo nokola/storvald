@@ -1,11 +1,11 @@
-# `open_code_page` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 127282797 in all.
+# `open_code_page` at commit f0d942ce9633937180b43687efb064deb428fe75: instructions by function, 127570082 in all.
 # A function's own code only: what it calls is counted at the called function.
 54762630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13741616 __memcmp_avx2_movbe
+14007491 __memcmp_avx2_movbe
 5518337 __memcpy_avx_unaligned_erms
-4380443 <gogo_ui::document::DocumentView>::settle
+4401849 <gogo_ui::document::DocumentView>::settle
 3240434 core::slice::memchr::memchr_aligned
 1861968 gogo_ui::document::read_start_of_code_line
 1369662 <gogo_ui::blocks::Blocks>::letter_bytes_of
@@ -13,7 +13,7 @@
 1112866 <gogo_ui::blocks::Blocks>::push_block
 465346 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 321084 <gogo_ui::gap::PlaceList<gogo_ui::document::tops::FarEpx>>::splice::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::document::tops::BlockTops>::resize::{closure#0}>>
-299839 <gogo_ui::document::DocumentView>::end_read
+299843 <gogo_ui::document::DocumentView>::end_read
 231602 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 222856 __memset_avx2_unaligned_erms
 196995 <gogo_ui::blocks::Blocks>::push_words
@@ -226,7 +226,7 @@
 461 <read_fonts::model::font::tables::Tables>::new::<read_fonts::model::font::source::Source>
 460 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 459 <fontique::font::FontInfo>::synthesis
-454 0x0000000005251680
+454 0x0000000005252680
 454 <harfrust::ot::lookup::build::Source>::coverage_cache
 450 <fontique::collection::query::QueryState>::clear
 442 <fontique::source_cache::SourceCache>::get
@@ -363,7 +363,7 @@
 155 <alloc::vec::Vec<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>>::resize_with::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::rcs::arc::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::new>
 155 <harfrust::buffer::Buffer>::new
 154 <harfrust::ot::CachedTables>::new
-153 <gogo_ui::document::DocumentView>::settle::{closure#14}
+153 <gogo_ui::document::DocumentView>::settle::{closure#15}
 153 <read_fonts::model::metrics::style::StyleMetrics>::from_sfnt::<&read_fonts::model::font::tables::Tables>
 152 <gogo_ui::layout::Lay>::place_stack
 152 <parley::layout::data::LineData>::style_baseline

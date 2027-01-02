@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 198416299 in all.
+# `long_line_letter_typed` at commit f0d942ce9633937180b43687efb064deb428fe75: instructions by function, 198416296 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -56,7 +56,7 @@
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124087 __memcmp_avx2_movbe
+124080 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113036 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -105,7 +105,7 @@
 2493 <fontique::family_name::NameKey>::from_str
 2399 unlink_chunk.isra.0
 2253 <gogo_ui::document::DocumentView>::show_carets
-2022 <gogo_ui::document::DocumentView>::settle
+2026 <gogo_ui::document::DocumentView>::settle
 1598 gogo_ui::document::push_draws::{closure#4}
 1556 _int_free_maybe_trim
 1520 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
@@ -204,7 +204,7 @@
 216 <harfrust::plan::ShapePlanKey>::matches
 208 <fontique::source_cache::SourceCache>::get
 208 parley::layout::line_break::hanging_whitespace::<u16>
-207 <gogo_ui::document::DocumentView>::settle::{closure#14}
+207 <gogo_ui::document::DocumentView>::settle::{closure#15}
 205 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
 204 <str>::trim_matches::<<char>::is_whitespace>
 204 fontique::fallback::canonical_locale
@@ -365,7 +365,7 @@
 62 systrim.constprop.0
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 60 gogo_ui::draw::shows_a_part
-58 0x0000000005251680
+58 0x0000000005252680
 58 <gogo_ui::runtime::Runtime>::root_pose
 57 <alloc::vec::Vec<gogo_edit::changes::SourceByte> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_edit::changes::SourceByte, core::iter::adapters::flatten::Flatten<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#9}>, <gogo_ui::document::DocumentView>::show_carets::{closure#10}>>>>::from_iter
 57 <fontique::collection::Collection>::family_by_name
