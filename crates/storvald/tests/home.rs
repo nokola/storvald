@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
+use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, REMOVED_NOTE, STAR_COUNT};
 use storvald::settings::Settings;
 use storvald::settings_page::{KEY_FOLDER_TITLE, SETTINGS_WINDOW, SettingsPage};
 use storvald::ui::{home_page, settings_page, settings_window_page};
@@ -250,7 +250,7 @@ fn the_mouse_is_over_a_menu_button_all_the_way_down_the_menu() {
 /// answers late (the user, 2026-12-14: "I want all hovers to be
 /// instant, helps with perceived performance").
 ///
-/// Red when `RecentRow` or `QuietButton` gets a `transition`.
+/// Red when `ProjectBox` or `QuietButton` gets a `transition`.
 #[test]
 fn no_look_blends_under_the_mouse_or_a_press() {
     let folder: PathBuf = test_folder("no_blend");
@@ -262,7 +262,7 @@ fn no_look_blends_under_the_mouse_or_a_press() {
     let row: NodeId = program.ui().rows(HOME.projects)[0];
     let away: PointEpx = PointEpx { x: rect(&program, HOME.recent).x + turbodot::gogo::Epx(200.0), y: turbodot::gogo::Epx(600.0) };
     let [lying, hovered, pressed] = looks_with_no_blend(&mut program, row, away, 3.0);
-    assert!(hovered != lying && pressed != hovered && pressed != lying, "a recent project's row has three looks: {lying:?}, {hovered:?}, {pressed:?}");
+    assert!(hovered != lying && pressed != hovered && pressed != lying, "a recent project's box has three looks: {lying:?}, {hovered:?}, {pressed:?}");
     assert_eq!(recent_rows(&program), [lander.display().to_string()], "the press that ended off the row opened nothing");
 
     // The settings page alone: in Storvald it shows under the title bar of
@@ -466,6 +466,67 @@ fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
     assert!(!Settings::read(&settings_file).is_music_on);
     assert_eq!(rect(&next_start, HOME.music.thumb), off_at);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Each recent project is a box: two side by side where they fit, each with the
+/// mark of its tab and a path that stays in it. The X takes the project off the
+/// list and opens nothing, here and at the next start. Its folder stays, and the
+/// page says so.
+///
+/// Red when the X opens the project, deletes its folder, or when the project is
+/// back after a restart.
+#[test]
+fn the_x_on_a_recent_project_takes_it_off_the_list() {
+    let folder: PathBuf = test_folder("remove");
+    let deep: PathBuf = project_in(&folder, "a folder with a long name/and one more with a long name");
+    let (lander, notes): (PathBuf, PathBuf) = (project_in(&deep, "Moon Lander"), project_in(&folder, "notes"));
+    let data: PathBuf = folder.join("data");
+    let mut program: Program<AppState> = shown_with(Some(data.clone()));
+    run(&mut program, 1.0);
+    pick(&mut program, HOME.open_existing, Some(&notes), 2.0);
+    pick(&mut program, HOME.open_existing, Some(&lander), 3.0);
+    run(&mut program, 0.5);
+    let boxes: Vec<RectEpx> = program.ui().rows(HOME.projects).into_iter().map(|row| rect(&program, row)).collect();
+    assert!(boxes[0].y == boxes[1].y && boxes[1].x >= boxes[0].right(), "side by side: {boxes:?}");
+    let ui: &turbodot::prelude::PageUi = program.ui();
+    let of_first = |words: &str| (0..ui.page.nodes.len()).map(NodeId::from_index).find(|node| ui.text_of(*node) == Some(words) && rect(&program, *node).w.0 > 0.0).map(|node| rect(&program, node));
+    let (path, letter): (RectEpx, RectEpx) = (of_first(&lander.display().to_string()).expect("its path"), of_first("M").expect("its letter"));
+    assert!(path.right() < boxes[0].right() && letter.x > boxes[0].x && letter.right() < path.x, "in the box: {path:?} {letter:?} {boxes:?}");
+
+    let x: NodeId = HOME.projects.at(program.ui().rows(HOME.projects)[0]).remove;
+    program.tap(x, 4.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(recent_rows(&program), [notes.display().to_string()]);
+    assert_eq!(program.ui().text_of(HOME.note), Some(format!("Moon Lander {REMOVED_NOTE}").as_str()));
+    assert!(lander.is_dir(), "its folder stays");
+    assert_eq!(program.app().tabs.projects.len(), 2, "and its tab");
+    drop(program);
+    assert_eq!(recent_rows(&shown_with(Some(data))), [notes.display().to_string()], "at the next start too");
+}
+
+/// The recent projects as they are drawn, the mouse over one of them: at
+/// `target/pictures/home_projects.png`.
+///
+/// Ignored unless asked for: it needs a GPU adapter.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn recent_projects_are_drawn_as_boxes() {
+    let folder: PathBuf = test_folder("picture");
+    let mut program: Program<AppState> = shown();
+    run(&mut program, 1.0);
+    for (at, name) in ["storvald", "Moon Lander", "Scribefu", "a project with a name that is too long", "2048"].into_iter().enumerate() {
+        let project: PathBuf = project_in(&folder, name);
+        pick(&mut program, HOME.open_existing, Some(&project), 2.0 + at as f64);
+    }
+    run(&mut program, 0.5);
+    let second: RectEpx = rect(&program, program.ui().rows(HOME.projects)[1]);
+    program.tap(HOME.projects.at(program.ui().rows(HOME.projects)[4]).remove, 9.0);
+    program.hover(second.center());
+    run(&mut program, 0.5);
+    let picture: Picture = Gpu::new().expect("this test needs a GPU adapter").draw_program(&mut program).expect("Home is drawn");
+    let pictures: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
+    picture.save_png(&Path::new(pictures).join("home_projects.png")).expect("the picture is saved");
+    assert!(picture.at(second.x.0 as u32 + 6, second.center().y.0 as u32) != picture.at(second.x.0 as u32 - 5, second.y.0 as u32 - 5), "a box on the stars");
 }
 
 /// Storvald's music is a file this build of TurboDot plays.

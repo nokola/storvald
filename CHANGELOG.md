@@ -23,6 +23,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Auto-build builds only while no session works in Storvald's sources**: a build that runs ends
   when one starts to work, and a chat that asks you something counts as working. A press on Build
   builds at any time.
+- **Home shows your recent projects as boxes**, each with the letter and color of its tab. The X on a
+  box takes the project off the list and deletes nothing: Open Existing brings it back.
 - **Pick how Storvald looks, in Settings**: "Background" has a darker color behind text, chats and
   terminals, and "Project tabs" and "File tabs" have a light edge or one in the accent color.
 - **Bold words are Roboto's own bold letters**, in tabs, titles, chats and `.md` files. Before, they were

@@ -55,7 +55,8 @@ View projectTree background=$back {
         // Always there: Ctrl+F leads here at its second press. Up, Down and the
         // page keys pick a line found, and Enter goes there.
         Layers width=fill, padding_left=10, padding_right=14, padding_bottom=8 {
-            Input findWords width=fill, height=30, padding=6, padding_left=8, padding_right=70, placeholder_text="Find in all files", font_size=13,
+            Input findWords width=fill, height=30, padding=6, padding_left=8, padding_right=70, placeholder_text="Find in files", font_size=13,
+                background=$side, border_color=$rule, border_thickness=1, corner_radius=4,
                 unused_keys_to=found, on:edit=FindTyped, on:key=FindKey
             // The keys that lead here, until something is typed.
             Label findKeys text="Ctrl+F, F", halign=right, valign=center, margin_right=8, font_size=11, font_color=$dim

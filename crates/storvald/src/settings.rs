@@ -321,6 +321,11 @@ impl Settings {
         put_first(&mut self.recent_projects, folder);
     }
 
+    /// Takes `folder` off the recent projects.
+    pub fn forget_recent(&mut self, folder: &Path) {
+        self.recent_projects.retain(|recent| recent != folder);
+    }
+
     /// The project in `folder` runs live.
     ///
     /// Returns whether that is news.

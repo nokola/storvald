@@ -15,6 +15,7 @@ use crate::cannot::cannot;
 use crate::needed::{self, Needed};
 use crate::new_project::ProjectKind;
 use crate::new_project_page::NewProjectPage;
+use crate::project_mark;
 use crate::settings::Settings;
 use crate::shell_page::ShellPage;
 use crate::settings_page::SettingsPage;
@@ -44,6 +45,12 @@ pub const OPENED_NOTE: &str = "is first among the recent projects.";
 /// What the page says, after the folder's path, when a recent project's
 /// folder is not there.
 pub const GONE_NOTE: &str = "cannot be found: the folder was moved or deleted, or its drive is not connected.";
+
+/// What the page says, after a project's name, when the person took it off the
+/// recent ones.
+///
+/// Needed because an X on a project could mean that its files go.
+pub const REMOVED_NOTE: &str = "is off this list. Nothing was deleted: Open Existing brings it back.";
 
 /// Storvald's music, carried inside the program: it plays, again and
 /// again, while the music switch is on, on every page.
@@ -111,14 +118,23 @@ impl HomePage {
     }
 
     /// Writes the recent projects into the list at the right, the last
-    /// one opened first: each with its folder's name and its path.
+    /// one opened first: each with the mark of its tab, its folder's name and
+    /// its path.
     fn show_recent_projects(&self, host: &mut Host<AppState>) {
         let rows: Vec<Item> = host
             .app
             .settings
             .recent_projects
             .iter()
-            .map(|folder| Item::Record(vec![("name".to_string(), ItemValue::Str(project_name(folder))), ("path".to_string(), ItemValue::Str(folder.display().to_string()))]))
+            .map(|folder| {
+                let name: String = project_name(folder);
+                Item::Record(vec![
+                    ("letter".to_string(), ItemValue::Str(project_mark::letter_of(&name))),
+                    ("color".to_string(), ItemValue::Color(project_mark::color_of(&name))),
+                    ("name".to_string(), ItemValue::Str(name)),
+                    ("path".to_string(), ItemValue::Str(folder.display().to_string())),
+                ])
+            })
             .collect();
         host.ui.set_items(NAMES.projects, &rows).expect("each recent project has a path of its own");
     }
@@ -145,6 +161,17 @@ impl HomePage {
             (true, Err(why)) => cannot("save the list of recent projects", why),
             (false, Err(why)) => format!("{name} {OPENED_NOTE} {}", cannot("save the list of recent projects", why)),
         };
+        host.ui.set_text(NAMES.note, &note);
+    }
+
+    /// Takes the project in `folder` off the recent ones, and says under the
+    /// menu that nothing else of it went.
+    fn remove_recent(&self, host: &mut Host<AppState>, folder: &Path) {
+        let note: String = match host.app.forget_recent_project(folder) {
+            Ok(()) => format!("{} {REMOVED_NOTE}", project_name(folder)),
+            Err(why) => cannot("save the list of recent projects", why),
+        };
+        self.show_recent_projects(host);
         host.ui.set_text(NAMES.note, &note);
     }
 
@@ -224,7 +251,8 @@ impl Page<AppState> for HomePage {
             }
             // A row's key is its project's path.
             Handler::OpenRecent(ItemKey::Str(path)) => self.open_project(host, PathBuf::from(path)),
-            Handler::OpenRecent(ItemKey::Int(_)) => {}
+            Handler::RemoveRecent(ItemKey::Str(path)) => self.remove_recent(host, Path::new(&path)),
+            Handler::OpenRecent(ItemKey::Int(_)) | Handler::RemoveRecent(ItemKey::Int(_)) => {}
         }
     }
 

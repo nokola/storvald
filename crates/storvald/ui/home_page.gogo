@@ -7,8 +7,9 @@
 uses "look.gogo"
 uses "needed_line.gogo"
 
-style RecentRow padding=10, corner_radius=6 {
-    when hovered background=#FFFFFF14
+// A recent project: a box as those of "Create" (`create_page.gogo`).
+style ProjectBox width=291, background=$side, padding=12, corner_radius=8 {
+    when hovered background=$hover
     when held background=$pick
 }
 
@@ -51,13 +52,26 @@ View homePage background=$space {
             Panel recent width=fill, height=fill, padding=48 {
                 Column spacing=12, width=fill, height=fill {
                     Label recentTitle text="Recent projects", font_size=13, font_color=$dim
-                    List recentList spacing=2, width=fill, height=fill {
+                    List recentList width=fill, height=fill {
                         empty { Label noRecent text="No project opened yet", font_size=15, font_color=$dim }
-                        repeat projects as $project by $project.path {
-                            ListItem .RecentRow on:activate=OpenRecent {
-                                Column spacing=2 {
-                                    Label text=$project.name, font_size=15, font_color=$ink
-                                    Label text=$project.path, font_size=12, font_color=$dim
+                        // Side by side, as many as fit.
+                        layout Flow spacing=10 {
+                            repeat projects as $project by $project.path {
+                                ListItem .ProjectBox on:activate=OpenRecent {
+                                    Row width=fill, spacing=12 {
+                                        // The mark on its tab (`src/project_mark.rs`).
+                                        Layers 28x28, valign=center, background=$project.color, corner_radius=6 {
+                                            Label text=$project.letter, font_size=17, font_weight=bold, font_color=white, halign=center, valign=center, accessibility_name=""
+                                        }
+                                        Column width=fill, spacing=2, valign=center {
+                                            Label text=$project.name, width=fill, clip_text=end, font_size=15, font_color=$ink
+                                            Label text=$project.path, width=fill, clip_text=path, font_size=12, font_color=$dim
+                                        }
+                                        // Takes the project off this list, and deletes nothing.
+                                        Button remove .TabClose valign=center, accessibility_name="Remove from recent projects", on:activate=RemoveRecent {
+                                            Image source="res://assets/icons/close.svg", width=16, height=16
+                                        }
+                                    }
                                 }
                             }
                         }

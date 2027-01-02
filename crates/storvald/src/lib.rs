@@ -456,6 +456,16 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Takes `folder` off the recent projects, and writes the settings. Its tab
+    /// stays open, and nothing of it is deleted.
+    ///
+    /// Returns why the settings could not be written. The list in memory is
+    /// changed either way.
+    pub fn forget_recent_project(&mut self, folder: &Path) -> Result<(), String> {
+        self.settings.forget_recent(folder);
+        self.write_settings()
+    }
+
     /// Takes `folder` out of the open projects: its tab closes. It
     /// stays among the recent ones, and how its page was left is kept for
     /// the next time it is opened (`OpenTabs::close`). Its chats go on until Claude's turn in
