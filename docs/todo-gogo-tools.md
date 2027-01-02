@@ -149,7 +149,8 @@ sub-line.
 | GT111 | NEW **Paint only the part of a window that changed.** The user, 2026-12-31, after GT110: "curious about repainting only dirty rects next - thoughts?" A turning ring of 20 epx repaints the whole window, 8 million pixels in 4K. What it takes: gogo finds what changed by comparing the frame's quads with the last frame's (moving pictures too, whose quads stay and whose texture changes); the window's pictures must keep their pixels from one use to the next, which wgpu does not promise, so each is behind by as many frames as there are pictures and gets the changes of all of them. A picture of our own copied to the window each frame does not pay: the copy writes the whole window | <span style='color:deepskyblue'>DECIDED</span> 2026-12-31 (the user: "build the dirty rects"), the work is in [todo-draw-perf.md](todo-draw-perf.md) (DP4 to DP10). PROPOSED (Claude), the user's to rule: first count the frames that are the same as the one before and paint none for those; then this, on Windows, in our wgpu fork. The user, 2026-12-31: "measure on oneplus first - start time and potential affected measures. e.g. brush list scroll time would be good to know before and after." The user, 2026-12-31, ideas to discuss: "we'd have to somehow inform gogo when things change for cases where gogo wouldn't know itself. e.g. for screen drawings or gpu surfaces. also having an option is to have a global flag on "turn off dirty rects" to repaint everything e.g. for game might be interesting. just ideas, I'm looknig for feedback, proc/cons and discussion". And: "storvald seems to be at 17% now, even if nothing changes, weird" DESIGN PROPOSED (Claude), names open: gogo sees by itself what goes through it (boxes, text, pictures, `draw=commands`). What it cannot see, a `Surface draw=gpu` and a texture of the app, counts as changed every frame, so forgetting to tell costs speed and never leaves an old picture. A word on the Surface's line says that code tells instead, and code then calls a repaint of it, of a part when it knows one. No flag for games: a frame whose changes cover most of the window is painted whole by itself; a start option that always paints whole, to find mistakes, and a view that flashes what is painted. A telling word is needed for skipping frames that are the same too: a page with such a Surface never has one otherwise. The 17 %: at rest a chat asks for no frame, also with a command in the background (tried with no window); the card now rests at 405 MHz of memory instead of 810, which doubles the percent. The user, 2026-12-31: "It's at 23%, the small rings are drawing. but still full screen repaint in 24% vs VS code's 5-ish% is a bit". MEASURED: their Storvald takes 0.6 % at rest, 23 to 24 % while a ring turns (memory at 405 MHz). A pass that paints almost nothing should leave about 1 %: in the copy the pass itself was all but half a percent of the use. So this comes before the skip, which gives a ring nothing: PROPOSED (Claude), the user's to rule: Windows first, for all that gogo sees; a `draw=gpu` Surface and a texture of the app count as changed in every frame until the word for them is settled; needs our wgpu fork to keep the pixels of the window's pictures |
 | GT112 | NEW **A press beside a scroll bar's thumb scrolls towards it.** The user, 2027-01-01: "scrollbars - clicking above or below the should scroll towards not jump at position." USER SEES: a press on the bar's track jumps the page to that place, and they lose where they were | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01: a press beside the thumb glides one page that way, the page Page Down goes by (a little of it stays in view). Held, the next page comes after 0.4 s and then each 0.08 s, until the thumb is under the mouse. It never turns back. What code scrolls meanwhile ends the glide. On a strip of tabs, whose bar lies over the tabs, a press beside the thumb is the tab's alone: before, a drag from there threw the strip. Checks, each seen red: `a_press_beside_the_grabber_scrolls_a_page_towards_it`, `a_press_held_beside_the_grabber_scrolls_until_it_is_there`, `code_that_scrolls_ends_a_pages_glide` |
 | GT113 | NEW **A style's line takes `.Other` and does nothing with it.** Found 2027-01-01 with CL102: `style CodeTool .ChatTool, height=22` built with no word, and the buttons had none of ChatTool's look. `extends=ChatTool` is the word. USER SEES: a control that looks wrong, and a file that says it is right. Any other word with no `=` on that line is dropped the same way (`style_def` in `compile.rs` reads no `args`). PROPOSED, waits for the user: an error, as a `text_theme` line has (G6009): "`.ChatTool` on a style's line does nothing. A style starts from another one with `extends=ChatTool`". Breaks: a file that has such a line builds no more; none is known. The user, 2027-01-01: "any cons of allowing .B in a style as mean of extension - looks potentially teh logical thing to do. and removing the extends= keyword (no need for special error too, I'm the only-ish user of gogo for now)". Claude recommends it in place of the error: `style Warn .ToolButton, background=#AA0000`, and `extends=` goes. The same for a `text_theme` line, where `.Reader` names a text theme. `style C .A .B` starts from two, the later one counts more, as on a box. Breaks: two `.gogo` files of Storvald, the docs and the tests; no page of FanRust. GO 2027-01-01, the user: "build it as you suggest". BUILT 2027-01-01: as recommended. A name that is no style, one for another kind and a style that starts from itself are build errors, on the style's line; completion offers the others after a `.`, and Ctrl+click goes to them. A word with no `=` and no `.` on a style's line is still dropped (`style A Foo, height=9`). Checks, seen red: `a_style_starts_from_two_as_a_box_takes_two`, `a_text_theme_starts_from_two` | <span style='color:lightgreen'>DONE</span> |
-| GT114 | NEW **gogo inside Markdown.** The user, 2027-01-01: "What if we have ability to embed gogo in markdown? Thoughts and pros/cons?" ANSWERED 2027-01-01 with three ways. (1, recommended for gogo) the text names a control and the page's file draws it, as `template CodeBlock` and `template Bullet` do today: new is a template that stands in place of a block of code (a ```` ```chart ```` with its numbers), and later one inside a line. Names and events stay checked by the build, and GitHub shows the text as code. (2, recommended for Storvald) a "Preview" button on each ```` ```gogo ```` block in a chat and in the docs, which draws the block under its code: nothing is drawn before the press. (3, not recommended) any Markdown draws the gogo code in it by itself: a reply or a README could draw a false "Allow" button, its buttons reach no Rust code, a block that still arrives has errors until its last line, and each shipped app would carry the compiler | <span style='color:red'>TODO</span>: waits for the user's pick |
+| GT114 | NEW **gogo inside Markdown.** The user, 2027-01-01: "What if we have ability to embed gogo in markdown? Thoughts and pros/cons?" ANSWERED 2027-01-01 with three ways. (1, recommended for gogo) the text names a control and the page's file draws it, as `template CodeBlock` and `template Bullet` do today: new is a template that stands in place of a block of code (a ```` ```chart ```` with its numbers), and later one inside a line. Names and events stay checked by the build, and GitHub shows the text as code. (2, recommended for Storvald) a "Preview" button on each ```` ```gogo ```` block in a chat and in the docs, which draws the block under its code: nothing is drawn before the press. (3, not recommended) any Markdown draws the gogo code in it by itself: a reply or a README could draw a false "Allow" button, its buttons reach no Rust code, a block that still arrives has errors until its last line, and each shipped app would carry the compiler | <span style='color:red'>TODO</span>: the user, 2027-01-01: "We could technically support 1 and 2 - chart and gogo. Will help a lot with examples, and gogo can get preview button in storvald". Way 2 is GT115. Way 1: its design goes to the user first (the word that has a template stand in place of its block, and how code gets the block's lines). The user, 2027-01-01: "Lets settle designs first, then build." Design: "Code blocks drawn by gogo" below; WAITS for the user's decisions. |
+| GT115 | NEW **A Preview button on gogo code in chats and docs** (GT114, way 2). The user, 2027-01-01: "Will help a lot with examples, and gogo can get preview button in storvald". A ```` ```gogo ```` block in a chat, in a card of the docs and in a `.md` file has Preview beside Copy: a press shows what the code draws. Nothing is drawn before the press | <span style='color:red'>TODO</span>. The user, 2027-01-01: "Lets settle designs first, then build." Design: "Code blocks drawn by gogo" below; WAITS for the user's decisions. |
 
 ## 4. Once a file can be edited
 
@@ -569,6 +570,106 @@ line, `_pin` for a word that was pressed). Built 2026-12-22:
   list while typing has them) and a word chosen by a click in another pane.
 - Checks: `a_page_of_the_docs_can_be_pinned`, `the_docs_follow_the_caret`;
   pictures `docs_home.png`, `docs_questions.png`, `docs_answer.png`.
+
+## Code blocks drawn by gogo (GT114, GT115): the design, for review
+
+2027-01-01. Nothing of it is built. The user: "We could technically support 1
+and 2 - chart and gogo", "Lets settle designs first, then build."
+
+Two things a reader of a chat or of the docs gets:
+
+- a ```` ```chart ```` block shows bars in place of its text;
+- a ```` ```gogo ```` block has Preview beside Copy: the code runs under it.
+
+Both need one thing of gogo: a `template CodeBlock` that says where the code's
+lines go. Today its boxes always lie over the lines: no template can leave the
+lines out (chart) or put a box under them (preview).
+
+### A. Where the code's lines go
+
+Recommended: a line of its own, `CodeLines`, as `PaneTabs` is in a Dock's
+`template TitleBar`. What the template writes is all that the block shows.
+
+```text
+template CodeBlock for_type=gogo {
+    Column spacing=6 {
+        Row spacing=4 {
+            CodeLines width=fill
+            Button copyCode text="Copy", on:activate=CopyCode
+            Button preview text="Preview", on:activate=PreviewCode
+        }
+        ChildPage page width=fill, height=240, visibility=gone
+    }
+}
+template CodeBlock for_type=chart, on:change=ChartChanged {
+    BarChart chart width=fill
+}
+```
+
+- New: `CodeLines`, and `on:change=` on the template's line (B). The rest
+  builds today.
+- The rule "lines fold before boxes with `halign=right`" goes: a plain `Row`
+  says it.
+- Break: a template with no `CodeLines` shows no code. Storvald's chat page has
+  three templates to change, FanRust none.
+- Costs more work in gogo than a word: the Document draws the lines in that
+  box's rectangle; selection, find and wrap follow it.
+- The theme's plate stays under each block, with or without `CodeLines`.
+
+| Name | How a newcomer reads it |
+|---|---|
+| `CodeLines` (recommended) | the lines of the code go here |
+| `CodeText` | the code's text; or a kind of text for code, as `Label` |
+| `Code` | write code here? |
+
+The other way, a word on the template's line (`show_code=false`): less work,
+chart alone. A box under the code, which the preview needs, stays impossible.
+
+### B. How the boxes get the block's text
+
+Recommended: an event on the template's line, `on:change=ChartChanged`. gogo
+calls it when a block comes into view and when its text changes (a reply that
+still arrives). The handler gets the `CodeBlock`, as Copy does, and which copy
+of the boxes it is; code fills that copy, as for each `repeat`.
+
+The other way, a live `$code` (`BarChart data=$code`): no code in the page. But
+a widget's parameter is fixed when the page is built; `$value` alone is live,
+and it is a number. Live text for widgets is a design of its own, and would be
+a second way to fill a copy.
+
+### C. Preview in Storvald
+
+- Where: a chat, a card of the docs, a `.md` file as it reads.
+- A press shows the page under the code and the button says Hide. Nothing is
+  compiled or drawn before the press.
+- Mouse, hover and animations work. Buttons reach no Rust code.
+- Lines with no `View page { .. }` get one around them: 292 of the 591 examples
+  in the docs are such lines. Widgets alone show as a file of widgets does.
+- `uses` and `res://` are those of the open project.
+- A mistake shows in the preview's place, with its line.
+- LATER: a button that opens the block in a pane of its own, with Phone, Tablet
+  and the pick tool.
+
+Docs: recommended the same press as everywhere, so a card stays short. The
+other way: examples of the docs drawn at once.
+
+### D. The chart's text
+
+Recommended: lines of our own, a name and a number.
+
+```text
+before 21
+after 9
+```
+
+- Readable where nobody draws it (GitHub shows the lines).
+- A line with no number at its end shows as words, with no bar.
+- The other way, ```` ```mermaid ````: GitHub draws it and Claude knows it, but
+  Storvald would draw a small part of a large language, and the rest would show
+  as code.
+- The widget `BarChart` lives in Storvald. gogo's COOKBOOK gets a recipe with a
+  chart, so any app can draw a block of its own.
+- Storvald tells Claude of `chart` where it tells about Run (`run_code.rs`).
 
 ## Left out
 
