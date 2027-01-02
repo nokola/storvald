@@ -9844,6 +9844,11 @@ impl Runtime {
     /// still the old text's, and a short one holds it at the top
     /// (`set_place_at_top` goes there).
     ///
+    /// Gotcha: a List with an offset far past its end (`1.0e9`) stops some
+    /// epx short of its end or past it: its rows are placed there first, and
+    /// so far up an `f32` counts in steps of 64. To show the last row:
+    /// `scroll_to_key`.
+    ///
     /// Marks the page dirty (a raw `scroll[n] = …` never did, so the
     /// strip drew stale) and asks the input tick to clamp the value to
     /// the content range once the node is idle. The clamp waits because

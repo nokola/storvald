@@ -748,6 +748,26 @@ fn the_cursor_and_the_press_go_with_their_item() {
     }
 }
 
+/// Code that takes out the item the keyboard's cursor is on, and gives the
+/// cursor to another control in the same frame, finds it there.
+///
+/// Red when a list that Esc closes leaves the keyboard nowhere: the next
+/// letters are lost, and not in the field that code gave it to.
+#[test]
+fn the_cursor_code_moves_as_its_item_goes_stays_there() {
+    for src in [PLAIN.to_string(), PLAIN.replace(", row_height=24", "").replace("ListItem {", "ListItem height=24 {")] {
+        let mut fx = Fx::with(&src, &plain(5));
+        fx.key(Key::Tab, Mods::NONE);
+        assert_eq!(fx.focused(), Some(ItemKey::Int(0)));
+        fx.rt.set_items(&mut fx.page, fx.rows, &plain(0)).unwrap();
+        fx.input.focus_on(&fx.page, &mut fx.rt, fx.kept.frame(), Some(fx.list));
+        for _ in 0..2 {
+            fx.frame();
+            assert_eq!(fx.input.focused(), Some(fx.list));
+        }
+    }
+}
+
 /// The wheel scrolls a List under a mouse that stands still: the row
 /// under the mouse is the hovered one, and no other.
 ///

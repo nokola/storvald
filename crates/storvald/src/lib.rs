@@ -167,6 +167,8 @@ pub mod shell_page;
 pub mod side_rows;
 pub mod skills;
 pub mod show_in_folder;
+pub mod steps;
+mod steps_sheet;
 mod strip_widths;
 pub mod system_set;
 pub mod template;

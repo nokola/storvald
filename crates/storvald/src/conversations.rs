@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::agent::{Answerer, ToolCall, ToolEnd, text_in, tokens_in};
 use crate::chat::{Author, Piece};
-use crate::chat_text::{ToolLine, used};
+use crate::chat_text::used;
 use crate::claude_code::as_on_disk;
 
 /// How much of a file's end is read for its name. Claude Code writes the name
@@ -273,8 +273,7 @@ fn pieces_of(lines: &str, project: &Path, session: &str) -> Vec<Piece> {
             let id: &str = part["tool_use_id"].as_str().unwrap_or_default();
             if let Some(call) = uses.remove(id) {
                 let end = ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["toolUseResult"].clone() };
-                let ToolLine { text, outcome, whole } = used(&call, &end, project, session, id, 0);
-                keep(Piece { outcome, whole, ..Piece::new(at.clone(), Author::Tool, text) });
+                keep(Piece::of_tool(at.clone(), used(&call, &end, project, session, id, 0)));
             }
         }
         let words: String = persons_words(&text_in(content));

@@ -24,18 +24,20 @@ use turbodot::{FindBar, FindBarEvent, Picture};
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::agent::{Answer, Answerer, Asked, Background, ContextUse, Model, Pick, Question, RemoteControl, Task};
+use crate::agent::{Answer, Answerer, Asked, Background, ContextUse, Model, Pick, Question, RemoteControl};
 use crate::chat::{Chat, Doing, Look, Message};
 use crate::chat_pictures::{self, Pasted, in_markdown};
-use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, time_spent, what_it_would_do};
+use crate::chat_text::{answers_as, effort_name, model_name, short_number, time_spent, what_it_would_do};
 use crate::claude_anims::{AnimFor, ShownAnim};
 use crate::code_previews::{CodeOf, CodePreviews, CopyButton};
-use crate::cut_text::{self, Pressed};
+use crate::cut_text;
 use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
 use crate::seconds_ticker::SecondsTicker;
 use crate::sessions::chat_path;
+use crate::steps::group_at;
+use crate::steps_sheet::StepsSheet;
 use crate::ui::chat_page::{Arrangement, Handler, NAMES, PAGE};
 use crate::zoom_parts;
 
@@ -197,16 +199,16 @@ pub struct ChatPage {
     keep_draft_in_secs: Option<f32>,
     /// The animation beside what Claude does.
     anim: ShownAnim,
-    /// The lines of the tools in use, at the end of `talk`.
-    in_use: LinesInUse,
+    /// How much of the text of `talk`, at its end, is the line of the steps since
+    /// the last words (`Look::in_use`): the next one takes its place.
+    in_use_bytes: usize,
+    /// The steps of a group, or what works beside Claude, over the talk.
+    sheet: StepsSheet,
     /// The seconds that the line under the chat says something has taken.
     seconds_said: u64,
-    /// Wakes the window each second while a tool's line counts: no
+    /// Wakes the window each second while the line of the steps counts: no
     /// animation keeps the frames coming beside it.
     ticker: Option<SecondsTicker>,
-    /// A part of the chat unfolded in this frame or folded: once it is laid
-    /// out the chat's end no longer pulls the view down (`EndInView::let_go`).
-    is_unfolding: bool,
     /// The most room the Document `talk` takes, as written on it last
     /// (`after_layout`).
     talk_room: Epx,
@@ -227,7 +229,7 @@ impl ChatPage {
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
         let previews: CodePreviews = CodePreviews::new(NAMES.talk, CodeOf::Project { folder: folder.clone(), near: "ui".to_string() });
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use: LinesInUse::default(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copy: CopyButton::default(), previews, find: FindBar::new(NAMES.find) }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use_bytes: 0, sheet: StepsSheet::default(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copy: CopyButton::default(), previews, find: FindBar::new(NAMES.find) }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -323,10 +325,13 @@ impl ChatPage {
         let more: String = std::mem::take(&mut look.more);
         if !more.is_empty() || look.in_use != self.look.in_use {
             self.shown += more.len();
-            self.in_use.write(host, &self.folder, &more, look.in_use.as_deref().unwrap_or_default());
+            let in_use: &str = look.in_use.as_deref().unwrap_or_default();
+            host.ui.replace_markdown_end(NAMES.talk, self.in_use_bytes, &format!("{more}{in_use}"));
+            self.in_use_bytes = in_use.len();
             self.find.text_changed();
         }
-        host.ui.set_visible(NAMES.nothing_said, self.shown == 0);
+        self.sheet.follow(host, &chat, &self.folder);
+        host.ui.set_visible(NAMES.nothing_said, self.shown == 0 && self.in_use_bytes == 0);
         self.end.keep(host.ui, NAMES.talk, !more.is_empty() || look != self.look);
         host.ui.set_visible(NAMES.to_end, self.end.has_gone_back());
         if look == self.look {
@@ -336,8 +341,8 @@ impl ChatPage {
         if !look.queued.is_empty() && !look.is_running {
             self.start(host, &chat);
         }
-        // A tool has a ring of its own, and no animation: the one of this turn
-        // goes on after it from where it was.
+        // Steps have a ring of their own, and no animation: the one of this turn
+        // goes on after them from where it was.
         let anim_for: Option<AnimFor> = match look.doing {
             Doing::Nothing | Doing::Starting => None,
             Doing::Compacting { .. } => Some(AnimFor::Compacting),
@@ -346,7 +351,7 @@ impl ChatPage {
         if self.anim.show_for(anim_for) {
             ChatPage::show_picture(host, &self.anim);
         }
-        self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing);
+        self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing, &look.background);
         let ticks_since: Option<Instant> = look.doing.since().filter(|_| !ChatPage::is_beside_anim(&look.doing));
         if self.ticker.as_ref().map(SecondsTicker::since) != ticks_since {
             self.ticker = ticks_since.map(|since| SecondsTicker::start(host.waker(), since));
@@ -372,6 +377,7 @@ impl ChatPage {
         }
         if (is_there, &look.background) != (was_there, &self.look.background) {
             ChatPage::show_background(host, is_there, &look.background);
+            self.sheet.tasks_changed(host, &look.background);
         }
         if (is_there, &look.remote_control) != (was_there, &self.look.remote_control) {
             ChatPage::show_remote_control(host, is_there, &look.remote_control);
@@ -416,26 +422,14 @@ impl ChatPage {
         ChatPage::say(host, NAMES.context_nearly_full, if is_nearly_full { &words } else { "" });
     }
 
-    /// Shows how many agents work in the background, how many commands when
-    /// there are any, and what each does in the list "Agents" opens.
-    /// `is_there`: as `show_about_claude` has it.
+    /// Shows how many agents work in the background, and how many commands when
+    /// there are any. `is_there`: as `show_about_claude` has it.
     fn show_background(host: &mut Host<AppState>, is_there: bool, background: &Background) {
         let commands: String = if background.commands() > 0 { format!(" · Commands: {}", background.commands()) } else { String::new() };
         host.ui.set_text(NAMES.agents_count, &format!("Agents: {}{commands}", background.agents()));
         host.ui.set_visible(NAMES.agents, is_there);
         host.ui.set_visible(NAMES.agents_rest, background.is_none());
         host.ui.set_visible(NAMES.agents_work, !background.is_none());
-        let row = |(at, task): (usize, &Task)| {
-            let what: &str = if task.what.trim().is_empty() { "At work" } else { task.what.trim() };
-            // A task from before an update has no number, and nothing to stop it by.
-            let stop_shows: &str = if task.id.is_empty() { "gone" } else { "visible" };
-            let fields = [("id", format!("{at}/{}", task.id)), ("what", what.to_string()), ("about", about_task(task)), ("stop_shows", stop_shows.to_string()), ("stop_name", format!("Stop {what}"))];
-            Item::Record(fields.map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
-        };
-        let rows: Vec<Item> = background.tasks.iter().enumerate().map(row).collect();
-        host.ui.set_items(NAMES.tasks, &rows).expect("each task has a place of its own");
-        host.ui.set_visible(NAMES.tasks_list, !rows.is_empty());
-        host.ui.set_visible(NAMES.no_tasks, rows.is_empty());
     }
 
     /// Opens the list of the models and of how hard the one that answers can
@@ -515,12 +509,15 @@ impl ChatPage {
     /// room while Claude does nothing: beside the animation, or in words alone
     /// while a program starts. While Claude thinks or writes, the words are the
     /// animation's, and which of the two it does comes after them. Last, how
-    /// long that has taken (`Doing::since`), from the first second on. Under a
-    /// tool in use it says nothing: the tool's own line says what runs, and for
-    /// how long.
+    /// long that has taken (`Doing::since`), from the first second on. Under
+    /// steps that run it says nothing: their own line says what runs, and for how
+    /// long.
+    ///
+    /// What works beside Claude (`background`) is on that line too, and stays
+    /// there alone once Claude's turn is over.
     ///
     /// Returns the seconds the line says, 0 with no time.
-    fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing) -> u64 {
+    fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing, background: &Background) -> u64 {
         let caption: &str = shown.anim().map_or("", |anim| anim.caption);
         let (words, step): (&str, &str) = match doing {
             Doing::Nothing => ("", ""),
@@ -534,14 +531,15 @@ impl ChatPage {
         let is_beside_anim: bool = ChatPage::is_beside_anim(doing);
         host.ui.set_visible(NAMES.claude_anim, is_beside_anim);
         ChatPage::say(host, NAMES.doing_beside_anim, if is_beside_anim { words } else { "" });
-        // No room of its own under a tool in use.
+        // No room of its own under steps that run.
         host.ui.set_visible(NAMES.doing_step_line, is_beside_anim);
         ChatPage::say(host, NAMES.doing_step, step);
         ChatPage::say(host, NAMES.doing, if is_beside_anim { "" } else { words });
         let seconds: u64 = doing.since().filter(|_| is_beside_anim).map_or(0, |since| since.elapsed().as_secs());
         let time: String = if seconds == 0 { String::new() } else { time_spent(seconds) };
         ChatPage::say(host, NAMES.doing_beside_anim_time, &time);
-        host.ui.runtime.go(if *doing == Doing::Nothing { Arrangement::Base } else { Arrangement::Working });
+        ChatPage::say(host, NAMES.tasks_line, &background.in_words().map_or_else(String::new, |words| format!("{words} ›")));
+        host.ui.runtime.go(if *doing == Doing::Nothing && background.is_none() { Arrangement::Base } else { Arrangement::Working });
         seconds
     }
 
@@ -735,6 +733,25 @@ impl ChatPage {
         host.ui.set_visible(NAMES.pasted, !self.pasted.is_empty());
     }
 
+    /// Opens what a link to `address` leads to: a file in a pane of its own, at
+    /// the line the link names, and all that a tool wrote in a pane beside the
+    /// chat. A web page opens in the browser (TurboDot).
+    fn open_file(&self, host: &mut Host<AppState>, address: &str) {
+        if turbodot::is_web_or_mail(address) || cut_text::open_beside(host, &self.folder, &self.session, &chat_path(&self.session), address) {
+            return;
+        }
+        let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());
+        if let Some(path) = linked_file("", address) {
+            // The page the chat is in opens the file, a guest's too: a file of
+            // the chat's own project.
+            let of: &Path = &self.folder;
+            host.with_parent_page(|project: &mut ProjectPage, host| match line {
+                Some(line) => project.open_at_of(host, of, &path, line),
+                None => project.open_link_of(host, of, &path),
+            });
+        }
+    }
+
     /// Says what is in the box, and empties it. While Claude asks a question
     /// with choices, the words are the answer. A chat whose program does not
     /// run starts it first; when that cannot be, the words stay in the box, or
@@ -812,7 +829,7 @@ impl Page<AppState> for ChatPage {
         }
         let is_second_new: bool = self.look.doing.since().filter(|_| ChatPage::is_beside_anim(&self.look.doing)).is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
         if is_anim_new || is_second_new {
-            self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing);
+            self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing, &self.look.background);
         }
         self.copy.follow(host, dt_sec);
         self.previews.follow(host);
@@ -847,12 +864,16 @@ impl Page<AppState> for ChatPage {
         self.ask_to_stop(host, false);
     }
 
-    /// Ctrl+F finds words in what was said, F3 goes to the next place of them.
-    /// Any key after the first Esc takes away what that one asked, and does what
-    /// it does otherwise.
+    /// Ctrl+F finds words in what was said, F3 goes to the next place of them: a
+    /// sheet over that closes. Any key after the first Esc takes away what that
+    /// one asked, and does what it does otherwise.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         self.ask_to_stop(host, false);
-        self.find.shortcut(host, NAMES.talk, key, mods)
+        let is_for_find: bool = self.find.shortcut(host, NAMES.talk, key, mods);
+        if is_for_find {
+            self.sheet.hide(host);
+        }
+        is_for_find
     }
 
     fn picture_pasted(&mut self, host: &mut Host<AppState>, picture: Picture) {
@@ -869,11 +890,15 @@ impl Page<AppState> for ChatPage {
         true
     }
 
-    /// Back (Esc) closes a picture shown large, else asks whether to stop Claude
-    /// (`ask_to_stop`). Pressed again, it stops Claude.
+    /// Back (Esc) closes a picture shown large, goes from a step to all of its
+    /// group and from there to the talk, closes the find bar, or asks whether to
+    /// stop Claude (`ask_to_stop`). Pressed again, it stops Claude.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
         if self.is_large_shown {
             self.close_large(host);
+            return Back::Stay;
+        }
+        if self.sheet.back(host, &self.folder) {
             return Back::Stay;
         }
         if self.find.close(host, NAMES.talk) {
@@ -907,9 +932,6 @@ impl Page<AppState> for ChatPage {
         if std::mem::take(&mut self.is_keyboard_due) {
             host.focus(NAMES.prompt);
         }
-        if std::mem::take(&mut self.is_unfolding) {
-            self.end.let_go();
-        }
         self.find.after_layout(host, NAMES.talk);
         if self.previews.after_layout(host) {
             self.end.let_go();
@@ -922,6 +944,7 @@ impl Page<AppState> for ChatPage {
             self.talk_room = room;
             host.ui.runtime.set_prop(NAMES.talk, prop::MAX_HEIGHT, room);
         }
+        self.sheet.fit(host, room, layout.rect(NAMES.sheet_head).h / zoom);
         // No further than out of view: a scroll far up writes nothing here.
         let scrolled_back: Epx = (host.ui.scroll_range(NAMES.talk).y - host.ui.scroll_of(NAMES.talk).y).max(Epx::ZERO);
         let moved_down: Epx = scrolled_back.min(layout.rect(NAMES.doing_line).h) / zoom;
@@ -970,8 +993,30 @@ impl Page<AppState> for ChatPage {
                 host.focus(NAMES.prompt);
             }
             Handler::AgentsToggled(is_on) => {
-                host.ui.set_visible(NAMES.tasks_pane, is_on);
+                if is_on {
+                    self.sheet.open_tasks(host, &self.look.background);
+                } else {
+                    self.sheet.close(host);
+                }
                 host.focus(NAMES.prompt);
+            }
+            Handler::TasksLinePressed => {
+                self.sheet.open_tasks(host, &self.look.background);
+                host.focus(NAMES.prompt);
+            }
+            Handler::StepPressed(key) => {
+                let ItemKey::Str(key) = key else { return };
+                let file: Option<String> = key.parse().ok().and_then(|at| self.sheet.press(host, &self.folder, at));
+                if let Some(address) = file {
+                    self.open_file(host, &address);
+                }
+            }
+            Handler::SheetBack => drop(self.sheet.back(host, &self.folder)),
+            Handler::SheetClosed => self.sheet.close(host),
+            Handler::StepLinkPressed(link) => {
+                if let Some(address) = host.ui.link_url(NAMES.step_text, link).map(str::to_string) {
+                    self.open_file(host, &address);
+                }
             }
             Handler::StopTask(row) => {
                 if let (Some(chat), Some(task)) = (&self.chat, self.look.background.tasks.get(row)) {
@@ -1084,89 +1129,19 @@ impl Page<AppState> for ChatPage {
                 let (of, chat): (&Path, String) = (&self.folder, chat_path(&self.session));
                 host.with_parent_page(|project: &mut ProjectPage, host| project.run_code_beside_pane_of(host, of, &chat, &code));
             }
-            // A web page opens in the browser (TurboDot). A picture shows large.
-            // A file opens in a pane of its own, at the line the link names.
+            // A picture shows large, and a group of steps in the sheet.
             Handler::LinkPressed(link) => {
                 let Some(address) = host.ui.link_url(NAMES.talk, link).map(str::to_string) else { return };
-                if turbodot::is_web_or_mail(&address) {
-                    return;
-                }
-                if let Some(path) = chat_pictures::shown_large(&address) {
-                    self.show_large(host, path);
-                    return;
-                }
-                let session: String = self.session.clone();
-                let before: Option<usize> = self.in_use.start_if_holds(host, &address);
-                if let Some(pressed) = cut_text::show_rest(host, NAMES.talk, &self.folder, &session, &chat_path(&session), &address) {
-                    self.is_unfolding = pressed == Pressed::InPlace;
-                    if let Some(start) = before.filter(|_| self.is_unfolding) {
-                        self.in_use.changed_by_press(host, start, address);
+                if let (Some(group), Some(chat)) = (group_at(&address), self.chat.clone()) {
+                    if let Some(file) = self.sheet.open_steps(host, &chat, &self.folder, group) {
+                        self.open_file(host, &file);
                     }
-                    self.find.text_changed();
-                    return;
-                }
-                let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());
-                if let Some(path) = linked_file("", &address) {
-                    // The page the chat is in opens the file, a guest's too:
-                    // a file of the chat's own project.
-                    let of: &Path = &self.folder;
-                    host.with_parent_page(|project: &mut ProjectPage, host| match line {
-                        Some(line) => project.open_at_of(host, of, &path, line),
-                        None => project.open_link_of(host, of, &path),
-                    });
+                } else if let Some(path) = chat_pictures::shown_large(&address) {
+                    self.show_large(host, path);
+                } else {
+                    self.open_file(host, &address);
                 }
             }
-        }
-    }
-}
-
-/// The lines of the tools in use (`Look::in_use`) at the end of the Document
-/// `talk`, after all that was said.
-#[derive(Default)]
-struct LinesInUse {
-    /// How much of the Document's text they are.
-    bytes: usize,
-    /// The addresses of the cut texts in them that the person unfolded.
-    ///
-    /// Needed because a tool ends while another one runs, and its line is
-    /// written anew when that one ends too: what was opened stays open.
-    unfolded: Vec<String>,
-}
-
-impl LinesInUse {
-    /// Writes `more`, what was said since, and `lines` after it, in place of the
-    /// lines there. `folder`: the project's.
-    fn write(&mut self, host: &mut Host<AppState>, folder: &Path, more: &str, lines: &str) {
-        let (mut more, mut lines): (String, String) = (more.to_string(), lines.to_string());
-        for address in &self.unfolded {
-            for text in [&mut more, &mut lines] {
-                if let Some(unfolded) = cut_text::unfolded(text, folder, address) {
-                    *text = unfolded;
-                }
-            }
-        }
-        if lines.is_empty() {
-            self.unfolded.clear();
-        }
-        host.ui.replace_markdown_end(NAMES.talk, self.bytes, &(more + &lines));
-        self.bytes = lines.len();
-    }
-
-    /// Where the lines start in the Document's text, when one of them leads to
-    /// `address`; `None` when none does.
-    fn start_if_holds(&self, host: &Host<AppState>, address: &str) -> Option<usize> {
-        let text: &str = host.ui.source_of(NAMES.talk).unwrap_or_default();
-        let start: usize = text.len() - self.bytes;
-        text[start..].contains(address).then_some(start)
-    }
-
-    /// A press unfolded the text at `address` in the lines, which start at
-    /// `start`, or folded it again.
-    fn changed_by_press(&mut self, host: &Host<AppState>, start: usize, address: String) {
-        self.bytes = host.ui.source_of(NAMES.talk).unwrap_or_default().len() - start;
-        match self.unfolded.iter().position(|unfolded| *unfolded == address) {
-            Some(at) => drop(self.unfolded.remove(at)),
-            None => self.unfolded.push(address),
         }
     }
 }

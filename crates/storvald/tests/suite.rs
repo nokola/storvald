@@ -17,6 +17,7 @@
 mod agent_copies;
 mod changelog;
 mod chat;
+mod chat_steps;
 mod command;
 mod create;
 mod debug_mode;

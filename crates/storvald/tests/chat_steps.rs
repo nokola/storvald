@@ -1,0 +1,503 @@
+//! The steps of Claude in a chat: one line for all of them between two messages,
+//! and the sheet that a press on it opens (`src/steps.rs`, `src/steps_sheet.rs`).
+//! The test says what Claude does.
+
+use crate::{chat, place};
+
+use std::time::Duration;
+
+use chat::*;
+use place::*;
+use serde_json::{Value, json};
+use storvald::AppState;
+use storvald::sessions::chat_path;
+use storvald::ui::chat_page;
+use turbodot::Program;
+use turbodot::gogo::{Draw, Key, Kind, Mods, NodeId, NodeName, PointEpx, RectEpx, prop};
+use turbodot::prelude::{Epx, ItemKey, PageUi};
+
+/// Nodes of a chat's page.
+const CHAT: chat_page::Names = chat_page::NAMES;
+
+/// Claude begins to use the tool `name`, as its use `id`.
+fn uses(claude: &ChatProgram, id: &str, name: &str, input: Value) {
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": name, "input": input }] } }));
+}
+
+/// Claude runs `command`, which it says is for `title`.
+fn runs(claude: &ChatProgram, id: &str, title: &str, command: &str) {
+    uses(claude, id, "Bash", json!({ "command": command, "description": title }));
+}
+
+/// The use `id` of a tool ends, and gave back `text`.
+fn ends(claude: &ChatProgram, id: &str, text: &str, is_error: bool) {
+    claude.say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": text, "is_error": is_error }] } }));
+}
+
+fn says(claude: &ChatProgram, words: &str) {
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": words }] } }));
+}
+
+/// The row `at` of the sheet's steps.
+fn step_row(program: &Program<AppState>, session: &str, at: usize) -> Option<NodeId> {
+    chat_ui(program, session).row_for_key(CHAT.step_rows, &ItemKey::from(at.to_string().as_str()))
+}
+
+/// Presses the row `at` of the sheet's steps.
+fn press_step(program: &mut Program<AppState>, session: &str, at: usize) {
+    until(program, |program| step_row(program, session, at).is_some());
+    frame(program);
+    let row: NodeId = step_row(program, session, at).expect("it shows");
+    press(program, session, row);
+}
+
+/// What a file in `target/pictures` shows of the window.
+fn draw(gpu: &turbodot::Gpu, program: &mut Program<AppState>, name: &str) {
+    for _ in 0..30 {
+        frame(program);
+    }
+    gpu.draw_program(program).expect("the window is drawn").save_png(&std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(name)).expect("the picture is saved");
+}
+
+/// The rows of the sheet, as a person sees them: the dot or the ring, the words,
+/// how it ended and how long it ran.
+#[track_caller]
+fn steps_shown(program: &Program<AppState>, session: &str) -> Vec<String> {
+    let ui: &PageUi = chat_ui(program, session);
+    let layout = ui.layout().expect("laid out");
+    let row = |row: NodeId| {
+        let shown = ui.page.descendants(row).filter(|node| layout.rect(*node).h > Epx::ZERO && layout.rect(*node).w > Epx::ZERO);
+        let word = |node: NodeId| match ui.page.nodes[node.index()].kind {
+            Kind::Image if ui.runtime.is_picture_moving(node) => Some("runs".to_string()),
+            Kind::Circle => {
+                let [red, green, blue, _]: [u8; 4] = ui.runtime.resolved().get(&ui.page, node, prop::COLOR).expect("its color").0;
+                Some(if green > red.max(blue) { "worked" } else if red > green.max(blue) { "failed" } else { "ended" }.to_string())
+            }
+            Kind::Label => ui.text_of(node).filter(|text| !text.is_empty()).map(str::to_string),
+            _ => None,
+        };
+        shown.filter_map(word).collect::<Vec<String>>().join(" | ")
+    };
+    ui.rows(CHAT.steps).into_iter().map(row).collect()
+}
+
+fn title(program: &Program<AppState>, session: &str) -> String {
+    chat_ui(program, session).text_of(CHAT.sheet_title).unwrap_or_default().to_string()
+}
+
+/// The step that shows in full, as Markdown.
+fn step_in_full(program: &Program<AppState>, session: &str) -> String {
+    chat_ui(program, session).source_of(CHAT.step_text).unwrap_or_default().to_string()
+}
+
+/// The line of steps that run, and no time in it yet.
+fn running_line(words: &str, group: usize) -> String {
+    format!("- [tool_running] [<span style='color:#E3E6EC'>{words} ›</span>](steps:{group})")
+}
+
+/// All that Claude does between two messages is one line, with a ring that turns
+/// until the last of it ended, then a dot. The line says what runs, then what was
+/// done and how many failed. Its dot is how the last one ended. A step that ran as
+/// its `claude` ended was stopped. A new window shows the same lines.
+///
+/// Red when each command has a line of its own again, when a ring turns on beside
+/// steps that ended, or when a failed one is not told of.
+#[test]
+fn all_steps_between_two_messages_are_one_line() {
+    let place: Place = Place::new("steps_line", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    says(&claude, "Both:\n\n- the build\n- the tests");
+    runs(&claude, "t1", "Build", "cargo build");
+    until(&mut program, |program| talk(program, &session).ends_with(&format!("- the tests\n\n{}", running_line("Build", 0))));
+    runs(&claude, "t2", "Test", "cargo test");
+    uses(&claude, "t3", "Read", json!({ "file_path": place.folder.join("boss.rs").display().to_string() }));
+    until(&mut program, |program| talk(program, &session).ends_with(&format!("\n\n{}", running_line("Running 2 commands, reading boss.rs", 0))));
+    frames(&mut program);
+    assert_eq!(bullets(&program, &session), ["•", "•", "runs"]);
+
+    ends(&claude, "t2", "", true);
+    ends(&claude, "t3", "fn boss() {}", false);
+    until(&mut program, |program| talk(program, &session).ends_with(&running_line("Build", 0)));
+    ends(&claude, "t1", "", false);
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    let first: String = steps_line("tool_worked", "Ran 2 commands, read boss.rs · 1 failed", 0);
+    assert!(talk(&program, &session).ends_with(&first), "{}", talk(&program, &session));
+    frames(&mut program);
+    assert_eq!(bullets(&program, &session), ["•", "•", "worked"]);
+    // It goes on in the same line, until Claude says something.
+    runs(&claude, "t4", "", "git status");
+    until(&mut program, |program| talk(program, &session).ends_with(&running_line("`git status`", 0)));
+    ends(&claude, "t4", "", true);
+    says(&claude, "Again.");
+    runs(&claude, "t5", "", "cargo build");
+    until(&mut program, |program| talk(program, &session).ends_with(&running_line("`cargo build`", 1)));
+    claude.end("out of memory");
+    until(&mut program, |program| talk(program, &session).ends_with("\n\n*Claude Code ended: out of memory*"));
+    let said: String = talk(&program, &session);
+    let lines: [String; 2] = [steps_line("tool_failed", "Ran 3 commands, read boss.rs · 2 failed", 0), steps_line("tool_failed", "`cargo build` · stopped", 1)];
+    assert!(said.contains(&format!("\n\n{}\n\nAgain.\n\n{}\n\n*Claude", lines[0], lines[1])), "{said}");
+
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !talk(program, &session).is_empty());
+    frames(&mut again);
+    assert_eq!(talk(&again, &session), said);
+    assert_eq!(bullets(&again, &session), ["•", "•", "failed", "failed"]);
+}
+
+/// From its second second on, the line of steps says how long the longest has run,
+/// and the sheet says it of each. A command that the person is asked about runs
+/// since they said yes. The time it took stays, in a new window too.
+///
+/// Red when a time stands still while the command runs or goes on once it ended,
+/// or when it counts how long the person was away.
+#[test]
+fn steps_say_how_long_they_run() {
+    let place: Place = Place::new("steps_times", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    runs(&claude, "t1", "Build", "cargo build");
+    runs(&claude, "t2", "Test", "cargo test");
+    claude.say(json!({ "type": "control_request", "request_id": "r", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo test", "description": "Test" } } }));
+    until(&mut program, |program| is_there(program, &session, CHAT.question));
+    std::thread::sleep(Duration::from_millis(1100));
+    until(&mut program, |program| talk(program, &session).contains("Running 2 commands 1s ›"));
+    press(&mut program, &session, CHAT.allow);
+    until(&mut program, |program| !is_there(program, &session, CHAT.question));
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    let rows: Vec<String> = steps_shown(&program, &session);
+    assert!(rows[0].starts_with("runs | Build | cargo build | ") && rows[1] == "runs | Test | cargo test", "the second runs since now: {rows:?}");
+    until(&mut program, |program| steps_shown(program, &session)[1].ends_with(" | 1s"));
+    ends(&claude, "t1", "", false);
+    until(&mut program, |program| steps_shown(program, &session)[0].starts_with("worked | Build"));
+    let ended: String = steps_shown(&program, &session)[0].clone();
+    until(&mut program, |program| steps_shown(program, &session)[1].ends_with(" | 2s"));
+    assert_eq!(steps_shown(&program, &session)[0], ended, "its time stands");
+    ends(&claude, "t2", "", true);
+    until(&mut program, |program| steps_shown(program, &session)[1].starts_with("failed | Test | cargo test | failed · "));
+    let all: Vec<String> = steps_shown(&program, &session);
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !talk(program, &session).is_empty());
+    frames(&mut again);
+    press_last_link(&mut again, &session);
+    frames(&mut again);
+    assert_eq!(steps_shown(&again, &session), all);
+}
+
+/// A press on the line of steps shows them over what was said, which stays where
+/// it is. The rows follow while Claude works, and the title counts. The cross, a
+/// press beside the sheet and Esc close it, and the box to write in has the
+/// keyboard.
+///
+/// Red when the chat moves under the sheet, when a step that ended still shows as
+/// running, or when a press on the sheet itself closes it.
+#[test]
+fn a_press_on_the_line_shows_the_steps_over_the_talk() {
+    let place: Place = Place::new("steps_sheet", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    says(&claude, "Now.");
+    for (id, title, command) in [("t1", "Build", "cargo build"), ("t2", "", "git status"), ("t3", "Test", "cargo test")] {
+        runs(&claude, id, title, command);
+    }
+    ends(&claude, "t2", "clean", false);
+    until(&mut program, |program| talk(program, &session).contains("Running 2 commands"));
+    frames(&mut program);
+    let places = |program: &Program<AppState>| [CHAT.talk.node(), CHAT.doing_line.node(), CHAT.prompt.node()].map(|node| place_of(program, &session, node));
+    let before: [RectEpx; 3] = places(&program);
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    assert_eq!(places(&program), before, "nothing moves");
+    assert_eq!(title(&program, &session), "2 running · 1 done");
+    // Without the times, which a slow machine changes.
+    let rows = |program: &Program<AppState>| -> Vec<String> {
+        let without_time = |row: String| row.rsplit_once(" | ").filter(|(_, time)| time.strip_suffix('s').is_some_and(|seconds| seconds.parse::<u64>().is_ok())).map_or(row.clone(), |(rest, _)| rest.to_string());
+        steps_shown(program, &session).into_iter().map(without_time).collect()
+    };
+    assert_eq!(rows(&program), ["worked | git status", "runs | Build | cargo build", "runs | Test | cargo test"]);
+
+    ends(&claude, "t3", "", true);
+    until(&mut program, |program| title(program, &session) == "1 running · 1 done · 1 failed");
+    frames(&mut program);
+    assert!(rows(&program)[1].starts_with("failed | Test"), "{:?}", rows(&program));
+    // A press between two words of the sheet does nothing, one beside it closes it.
+    let sheet: RectEpx = place_of(&program, &session, CHAT.sheet);
+    tap_at(&mut program, PointEpx { x: sheet.x + Epx(4.0), y: sheet.bottom() - Epx(3.0) });
+    frames(&mut program);
+    assert!(is_there(&program, &session, CHAT.step_rows), "the sheet is no button");
+    tap_at(&mut program, PointEpx { x: sheet.center().x, y: sheet.bottom() + Epx(20.0) });
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.sheet), "a press beside it");
+    for letter in "ok".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some("ok"), "the box has the keyboard");
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    press(&mut program, &session, CHAT.sheet_close);
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.sheet), "the cross");
+
+    // Ctrl+F finds in the talk, which the sheet covers.
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    program.key(Key::Char('f'), Mods { ctrl: true, ..Mods::NONE });
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.sheet) && is_there(&program, &session, CHAT.find.root));
+}
+
+/// A press on a step, or Enter on it, shows all of its command and what it wrote.
+/// Esc goes back to the steps, closes them, and only then asks whether to stop
+/// Claude. A step that runs stays the one that shows as others end, and then shows
+/// what it wrote.
+///
+/// Red when a command of several lines comes back on one, when Esc closes too
+/// much, or when another step takes the place of the one that shows.
+#[test]
+fn a_press_on_a_step_shows_all_of_it() {
+    let place: Place = Place::new("steps_one", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Check it");
+    runs(&claude, "t1", "Build", "cargo build\ncargo test");
+    runs(&claude, "t2", "Wait", "sleep 9");
+    runs(&claude, "t3", "Look", "ls");
+    ends(&claude, "t1", "one\ntwo ✓", false);
+    until(&mut program, |program| talk(program, &session).contains("Running 2 commands"));
+    frames(&mut program);
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    press_step(&mut program, &session, 0);
+    frames(&mut program);
+    assert_eq!((title(&program, &session).as_str(), step_in_full(&program, &session).as_str()), ("Build", "```sh\ncargo build\ncargo test\n```\n\n```\none\ntwo ✓\n```"));
+    assert!(!is_there(&program, &session, CHAT.step_rows));
+    assert!(program.back());
+    frames(&mut program);
+    assert!(is_there(&program, &session, CHAT.step_rows) && !is_there(&program, &session, CHAT.step_text), "back to the steps");
+
+    // With the keyboard, from the row it came from: the next one runs.
+    program.key(Key::Down, Mods::NONE);
+    program.key(Key::Enter, Mods::NONE);
+    frames(&mut program);
+    assert_eq!(title(&program, &session), "Wait");
+    assert!(step_in_full(&program, &session).ends_with("*Still running. What it writes shows once it is done.*"));
+    ends(&claude, "t3", "boss.rs", false);
+    until(&mut program, |program| talk(program, &session).contains("'>Wait"));
+    frames(&mut program);
+    assert!(title(&program, &session) == "Wait" && step_in_full(&program, &session).contains("Still running"), "another one ended");
+    ends(&claude, "t2", "awake", false);
+    until(&mut program, |program| step_in_full(program, &session) == "```sh\nsleep 9\n```\n\n```\nawake\n```");
+    press(&mut program, &session, CHAT.sheet_back);
+    frames(&mut program);
+    assert_eq!(steps_shown(&program, &session).len(), 3);
+    assert!(program.back());
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.sheet) && !is_there(&program, &session, CHAT.stop_asked), "Esc closes the sheet, and no more");
+    assert!(program.back());
+    frames(&mut program);
+    assert!(is_there(&program, &session, CHAT.stop_asked), "Claude works on");
+}
+
+/// A group of one step shows that one at once. A file that Claude read opens in
+/// its pane, from the line of steps and from the sheet.
+///
+/// Red when a press has to be made twice for one command, or a read file shows an
+/// empty sheet.
+#[test]
+fn a_step_that_read_a_file_opens_it() {
+    let place: Place = Place::new("steps_read", &["boss.rs", "sky.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let reads = |id: &str, file: &str| {
+        uses(&claude, id, "Read", json!({ "file_path": place.folder.join(file).display().to_string() }));
+        ends(&claude, id, "fn a() {}", false);
+    };
+    say(&mut program, "Look");
+    runs(&claude, "t1", "Look", "ls");
+    ends(&claude, "t1", "", false);
+    until(&mut program, |program| says_claude_thinks(program, &session) && talk(program, &session).contains("'>Look ›"));
+    frames(&mut program);
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    assert!(title(&program, &session) == "Look" && !is_there(&program, &session, CHAT.sheet_back), "its one step, with nothing to go back to");
+    assert!(step_in_full(&program, &session).ends_with("*It wrote nothing.*"));
+    assert!(program.back());
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.sheet));
+
+    reads("t2", "boss.rs");
+    until(&mut program, |program| talk(program, &session).contains("Ran a command, read boss.rs"));
+    frames(&mut program);
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    press_step(&mut program, &session, 1);
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), [chat_path(&session), "boss.rs".to_string()]);
+    // The chat shows again, its sheet closed: one file that was read opens from
+    // the line itself.
+    program.key(Key::TabBack, Mods { ctrl: true, shift: true, ..Mods::NONE });
+    frames(&mut program);
+    says(&claude, "And the sky.");
+    reads("t3", "sky.rs");
+    until(&mut program, |program| talk(program, &session).contains("Read sky.rs"));
+    frames(&mut program);
+    assert!(!is_there(&program, &session, CHAT.sheet));
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    assert!(page(&program).open_files().contains(&"sky.rs".to_string()), "{:?}", page(&program).open_files());
+}
+
+/// More than 400 lines of a step open in a pane beside the chat, which the next
+/// such text takes over. The chat's pane closed, the text has the room.
+///
+/// Red when a press does nothing, when each long text opens one more tab, or when a
+/// chat's file holds a whole build.
+#[test]
+fn a_long_text_opens_beside_the_chat() {
+    let place: Place = Place::new("steps_long", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Build it");
+    let said = |name: &str| -> String { format!(".storvald/sessions/{session}/said/{name}") };
+    let chat: String = chat_path(&session);
+    let opens = |program: &mut Program<AppState>, id: &str, command: &str| {
+        let wrote: String = (1..=500).map(|line| format!("{command} {line}\n")).collect();
+        runs(&claude, id, "", command);
+        ends(&claude, id, &wrote, false);
+        says(&claude, &format!("{command} is over."));
+        runs(&claude, &format!("{id}w"), "", "wait");
+        until(program, |program| talk(program, &session).contains(&format!("{command} is over.\n\n- [tool_running]")));
+        frames(program);
+        press_line_of(program, &session, &format!("{command} ›"));
+        frames(program);
+        let shown: String = step_in_full(program, &session);
+        assert!(shown.contains(&format!("\n{command} 400\n```")) && !shown.contains(&format!("{command} 401")), "{shown}");
+        press_link_of_step(program, &session);
+        frames(program);
+    };
+    opens(&mut program, "toolu_01bbbbbb", "build");
+    assert!(std::fs::read_to_string(place.folder.join(said("build-bbbbbb.txt"))).expect("all of it is on the disk").ends_with("build 500"));
+    assert_eq!((page(&program).open_files(), page(&program).temporary_files()), (&[chat.clone(), said("build-bbbbbb.txt")][..], &[said("build-bbbbbb.txt")][..]));
+    let pane = |program: &Program<AppState>, path: &str| rect(program, content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("its pane"));
+    let (left, right): (RectEpx, RectEpx) = (pane(&program, &chat), pane(&program, &said("build-bbbbbb.txt")));
+    assert!(left.w > Epx(100.0) && right.x >= left.right(), "both show, side by side: {left:?} {right:?}");
+    press(&mut program, &session, CHAT.sheet_close);
+    frames(&mut program);
+    ends(&claude, "toolu_01bbbbbbw", "", false);
+    says(&claude, "Now the other.");
+    opens(&mut program, "toolu_01cccccc", "test");
+    assert_eq!(page(&program).open_files(), [chat, said("test-cccccc.txt")], "the next one takes its place");
+
+    press(&mut program, &session, CHAT.prompt);
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frames(&mut program);
+    assert_eq!(page(&program).open_files(), [said("test-cccccc.txt")]);
+    assert_eq!(rect(&program, PROJECT.none_open).h, Epx::ZERO, "\"Press a file to open it here.\" beside an open file");
+    let text: RectEpx = pane(&program, &said("test-cccccc.txt"));
+    assert!(text.x <= left.x + Epx(1.0) && text.right() >= right.right() - Epx(1.0), "{text:?} in place of {left:?} and {right:?}");
+}
+
+/// A chat that an older Storvald kept has its commands in groups too, with what it
+/// kept of each.
+///
+/// Red when the talk of last month is a wall of commands, or a line that a crash
+/// tore takes the steps after it away.
+#[test]
+fn a_chat_from_before_has_groups() {
+    let place: Place = Place::new("steps_old", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    say(&mut program, "Check it");
+    frames(&mut program);
+    program.quitting();
+    drop(program);
+    let piece = |by: &str, text: &str| json!({ "at": "2026-12-20T10:00:00", "by": by, "text": text }).to_string();
+    let old: [String; 7] = [
+        piece("you", "Check it"),
+        piece("tool", "Bash `cargo build`\n\n```\nok\n```"),
+        "{\"at\":\"2026-12-20T10:0".to_string(),
+        piece("tool", "Read [boss.rs](</boss.rs>)"),
+        piece("claude", "It builds."),
+        piece("tool", "Which color? **Red**"),
+        piece("tool", "Bash **Test ✓**: failed  \n`cargo test --workspace …`"),
+    ];
+    std::fs::write(place.folder.join(chat_path(&session)), old.join("\n")).expect("the file can be written");
+    let mut program: Program<AppState> = place.start();
+    until(&mut program, |program| !talk(program, &session).is_empty());
+    frames(&mut program);
+    let lines: [&str; 2] = ["- [<span style='color:#9AA3AD'>Ran a command, read boss.rs ›</span>](steps:0)", "- Which color? **Red**\n- [tool_failed] [<span style='color:#9AA3AD'>Test ✓ · failed ›</span>](steps:1)"];
+    assert_eq!(talk(&program, &session), format!("> Check it\n\n{}\n\nIt builds.\n\n{}", lines[0], lines[1]));
+    press_last_link(&mut program, &session);
+    frames(&mut program);
+    assert_eq!(step_in_full(&program, &session), "`cargo test --workspace …`\n\n*Only the start of this command was kept.*\n\n*It wrote nothing.*");
+    assert!(program.back());
+    frames(&mut program);
+    press_line_of(&mut program, &session, "Ran a command");
+    frames(&mut program);
+    assert_eq!(steps_shown(&program, &session), ["ended | cargo build", "ended | Read boss.rs"]);
+    press_step(&mut program, &session, 0);
+    frames(&mut program);
+    assert_eq!(step_in_full(&program, &session), "`cargo build`\n\n```\nok\n```");
+}
+
+/// Presses the line of steps whose words start with `words`.
+#[track_caller]
+fn press_line_of(program: &mut Program<AppState>, session: &str, words: &str) {
+    let ui: &PageUi = chat_ui(program, session);
+    let line: RectEpx = ui.draws.iter().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { ui.page.rich(*rich).text().starts_with(words).then_some(*rect) } else { None }).unwrap_or_else(|| panic!("no line with {words}"));
+    tap_at(program, PointEpx { x: line.x + Epx(10.0), y: line.center().y });
+}
+
+/// The line of a group while it runs and after, its steps in the sheet, one of
+/// them in full, and what works beside Claude.
+#[test]
+#[ignore = "needs a GPU, and a person to look at target/pictures/steps_*.png"]
+fn steps_are_drawn() {
+    let place: Place = Place::new("steps_drawn", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Make the boss fire in a ring");
+    says(&claude, "I look at how the boss fires now.");
+    for (at, (title, command)) in [("Find where the boss fires", "git grep -n \"fn fire\" -- src"), ("Look at the levels", "ls levels && cat levels/first.toml"), ("", "git status --short")].into_iter().enumerate() {
+        runs(&claude, &format!("a{at}"), title, command);
+        ends(&claude, &format!("a{at}"), "src/boss.rs:12: fn fire() {\n", false);
+    }
+    uses(&claude, "read", "Read", json!({ "file_path": place.folder.join("boss.rs").display().to_string(), "offset": 12 }));
+    ends(&claude, "read", "fn fire() {}", false);
+    says(&claude, "It fires one shot. I give it a **ring** of eight, then run the tests.");
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "edit", "name": "Edit", "input": { "file_path": place.folder.join("boss.rs").display().to_string() } }] } }));
+    claude.say(json!({ "type": "user", "tool_use_result": { "structuredPatch": [{ "oldStart": 12, "oldLines": 3, "newStart": 12, "newLines": 5, "lines": [" fn fire() {", "-    shoot(0.0);", "+    for at in 0..8 {", "+        shoot(at as f32 * 45.0);", "+    }", " }"] }] }, "message": { "content": [{ "type": "tool_result", "tool_use_id": "edit", "content": "updated", "is_error": false }] } }));
+    runs(&claude, "t1", "Run the boss's tests and say which of them fail, with the whole of what each one printed before it stopped", "cargo test -p game boss:: -- --nocapture 2>&1 | tail -40");
+    ends(&claude, "t1", "running 18 tests\ntest boss::fires_a_ring ... FAILED\n\nfailures:\n    boss::fires_a_ring\n", true);
+    for (id, title, command) in [("t2", "Run the boss's tests", "cargo test -p game boss::"), ("t3", "Look for warnings", "cargo clippy --workspace"), ("t4", "", "cargo build --release")] {
+        runs(&claude, id, title, command);
+    }
+    until(&mut program, |program| talk(program, &session).contains("Running 3 commands"));
+    std::thread::sleep(Duration::from_millis(1100));
+    draw(&gpu, &mut program, "steps_running.png");
+    press_last_link(&mut program, &session);
+    draw(&gpu, &mut program, "steps_sheet.png");
+    ends(&claude, "t2", &(1..=18).map(|line| format!("test boss::fires_a_ring_{line} ... ok\n")).collect::<String>(), false);
+    draw(&gpu, &mut program, "steps_sheet_later.png");
+    press_step(&mut program, &session, 1);
+    draw(&gpu, &mut program, "steps_one.png");
+    assert!(program.back(), "Esc");
+    press_step(&mut program, &session, 0);
+    draw(&gpu, &mut program, "steps_change.png");
+    press(&mut program, &session, CHAT.sheet_close);
+    let task = |id: &str, kind: &str, what: &str| json!({ "task_id": id, "task_type": kind, "description": what, "subagent_type": (kind == "local_agent").then_some("general-purpose") });
+    claude.say(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [task("1", "local_agent", "Review the levels"), task("2", "local_bash", "Build the game")] }));
+    ends(&claude, "t3", "", false);
+    ends(&claude, "t4", "", false);
+    draw(&gpu, &mut program, "steps_tasks_line.png");
+    press(&mut program, &session, CHAT.tasks_line);
+    draw(&gpu, &mut program, "steps_tasks.png");
+}

@@ -4295,6 +4295,9 @@ impl Input {
     pub fn focus_on(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, node: Option<NodeId>) -> EventList {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
+        // First: a row that lost its item since took the cursor with it, and
+        // must not take it off `node` at the next call.
+        self.follow_runtime(page, rt);
         self.grant(page, rt, res, rects, node, false, &mut events);
         if node.is_none() {
             rt.caret = None;

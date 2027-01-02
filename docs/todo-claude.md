@@ -160,6 +160,9 @@ sub-line.
 | CL105 | NEW Copy and Run look a little high. The user, 2027-01-01, with a picture of both on a block of one line: "I'm not 100% sure but it feels vertical alignment for teh copy and run is off - investigate" | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01: they were: on a block of one line, 33 high, the buttons were 22 high with 4 over them and 7 under. They are 23 now with 5 and 5. The letters are in the middle of the button, 7 pixels over and under them. Check in `run_over_commands_types_them_into_a_terminal_beside`. The user, 2027-01-01: "reason? any gogo fixes?". Claude's own numbers were wrong (22 high, 4 from the top), and gogo put them where the file said: nothing to fix there |
 | CL106 | NEW The time of a running command stands alone under it. The user, 2027-01-01, with a picture of a command's two lines and a lone `34s` under them: "this looks broken - I expect the 34s to be somewhere else, not sure where yet - suggestions?". Since CL101 the line under the chat says the time alone while a command runs: its words went, as the command's own line says what runs. With several commands at once it is the time of the first one. Suggested: (1, recommended) dim after the title, `Bash **Run the tests** 34s`, each running command with its own, and it stays there once the command ended; (2) at the right edge of that line; (3) words before it again, `Running 34s`, in line with the ring | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-01. GO 2027-01-01, the user: "Yes go with 1". Built: dim after the title, from one second on, and it stays once the command ended; a command with no title has it after the command, before "show 53 lines". Each running command has its own. A command the person is asked about counts from their yes. One that runs while Storvald restarts for an update goes on counting (the chat's note keeps when it began). The line under the chat says nothing while a command runs, and keeps its height. gogo: `replace_markdown_end` keeps what the reader selected in the rewritten bytes too, so a time that counts takes no selection away. Limit: lines from a conversation held in another program say no time. Checks, each seen red: `a_command_says_how_long_it_ran`, `a_line_says_how_long_its_tool_ran`, `a_command_runs_on_through_a_restart`, `the_end_of_a_text_is_written_anew`, `a_picture_plays_on_as_its_item_changes` |
 | CL107 | NEW The rest of a chat shows as one block of code. The user, 2027-01-02, with a picture of it: "things started rendering as markdown in this chat view". Claude's message had gogo code whose text had a block of code of its own, further in. Storvald took the three backticks at that one's end for the end of the gogo code, so it thought that the message left a block open and closed it once more: that opened a new one, for all that came after | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-02. Marks more than 3 spaces further in than the ones that started a block are a line of its code, as Markdown has it. One reader of a text's blocks for the chat, a tracker's count and the docs (`src/code_fences.rs`). Also fixed: a line of words that starts with code in three backticks counted as an open block, and a block left open in a list item got its end outside the list. An open chat is read again at the next start |
+| CL108 | NEW **What Claude does stands in groups.** The user, 2027-01-02, with pictures of Claude Code on a phone: "Let's make another improvement to the AI chat to look more like Claude code on android: 1. Group tasks in groups e.g. "Running 3 commands... >", when clicked shows 5 completed 3 running tasks for example (maybe temporary float pane inside the chat so it doesn't reflow layout and change position?). Clicking each task shows it in a side pane or on top of the float pane. Esc or Close button goes back. I added several representative screenshots - not to use as exact example UI, but to use as example for grouping and displaying different things e.g. thinking vs commands vs tasks visible." And: "I'm off to bed. work on all, at the end summarize decisions. remember perf, ergo, ease of use and rusty-ness as goals". In the pictures: a run of commands is one dim line between two messages of Claude's ("Ran 5 commands", "Read a file, ran 30 commands"), the running one says what it does, "Thinking…" and "1 running task" are lines of their own, and a press opens a "Summary" sheet over the chat with one row a command | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-02: one line for all steps between two messages, its steps in a sheet over the talk, one step in full, "2 running tasks" under the last words, and the tasks in the same sheet. The decisions: "Groups of steps" below. Checks: `crates/storvald/tests/chat_steps.rs` (seven, each seen red), `src/steps.rs` (three) |
+| CL109 | NEW **The next window hears its programs, however late the one before it leaves.** Found 2027-01-02 by a test that was red on GitHub's Linux in two runs of three (`keeper::a_terminals_program_goes_on_in_the_next_window`, at two different lines). Each window has a thread of its own in the keeper, and "I leave" meant "the window that is connected now leaves": with the new window there a moment before that word was read, the keeper forgot the new one. USER SEES: after an update, chats and terminals in which a program runs on show nothing more | <span style='color:lightgreen'>DONE</span> 2027-01-02: the keeper knows which window leaves (`Keeper::window_left`). Check: `a_window_that_leaves_late_takes_no_other_with_it`, seen red |
+| CL110 | NEW **Bold words in Storvald are drawn in Roboto's own bold letters.** The user, 2027-01-02: "do we use actual bold font for Storvald or do we still fake it from regular Roboto?" ANSWERED: faked. `look.gogo` names one file, `Roboto Regular.ttf`, and gogo draws its letters thicker, in the room of the regular ones. `assets/Fonts/Roboto Bold.ttf` is in the repository. Two steps: a `font_family` with both files in `look.gogo`, for titles and tabs (170 KB more in the program); and gogo's PT51.2.1 (`todo-page-transition.md`), without which `**bold**` in a chat or a `.md` file stays faked | <span style='color:red'>TODO</span> - the user's yes; recommended, both steps |
 
 ## How Storvald runs Claude Code
 
@@ -1893,6 +1896,56 @@ user's PC:
     ten `claude` programs while Storvald is open; a Storvald that runs live in
     Storvald never turns it on by itself; where a chat can't connect, the switch
     shows off and the next start tries again.
+
+## Groups of steps (CL108, 2027-01-02)
+
+The user gave the go and sleeps: "work on all, at the end summarize
+decisions. remember perf, ergo, ease of use and rusty-ness as goals". So
+Claude decided what follows.
+
+What a person sees:
+
+- **One line for all that Claude does between two messages**, in place of two
+  lines for each command. While it goes on the line says what runs now, with
+  its ring and its time: "Run the tests 34s", "Running 3 commands 34s". Once
+  over: "Read boss.rs, ran 30 commands · 2 failed". One step alone keeps its
+  own words: "Run the tests 34s", "Edited boss.rs +12 −3".
+- **Its dot is how the last step ended.** A search that finds nothing counts
+  as failed for Claude Code, so a dot that is red for one of thirty would be
+  red nearly always. The words say how many failed.
+- **A press opens its steps over the talk** (the steps' sheet), so nothing in
+  the chat moves. Its title counts: "3 running · 5 done". A row a step: dot,
+  what it was for, how the command starts, its time. The rows follow while
+  Claude works.
+- **A press on a row shows that step over the list**: the whole command with
+  "Copy" and "Run", then what it wrote. A text of more than 400 lines shows
+  its first ones and a link that opens all of it in a pane beside the chat. A
+  file that Claude read opens in its pane at once.
+- **Esc or the arrow goes one step back, the cross or a press beside the
+  sheet closes it.** Only then does Esc ask whether to stop Claude.
+- **Thinking, steps and tasks are three things**: the animation with
+  "Thinking 12s", the line of steps, and "2 running tasks" beside it for
+  agents and commands in the background. That one, and "Agents" under the
+  message, open the tasks in the same sheet: that list pushed the box up.
+- What Claude asks and what the person answered stays in the talk.
+
+How it is built:
+
+- The steps stay in `chat.jsonl` and are read at a press (`Chat::steps`): in
+  the chats of this PC tools' lines are 86 % of all that is kept, and each was
+  in memory twice and laid out. The chat keeps where a group starts and ends.
+- `src/steps.rs` reads a step from the line kept of it, old ones too, so chats
+  from before have groups at the next start. No second form in the file: new
+  is `command`, all of a long command.
+- What each tool wrote is in a file of `said/`, a change too: nothing unfolds
+  in the talk any more, and that code is gone (`cut_text`).
+
+Measured on the largest chat here (1,372 groups of 6,822 steps): its Markdown
+went from 5.3 MB and 90,000 lines to 0.67 MB and 11,000. The longest group, 41
+steps, is read in 2 ms (debug build).
+
+Lost by it: Ctrl+F no longer finds a command's words, which are not in the
+talk.
 
 ## Questions for the user
 

@@ -36,6 +36,12 @@ style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, paddi
     when menu_opened background=$pick
 }
 
+// A button of the sheet's first line, as high as one line of its title.
+style SheetTool 28x28, background=$rule, corner_radius=6 {
+    when hovered background=$hover
+    when held background=$pick
+}
+
 // Claude does something: the line that says what is under the last words, and
 // the words end higher by its height.
 arrangement working
@@ -95,8 +101,9 @@ View chatPage background=$back {
                                     Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
                                 }
                             }
-                            // What a tool's line has for a bullet (`src/chat_text.rs`):
-                            // a ring that turns while the tool runs, then a dot.
+                            // What the line of a group of steps has for a bullet
+                            // (`src/steps.rs`): a ring that turns while one runs, then a
+                            // dot.
                             // `margin_right=`: the dot is where the ring's middle was.
                             template Bullet for_type=tool_running {
                                 Image 12x12, source="res://assets/tabs/tab-busy.svg", is_playing=true, color=$claude, halign=right, valign=center, accessibility_name="Running"
@@ -130,9 +137,14 @@ View chatPage background=$back {
                                 Label doingStep text="", padding_left=6, font_size=14, font_color=$ink, visibility=gone
                                 Label doingBesideAnimTime text="", font_size=14, font_color=$ink, visibility=gone
                             }
-                            // A program that starts: words alone. Under a tool in use
-                            // nothing: the tool's line says what runs, and for how long.
+                            // A program that starts: words alone. Under steps that run
+                            // nothing: their line says what runs, and for how long.
                             Label doing text="", clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
+                            // What works beside Claude, also once its turn is over.
+                            // `padding_top=`: as low as the words beside the animation.
+                            Row valign=center, padding_top=6 {
+                                Button tasksLine .ChatTool, text="", visibility=gone, on:activate=TasksLinePressed
+                            }
                         }
                         // While the person reads further up: back to the end.
                         Button toEnd 32x32, halign=center, valign=bottom, margin_bottom=8, corner_radius=16,
@@ -151,6 +163,97 @@ View chatPage background=$back {
                 Label stopAsked text="Press Esc again to stop, any other key to dismiss", halign=right, valign=bottom, margin=12,
                     padding=6, padding_left=10, padding_right=10, background=$side, border_color=$rule, border_thickness=1, corner_radius=6,
                     font_size=12, font_color=$ink, visibility=gone
+                // Over what was said, so nothing in it moves: the steps of a group, one
+                // of them in full, or what works beside Claude (`src/steps_sheet.rs`).
+                // A press beside the sheet closes it.
+                Layers sheetLayer width=fill, height=fill, visibility=gone {
+                    Button sheetShade width=fill, height=fill, background=#00000080, corner_radius=0, accessibility_name="Close", on:activate=SheetClosed
+                    Layers width=fill, height=fill, padding=12 {
+                        Column sheet width=fill, height=hug, max_width=860, halign=center, valign=top,
+                            background=$side, border_color=$rule, border_thickness=1, corner_radius=8, clip_contents=true {
+                            Row sheetHead width=fill, padding=10, spacing=10 {
+                                // From one step to all of them.
+                                Button sheetBack .SheetTool, valign=top, visibility=gone, accessibility_name="Back to the steps", on:activate=SheetBack {
+                                    Image source="res://assets/icons/arrow-back.svg", width=16, height=16, halign=center, valign=center
+                                }
+                                Label sheetTitle text="", width=fill, wrap=true, valign=center, font_size=14, font_weight=bold, font_color=$ink
+                                // Of one step: how it ended, and how long it ran.
+                                Label sheetTime text="", valign=center, font_size=12, font_color=$dim, visibility=gone
+                                Button sheetClose .SheetTool, valign=top, accessibility_name="Close", on:activate=SheetClosed {
+                                    Image source="res://assets/icons/close.svg", width=16, height=16, halign=center, valign=center
+                                }
+                            }
+                            Divider width=fill
+                            // `max_height=` of these three: code writes the room there is
+                            // (`StepsSheet::fit`).
+                            List stepRows width=fill, height=hug, max_height=1, select=off, spacing=2, padding=6, visibility=gone,
+                                accessibility_name="Steps", on:activate=StepPressed {
+                                empty { }
+                                repeat steps by $item.key {
+                                    ListItem {
+                                        Row plate width=fill, padding=6, padding_left=10, padding_right=8, spacing=10, corner_radius=6 {
+                                            Layers width=12, height=18 {
+                                                Image 12x12, source="res://assets/tabs/tab-busy.svg", is_playing=true, color=$claude, halign=center, valign=center, visibility=$item.ring_shows, accessibility_name="Running"
+                                                Circle 8x8, color=$worked, halign=center, valign=center, visibility=$item.worked_shows
+                                                Circle 8x8, color=$wrong, halign=center, valign=center, visibility=$item.failed_shows
+                                                Circle 8x8, color=$dim, halign=center, valign=center, visibility=$item.old_shows
+                                            }
+                                            Column width=fill, spacing=2 {
+                                                Label text=$item.title, width=fill, wrap=true, font_size=13, font_color=$ink, visibility=$item.title_shows
+                                                // A command that Claude says nothing about.
+                                                Label text=$item.title, width=fill, clip_text=end, font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$ink, visibility=$item.code_shows
+                                                Label text=$item.about, width=fill, clip_text=end, font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$dim, visibility=$item.about_shows
+                                            }
+                                            Label text=$item.time, font_size=12, font_color=$dim, padding_top=1
+                                            Image source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
+                                        }
+                                        when hovered plate.background=$hover
+                                        when held plate.background=$pick
+                                        when focused plate.background=$hover
+                                    }
+                                }
+                            }
+                            Document stepText width=fill, height=hug, max_height=1, padding=12, font_size=13, font_color=$ink, text_theme=ChatText, visibility=gone,
+                                accessibility_name="Step", on:run_activate=StepLinkPressed {
+                                template CodeBlock for_type=sh {
+                                    Row width=fill, spacing=4 {
+                                        CodeLines padding=3, padding_left=5
+                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
+                                        Button runCode .CodeTool, text="Run", valign=top, on:activate=RunCode
+                                    }
+                                }
+                                template CodeBlock for_type=powershell {
+                                    Row width=fill, spacing=4 {
+                                        CodeLines padding=3, padding_left=5
+                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
+                                        Button runCode .CodeTool, text="Run", valign=top, on:activate=RunCode
+                                    }
+                                }
+                                template CodeBlock {
+                                    Row width=fill, spacing=4 {
+                                        CodeLines padding=3, padding_left=5
+                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
+                                    }
+                                }
+                            }
+                            Scroll tasksList width=fill, height=hug, max_height=1, visibility=gone {
+                                Column width=fill, padding=12, spacing=8 {
+                                    Label noTasks text="No agents at work. For a big job, ask Claude to use some.", width=fill, wrap=true, font_size=12, font_color=$dim
+                                    repeat tasks by $item.id {
+                                        Row width=fill, spacing=8 {
+                                            Column width=fill, spacing=2 {
+                                                Label text=$item.what, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                                Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
+                                            }
+                                            Button stopTask .ChatTool, text="Stop", valign=center, visibility=$item.stop_shows,
+                                                accessibility_name=$item.stop_name, on:activate=StopTask
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             // What Claude asks: whether it may do something, with the command or
             // the lines it would change; or questions with choices.
@@ -234,25 +337,6 @@ View chatPage background=$back {
                         }
                     }
                 }
-                // What works beside Claude now: "Agents" under the message shows it
-                // and takes it away.
-                Column tasksPane width=fill, padding=10, spacing=8, background=$back, corner_radius=6, visibility=gone {
-                    Label noTasks text="No agents at work. For a big job, ask Claude to use some.", width=fill, wrap=true, font_size=12, font_color=$dim
-                    Scroll tasksList width=fill, height=hug, max_height=180, visibility=gone {
-                        Column width=fill, spacing=8 {
-                            repeat tasks by $item.id {
-                                Row width=fill, spacing=8 {
-                                    Column width=fill, spacing=2 {
-                                        Label text=$item.what, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                        Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
-                                    }
-                                    Button stopTask .ChatTool, text="Stop", valign=center, visibility=$item.stop_shows,
-                                        accessibility_name=$item.stop_name, on:activate=StopTask
-                                }
-                            }
-                        }
-                    }
-                }
                 Document pasted width=fill, height=hug, max_height=180, font_size=12, font_color=$dim, text_theme=PastedText,
                     visibility=gone, on:run_activate=PastedLinkPressed
                 Row width=fill, spacing=8 {
@@ -298,7 +382,7 @@ View chatPage background=$back {
                         OnOffSwitch remoteControl valign=center, accessibility_name="Remote Control", on:changed=RemoteChanged
                         Label remoteState text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                     }
-                    // Lit while one works.
+                    // Lit while one works. What each does is in the sheet.
                     Button agents .ChatTool, toggle=true, visibility=gone, on:change=AgentsToggled {
                         Row spacing=6 {
                             Circle agentsRest 8x8, valign=center, color=$dim

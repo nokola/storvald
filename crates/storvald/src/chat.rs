@@ -10,7 +10,8 @@
 //! it did in its turn so far, and what this one noted of it (`ChatNote`).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, ToolCall};
 use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
-use crate::chat_text::{ToolLine, ToolOutcome, in_item, in_use, plain, said_by_the_agent, said_by_the_person, short_number, stopped, used};
+use crate::chat_text::{ToolLine, ToolOutcome, in_item, plain, said_by_the_agent, said_by_the_person, short_number, stopped, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
 use crate::cut_text::WholeText;
@@ -31,7 +32,7 @@ use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 use crate::settings::write_whole;
 use crate::side_rows::{ASKS, BUSY};
-use crate::ui::chat_page::Bullet;
+use crate::steps::{Step, StepGroup, line_of};
 
 /// The chat's file in its session's folder.
 pub const FILE_NAME: &str = "chat.jsonl";
@@ -47,7 +48,8 @@ pub enum Author {
     /// The person.
     You,
     Claude,
-    /// A tool Claude used: its line, and what it changed or wrote.
+    /// A tool Claude used: a step (`steps::Step`), or what it asked with the
+    /// person's answer.
     Tool,
     /// Storvald itself: why a turn ended.
     Storvald,
@@ -69,8 +71,11 @@ pub struct Piece {
     /// line of a Storvald that kept none: it shows a list's plain bullet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<ToolOutcome>,
-    /// All of a long text that the words show cut, until it is written into a
-    /// file of its own.
+    /// All of the command a tool ran: `text` has its start. `None` for a line of
+    /// a Storvald that did not keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// All a tool wrote, until it is written into a file of its own.
     #[serde(skip)]
     pub whole: Option<WholeText>,
 }
@@ -78,7 +83,13 @@ pub struct Piece {
 impl Piece {
     /// Words alone, finished `at`.
     pub fn new(at: String, by: Author, text: String) -> Piece {
-        Piece { at, by, text, pictures: Vec::new(), outcome: None, whole: None }
+        Piece { at, by, text, pictures: Vec::new(), outcome: None, command: None, whole: None }
+    }
+
+    /// The use of a tool that ended `at`, as `line` tells it.
+    pub fn of_tool(at: String, line: ToolLine) -> Piece {
+        let ToolLine { text, outcome, whole, command } = line;
+        Piece { outcome, whole, command, ..Piece::new(at, Author::Tool, text) }
     }
 }
 
@@ -134,13 +145,13 @@ impl From<Message> for KeptMessage {
     }
 }
 
-/// Adds `piece` to `markdown`, whose last piece is `last`'s. `folder` is the
-/// session's.
+/// Adds `piece`, which is no step, to `markdown`, whose last piece is `last`'s.
+/// `folder` is the session's.
 fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece, folder: &Path) {
     let text: String = match piece.by {
         Author::You => said_by_the_person(&piece.text, &piece.pictures.iter().map(|path| in_markdown(folder, path)).collect::<Vec<_>>()),
         Author::Claude => said_by_the_agent(&piece.text),
-        Author::Tool => in_item(&piece.text, piece.outcome.map(Bullet::from)),
+        Author::Tool => in_item(&piece.text),
         Author::Storvald => format!("*{}*", plain(piece.text.trim())),
     };
     if text.trim().is_empty() {
@@ -158,16 +169,37 @@ fn begin(markdown: &mut String, last: &mut Option<Author>, by: Author) {
     *last = Some(by);
 }
 
-/// What parts a piece of `by` from one of `last` before it. Two tools in a row
-/// are one list, with no room between them.
+/// What parts a piece of `by` from one of `last` before it. A group of steps and
+/// a question with its answer are one list, with no room between them.
 fn between(last: Option<Author>, by: Author) -> &'static str {
     if by == Author::Tool && last == Some(Author::Tool) { "\n" } else { "\n\n" }
 }
 
-/// The pieces in `text`, a chat's file. A line that is no piece is passed
-/// over: a crash can tear the last one.
+/// The pieces in `file`, what a chat's file holds, each with the bytes of its
+/// line. A line that is no piece is passed over: a crash can tear the last one.
+fn pieces_at(file: &[u8]) -> impl Iterator<Item = (Piece, Range<u64>)> + '_ {
+    let mut end: u64 = 0;
+    file.split_inclusive(|byte| *byte == b'\n').filter_map(move |line| {
+        let start: u64 = end;
+        end += line.len() as u64;
+        Some((serde_json::from_slice(line).ok()?, start..end))
+    })
+}
+
+/// The pieces in `text`, a chat's file.
 pub fn pieces_in(text: &str) -> Vec<Piece> {
-    text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+    pieces_at(text.as_bytes()).map(|(piece, _)| piece).collect()
+}
+
+/// The steps of a group, from the last look at them on (`Chat::steps`).
+#[derive(Debug, Default, PartialEq)]
+pub struct Steps {
+    /// Those that ended, in the order they did.
+    pub ended: Vec<Step>,
+    /// Where in the chat's file the next one would start.
+    pub read_to: u64,
+    /// Those that run now.
+    pub running: Vec<Step>,
 }
 
 /// What Claude does now, for the line under a chat.
@@ -180,7 +212,7 @@ pub enum Doing {
     Starting,
     Thinking { since: Instant },
     Writing { since: Instant },
-    /// It uses tools, whose lines show (`Look::in_use`): since the first of them
+    /// It uses tools, whose line shows (`Look::in_use`): since the first of them
     /// that still runs began.
     Uses { since: Instant },
     /// It sums the conversation up.
@@ -228,7 +260,7 @@ pub struct ChatStart {
 /// What the person asked of the agent itself: another model, Remote Control.
 type AskOfAgent = Box<dyn FnOnce(&mut dyn Agent) + Send>;
 
-/// A tool Claude uses, until its line is in `State::markdown`.
+/// A tool Claude uses, until it ends.
 struct ToolInUse {
     /// The agent's number for it.
     id: String,
@@ -239,11 +271,6 @@ struct ToolInUse {
     /// `since` by the clock, in ms since 1970: a window after a restart reads it
     /// (`ChatNote::began`).
     began_ms: u64,
-    /// Its line, when it ended before one that Claude began earlier.
-    ///
-    /// Needed because Claude uses several tools at once, and each line stays
-    /// where it is as its tool ends.
-    ended: Option<Piece>,
 }
 
 /// What a chat is now.
@@ -286,12 +313,20 @@ struct State {
     /// The person pressed Stop, and the turn is not over yet.
     is_stopping: bool,
     doing: Doing,
-    /// The tools in use, in the order Claude began them, and their lines: what
-    /// shows after `markdown` (`Chat::write_in_use`).
+    /// Where the steps of each group are in the chat's file, by the group's
+    /// number (`Chat::steps`): the newest may still grow (`group`).
+    groups: Vec<Range<u64>>,
+    /// The steps since anybody said something: nothing more can come to a group
+    /// once it is in `markdown`.
+    group: StepGroup,
+    /// The tools in use, in the order Claude began them, and the line of the
+    /// group they belong to: what shows after `markdown` (`Chat::write_in_use`).
     uses: Vec<ToolInUse>,
     in_use: Option<Arc<str>>,
     /// What `seconds_in_use` was as `in_use` was written.
     seconds_written: u64,
+    /// Counts how often `in_use` was written (`Chat::steps_serial`).
+    steps_serial: u64,
     /// When the tools began that a window before a restart saw running, by their
     /// ids (`ChatNote::began`).
     began_before: BTreeMap<String, u64>,
@@ -354,7 +389,7 @@ impl State {
     /// Claude uses the tools that run, or thinks when none does. One that asks
     /// the person something is no work of Claude's.
     fn uses_tools_or_thinks(&mut self) {
-        match self.uses.iter().find(|tool| tool.ended.is_none() && tool.call.asked().is_empty()) {
+        match self.uses.iter().find(|tool| tool.call.asked().is_empty()) {
             Some(tool) => self.doing = Doing::Uses { since: tool.since },
             None => self.thinks(),
         }
@@ -366,7 +401,7 @@ impl State {
         // A clock that was set back since says nothing of use.
         let began_ms: u64 = self.began_before.remove(&id).filter(|began| *began <= now_ms).unwrap_or(now_ms);
         let since: Instant = now.checked_sub(Duration::from_millis(now_ms - began_ms)).unwrap_or(now);
-        self.uses.push(ToolInUse { id, call, since, began_ms, ended: None });
+        self.uses.push(ToolInUse { id, call, since, began_ms });
         self.uses_tools_or_thinks();
     }
 
@@ -375,7 +410,7 @@ impl State {
     /// Needed so its line says how long a command took, and not how long the
     /// person was away.
     fn runs_from_now(&mut self, call: &ToolCall) {
-        let Some(tool) = self.uses.iter_mut().find(|tool| tool.ended.is_none() && tool.call == *call) else { return };
+        let Some(tool) = self.uses.iter_mut().find(|tool| tool.call == *call) else { return };
         (tool.since, tool.began_ms) = (Instant::now(), clock_ms());
         if matches!(self.doing, Doing::Uses { .. }) {
             self.uses_tools_or_thinks();
@@ -388,10 +423,57 @@ impl State {
         if self.questions.iter().any(|question| question.call == tool.call) { 0 } else { tool.since.elapsed().as_secs() }
     }
 
-    /// The seconds the lines of the tools that run say, all together: another
-    /// number when one of them is to be written anew.
+    /// The seconds the line of the tools that run says: how long the longest has.
     fn seconds_in_use(&self) -> u64 {
-        self.uses.iter().filter(|tool| tool.ended.is_none()).map(|tool| self.seconds_of(tool)).sum()
+        self.uses.iter().map(|tool| self.seconds_of(tool)).max().unwrap_or_default()
+    }
+
+    /// The steps that run, as a person reads them.
+    fn running(&self, project: &Path) -> Vec<Step> {
+        self.uses.iter().filter_map(|tool| Step::running(&tool.call, project, self.seconds_of(tool))).collect()
+    }
+
+    /// Takes in `piece`, whose line in the chat's file is at `bytes`: a step
+    /// joins the group of those before it, anything else stands under them.
+    /// `folder`: the session's.
+    fn take_in(&mut self, piece: &Piece, bytes: Range<u64>, folder: &Path) {
+        let Some(step) = Step::of(piece) else {
+            self.end_group();
+            add_to(&mut self.markdown, &mut self.last, piece, folder);
+            return;
+        };
+        match self.groups.last_mut().filter(|_| !self.group.is_empty()) {
+            // The steps before it could not be written there.
+            Some(group) if group.is_empty() => *group = bytes,
+            Some(group) => group.end = group.end.max(bytes.end),
+            None => self.groups.push(bytes),
+        }
+        self.group.add(&step);
+    }
+
+    /// Says in the chat that what was said last is not in `file`: `why`.
+    fn say_not_kept(&mut self, file: &Path, why: &std::io::Error) {
+        begin(&mut self.markdown, &mut self.last, Author::Storvald);
+        self.markdown.push_str(&format!("*{}*", plain(&cannot(format!("save this message in `{}`", file.display()), why))));
+    }
+
+    /// The number of the group that the next step belongs to.
+    fn number_of_group(&self) -> usize {
+        if self.group.is_empty() { self.groups.len() } else { self.groups.len() - 1 }
+    }
+
+    /// Puts the line of the group into what was said: other words come next.
+    ///
+    /// Needed then and not before, because `markdown` only grows, and the line
+    /// changes with each step.
+    fn end_group(&mut self) {
+        if self.group.is_empty() {
+            return;
+        }
+        let line: String = line_of(&self.group, &[], 0, self.number_of_group());
+        self.group = StepGroup::default();
+        begin(&mut self.markdown, &mut self.last, Author::Tool);
+        self.markdown.push_str(&line);
     }
 
     /// Its program runs, or is about to.
@@ -510,9 +592,9 @@ struct ChatNote {
 pub struct Look {
     /// The Markdown that came since.
     pub more: String,
-    /// The lines of the tools in use, in Markdown, with what parts them from the
-    /// last words: what shows after those until the next `in_use` takes its
-    /// place. `None` with no tool in use.
+    /// The line of the steps since the last words, in Markdown, with what parts
+    /// it from those: what shows after them until the next `in_use` takes its
+    /// place. `None` with no step since.
     pub in_use: Option<Arc<str>>,
     pub is_working: bool,
     pub doing: Doing,
@@ -717,7 +799,7 @@ impl Chat {
     /// it changed.
     fn keep_note(&self, state: &mut State) {
         self.keep_queued(state);
-        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, queued: state.queued.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone(), began: state.uses.iter().filter(|tool| tool.ended.is_none()).map(|tool| (tool.id.clone(), tool.began_ms)).collect() };
+        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, queued: state.queued.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone(), began: state.uses.iter().map(|tool| (tool.id.clone(), tool.began_ms)).collect() };
         let Ok(note) = serde_json::to_value(note) else { return };
         if state.noted.as_ref() == Some(&note) {
             return;
@@ -737,15 +819,11 @@ impl Chat {
         if !state.is_loaded {
             state.is_loaded = true;
             self.bring_queued_back(&mut state);
-            let text: String = std::fs::read(&self.file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
-            let mut markdown: String = String::with_capacity(text.len());
-            let mut last: Option<Author> = None;
-            for piece in pieces_in(&text) {
+            for (piece, bytes) in pieces_at(&std::fs::read(&self.file).unwrap_or_default()) {
                 state.has_begun |= piece.by == Author::You;
-                add_to(&mut markdown, &mut last, &piece, self.folder());
+                state.take_in(&piece, bytes, self.folder());
                 state.newest = Some(piece);
             }
-            (state.markdown, state.last) = (markdown, last);
             let conversation: Option<PathBuf> = self.conversation();
             self.catch_up(&mut state, conversation.as_deref());
             self.recall(&mut state, conversation.as_deref());
@@ -756,6 +834,7 @@ impl Chat {
             self.catch_up(&mut state, conversation.as_deref());
             self.recall(&mut state, conversation.as_deref());
         }
+        self.write_in_use(&mut state);
         state.markdown.clone()
     }
 
@@ -866,7 +945,7 @@ impl Chat {
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
         let mut state = self.state();
-        // The line of each tool that runs says every new second.
+        // The line of the tools that run says every new second.
         if state.seconds_written != state.seconds_in_use() {
             self.write_in_use(&mut state);
         }
@@ -892,6 +971,38 @@ impl Chat {
             remote_control: state.remote_control.clone(),
             trouble: state.trouble.clone(),
         }
+    }
+
+    /// Another number after each step that began or ended, and each second that
+    /// one runs.
+    ///
+    /// Needed so a page that shows the steps of a group asks for them (`steps`)
+    /// only when they may be new, and not in every frame.
+    pub fn steps_serial(&self) -> u64 {
+        self.state().steps_serial
+    }
+
+    /// The steps of the group with the number `group`: those the chat's file has
+    /// from the byte `read_to` on (0 for all), and those that run.
+    ///
+    /// They are read from the file at each call: the chat keeps none
+    /// (`StepGroup`). A step that could not be written there is missing.
+    ///
+    /// WARNING: reads the disk when a step ended since. Call it only for a group
+    /// that shows.
+    pub fn steps(&self, group: usize, read_to: u64) -> Steps {
+        let (bytes, running): (Range<u64>, Vec<Step>) = {
+            let state = self.state();
+            let running: Vec<Step> = if group == state.number_of_group() { state.running(&self.project) } else { Vec::new() };
+            (state.groups.get(group).cloned().unwrap_or_default(), running)
+        };
+        let bytes: Range<u64> = bytes.start.max(read_to)..bytes.end;
+        if bytes.is_empty() {
+            return Steps { ended: Vec::new(), read_to, running };
+        }
+        // An error: the file is gone, and its steps with it.
+        let lines: Vec<u8> = read_part(&self.file, &bytes).unwrap_or_default();
+        Steps { ended: pieces_at(&lines).filter_map(|(piece, _)| Step::of(&piece)).collect(), read_to: bytes.end, running }
     }
 
     /// What Claude said since the person said something, and why it stopped, in
@@ -1202,7 +1313,7 @@ impl Chat {
         // new.
         let unfinished: String = std::mem::take(&mut state.unfinished);
         if !unfinished.is_empty() {
-            self.settle_tools(&mut state, true);
+            state.end_group();
             let State { markdown, last, .. } = &mut *state;
             begin(markdown, last, Author::Claude);
             state.arriving = Some(state.markdown.len());
@@ -1227,7 +1338,7 @@ impl Chat {
             AgentEvent::Words(words) => {
                 state.writes();
                 if state.arriving.is_none() {
-                    self.settle_tools(&mut state, true);
+                    state.end_group();
                     let State { markdown, last, .. } = &mut *state;
                     begin(markdown, last, Author::Claude);
                     state.arriving = Some(state.markdown.len());
@@ -1246,12 +1357,10 @@ impl Chat {
             },
             AgentEvent::Uses(id, call) => state.begins_tool(id, call),
             AgentEvent::Used(id, end) => {
-                if let Some(at) = state.uses.iter().position(|tool| tool.id == id && tool.ended.is_none()) {
-                    let ToolLine { text, outcome, whole } = used(&state.uses[at].call, &end, &self.project, &self.session, &id, state.seconds_of(&state.uses[at]));
-                    let piece = Piece { outcome, whole, ..Piece::new(now(), Author::Tool, text) };
-                    self.append(&mut state, &piece);
-                    state.uses[at].ended = Some(piece);
-                    self.settle_tools(&mut state, false);
+                if let Some(at) = state.uses.iter().position(|tool| tool.id == id) {
+                    let tool: ToolInUse = state.uses.remove(at);
+                    let line: ToolLine = used(&tool.call, &end, &self.project, &self.session, &id, state.seconds_of(&tool));
+                    self.add(&mut state, &Piece::of_tool(now(), line));
                 }
                 state.uses_tools_or_thinks();
             }
@@ -1336,9 +1445,7 @@ impl Chat {
             // Shown above: the words of a reply that has not ended yet.
             AgentEvent::CaughtUp => {}
         }
-        if !state.uses.is_empty() || state.in_use.is_some() {
-            self.write_in_use(&mut state);
-        }
+        self.write_in_use(&mut state);
         self.keep_note(&mut state);
         drop(state);
         self.waker.wake();
@@ -1395,47 +1502,23 @@ impl Chat {
         (state.is_working, state.is_stopping) = (false, false);
         // A next turn thinks since it began, not since this one did.
         state.doing = Doing::Nothing;
-        self.settle_tools(state, true);
         for tool in std::mem::take(&mut state.uses) {
-            if let Some(text) = stopped(&tool.call, &self.project, state.seconds_of(&tool)).filter(|_| is_cut_short) {
-                self.add(state, &Piece { outcome: Some(ToolOutcome::Failed), ..Piece::new(now(), Author::Tool, text) });
+            if let Some(line) = stopped(&tool.call, &self.project, state.seconds_of(&tool)).filter(|_| is_cut_short) {
+                self.add(state, &Piece::of_tool(now(), line));
             }
         }
         state.questions.clear();
     }
 
-    /// Moves the lines of tools that ended into what was said. `are_all`: also
-    /// those after a tool that still runs, because words come next and stand
-    /// under them.
-    fn settle_tools(&self, state: &mut State, are_all: bool) {
-        let State { uses, markdown, last, .. } = state;
-        let mut is_settling: bool = true;
-        uses.retain(|tool| {
-            is_settling &= are_all || tool.ended.is_some();
-            let Some(piece) = tool.ended.as_ref().filter(|_| is_settling) else { return true };
-            add_to(markdown, last, piece, self.folder());
-            false
-        });
-    }
-
-    /// Writes the lines of the tools in use anew, for the page.
+    /// Writes the line of the steps since the last words anew, for the page.
     fn write_in_use(&self, state: &mut State) {
-        let mut lines: String = String::new();
-        let mut last: Option<Author> = state.last;
-        for tool in &state.uses {
-            let line: Option<String> = match &tool.ended {
-                Some(piece) => Some(in_item(&piece.text, piece.outcome.map(Bullet::from))),
-                None => in_use(&tool.call, &self.project, state.seconds_of(tool)).map(|text| in_item(&text, Some(Bullet::ToolRunning))),
-            };
-            let Some(line) = line else { continue };
-            if !(state.markdown.is_empty() && lines.is_empty()) {
-                lines.push_str(between(last, Author::Tool));
-            }
-            lines.push_str(&line);
-            last = Some(Author::Tool);
-        }
-        state.in_use = (!lines.is_empty()).then(|| lines.into());
         state.seconds_written = state.seconds_in_use();
+        state.steps_serial += 1;
+        let running: Vec<Step> = state.running(&self.project);
+        state.in_use = (!running.is_empty() || !state.group.is_empty()).then(|| {
+            let parted: &str = if state.markdown.is_empty() { "" } else { between(state.last, Author::Tool) };
+            format!("{parted}{}", line_of(&state.group, &running, state.seconds_written, state.number_of_group())).into()
+        });
     }
 
     /// Adds a finished piece to what shows and to the file.
@@ -1445,22 +1528,29 @@ impl Chat {
 
     /// As `keep`, with the time `piece` has.
     fn add(&self, state: &mut State, piece: &Piece) {
-        self.settle_tools(state, true);
-        let State { markdown, last, .. } = &mut *state;
-        add_to(markdown, last, piece, self.folder());
-        self.append(state, piece);
+        match self.append(state, piece) {
+            Ok(bytes) => state.take_in(piece, bytes, self.folder()),
+            // It shows all the same, and the chat says that it is not kept.
+            Err(why) => {
+                state.take_in(piece, 0..0, self.folder());
+                state.say_not_kept(&self.file, &why);
+            }
+        }
     }
 
     /// Adds a finished piece that shows already to the file.
     fn write(&self, state: &mut State, by: Author, text: String) {
-        self.append(state, &Piece::new(now(), by, text));
+        if let Err(why) = self.append(state, &Piece::new(now(), by, text)) {
+            state.say_not_kept(&self.file, &why);
+        }
     }
 
-    /// Adds `piece` to the end of the file. One that cannot be written is
-    /// told of in the chat, which goes on.
-    fn append(&self, state: &mut State, piece: &Piece) {
+    /// Adds `piece` to the end of the file.
+    ///
+    /// Returns where its line is there.
+    fn append(&self, state: &mut State, piece: &Piece) -> std::io::Result<Range<u64>> {
         if piece.text.trim().is_empty() && piece.pictures.is_empty() {
-            return;
+            return Ok(0..0);
         }
         state.newest = Some(piece.clone());
         match piece.by {
@@ -1469,26 +1559,33 @@ impl Chat {
             Author::Claude | Author::Storvald => state.unheard.push(piece.text.clone()),
             Author::Tool => {}
         }
-        let write = || -> std::io::Result<()> {
-            if let Some(whole) = &piece.whole {
-                whole.write(self.folder())?;
-            }
-            let mut file: std::fs::File = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&self.file)?;
-            let line: String = serde_json::to_string(piece).map_err(std::io::Error::other)?;
-            // A line a crash tore stays a line of its own.
-            let is_torn: bool = !ends_a_line(&mut file)?;
-            file.write_all(format!("{}{line}\n", if is_torn { "\n" } else { "" }).as_bytes())
-        };
-        if let Err(why) = write() {
-            begin(&mut state.markdown, &mut state.last, Author::Storvald);
-            state.markdown.push_str(&format!("*{}*", plain(&cannot(format!("save this message in `{}`", self.file.display()), why))));
+        if let Some(whole) = &piece.whole {
+            whole.write(self.folder())?;
         }
+        let mut file: std::fs::File = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&self.file)?;
+        let mut line: String = serde_json::to_string(piece).map_err(std::io::Error::other)?;
+        line.push('\n');
+        // A line a crash tore stays a line of its own.
+        if !ends_a_line(&mut file)? {
+            line.insert(0, '\n');
+        }
+        let start: u64 = file.seek(SeekFrom::End(0))?;
+        file.write_all(line.as_bytes())?;
+        Ok(start..start + line.len() as u64)
     }
+}
+
+/// The bytes `bytes` of the file at `file`.
+fn read_part(file: &Path, bytes: &Range<u64>) -> std::io::Result<Vec<u8>> {
+    let mut file: std::fs::File = std::fs::File::open(file)?;
+    file.seek(SeekFrom::Start(bytes.start))?;
+    let mut part: Vec<u8> = Vec::new();
+    file.take(bytes.end - bytes.start).read_to_end(&mut part)?;
+    Ok(part)
 }
 
 /// Whether `file` is empty or its last byte ends a line.
 fn ends_a_line(file: &mut std::fs::File) -> std::io::Result<bool> {
-    use std::io::{Read, Seek, SeekFrom};
     if file.seek(SeekFrom::End(0))? == 0 {
         return Ok(true);
     }
@@ -1685,13 +1782,12 @@ mod tests {
         assert!(chat.reattach(&programs));
         let began: Instant = Instant::now();
         let in_use = || chat.look(0).in_use.unwrap_or_default();
-        while !in_use().contains("`test`") {
+        while !in_use().contains("Running 2 commands 1m ") {
             assert!(began.elapsed() < Duration::from_secs(10), "it uses both: {}", in_use());
             std::thread::sleep(Duration::from_millis(10));
         }
-        let lines: Arc<str> = in_use();
-        assert!(lines.lines().next().is_some_and(|line| line.contains("`build`") && line.contains(">1m ")), "{lines}");
-        assert!(!lines.lines().last().expect("the second").contains(">1m "), "{lines}");
+        let times: Vec<String> = chat.steps(0, 0).running.iter().map(Step::end_and_time).collect();
+        assert!(times[0].starts_with("1m ") && !times[1].contains('m'), "{times:?}");
         let noted: ChatNote = serde_json::from_value(chat.state().noted.clone().expect("a note")).expect("read");
         assert_eq!((noted.began.len(), noted.began["build"]), (2, began_ms), "those that run: {:?}", noted.began);
         let _ = std::fs::remove_dir_all(&folder);
