@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 440fde2e73da909df3a5db008102d63e7d275582: instructions by function, 4179650 in all.
+# `first_frame_of_controls_page` at commit b05d12c555105e59dd9f2f4d04da7467557d6c6f: instructions by function, 4179650 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id

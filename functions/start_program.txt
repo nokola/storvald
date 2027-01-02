@@ -1,4 +1,4 @@
-# `start_program` at commit 440fde2e73da909df3a5db008102d63e7d275582: instructions by function, 814271 in all.
+# `start_program` at commit b05d12c555105e59dd9f2f4d04da7467557d6c6f: instructions by function, 814270 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 105058 __memcpy_avx_unaligned_erms
@@ -111,7 +111,7 @@
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-707 __memcmp_avx2_movbe
+705 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
@@ -194,8 +194,8 @@
 336 gogo_ui::layout::free_axis
 336 harfrust::ot::lookup::coverage::read_coverage
 330 <read_fonts::tables::cmap::Cmap>::best_subtable
+323 <turbodot::program::Program<storvald_perf::AppState>>::with_made_app::<storvald_perf::pages::FirstPage, turbodot::page::AsPage, <turbodot::program::Program<storvald_perf::AppState>>::new<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>
 322 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>::{closure#0}>
-322 <turbodot::program::Program<storvald_perf::AppState>>::with_made_app::<storvald_perf::pages::FirstPage, turbodot::page::AsPage, <turbodot::program::Program<storvald_perf::AppState>>::new<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>
 320 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 315 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 314 <gogo_ui::draw::DrawCache>::emit
