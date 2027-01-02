@@ -1,12 +1,11 @@
-# `long_line_letter_typed` at commit 31536250e5fb5c720cd125e37d5919290bbba550: instructions by function, 204138093 in all.
+# `long_line_letter_typed` at commit ca4b355361e9416509be355654bca5c4f50f2299: instructions by function, 176761765 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
 29355219 <gogo_ui::blocks::Blocks>::push_run
-24138721 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 8382372 __memcpy_avx_unaligned_erms
-7705652 <core::iter::adapters::zip::Zip<core::slice::iter::Iter<gogo_ui::rich::TextRun>, core::slice::iter::Iter<gogo_ui::rich::TextRun>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::all::check<(&gogo_ui::rich::TextRun, &gogo_ui::rich::TextRun), <gogo_ui::blocks::Blocks>::is_same_block::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
+4033808 gogo_ui::blocks::are_same_runs
 3008313 parley_engine::analysis::analyze_text
 2497064 parley::shape::shape_text::<()>
 2298495 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -36,6 +35,7 @@
 564000 <fontique::charmap::Charmap>::map::<char>
 539663 <parley::layout::line_break::BreakLines<u16>>::break_next
 504260 __memset_avx2_unaligned_erms
+437757 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 396000 <harfrust::buffer::Buffer>::push
 360000 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
 324000 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -78,9 +78,9 @@
 36009 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 35532 <harfrust::ot::lookup::gsub::LigatureSubst1>::apply
 30207 <harfrust::buffer::Buffer>::enlarge
-24640 <gogo_ui::blocks::Blocks>::is_same_block
 23218 gogo_text::parley_parts::rich_keys
 23058 harfrust::ot::lookup::walk_single
+21120 <gogo_ui::blocks::Blocks>::is_same_block
 21084 <parley::resolve::ResolveContext>::stack
 20333 <gogo_ui::blocks::Blocks>::pictures_of
 14960 <gogo_ui::blocks::Blocks>::are_same_pictures

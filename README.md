@@ -9,11 +9,11 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2027-01-02T15:04:00Z, commit [3153625](https://github.com/nokola/storvald/commit/31536250e5fb5c720cd125e37d5919290bbba550), rustc 1.101.0, machine `github-ubuntu26`. 797 runs so far.
+2027-01-02T15:23:34Z, commit [ca4b355](https://github.com/nokola/storvald/commit/ca4b355361e9416509be355654bca5c4f50f2299), rustc 1.101.0, machine `github-ubuntu26`. 798 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,365,333 | +0.0 % | 3,190 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,365,396 | +0.0 % | 3,190 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 814,721 | +0.0 % | 249 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 148,883 | +0.0 % | 48 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,178,103 | +0.0 % | 386 | 115 | 192 |
@@ -31,13 +31,13 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 562,959 | +0.0 % | 0 | 0 | 0 |
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,121,107 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 68,501 | +0.0 % | 3 | 0 | 2 |
-| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 127,591,153 | +0.0 % | 884 | 2 | 4 |
+| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 128,012,721 | +0.3 % | 884 | 2 | 4 |
 | `letter_typed` | letter is typed into the middle of that code, and the frame after | 660,722 | +0.0 % | 53 | 0 | 2 |
-| `line_typed` | Enter is pressed there, and the frame after | 529,036 | +0.0 % | 52 | 0 | 2 |
-| `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 204,138,093 | +0.0 % | 100 | 0 | 2 |
+| `line_typed` | Enter is pressed there, and the frame after | 529,043 | +0.0 % | 52 | 0 | 2 |
+| `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 176,761,765 | -13.4 % | 100 | 0 | 2 |
 | `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 3,382,184,318 | +0.0 % | 3,581 | 0 | 0 |
 | `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,256,057 | +0.0 % | 117 | 0 | 2 |
-| `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 91,595,789 | +0.0 % | 0 | 0 | 0 |
+| `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 91,701,523 | +0.1 % | 0 | 0 | 0 |
 | `slide_frame` | frame while the controls page slides in | 3,015 | +0.0 % | 0 | 0 | 0 |
 | `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 113,137 | +0.0 % | 0 | 0 | 0 |
 
@@ -47,6 +47,7 @@ A number that differs from the run before: an instruction count by more than 0.2
 
 | Run | Commit | Scenario | Metric | Before | After | Change | Also changed |
 |---|---|---|---|---:|---:|---:|---|
+| 2027-01-02T15:23:34Z | [ca4b355](https://github.com/nokola/storvald/commit/ca4b355361e9416509be355654bca5c4f50f2299) | `long_line_letter_typed` | instructions | 204,138,093 | 176,761,765 | -13.4 % |  |
 | 2027-01-02T14:36:40Z | [18fc654](https://github.com/nokola/storvald/commit/18fc654280be8864bdd78f7f53221438fbbbbdec) | `many_carets_down` | instructions | 3,373,435,118 | 3,382,184,318 | +0.3 % |  |
 | 2027-01-02T14:36:40Z | [18fc654](https://github.com/nokola/storvald/commit/18fc654280be8864bdd78f7f53221438fbbbbdec) | `long_line_letter_typed` | instructions | 198,433,661 | 204,138,093 | +2.9 % |  |
 | 2027-01-02T14:36:40Z | [18fc654](https://github.com/nokola/storvald/commit/18fc654280be8864bdd78f7f53221438fbbbbdec) | `line_typed` | instructions | 524,639 | 529,036 | +0.8 % |  |
@@ -106,4 +107,3 @@ A number that differs from the run before: an instruction count by more than 0.2
 | 2026-12-30T23:50:55Z | [9610929](https://github.com/nokola/storvald/commit/9610929d69de508eec3a731869b98a3f14628a14) | `text_change` | instructions | 68,447 | 68,620 | +0.3 % |  |
 | 2026-12-30T23:50:55Z | [9610929](https://github.com/nokola/storvald/commit/9610929d69de508eec3a731869b98a3f14628a14) | `slider_drag_step` | instructions | 62,580 | 62,758 | +0.3 % |  |
 | 2026-12-30T23:50:55Z | [9610929](https://github.com/nokola/storvald/commit/9610929d69de508eec3a731869b98a3f14628a14) | `scroll_step` | instructions | 3,414,277 | 3,425,840 | +0.3 % |  |
-| 2026-12-30T23:50:55Z | [9610929](https://github.com/nokola/storvald/commit/9610929d69de508eec3a731869b98a3f14628a14) | `mouse_move` | instructions | 119,271 | 119,665 | +0.3 % |  |

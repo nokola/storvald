@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit 31536250e5fb5c720cd125e37d5919290bbba550: instructions by function, 3365333 in all.
+# `compile_controls_page` at commit ca4b355361e9416509be355654bca5c4f50f2299: instructions by function, 3365396 in all.
 # A function's own code only: what it calls is counted at the called function.
 274215 _int_malloc
-255215 <gogo_ui::compile::Compiler>::node_inner'2
+255195 <gogo_ui::compile::Compiler>::node_inner'2
 247729 __memcpy_avx_unaligned_erms
 224947 <gogo_ui::page::PropKey>::from_word
 170036 gogo_ui::lexer::lex
-150587 _int_free_merge_chunk
-144326 __memcmp_avx2_movbe
+150593 _int_free_merge_chunk
+144430 __memcmp_avx2_movbe
 113088 <gogo_ui::parser::Parser>::items'2
 106071 free
 96894 <gogo_ui::compile::Compiler>::finish
@@ -128,8 +128,8 @@
 757 gogo_ui::page::palette_color
 755 gogo_ui::parser::refuse_calculations_nothing_reads
 748 <core::fmt::Formatter>::pad
-725 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 698 <gogo_ui::ast::AstItem as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>'2
+698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 682 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA))>>::extend::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, u32, u32)>, gogo_ui::compile::compile_keeping_numbers::{closure#0}>>
 559 <gogo_ui::compile::Compiler>::node
 540 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
