@@ -2406,7 +2406,8 @@ fn previewed(open: &mut Open, path: &str, preview: CodePreviewNames) -> String {
 /// one with nothing to see, show their code alone.
 ///
 /// Red when an example shows nothing or another one's page, when a mistake names
-/// a line that the reader does not see, or when an empty plate shows.
+/// a line that the reader does not see, or when an empty plate shows, also after a
+/// press elsewhere.
 #[test]
 fn an_example_in_the_docs_shows_what_it_draws() {
     const PATH: &str = "menu.gogo";
@@ -2423,6 +2424,11 @@ fn an_example_in_the_docs_shows_what_it_draws() {
     let (code, beside): (RectEpx, RectEpx) = (open.rect(PATH, rows[0].root), open.rect(PATH, rows[0].example.root));
     assert!(beside.x > code.center().x && (beside.y - code.y).0.abs() < 1.0, "{beside:?} beside the code, in {code:?}");
     assert!(beside.h > Epx(100.0) && beside.h < Epx(150.0), "as tall as its two boxes: {beside:?}");
+    // A press anywhere else, as in a chat beside the file, and the window sleeps.
+    frames_asked_for(&mut open.program);
+    open.press(PATH, FILE.code);
+    frames_asked_for(&mut open.program);
+    assert!(open.in_file(PATH, |_, host| host.ui.runtime.draw_run(&host.ui.page, rows[0].example.page).is_some()), "its page is still drawn");
     show_as_docs(&mut open, PATH, PAGE, 1100.0);
     let (code, under): (RectEpx, RectEpx) = (open.rect(PATH, rows[0].root), open.rect(PATH, rows[0].example.root));
     assert!((under.x - code.x).0.abs() < 1.0 && under.y > code.y + Epx(30.0) && under.bottom() <= code.bottom() + Epx(0.5), "{under:?} under the code, in {code:?}");

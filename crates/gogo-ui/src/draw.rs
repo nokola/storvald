@@ -1379,7 +1379,9 @@ impl Patch<'_> {
             let (s, e) = self.span[i];
             self.span[i] = ((s as i64 + delta) as u32, (e as i64 + delta) as u32);
             self.ctx[i].2 = self.frame;
-            self.stack.extend(self.tree.children(d));
+            // As the walk goes: the boxes that a text places are children in
+            // the paint order alone.
+            self.stack.extend(self.tree.paint_children(d));
         }
     }
 }
@@ -2428,7 +2430,7 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Opt
                 let ratio: f32 = ((focal + dx * sin) / focal).max(0.05);
                 cx + (hinge + dx * cos - cx) / ratio
             };
-            for j in res.tree.subtree(mover) {
+            for j in res.tree.paint_subtree(mover) {
                 if j.index() >= n {
                     continue;
                 }
@@ -2445,7 +2447,7 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Opt
         // pass.
         let p = pivot_frac(page, res, mover);
         let (cx, cy) = (out[i].x + out[i].w * p.0, out[i].y + out[i].h * p.1);
-        for j in res.tree.subtree(mover) {
+        for j in res.tree.paint_subtree(mover) {
             if j.index() >= n {
                 continue;
             }
@@ -3520,7 +3522,7 @@ impl DrawCache {
             while let Some(d) = self.stack.pop() {
                 self.dirty[d.index()] = true;
                 self.marked.push(d);
-                self.stack.extend(res.tree.children(d));
+                self.stack.extend(res.tree.paint_children(d));
             }
         }
         self.inherited = inherited;

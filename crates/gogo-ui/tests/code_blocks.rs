@@ -6,7 +6,7 @@
 
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Buttons, CodeBlock, Draw, Epx, Input, KeptFrame, NodeId, Page, Phase, PointEpx, TextPlace, Touch, compile, has_errors};
+use gogo_ui::{Buttons, CodeBlock, Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, Input, KeptFrame, NodeId, Page, Phase, PointEpx, TextPlace, Touch, compile, has_errors};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -301,6 +301,45 @@ fn a_block_keeps_its_boxes() {
     fx.say(&format!("New first words.\n\n```\nnew\n```\n\n{many}"));
     assert_eq!(fx.part(2, "more"), more, "`make 1` is the third block now");
     assert_ne!(fx.part(1, "more"), more);
+}
+
+/// The boxes of a block keep their place in the draw list when something else on
+/// the page changes, and take a font word that the Document gets.
+///
+/// Red when the page that a host draws under the code (`Runtime::draw_run`) is an
+/// empty box until the mouse is over it: after a press anywhere else the host
+/// finds no place for it. And when the words of a button beside the code keep the
+/// color they had.
+#[test]
+fn what_changes_beside_the_boxes_leaves_them_drawn() {
+    let mut fx: Fx = Fx::new(PAGE, TALK);
+    let more: NodeId = fx.part(1, "more");
+    fx.rt.set_visible(&mut fx.page, more, true);
+    fx.frame();
+    let was: std::ops::Range<usize> = fx.rt.draw_run(&fx.page, more).expect("drawn");
+    let column: NodeId = fx.page.find("col").expect("around the Document");
+    fx.rt.set_prop(column, gogo_ui::prop::BACKGROUND, Color_Straight_Srgb_4xU8_RGBA([9, 9, 9, 255]));
+    fx.frame();
+    assert!(!fx.rt.debug_draw_stats().full, "only what changed was drawn again");
+    assert_eq!(fx.rt.draw_run(&fx.page, more), Some(was.start + 1..was.end + 1), "after the one command of the column's plate");
+    let red: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]);
+    fx.rt.set_prop(fx.talk(), gogo_ui::prop::FONT_COLOR, red);
+    fx.frame();
+    let colors: Vec<Color_Straight_Srgb_4xU8_RGBA> = fx.draws.iter().filter_map(|draw| if let Draw::Text { text, color, .. } = draw { (fx.page.str(*text) == "Copy").then_some(*color) } else { None }).collect();
+    assert_eq!(colors, [red; 2]);
+}
+
+/// A press lands on a button beside the code where it is drawn while the page is
+/// moved, as in the middle of an anim.
+///
+/// Red when a press on Copy on a page that slides in does nothing.
+#[test]
+fn a_press_finds_a_box_beside_code_on_a_moved_page() {
+    let mut fx: Fx = Fx::new(&PAGE.replace("Column col valign=top {", "Column col valign=top, translate.y=100 {"), TALK);
+    let copy: RectEpx = fx.words("Copy")[0];
+    assert!(copy.y >= fx.button(0, "Copy").y + Epx(100.0), "drawn lower than laid out: {copy:?}");
+    let heard: Vec<String> = fx.press(copy).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(heard, ["CopyCode"]);
 }
 
 /// A box that opens in a block that is cut off at the top of the view leaves what
