@@ -303,6 +303,30 @@ fn a_block_keeps_its_boxes() {
     assert_ne!(fx.part(1, "more"), more);
 }
 
+/// A box that opens in a block that is cut off at the top of the view leaves what
+/// is under the block where it is.
+///
+/// Red when a person who scrolls up in a file reads on a line that jumps down as
+/// the page of the code over it comes.
+#[test]
+fn what_opens_in_a_block_over_the_view_moves_nothing_under_it() {
+    let many: String = (0..40).map(|at| format!("Step {at}:\n\n```\nmake {at}\nand\nmore\n```\n\n")).collect();
+    let mut fx: Fx = Fx::new(PAGE, &many);
+    fx.scroll(2000.0);
+    let cut_off: usize = (0..40).find(|block| fx.rt.code_block_row(&fx.page, fx.talk(), *block).is_some()).expect("one in view");
+    let top: Epx = fx.rect(fx.talk()).y;
+    let first: RectEpx = fx.block(&format!("make {cut_off}"));
+    fx.scroll(2000.0 + (first.y - top).0 + 10.0);
+    let under: String = format!("Step {}:", cut_off + 1);
+    let (was, lines): (RectEpx, RectEpx) = (fx.block(&under), fx.block(&format!("make {cut_off}")));
+    assert!(lines.y < top, "its first line is out of view: {lines:?}");
+    let more: NodeId = fx.part(cut_off, "more");
+    fx.rt.set_visible(&mut fx.page, more, true);
+    fx.frame();
+    assert_eq!(fx.block(&under), was);
+    assert!(fx.rect(more).bottom() <= was.y && fx.rect(more).h == Epx(60.0), "it opened over that");
+}
+
 /// `sh`, `bash` and `zsh` are one language; another word is another one.
 #[test]
 fn a_template_serves_every_word_of_its_language() {

@@ -6598,7 +6598,9 @@ host.frame(0.0);
   - **Code reaches the boxes of that block by `code.row`**: the build names
     each template in `NAMES` by its Document and its word, `talk_sh_code` and
     `talk_code` here, and `NAMES.talk_sh_code.at(code.row).copy` is the Copy
-    button of the block that was pressed.
+    button of the block that was pressed. Code finds a box by its place in the
+    template, so a saved file that puts another box before one with a name, or
+    takes that one out, needs a rebuild.
   - **`on:change=`** on the template's line says that a block came into view
     for the first time, or has another text than before, as in a reply that
     grows: `template CodeBlock for_type=chart, on:change=ChartChanged { … }`.

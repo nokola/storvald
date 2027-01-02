@@ -232,6 +232,15 @@ impl Runtime {
         view.text_place_at(group.blocks[place].block as usize, group.nodes[place])
     }
 
+    /// Whether `row`, the boxes of a block of code or of an item's bullet
+    /// (`CodeBlock::row`), shows: the block is in view.
+    ///
+    /// Needed so what follows its boxes in each frame, a page under the code,
+    /// costs nothing for the blocks a long text has out of view.
+    pub fn is_row_in_view(&self, row: NodeId) -> bool {
+        self.text_placed.iter().any(|group| group.shown_template_rows().contains(&row))
+    }
+
     /// The row of a `template CodeBlock` that the block of code `index` shows of
     /// `document`, from 0 among its text's blocks of code.
     ///

@@ -2428,45 +2428,73 @@ fn an_example_in_the_docs_shows_what_it_draws() {
     assert!((under.x - code.x).0.abs() < 1.0 && under.y > code.y + Epx(30.0) && under.bottom() <= code.bottom() + Epx(0.5), "{under:?} under the code, in {code:?}");
 }
 
-/// gogo code in a Markdown file has "Preview": it shows what the code draws under
-/// it, with the files of the project, and "Hide" takes that away. Nothing is drawn
-/// before.
+/// gogo code in a Markdown file has what it draws beside it with no press, and
+/// under it in a narrow pane, with the files of the project. Code that its text
+/// calls a part of a page shows alone, and so does code that draws nothing. After
+/// a save each block shows what it says by then.
 ///
-/// Red when a press does nothing, when the project's own `uses` are not found, or
-/// when the file's other words move away from the button that was pressed.
+/// Red when the code shows alone until something is pressed, when the project's own
+/// `uses` are not found, when the code's lines fold anew as the page comes, or when
+/// a block shows another one's page.
 #[test]
 fn gogo_code_in_a_markdown_file_shows_what_it_draws() {
     const PATH: &str = "look.md";
-    let words: String = "Words.\n\n".repeat(40);
-    let text: String = format!("{words}```gogo\nuses \"look.gogo\"\nPill one label=\"Ready\"\n```\n\n{words}");
-    let mut open: Open = Open::with("typing_markdown_preview", &[(PATH, &text), ("app/ui/look.gogo", "widget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n")]);
-    open.show(PATH);
-    open.in_file(PATH, |_, host| host.ui.runtime.set_place_at_top(FILE.markdown, SourceByte(text.find("```gogo").expect("the code") - 20)));
-    frame(&mut open.program);
-    let row: file_page::MarkdownGogoCodeSlot = open.in_file(PATH, |_, host| FILE.markdown_gogo_code.at(host.ui.runtime.code_block_row(&host.ui.page, FILE.markdown, 0).expect("in view")));
-    assert_eq!((previewed(&mut open, PATH, row.preview), open.words(PATH, row.preview_code)), (String::new(), "Preview".to_string()));
-    let button: RectEpx = open.rect(PATH, row.preview_code);
-    open.press(PATH, row.preview_code);
+    const TEXT: &str = "```gogo\nuses \"look.gogo\"\nPill one label=\"Ready\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nLabel two txt=\"Gone\"\n```\n\nWords.\n";
+    let mut open: Open = Open::with("typing_markdown_preview", &[(PATH, TEXT), ("app/ui/look.gogo", "widget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n")]);
+    tap(&mut open.program, &RowKey::File(PATH.to_string()));
     let started: std::time::Instant = std::time::Instant::now();
-    while previewed(&mut open, PATH, row.preview).is_empty() {
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "it is drawn");
+    // The first frame that shows the code: its page is not drawn yet.
+    while open.in_file(PATH, |_, host| host.ui.runtime.code_block_row(&host.ui.page, FILE.markdown, 0).is_none()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the file shows");
+        frame(&mut open.program);
+    }
+    let rows: Vec<file_page::MarkdownGogoCodeSlot> = (0..4).map(|index| code_in_markdown(&mut open, PATH, index)).collect();
+    let copy: RectEpx = open.rect(PATH, rows[0].copy_code);
+    assert_eq!(previewed(&mut open, PATH, rows[0].preview), "");
+    assert!(open.rect(PATH, rows[0].preview.root).w > Epx(200.0), "its place is there before its page is");
+    drawn_when(&mut open, PATH, rows[0].preview, "Ready");
+    drawn_when(&mut open, PATH, rows[3].preview, "**Line 1, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?");
+    assert_eq!([rows[1], rows[2]].map(|row| open.rect(PATH, row.preview.root).h), [Epx::ZERO; 2], "no empty plate");
+    assert_eq!(open.rect(PATH, rows[0].copy_code), copy, "the code kept its room as the page came");
+    let (code, beside): (RectEpx, RectEpx) = (open.rect(PATH, rows[0].root), open.rect(PATH, rows[0].preview.root));
+    assert!(beside.x > code.center().x && (beside.y - code.y).0.abs() < 1.0, "{beside:?} beside the code, in {code:?}");
+    // Saved again: another block comes before it, and its own words are others.
+    open.write_elsewhere(PATH, &format!("```gogo\nLabel zero text=\"First\"\n```\n\n{}", TEXT.replace("Ready", "Done")));
+    for (index, says) in ["First", "Done"].into_iter().enumerate() {
+        let row: file_page::MarkdownGogoCodeSlot = code_in_markdown(&mut open, PATH, index);
+        drawn_when(&mut open, PATH, row.preview, says);
+    }
+    open.program.frame(SizeEpx { w: Epx(700.0), h: WINDOW_SIZE_EPX.h }, 1.0 / 60.0);
+    let row: file_page::MarkdownGogoCodeSlot = code_in_markdown(&mut open, PATH, 1);
+    let (code, under): (RectEpx, RectEpx) = (open.rect(PATH, row.root), open.rect(PATH, row.preview.root));
+    assert!((under.x - code.x).0.abs() < 1.0 && under.y > code.y + Epx(30.0) && under.bottom() <= code.bottom() + Epx(0.5), "{under:?} under the code, in {code:?}");
+}
+
+/// The boxes of the gogo code at `index` among the blocks of code of the Markdown
+/// file at `path`.
+fn code_in_markdown(open: &mut Open, path: &str, index: usize) -> file_page::MarkdownGogoCodeSlot {
+    open.in_file(path, |_, host| FILE.markdown_gogo_code.at(host.ui.runtime.code_block_row(&host.ui.page, FILE.markdown, index).expect("in view")))
+}
+
+/// Waits until `preview` shows `says`.
+fn drawn_when(open: &mut Open, path: &str, preview: CodePreviewNames, says: &str) {
+    let started: std::time::Instant = std::time::Instant::now();
+    while previewed(open, path, preview) != says {
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "`{}`, not `{says}`", previewed(open, path, preview));
         std::thread::sleep(std::time::Duration::from_millis(1));
         frame(&mut open.program);
     }
-    assert_eq!((previewed(&mut open, PATH, row.preview).as_str(), open.words(PATH, row.preview_code).as_str()), ("Ready", "Hide"));
-    assert_eq!(open.rect(PATH, row.preview_code), button, "what was pressed stays where it is");
-    open.press(PATH, row.preview_code);
-    frame(&mut open.program);
-    assert_eq!((previewed(&mut open, PATH, row.preview), open.words(PATH, row.preview_code)), (String::new(), "Preview".to_string()));
 }
 
 /// Draws pages of the docs in a large window, each example with what it draws
-/// beside it, for a person to look at (`target/pictures/examples_*.png`).
+/// beside it, and a Markdown file with gogo code in it, for a person to look at
+/// (`target/pictures/examples_*.png`).
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn examples_are_drawn() {
     const WRONG: &str = "View menu {\n    Label hello text=\"Hello\", font_colr=red\n}\n";
-    let mut open: Open = Open::with("typing_examples_drawn", &[("menu.gogo", "View menu {\n    Label hello text=\"Hello\"\n}\n"), ("wrong.gogo", WRONG)]);
+    const NOTES: &str = "# The menu\n\nTwo buttons under a title:\n\n```gogo\nColumn spacing=8 {\n    Label title text=\"Moon Lander\", font_size=22\n    Button start text=\"Start\"\n    Button quit text=\"Quit\"\n}\n```\n\nA word with a slip in it:\n\n```gogo\nLabel hello text=\"Hello\", font_colr=red\n```\n\nA style, which draws nothing by itself:\n\n```gogo\nstyle Title font_size=22\n```\n";
+    let mut open: Open = Open::with("typing_examples_drawn", &[("menu.gogo", "View menu {\n    Label hello text=\"Hello\"\n}\n"), ("wrong.gogo", WRONG), ("notes.md", NOTES)]);
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let draw = |open: &mut Open, name: &str| {
         for _ in 0..60 {
@@ -2489,6 +2517,16 @@ fn examples_are_drawn() {
     open.show("wrong.gogo");
     open.read_names("wrong.gogo");
     draw(&mut open, "mistake");
+    // A Markdown file, in a wide pane and in a narrow one.
+    open.show("notes.md");
+    let first: CodePreviewNames = code_in_markdown(&mut open, "notes.md", 0).preview;
+    drawn_when(&mut open, "notes.md", first, "Moon Lander, Start, Quit");
+    draw(&mut open, "markdown");
+    for _ in 0..60 {
+        open.program.frame(SizeEpx { w: Epx(800.0), h: Epx(900.0) }, 1.0 / 60.0);
+    }
+    let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/examples_markdown_narrow.png"));
+    gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
 }
 
 /// Draws the docs under a page, for a person to look at

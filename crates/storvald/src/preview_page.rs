@@ -901,7 +901,7 @@ impl Page<AppState> for PreviewPage {
                 let _ = host.app.set_why_panel_height(height);
             }
             // A link of the readout: its line, here or in another file.
-            Handler::ExampleShown(code) => self.examples.show_example(host, NAMES.error_card_gogo_code.at(code.row).example, &code),
+            Handler::ExampleShown(code) => self.examples.show(host, NAMES.error_card_gogo_code.at(code.row).example, &code),
             Handler::WhyLinkPressed(link) => {
                 let Some(at) = host.ui.link_url(NAMES.why, link).and_then(place_of_link) else { return };
                 self.pick = Some(at);

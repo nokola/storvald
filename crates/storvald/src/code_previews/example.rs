@@ -2,7 +2,7 @@
 //! in words.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use turbodot::gogo::compile::WidgetInfo;
 use turbodot::gogo::example::ExampleFile;
@@ -190,23 +190,36 @@ fn stand_in(name: &str) -> (PathBuf, Option<Vec<u8>>) {
 /// `uses` and its pictures are the project's. `near`: the folder in the project
 /// where such a file is looked for first, and then in those over it.
 ///
+/// Code that says `$ink` or `.Title` with no word on where they are from, as most
+/// do in a README, is tried with the project's file that has them.
+///
 /// `typed`: what the files say that are typed in, in place of the disk's.
 ///
 /// WARNING: reads the disk: call it on a thread.
-pub(super) fn of_project(code: &str, folder: &Path, near: &str, mut typed: Texts) -> Drawn {
-    let file: ExampleFile = ExampleFile::of(code);
-    let place: String = match first_used(&file.text).and_then(|used| folder_with(folder, near, used)) {
-        Some(place) => place,
-        None => near.to_string(),
+pub(super) fn of_project(code: &str, folder: &Path, near: &str, mut typed: Texts, pages: &ProjectPages) -> Drawn {
+    let mut file: ExampleFile = ExampleFile::of(code);
+    let mut draw_in = |place: &str, file: &ExampleFile| -> Preview {
+        let path: String = if place.is_empty() { EXAMPLE.to_string() } else { format!("{place}/{EXAMPLE}") };
+        let mut draw = |file: &ExampleFile| -> Preview {
+            typed.insert(folder.join(&path), Arc::from(file.text.as_str()));
+            compile_or_crash(|| compile_file(folder, &path, &typed, false))
+        };
+        // Its boxes one under another, where they build so.
+        let in_column: Option<Preview> = file.in_column().map(|shown| draw(&shown)).filter(|preview| preview.page.is_some());
+        in_column.unwrap_or_else(|| draw(file))
     };
-    let path: String = if place.is_empty() { EXAMPLE.to_string() } else { format!("{place}/{EXAMPLE}") };
-    let mut compile_shown = |file: &ExampleFile| -> Preview {
-        typed.insert(folder.join(&path), Arc::from(file.text.as_str()));
-        compile_or_crash(|| compile_file(folder, &path, &typed, false))
-    };
-    // Its boxes one under another, where they build so.
-    let in_column: Option<Preview> = file.in_column().map(|shown| compile_shown(&shown)).filter(|preview| preview.page.is_some());
-    let Preview { page, problem, errors, .. } = in_column.unwrap_or_else(|| compile_shown(&file));
+    let place: Option<String> = first_used(&file.text).and_then(|used| pages.folder_with(folder, near, used));
+    let mut preview: Preview = draw_in(place.as_deref().unwrap_or(near), &file);
+    if !file.uses_files()
+        && let Some((place, look)) = pages.look_with(folder, near, &names_missed(&preview.errors))
+    {
+        let with_look: ExampleFile = file.clone().with_first_lines(&format!("uses \"{look}\"\n"));
+        let tried: Preview = draw_in(place, &with_look);
+        if tried.errors.len() < preview.errors.len() {
+            (file, preview) = (with_look, tried);
+        }
+    }
+    let Preview { page, problem, errors, .. } = preview;
     let says: String = match problem {
         _ if !errors.is_empty() => as_markdown(errors.iter(), &file),
         // Nothing to see: who asked says so.
@@ -221,22 +234,81 @@ fn first_used(text: &str) -> Option<&str> {
     text.lines().find_map(|line| line.trim_start().strip_prefix("uses \"")?.split('"').next())
 }
 
-/// The folder in the project in `folder` from which `used` is found, when none
-/// from `near` up has it: `crates/app/ui` for `look.gogo` there.
+/// The `$values` and `.Styles` that code names and nothing says, by the
+/// compiler's `errors`.
+fn names_missed(errors: &[Diagnostic]) -> Vec<&str> {
+    errors.iter().filter(|error| matches!(error.code.as_str(), "G6001" | "G5002")).filter_map(|error| error.message.split('`').nth(1)).collect()
+}
+
+/// The `.gogo` files of a project, read once a block of code asks: on its thread.
 ///
-/// Needed for code in a chat, which says `uses "look.gogo"` and not where its
-/// page would lie.
-fn folder_with(folder: &Path, near: &str, used: &str) -> Option<String> {
-    let mut at: Option<&str> = Some(near);
-    while let Some(place) = at {
-        if folder.join(place).join(used).is_file() {
+/// Needed in one place for the blocks of a text: it walks the project's folders.
+#[derive(Default)]
+pub(super) struct ProjectPages(OnceLock<Vec<ProjectPage>>);
+
+struct ProjectPage {
+    /// The folder it is in, from the project's.
+    folder: String,
+    name: String,
+    /// The `$values` and `.Styles` that it gives a file that `uses` it; none for a
+    /// page, which no file uses.
+    gives: Vec<String>,
+}
+
+impl ProjectPages {
+    fn all(&self, folder: &Path) -> &[ProjectPage] {
+        self.0.get_or_init(|| {
+            let read = |page: &PathBuf| -> Option<ProjectPage> {
+                let key: String = key_of(folder, page)?;
+                let (place, name): (&str, &str) = key.rsplit_once('/').unwrap_or(("", &key));
+                Some(ProjectPage { folder: place.to_string(), name: name.to_string(), gives: names_given(&std::fs::read_to_string(page).unwrap_or_default()) })
+            };
+            pages_in(folder).iter().filter_map(read).collect()
+        })
+    }
+
+    /// The folder in the project in `folder` from which `used` is found, when none
+    /// from `near` up has it: `crates/app/ui` for `look.gogo` there.
+    ///
+    /// Needed for code in a chat, which says `uses "look.gogo"` and not where its
+    /// page would lie.
+    fn folder_with(&self, folder: &Path, near: &str, used: &str) -> Option<String> {
+        let mut at: Option<&str> = Some(near);
+        while let Some(place) = at {
+            if folder.join(place).join(used).is_file() {
+                return None;
+            }
+            at = place.rsplit_once('/').map(|(over, _)| over).or((!place.is_empty()).then_some(""));
+        }
+        self.all(folder).iter().find_map(|page| {
+            let path: String = format!("{}/{}", page.folder, page.name);
+            Some(path.strip_suffix(used)?.strip_suffix('/')?.trim_start_matches('/').to_string())
+        })
+    }
+
+    /// The file of the project in `folder` that gives the most of `missed`, its
+    /// folder and its name: of two alike the one nearer to `near`. `None` when no
+    /// file has any.
+    fn look_with(&self, folder: &Path, near: &str, missed: &[&str]) -> Option<(&str, &str)> {
+        if missed.is_empty() {
             return None;
         }
-        at = place.rsplit_once('/').map(|(over, _)| over).or((!place.is_empty()).then_some(""));
+        let shared = |page: &ProjectPage| page.folder.split('/').zip(near.split('/')).take_while(|(a, b)| a == b).count();
+        let has = |page: &ProjectPage| missed.iter().filter(|name| page.gives.iter().any(|given| given == **name)).count();
+        let best: &ProjectPage = self.all(folder).iter().rev().max_by_key(|page| (has(page), shared(page)))?;
+        (has(best) > 0).then_some((best.folder.as_str(), best.name.as_str()))
     }
-    pages_in(folder).iter().find_map(|page| {
-        Some(key_of(folder, page)?.strip_suffix(used)?.strip_suffix('/')?.to_string())
-    })
+}
+
+/// The `$values` and `.Styles` that `text`, a `.gogo` file, has at its top level;
+/// none for a page.
+fn names_given(text: &str) -> Vec<String> {
+    let is_page = |line: &str| line.starts_with("View ") || line.starts_with("page ");
+    if text.lines().any(is_page) {
+        return Vec::new();
+    }
+    let word = |line: &str| line.split(|letter: char| letter.is_whitespace() || letter == '=').next().unwrap_or_default().to_string();
+    text.lines().filter_map(|line| if line.starts_with('$') { Some(word(line)) } else { line.strip_prefix("style ").map(|line| format!(".{}", word(line.trim_start()))) }).collect()
 }
 
 /// What `said` says of `file`, a line of Markdown each, with the line of the
@@ -308,11 +380,23 @@ mod tests {
         let look: PathBuf = folder.join("app/ui/look.gogo");
         std::fs::write(&look, "style Big font_size=20\n").expect("written");
         let code: &str = "uses \"look.gogo\"\nLabel one .Big, text=\"a\"\nLabel two .Small, text=\"b\"\n";
-        let wrong: Drawn = of_project(code, &folder, "ui", Texts::default());
+        let wrong: Drawn = of_project(code, &folder, "ui", Texts::default(), &ProjectPages::default());
         assert!(wrong.page.is_none() && wrong.says.starts_with("**Line 3, G"), "{}", wrong.says);
-        let typed: Texts = Texts::from([(look, Arc::from("style Big font_size=20\nstyle Small font_size=10\n"))]);
-        let right: Drawn = of_project(code, &folder, "ui", typed);
-        std::fs::remove_dir_all(&folder).expect("it was made here");
+        let typed: Texts = Texts::from([(look.clone(), Arc::from("style Big font_size=20\nstyle Small font_size=10\n"))]);
+        let right: Drawn = of_project(code, &folder, "ui", typed, &ProjectPages::default());
         assert!(right.page.is_some() && right.says.is_empty(), "{}", right.says);
+        // With no word on where its names are from: the file that has them, of two
+        // the nearer one, and never a page.
+        std::fs::create_dir_all(folder.join("docs")).expect("the folder can be made");
+        std::fs::write(folder.join("docs/theme.gogo"), "$ink = #112233\nstyle Title font_size=20\n").expect("written");
+        std::fs::write(folder.join("app/ui/page.gogo"), "$ink = #445566\nstyle Title font_size=30\nView page { }\n").expect("written");
+        std::fs::write(&look, "$ink = #778899\nstyle Title font_size=40\n").expect("written");
+        let pages: ProjectPages = ProjectPages::default();
+        let titled: Drawn = of_project("Label one .Title, text=\"a\", font_color=$ink\n", &folder, "docs", Texts::default(), &pages);
+        assert_eq!((titled.page.is_some(), titled.says.as_str(), pages.look_with(&folder, "docs", &[".Title", "$ink"])), (true, "", Some(("docs", "theme.gogo"))));
+        assert_eq!(pages.look_with(&folder, "app/ui", &[".Title"]), Some(("app/ui", "look.gogo")));
+        let unknown: Drawn = of_project("Label one .Nowhere, text=\"a\"\n", &folder, "docs", Texts::default(), &pages);
+        assert!(unknown.says.starts_with("**Line 1, G5002:**"), "{}", unknown.says);
+        std::fs::remove_dir_all(&folder).expect("it was made here");
     }
 }

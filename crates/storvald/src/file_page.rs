@@ -520,7 +520,7 @@ pub struct FilePage {
     docs: Docs,
     /// What the examples in the docs draw.
     examples: CodePreviews,
-    /// What the gogo code in a Markdown file draws, once "Preview" is pressed.
+    /// What the gogo code in a Markdown file draws.
     previews: CodePreviews,
     /// The "Copy" beside a block of code, in the file or in the docs.
     copy: CopyButton,
@@ -1450,14 +1450,9 @@ impl Page<AppState> for FilePage {
             }
             Handler::NamesFound => self.take_names(host),
             Handler::DocsLinkPressed(link) => self.docs_link_pressed(host, link),
-            Handler::ExampleShown(code) => self.examples.show_example(host, NAMES.docs_gogo_code.at(code.row).example, &code),
+            Handler::ExampleShown(code) => self.examples.show(host, NAMES.docs_gogo_code.at(code.row).example, &code),
             Handler::CopyCode(code) => self.copy.pressed(host, event.node, &code.text),
-            Handler::PreviewCode(code) => self.previews.pressed(host, event.node, NAMES.markdown_gogo_code.at(code.row).preview, &code),
-            // The file was saved again.
-            Handler::GogoCodeChanged(code) => {
-                let boxes = NAMES.markdown_gogo_code.at(code.row);
-                self.previews.code_changed(host, boxes.preview_code, boxes.preview, &code);
-            }
+            Handler::GogoCodeShown(code) => self.previews.show(host, NAMES.markdown_gogo_code.at(code.row).preview, &code),
             Handler::DocsHome => self.docs_home(host),
             Handler::DocsPinned(is_pinned) => self.pin_docs(host, is_pinned),
             Handler::DocsBack => self.docs_back(host),

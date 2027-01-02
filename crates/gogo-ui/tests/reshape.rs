@@ -441,7 +441,12 @@ fn a_page_that_shows_tasks_takes_a_save() {
 }
 
 /// The boxes over a text's blocks of code after saves that add a box before
-/// them, one among them, and a template.
+/// them, one after them, and a template, and that take both out again. A save
+/// that puts a box before one with a name waits for a build: the program's code
+/// finds the named one by its place, and would write to the other.
+///
+/// Red when such a save shows, and a press on "Preview" in a running chat opens
+/// the page in the wrong box.
 #[cfg(feature = "markdown")]
 #[test]
 fn a_page_with_boxes_over_code_takes_a_save() {
@@ -453,7 +458,7 @@ fn a_page_with_boxes_over_code_takes_a_save() {
     assert_eq!(words(&shown, "Copy"), 2);
     for (old, new, copies, runs) in [
         ("        Document talk", "        Label head text=\"Talk\"/_\n        Document talk", 2, 0),
-        ("                    Button copy", "                    Button run text=\"Run\"/_, width=40, height=20, on:activate=RunCode\n                    Button copy", 2, 2),
+        ("on:activate=CopyCode\n", "on:activate=CopyCode\n                    Button run text=\"Run\"/_, width=40, height=20, on:activate=RunCode\n", 2, 2),
         ("            template CodeBlock for_type=sh {", "            template CodeBlock {\n                Button copy halign=right, text=\"Copy\"/_, width=50, height=20, on:activate=CopyCode\n            }\n            template CodeBlock for_type=sh {", 3, 2),
         ("                    Button run text=\"Run\"/_, width=40, height=20, on:activate=RunCode\n", "", 3, 0),
         ("            template CodeBlock {\n                Button copy halign=right, text=\"Copy\"/_, width=50, height=20, on:activate=CopyCode\n            }\n", "", 2, 0),
@@ -464,6 +469,8 @@ fn a_page_with_boxes_over_code_takes_a_save() {
     shown.rt.set_markdown(&mut shown.page, talk, "```sh\nls\n```\n");
     shown.frame();
     assert_eq!(words(&shown, "Copy"), 1);
+    let why: String = shown.refusal("                    Button copy", "                    Button run text=\"Run\"/_\n                    Button copy");
+    assert!(why.contains(&ShapeChange::TemplateBox { name: "copy".to_string() }.to_string()), "{why}");
 }
 
 /// The bullets of a text after saves that name one anew, add one and take one

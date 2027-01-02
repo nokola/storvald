@@ -1038,6 +1038,12 @@ impl DocumentView {
         self.code_places.binary_search_by_key(&(index as u32), |place| place.block).ok().map(|at| &self.code_places[at])
     }
 
+    /// Whether block `index` is a block of code whose boxes were not laid out since
+    /// one of a template's boxes last changed.
+    fn has_boxes_owed(&self, index: usize) -> bool {
+        self.template_of(index).is_some() && self.blocks.kind(index) == BlockKind::Code && self.code_place(index).is_none()
+    }
+
     /// How the words of its blocks of code show, for a layout of their boxes.
     pub(crate) fn code_look(&self) -> CodeLook {
         self.measure.code_look()
@@ -1461,7 +1467,12 @@ impl DocumentView {
             Some((block, self.tops.top(block)))
         } else if (!is_at_end || at.scrolls_past_end) && n > 0 && view_top > FarEpx::ZERO {
             let first: usize = self.tops.block_at(view_top);
-            let laid_out: Option<usize> = (first..n).take_while(|index| self.tops.top(*index) < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
+            // A block that is cut off at the view's top, and whose boxes may have
+            // another height now, is none to hold on to: a person who scrolls up
+            // into a block of code reads what is under it, which a page that
+            // opens in the block would push down. But what was pressed in it stays.
+            let may_grow = |index: usize| boxes.is_some() && !is_still && self.tops.top(index) < view_top && self.has_boxes_owed(index);
+            let laid_out: Option<usize> = (first..n).take_while(|index| self.tops.top(*index) < view_top + at.view_height).find(|index| self.is_laid_out[*index] && !may_grow(*index));
             let anchor: usize = laid_out.unwrap_or(first);
             Some((anchor, self.tops.top(anchor)))
         } else {
@@ -1495,8 +1506,7 @@ impl DocumentView {
                 let is_known: bool = self.is_laid_out[index];
                 // A block of code whose boxes may have changed is mostly as tall
                 // as before.
-                let has_boxes_owed: bool = boxes.is_some() && self.template_of(index).is_some() && self.blocks.kind(index) == BlockKind::Code && self.code_place(index).is_none();
-                if is_known && !has_boxes_owed {
+                if is_known && !(boxes.is_some() && self.has_boxes_owed(index)) {
                     continue;
                 }
                 let height: Epx = self.measure_block(index, at, text, &mut boxes, scratch);

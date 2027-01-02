@@ -88,16 +88,16 @@ View filePage background=$back {
                         Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
                             text_theme=FileText, scroll_past_end=true, visibility=gone, on:run_activate=LinkPressed,
                             on:zoom=MarkdownZoomed {
-                            // "Preview" shows what the code draws, under it
+                            // gogo code with what it draws beside it; in a
+                            // narrow pane that is under it
                             // (`FilePage::previews`).
-                            template CodeBlock for_type=gogo, on:change=GogoCodeChanged {
-                                Column width=fill, spacing=6 {
-                                    Row width=fill, spacing=4 {
+                            template CodeBlock for_type=gogo, on:change=GogoCodeShown {
+                                Flow width=fill, spacing=10 {
+                                    Row width=fill(2), min_width=290, spacing=4 {
                                         CodeLines
                                         Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
-                                        Button previewCode .CodeTool, width=62, text="Preview", valign=top, on:activate=PreviewCode
                                     }
-                                    CodePreview preview
+                                    CodePreview preview width=fill, min_width=210
                                 }
                             }
                         }

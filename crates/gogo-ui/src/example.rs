@@ -13,6 +13,9 @@ pub struct ExampleFile {
     pub lines: Vec<u32>,
     /// The example is boxes alone, put into a page made here.
     pub is_page_made: bool,
+    /// The example has a box, or a page: it is not declarations alone, such as
+    /// styles, values, widgets (`ExampleFile::of`).
+    pub has_boxes: bool,
 }
 
 /// Top-level words that declare something and are never a file's root (the same
@@ -56,7 +59,7 @@ impl ExampleFile {
             }
             _ => false,
         };
-        let mut file: ExampleFile = ExampleFile { is_page_made: !is_whole, ..ExampleFile::default() };
+        let mut file: ExampleFile = ExampleFile { is_page_made: !is_whole, has_boxes: !boxes.is_empty(), ..ExampleFile::default() };
         if is_whole {
             all.iter().for_each(|statement| file.push_statement(statement, ""));
             return file;

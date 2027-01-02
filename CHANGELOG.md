@@ -87,9 +87,9 @@ What changed in Storvald for the people who use it, newest first.
   pane. You can press and hover it, and its animations play. Press Copy to copy the code. What an
   error means, under the preview of a `.gogo` file, shows the same way: each wrong example has the
   compiler's words beside it.
-- **See what gogo code draws, in a chat and in a Markdown file**: press Preview beside the code. It
-  finds your project's files and pictures, follows while Claude writes on, and says what is wrong
-  with its line. Hide takes it away.
+- **gogo code in a Markdown file shows what it draws**, as the docs do. In a chat, press Preview
+  beside the code; Hide takes it away. Both find your project's files and pictures, its colors and
+  styles too where the code does not say `uses`, and say what is wrong with its line.
 - **In a gogo page of your own, you say what a block of code in a `Document` shows**:
   `template CodeBlock for_type=sh { Row { … } }` holds a `CodeLines`, where the code goes, and your
   buttons beside it or a picture under it. The code of a press gets the block's text, and

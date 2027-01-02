@@ -264,6 +264,12 @@ pub enum ShapeChange {
     Choice { radio: String },
     /// The row of `repeat` holds other nodes than the rows on screen.
     Row { repeat: String },
+    /// The box `name` of a Document's `template` stands at another place among
+    /// the template's boxes than when the program was built, or is gone.
+    ///
+    /// Needed because the program's code finds a box of a block's own row by
+    /// that place (`RepeatNames::at`): it would write to another one.
+    TemplateBox { name: String },
     /// `repeat` keys its rows another way than the rows on screen were
     /// keyed (another `by` field, or `by` added or removed).
     RowKey { repeat: String },
@@ -332,6 +338,7 @@ impl std::fmt::Display for ShapeChange {
             ShapeChange::Depth { name } => write!(f, "Surface `{name}` changed its `depth=`: whether the program has a depth buffer is fixed when it is built, so this needs a rebuild"),
             ShapeChange::Choice { radio } => write!(f, "Radio `{radio}` moved to another choice or place, or its choice was renamed: the program's code reads a pick as the enum it was built with, so this needs a rebuild"),
             ShapeChange::Row { repeat } => write!(f, "the row of repeat `{repeat}` holds other nodes than the rows on screen: a changed node list needs a rebuild"),
+            ShapeChange::TemplateBox { name } => write!(f, "box `{name}` of a Document's `template` has other boxes before it now, or is gone: the program's code finds it by its place, so this needs a rebuild"),
             ShapeChange::RowKey { repeat } => write!(f, "repeat `{repeat}` keys its rows another way than the rows on screen: a changed `by` needs a rebuild"),
             ShapeChange::RowHeight { repeat } => write!(f, "the rows of repeat `{repeat}` gained or lost their `row_height=`: the List makes its rows another way with it, so this needs a rebuild"),
             ShapeChange::Handler { what } => write!(f, "{what}: the program's code matches the handlers it was built with, so this needs a rebuild"),

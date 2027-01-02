@@ -53,6 +53,20 @@ pub(crate) struct Reshaped {
     /// The free numbers for nodes the file gains: the first, and one past the
     /// last (`Page::leave_room`). Rows come after them.
     pub(crate) room: (u32, u32),
+    /// The named boxes of the page's text templates as the program was built with
+    /// them; `None` = the page is as built, and has them itself.
+    pub(crate) template_boxes: Option<Vec<TemplateBox>>,
+}
+
+/// A box with a name in a Document's `template`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TemplateBox {
+    /// The name of the template's `repeat`.
+    repeat: String,
+    /// How many boxes of the template come before it.
+    place: u32,
+    kind: Kind,
+    name: String,
 }
 
 /// A node with a name that the file had once.
@@ -68,7 +82,7 @@ impl Reshaped {
     /// As a build wrote it, for its page.
     pub(crate) fn from_static(built: &StaticReshaped) -> Reshaped {
         let gone: Vec<Gone> = built.gone.iter().map(|(node, kind, name)| Gone { node: *node, kind: *kind, name: name.to_string() }).collect();
-        Reshaped { children: built.children.to_vec(), order: built.order.to_vec(), places: places_of(built.order), gone, next_row: None, room: (0, 0) }
+        Reshaped { children: built.children.to_vec(), order: built.order.to_vec(), places: places_of(built.order), gone, next_row: None, room: (0, 0), template_boxes: None }
     }
 
     /// Lists the children of a copy that lies `delta` ids after its
@@ -150,6 +164,22 @@ impl Page {
         is_in
     }
 
+    /// The boxes with a name in the page's text templates.
+    #[cfg(feature = "hot-reload")]
+    fn template_boxes(&self) -> Vec<TemplateBox> {
+        let mut boxes: Vec<TemplateBox> = Vec::new();
+        for of in &self.text_templates {
+            let Some(repeat) = self.repeats.iter().find(|repeat| repeat.node == of.repeat) else { continue };
+            for (place, node) in self.template_nodes(repeat.template).enumerate() {
+                let Node { kind, name, .. } = self.nodes[node];
+                if is_own_name(self.str(name)) {
+                    boxes.push(TemplateBox { repeat: self.str(self.nodes[of.repeat].name).to_string(), place: place as u32, kind, name: self.str(name).to_string() });
+                }
+            }
+        }
+        boxes
+    }
+
     /// The nodes of the template rooted at `template`, in the order a row
     /// copies them.
     fn template_nodes(&self, template: NodeId) -> impl ExactSizeIterator<Item = NodeId> + Clone + use<> {
@@ -225,8 +255,9 @@ pub(crate) fn numbered_as(old: &Page, mut fresh: Page) -> Result<Page, ShapeChan
     let gone: Vec<Gone> = same.gone(&numbers);
     let count: usize = count_of(&numbers).max(old.nodes.len());
     let room: (u32, u32) = same.room_left(&numbers);
+    let template_boxes: Vec<TemplateBox> = same.template_boxes_as_built();
     let (mut shown, mut reshaped): (Page, Reshaped) = renumbered(fresh, &numbers, count, gone);
-    reshaped.room = room;
+    (reshaped.room, reshaped.template_boxes) = (room, Some(template_boxes));
     shown.reshaped = Some(Box::new(reshaped));
     same_docks(old, &shown)?;
     crate::reload::same_backdrop(old, &shown)?;
@@ -368,8 +399,8 @@ impl<'a> SameNodes<'a> {
 
     /// The template of a repeat is the same as a whole, or refused: each row
     /// is a copy of it, and the program's code finds a row's parts by their
-    /// place in it (`RepeatNames::at`). Not a Document's `template`'s, whose
-    /// rows no code names: a changed one is new as a whole.
+    /// place in it (`RepeatNames::at`). Of a Document's `template` only the boxes
+    /// with a name keep their places: a changed one is new as a whole.
     #[cfg(feature = "hot-reload")]
     fn match_templates(&mut self) -> Result<(), ShapeChange> {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
@@ -382,7 +413,31 @@ impl<'a> SameNodes<'a> {
             }
         }
         self.match_checks();
+        self.check_template_boxes()
+    }
+
+    /// Whether each named box of a Document's `template` has the place among its
+    /// boxes that the program's code knows it by.
+    #[cfg(feature = "hot-reload")]
+    fn check_template_boxes(&self) -> Result<(), ShapeChange> {
+        let now: Vec<TemplateBox> = self.fresh.template_boxes();
+        for held in self.template_boxes_as_built() {
+            // No block shows a template that is gone.
+            let has_template: bool = self.fresh.text_templates.iter().any(|template| self.fresh.str(self.fresh.nodes[template.repeat].name) == held.repeat);
+            if has_template && !now.contains(&held) {
+                // The file says `copy`, not `docsGogoCode/item/copy`.
+                let name: &str = held.name.rsplit('/').next().unwrap_or(&held.name);
+                return Err(ShapeChange::TemplateBox { name: name.to_string() });
+            }
+        }
         Ok(())
+    }
+
+    /// The named boxes of the page's text templates as the program's code knows
+    /// them, whatever was saved since.
+    #[cfg(feature = "hot-reload")]
+    fn template_boxes_as_built(&self) -> Vec<TemplateBox> {
+        self.old.reshaped.as_ref().and_then(|reshaped| reshaped.template_boxes.clone()).unwrap_or_else(|| self.old.template_boxes())
     }
 
     /// Pairs the nodes of the hidden Checks a text's tasks are copied from.
@@ -667,7 +722,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
     let mut order: Vec<NodeId> = numbers.to_vec();
     order.extend((0..count).map(NodeId::from_index).filter(|node| is_free[node.index()]));
     page.nodes = nodes;
-    let reshaped = Reshaped { children, places: places_of(&order), order, gone, next_row: None, room: (0, 0) };
+    let reshaped = Reshaped { children, places: places_of(&order), order, gone, next_row: None, room: (0, 0), template_boxes: None };
     let Page {
         nodes: _,
         // The caller puts what is returned here.
