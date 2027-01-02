@@ -134,6 +134,7 @@ pub mod needed;
 pub mod new_project;
 pub mod new_project_page;
 pub mod offer;
+mod open_task;
 pub mod open_tabs;
 pub mod own_build;
 #[cfg(test)]

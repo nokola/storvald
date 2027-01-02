@@ -1,8 +1,8 @@
-//! The sheet over a chat: the steps of a group, one of them in full, or what
-//! works beside Claude (docs/todo-claude.md/CL108). It lies over what was said,
-//! so nothing there moves. A list is at the talk's right, level with the press
-//! that opened it, and the line pressed stays in view. One step in full has a
-//! long text, and is large, in the middle. Picture: `sheetLayer` in
+//! The sheet over a chat: the steps of a group, the tasks that work beside
+//! Claude, or one of either in full (docs/todo-claude.md/CL108). It lies over what
+//! was said, so nothing there moves. A list is at the talk's right, level with the
+//! press that opened it, and the line pressed stays in view. One step or task in
+//! full has a long text, and is large, in the middle. Picture: `sheetLayer` in
 //! `ui/chat_page.gogo`.
 
 use std::path::Path;
@@ -14,6 +14,7 @@ use crate::agent::{Background, Task};
 use crate::chat::{Chat, Steps};
 use crate::chat_text::about_task;
 use crate::cut_text::whole_text;
+use crate::open_task::{OpenTask, what};
 use crate::steps::{Step, StepEnd, StepGroup, title_of};
 use crate::ui::chat_page::NAMES;
 
@@ -32,8 +33,8 @@ const LIST_PART_OF_TALK: f32 = 0.55;
 const LIST_WIDTH_AT_LEAST: Epx = Epx(420.0);
 const LIST_WIDTH_AT_MOST: Epx = Epx(620.0);
 
-/// The most width of one step in full.
-const STEP_WIDTH: Epx = Epx(860.0);
+/// The most width of one step or task in full.
+const IN_FULL_WIDTH: Epx = Epx(860.0);
 
 /// The height of the sheet's first line with a title of one line.
 const ONE_LINE_HEAD: Epx = Epx(48.0);
@@ -41,6 +42,18 @@ const ONE_LINE_HEAD: Epx = Epx(48.0);
 /// The key of the row of the step at `at` in its group.
 fn key_of(at: usize) -> ItemKey {
     ItemKey::from(at.to_string().as_str())
+}
+
+/// The key of the row of `task`, the one at `at` of those at work. Its place is
+/// in it: a task from before an update has no number.
+fn key_of_task(at: usize, task: &Task) -> String {
+    format!("{at}/{}", task.id)
+}
+
+/// The task whose row has the key `key` (`key_of_task`).
+pub(crate) fn task_of_row<'b>(background: &'b Background, key: &ItemKey) -> Option<&'b Task> {
+    let ItemKey::Str(key) = key else { return None };
+    background.tasks.get(key.split('/').next()?.parse::<usize>().ok()?)
 }
 
 /// The group whose steps the sheet shows.
@@ -113,8 +126,8 @@ enum Shown {
     #[default]
     Nothing,
     Steps(OpenGroup),
-    /// What works beside Claude.
-    Tasks,
+    /// What works beside Claude, and the one of them that shows in full.
+    Tasks(Option<OpenTask>),
 }
 
 /// The sheet of one chat's page.
@@ -188,9 +201,42 @@ impl StepsSheet {
     /// Shows what works beside Claude. `pressed`: the button that asked for it.
     pub(crate) fn open_tasks(&mut self, host: &mut Host<AppState>, background: &Background, pressed: NodeId) {
         self.place_at_press(host, pressed);
-        self.shown = Shown::Tasks;
+        self.list_tasks(host, background);
+    }
+
+    fn list_tasks(&mut self, host: &mut Host<AppState>, background: &Background) {
+        self.shown = Shown::Tasks(None);
         StepsSheet::show_tasks(host, background);
         self.show_parts(host);
+    }
+
+    /// The task `task` was pressed in the list: shows it in full, the newest it
+    /// wrote in view.
+    pub(crate) fn press_task(&mut self, host: &mut Host<AppState>, task: &Task) {
+        self.shown = Shown::Tasks(Some(OpenTask::new(task.clone(), host.waker())));
+        self.show_task(host, true);
+        host.focus(NAMES.step_text);
+    }
+
+    /// The task that shows in full.
+    pub(crate) fn open_task(&self) -> Option<&OpenTask> {
+        if let Shown::Tasks(open) = &self.shown { open.as_ref() } else { None }
+    }
+
+    /// Shows the task that is open, its newest lines in view until the person
+    /// scrolls back. `has_news`: it wrote more, or works no longer.
+    fn show_task(&mut self, host: &mut Host<AppState>, has_news: bool) {
+        let Shown::Tasks(Some(task)) = &mut self.shown else { return };
+        if has_news {
+            host.ui.set_markdown(NAMES.step_text, &task.in_full());
+            host.ui.set_text(NAMES.sheet_title, task.title());
+            host.ui.set_text(NAMES.sheet_time, &task.time());
+            host.ui.set_visible(NAMES.sheet_time, true);
+        }
+        task.end.keep_of_new_text(host.ui, NAMES.step_text, has_news);
+        if has_news {
+            self.show_parts(host);
+        }
     }
 
     /// The list that opens now has its middle level with the press on `pressed`:
@@ -202,10 +248,16 @@ impl StepsSheet {
         self.list_top = None;
     }
 
-    /// Back, from a step to all of its group, and from there to the chat.
+    /// Back, from a step to all of its group or from a task to those at work now,
+    /// and from there to the chat. `background`: what works beside Claude.
     ///
     /// Returns false when no sheet shows.
-    pub(crate) fn back(&mut self, host: &mut Host<AppState>, project: &Path) -> bool {
+    pub(crate) fn back(&mut self, host: &mut Host<AppState>, project: &Path, background: &Background) -> bool {
+        if self.open_task().is_some() && !background.is_none() {
+            self.list_tasks(host, background);
+            host.focus(NAMES.prompt);
+            return true;
+        }
         if let Shown::Steps(group) = &mut self.shown
             && let Some(at) = group.opened.filter(|_| group.ended.len() + group.running.len() > 1)
         {
@@ -241,9 +293,13 @@ impl StepsSheet {
         host.ui.set_markdown(NAMES.step_text, "");
     }
 
-    /// Shows what is new of the group: a step that ended, a second that passed.
-    /// Call it in each frame. Does nothing while no steps show.
+    /// Shows what is new of the group: a step that ended, a second that passed. Or
+    /// what the task that shows wrote since. Call it in each frame.
     pub(crate) fn follow(&mut self, host: &mut Host<AppState>, chat: &Chat, project: &Path) {
+        if let Shown::Tasks(Some(task)) = &mut self.shown {
+            let has_news: bool = task.has_written_more();
+            self.show_task(host, has_news);
+        }
         let Shown::Steps(group) = &mut self.shown else { return };
         let serial: u64 = chat.steps_serial();
         if std::mem::replace(&mut group.serial, serial) == serial {
@@ -271,24 +327,29 @@ impl StepsSheet {
         host.ui.scroll_to_key(NAMES.step_rows, &key_of(newest));
     }
 
-    /// Shows what works beside Claude, where that list shows.
+    /// Shows what works beside Claude now, where that list or one of them shows.
     pub(crate) fn tasks_changed(&mut self, host: &mut Host<AppState>, background: &Background) {
-        if matches!(self.shown, Shown::Tasks) {
-            StepsSheet::show_tasks(host, background);
+        match &mut self.shown {
+            Shown::Tasks(None) => StepsSheet::show_tasks(host, background),
+            Shown::Tasks(Some(task)) => {
+                if task.take(background) {
+                    self.show_task(host, true);
+                }
+            }
+            Shown::Nothing | Shown::Steps(_) => {}
         }
     }
 
     fn show_tasks(host: &mut Host<AppState>, background: &Background) {
         let row = |(at, task): (usize, &Task)| {
-            let what: &str = if task.what.trim().is_empty() { "At work" } else { task.what.trim() };
+            let what: &str = what(task);
             // A task from before an update has no number, and nothing to stop it by.
             let stop_shows: &str = if task.id.is_empty() { "gone" } else { "visible" };
-            let fields = [("id", format!("{at}/{}", task.id)), ("what", what.to_string()), ("about", about_task(task)), ("stop_shows", stop_shows.to_string()), ("stop_name", format!("Stop {what}"))];
+            let fields = [("id", key_of_task(at, task)), ("what", what.to_string()), ("about", about_task(task)), ("stop_shows", stop_shows.to_string()), ("stop_name", format!("Stop {what}"))];
             Item::Record(fields.map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
         };
         let rows: Vec<Item> = background.tasks.iter().enumerate().map(row).collect();
         host.ui.set_items(NAMES.tasks, &rows).expect("each task has a place of its own");
-        host.ui.set_visible(NAMES.no_tasks, rows.is_empty());
         host.ui.set_text(NAMES.sheet_title, &background.in_words().unwrap_or_else(|| "Agents".to_string()));
     }
 
@@ -311,27 +372,32 @@ impl StepsSheet {
         self.show_parts(host);
     }
 
-    /// Whether the sheet shows one step in full, and not a list.
-    fn is_step(&self) -> bool {
-        matches!(&self.shown, Shown::Steps(group) if group.opened.is_some())
+    /// Whether the sheet shows one step or task in full, and not a list.
+    fn is_in_full(&self) -> bool {
+        match &self.shown {
+            Shown::Nothing => false,
+            Shown::Steps(group) => group.opened.is_some(),
+            Shown::Tasks(open) => open.is_some(),
+        }
     }
 
     /// Writes which side of the talk the sheet is at, and how wide it is.
     fn place_sideways(&self, host: &mut Host<AppState>) {
-        let (side, width): (prop::Halign, Epx) = if self.is_step() { (prop::Halign::Center, STEP_WIDTH) } else { (prop::Halign::Right, self.list_width) };
+        let (side, width): (prop::Halign, Epx) = if self.is_in_full() { (prop::Halign::Center, IN_FULL_WIDTH) } else { (prop::Halign::Right, self.list_width) };
         host.ui.runtime.set_prop(NAMES.sheet, prop::HALIGN, side);
         host.ui.runtime.set_prop(NAMES.sheet, prop::MAX_WIDTH, width);
     }
 
     /// Shows the part of the sheet that is filled, and no other.
     fn show_parts(&self, host: &mut Host<AppState>) {
-        let is_step: bool = self.is_step();
-        let (is_list, is_tasks): (bool, bool) = (matches!(self.shown, Shown::Steps(_)) && !is_step, matches!(self.shown, Shown::Tasks));
-        let has_back: bool = is_step && matches!(&self.shown, Shown::Steps(group) if group.ended.len() + group.running.len() > 1);
-        for (part, is_shown) in [(NAMES.sheet_layer, self.is_open()), (NAMES.step_rows, is_list), (NAMES.step_text, is_step), (NAMES.tasks_list, is_tasks), (NAMES.sheet_back, has_back)] {
+        let is_in_full: bool = self.is_in_full();
+        let (is_steps, is_tasks): (bool, bool) = (matches!(self.shown, Shown::Steps(_)), matches!(self.shown, Shown::Tasks(_)));
+        // The only step of its group opens with no list before it.
+        let has_back: bool = is_in_full && !matches!(&self.shown, Shown::Steps(group) if group.ended.len() + group.running.len() == 1);
+        for (part, is_shown) in [(NAMES.sheet_layer, self.is_open()), (NAMES.step_rows, is_steps && !is_in_full), (NAMES.step_text, is_in_full), (NAMES.tasks_list, is_tasks && !is_in_full), (NAMES.sheet_back, has_back)] {
             host.ui.set_visible(part, is_shown);
         }
-        if !is_step {
+        if !is_in_full {
             host.ui.set_visible(NAMES.sheet_time, false);
         }
         self.place_sideways(host);
@@ -367,7 +433,7 @@ impl StepsSheet {
         }
         let height: Epx = layout.rect(NAMES.sheet).h / zoom;
         let lowest: Epx = (room - height).max(Epx::ZERO);
-        let wanted: Epx = if self.is_step() { lowest / 2.0 } else { *self.list_top.get_or_insert((self.pressed_at - talk.y) / zoom - AROUND - height / 2.0) };
+        let wanted: Epx = if self.is_in_full() { lowest / 2.0 } else { *self.list_top.get_or_insert((self.pressed_at - talk.y) / zoom - AROUND - height / 2.0) };
         let top: Epx = wanted.min(lowest).max(Epx::ZERO);
         if top != self.top {
             self.top = top;

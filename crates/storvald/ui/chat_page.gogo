@@ -163,11 +163,11 @@ View chatPage background=$back {
                 Label stopAsked text="Press Esc again to stop, any other key to dismiss", halign=right, valign=bottom, margin=12,
                     padding=6, padding_left=10, padding_right=10, background=$side, border_color=$rule, border_thickness=1, corner_radius=6,
                     font_size=12, font_color=$ink, visibility=gone
-                // Over what was said, so nothing in it moves: the steps of a group, one
-                // of them in full, or what works beside Claude (`src/steps_sheet.rs`).
+                // Over what was said, so nothing in it moves: the steps of a group, what
+                // works beside Claude, or one of either in full (`src/steps_sheet.rs`).
                 // Code says how wide the sheet is and where: a list at the right, level
-                // with the press, one step in the middle. A press beside the sheet
-                // closes it.
+                // with the press, one step or task in the middle. A press beside the
+                // sheet closes it.
                 // `overlay=true`: a list that grows asks the chat for no room.
                 Layers sheetLayer width=fill, height=fill, overlay=true, visibility=gone {
                     Button sheetShade width=fill, height=fill, background=#00000080, corner_radius=0, accessibility_name="Close", on:activate=SheetClosed
@@ -175,12 +175,13 @@ View chatPage background=$back {
                         Column sheet width=fill, height=hug, max_width=860, halign=center, valign=top,
                             background=$side, border_color=$rule, border_thickness=1, corner_radius=8, clip_contents=true {
                             Row sheetHead width=fill, padding=10, spacing=10 {
-                                // From one step to all of them.
-                                Button sheetBack .SheetTool, valign=top, visibility=gone, accessibility_name="Back to the steps", on:activate=SheetBack {
+                                // From one step or task to all of them.
+                                Button sheetBack .SheetTool, valign=top, visibility=gone, accessibility_name="Back to the list", on:activate=SheetBack {
                                     Image source="res://assets/icons/arrow-back.svg", width=16, height=16, halign=center, valign=center
                                 }
                                 Label sheetTitle text="", width=fill, wrap=true, valign=center, font_size=14, font_weight=bold, font_color=$ink
-                                // Of one step: how it ended, and how long it ran.
+                                // Of one step: how it ended, and how long it ran. Of a task: since
+                                // when it works.
                                 Label sheetTime text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                                 Button sheetClose .SheetTool, valign=top, accessibility_name="Close", on:activate=SheetClosed {
                                     Image source="res://assets/icons/close.svg", width=16, height=16, halign=center, valign=center
@@ -225,18 +226,25 @@ View chatPage background=$back {
                                     }
                                 }
                             }
-                            Scroll tasksList width=fill, height=hug, max_height=1, visibility=gone {
-                                Column width=fill, padding=12, spacing=8 {
-                                    Label noTasks text="No agents at work. For a big job, ask Claude to use some.", width=fill, wrap=true, font_size=12, font_color=$dim
-                                    repeat tasks by $item.id {
-                                        Row width=fill, spacing=8 {
+                            List tasksList width=fill, height=hug, max_height=1, select=off, spacing=2, padding=6, visibility=gone,
+                                accessibility_name="Background tasks", on:activate=TaskPressed {
+                                empty {
+                                    Label noTasks text="No agents at work. For a big job, ask Claude to use some.", width=fill, wrap=true, padding=6, font_size=12, font_color=$dim
+                                }
+                                repeat tasks by $item.id {
+                                    ListItem {
+                                        Row plate width=fill, padding=6, padding_left=10, padding_right=8, spacing=10, corner_radius=6 {
                                             Column width=fill, spacing=2 {
                                                 Label text=$item.what, width=fill, clip_text=end, font_size=13, font_color=$ink
                                                 Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
                                             }
                                             Button stopTask .ChatTool, text="Stop", valign=center, visibility=$item.stop_shows,
                                                 accessibility_name=$item.stop_name, on:activate=StopTask
+                                            Image source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
                                         }
+                                        when hovered plate.background=$hover
+                                        when held plate.background=$pick
+                                        when focused plate.background=$hover
                                     }
                                 }
                             }

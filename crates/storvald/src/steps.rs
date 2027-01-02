@@ -15,7 +15,7 @@ use std::path::Path;
 
 /// How many lines of what a step wrote show over the chat. All of a longer text
 /// opens in a pane beside it, where it can be searched.
-const SHOWN_LINES: usize = 400;
+pub(crate) const SHOWN_LINES: usize = 400;
 
 /// The color of a line whose steps still run: the page's `$ink`, which has no
 /// name in Markdown.

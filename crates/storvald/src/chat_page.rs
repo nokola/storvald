@@ -37,7 +37,8 @@ use crate::project_page::ProjectPage;
 use crate::seconds_ticker::SecondsTicker;
 use crate::sessions::chat_path;
 use crate::steps::group_at;
-use crate::steps_sheet::StepsSheet;
+use crate::open_task::ALL_IT_WROTE;
+use crate::steps_sheet::{self, StepsSheet};
 use crate::ui::chat_page::{Arrangement, Handler, NAMES, PAGE};
 use crate::zoom_parts;
 
@@ -898,7 +899,7 @@ impl Page<AppState> for ChatPage {
             self.close_large(host);
             return Back::Stay;
         }
-        if self.sheet.back(host, &self.folder) {
+        if self.sheet.back(host, &self.folder, &self.look.background) {
             return Back::Stay;
         }
         if self.find.close(host, NAMES.talk) {
@@ -1011,15 +1012,25 @@ impl Page<AppState> for ChatPage {
                     self.open_file(host, &address);
                 }
             }
-            Handler::SheetBack => drop(self.sheet.back(host, &self.folder)),
-            Handler::SheetClosed => self.sheet.close(host),
-            Handler::StepLinkPressed(link) => {
-                if let Some(address) = host.ui.link_url(NAMES.step_text, link).map(str::to_string) {
-                    self.open_file(host, &address);
+            Handler::TaskPressed(key) => {
+                if let Some(task) = steps_sheet::task_of_row(&self.look.background, &key) {
+                    self.sheet.press_task(host, task);
                 }
             }
-            Handler::StopTask(row) => {
-                if let (Some(chat), Some(task)) = (&self.chat, self.look.background.tasks.get(row)) {
+            Handler::SheetBack => drop(self.sheet.back(host, &self.folder, &self.look.background)),
+            Handler::SheetClosed => self.sheet.close(host),
+            Handler::StepLinkPressed(link) => {
+                let Some(address) = host.ui.link_url(NAMES.step_text, link).map(str::to_string) else { return };
+                if address != ALL_IT_WROTE {
+                    self.open_file(host, &address);
+                } else if let Some((chat, task)) = self.chat.as_ref().zip(self.sheet.open_task())
+                    && let Some(kept) = task.keep_all(chat.folder(), &self.session)
+                {
+                    self.open_file(host, &kept);
+                }
+            }
+            Handler::StopTask(key) => {
+                if let Some((chat, task)) = self.chat.as_ref().zip(steps_sheet::task_of_row(&self.look.background, &key)) {
                     chat.stop_task(&task.id);
                 }
                 host.focus(NAMES.prompt);

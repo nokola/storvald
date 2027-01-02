@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, TaskStart, ToolCall, ToolEnd};
 use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
 use crate::chat_text::{ToolLine, ToolOutcome, in_item, plain, said_by_the_agent, said_by_the_person, short_number, stopped, used};
@@ -361,6 +361,9 @@ struct State {
     /// What was picked before the last pick, until the agent took that one.
     picked_before: Option<Picked>,
     background: Arc<Background>,
+    /// What tasks of this turn were started with, by their ids, until the agent
+    /// lists them among those at work.
+    starts: Vec<(String, TaskStart)>,
     remote_control: RemoteControl,
     /// Why its program could not start, or what the person asked of Claude
     /// Code itself could not be: Remote Control, another model. "" when
@@ -414,6 +417,16 @@ impl State {
         (tool.since, tool.began_ms) = (Instant::now(), clock_ms());
         if matches!(self.doing, Doing::Uses { .. }) {
             self.uses_tools_or_thinks();
+        }
+    }
+
+    /// The use of a tool ended with `end`: what it started to work on beside the
+    /// turn knows its command from now on.
+    fn notes_start(&mut self, call: &ToolCall, end: &ToolEnd) {
+        let Some((id, start)) = TaskStart::of(call, end) else { return };
+        match self.background.tasks.iter().position(|task| task.id == id) {
+            Some(at) => Arc::make_mut(&mut self.background).tasks[at].start = Some(start),
+            None => self.starts.push((id, start)),
         }
     }
 
@@ -519,8 +532,11 @@ impl State {
                 // What was heard of a task before stays with it.
                 for task in &mut background.tasks {
                     match self.background.tasks.iter().find(|known| known.id == task.id) {
-                        Some(known) => (task.since, task.uses, task.last_tool) = (known.since.clone(), known.uses, known.last_tool.clone()),
-                        None => task.since = jiff::ZonedDateTime::now().strftime("%H:%M").to_string(),
+                        Some(known) => (task.since, task.uses, task.last_tool, task.start) = (known.since.clone(), known.uses, known.last_tool.clone(), known.start.clone()),
+                        None => {
+                            task.since = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
+                            task.start = self.starts.iter().position(|(id, _)| *id == task.id).map(|at| self.starts.swap_remove(at).1);
+                        }
                     }
                 }
                 self.background = Arc::new(background);
@@ -1359,6 +1375,7 @@ impl Chat {
             AgentEvent::Used(id, end) => {
                 if let Some(at) = state.uses.iter().position(|tool| tool.id == id) {
                     let tool: ToolInUse = state.uses.remove(at);
+                    state.notes_start(&tool.call, &end);
                     let line: ToolLine = used(&tool.call, &end, &self.project, &self.session, &id, state.seconds_of(&tool));
                     self.add(&mut state, &Piece::of_tool(now(), line));
                 }
@@ -1406,6 +1423,7 @@ impl Chat {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state, was_stopped || why.is_some());
                 state.answered.clear();
+                state.starts.clear();
                 if let Some(agent) = &mut state.agent {
                     agent.turn_over();
                 }
@@ -1466,8 +1484,11 @@ impl Chat {
             }
             AgentEvent::Said(_) => state.unfinished.clear(),
             AgentEvent::Uses(id, call) => state.begins_tool(id, call),
-            AgentEvent::Used(id, _) => {
-                state.uses.retain(|tool| tool.id != id);
+            AgentEvent::Used(id, end) => {
+                if let Some(at) = state.uses.iter().position(|tool| tool.id == id) {
+                    let tool: ToolInUse = state.uses.remove(at);
+                    state.notes_start(&tool.call, &end);
+                }
                 state.uses_tools_or_thinks();
             }
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),

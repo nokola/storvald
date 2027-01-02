@@ -13,6 +13,7 @@
 //! are in no document of it. How a question with choices is answered is in
 //! the docs of its SDK ("Handle approvals and user input").
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
@@ -174,6 +175,40 @@ pub struct Task {
     /// How often it used a tool, and which one last. Nothing for a command.
     pub uses: u64,
     pub last_tool: String,
+    /// What it was started with. `None` when no chat heard it: a Storvald from
+    /// before this kept nothing of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<TaskStart>,
+}
+
+/// What a task was started with.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskStart {
+    /// The tool that started it: `Bash`.
+    pub tool: String,
+    /// The command, or what a helper was asked to do.
+    pub asked: String,
+    /// The file on this PC that a command writes to as it runs. `None` for a
+    /// helper: what it finds comes with its answer.
+    pub output: Option<PathBuf>,
+}
+
+impl TaskStart {
+    /// What `call`, answered with `end`, started beside the turn, and the task's
+    /// id.
+    ///
+    /// Needed because Claude Code's list of tasks says no command
+    /// (`background_tasks_changed`): the answer to the tool's use has the id and
+    /// the file.
+    ///
+    /// Returns `None` for a tool that was done with its answer.
+    pub fn of(call: &ToolCall, end: &ToolEnd) -> Option<(String, TaskStart)> {
+        let text = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(str::to_string);
+        let id: String = text(&end.result["backgroundTaskId"]).or_else(|| text(&end.result["agentId"]).filter(|_| end.result["status"] == "async_launched"))?;
+        let asked: String = text(&call.input["command"]).or_else(|| text(&call.input["prompt"])).unwrap_or_default();
+        Some((id, TaskStart { tool: call.name.clone(), asked: asked.trim().to_string(), output: text(&end.result["backgroundOutputPath"]).map(PathBuf::from) }))
+    }
 }
 
 /// `Background` in a chat's note, which goes from one version of Storvald to
@@ -788,6 +823,13 @@ mod tests {
         assert_eq!(tasks(at_work), [AgentEvent::Background(background)]);
         assert_eq!(heard(json!({ "type": "system", "subtype": "task_progress", "task_id": "a", "usage": { "tool_uses": 12 }, "last_tool_name": "Read" })), [AgentEvent::TaskDid { id: "a".to_string(), uses: 12, last_tool: "Read".to_string() }]);
         assert_eq!(tasks(json!([])), [AgentEvent::Background(Background::default())]);
+        let started = |name: &str, input: Value, result: Value| TaskStart::of(&ToolCall { name: name.to_string(), input }, &ToolEnd { result, ..ToolEnd::default() });
+        let command = started("Bash", json!({ "command": "cargo test" }), json!({ "stdout": "", "backgroundTaskId": "b", "backgroundOutputPath": "/tmp/tasks/b.output" }));
+        assert_eq!(command, Some(("b".to_string(), TaskStart { tool: "Bash".to_string(), asked: "cargo test".to_string(), output: Some("/tmp/tasks/b.output".into()) })));
+        // Its file stays empty on Windows: Claude Code links it to another.
+        let helper = |status: &str| started("Agent", json!({ "prompt": "Look at a" }), json!({ "status": status, "agentId": "a", "outputFile": "/tmp/tasks/a.output" }));
+        assert_eq!(helper("async_launched"), Some(("a".to_string(), TaskStart { tool: "Agent".to_string(), asked: "Look at a".to_string(), output: None })));
+        assert_eq!((helper("completed"), started("Bash", json!({ "command": "ls" }), json!({ "stdout": "a" }))), (None, None));
 
         let on = heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": REMOTE_ON_ID, "response": { "session_url": "https://claude.ai/code/s1", "bridge_epoch": 1 } } }));
         assert_eq!(on, [AgentEvent::RemoteControl(RemoteNews::Connected("https://claude.ai/code/s1".to_string()))]);
@@ -810,7 +852,7 @@ mod tests {
     fn what_is_at_work_is_kept_with_its_counts() {
         let old: Background = serde_json::from_value(json!({ "agents": 2, "commands": 1 })).expect("read");
         assert_eq!((old.agents(), old.commands()), (2, 1));
-        let background = Background { tasks: vec![Task { id: "a".to_string(), what: "Review".to_string(), since: "14:05".to_string(), ..Task::default() }] };
+        let background = Background { tasks: vec![Task { id: "a".to_string(), what: "Review".to_string(), since: "14:05".to_string(), start: Some(TaskStart { asked: "Look at a".to_string(), ..TaskStart::default() }), ..Task::default() }] };
         let kept: Value = serde_json::to_value(&background).expect("written");
         assert_eq!((&kept["agents"], &kept["commands"]), (&json!(1), &json!(0)));
         assert_eq!(serde_json::from_value::<Background>(kept).expect("read"), background);

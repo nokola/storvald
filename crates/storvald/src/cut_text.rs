@@ -7,6 +7,9 @@
 //!
 //! The link in Markdown: `[show 53 lines](</.storvald/sessions/boss-fight/said/cargo-test-3f2a.txt>)`.
 
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
 use turbodot::prelude::*;
@@ -149,6 +152,37 @@ pub fn first_lines(text: &str, most: usize) -> (String, usize, bool) {
     (shown, text.lines().count().saturating_sub(most), is_a_line_cut)
 }
 
+/// The end of a file that may still be written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEnd {
+    pub text: String,
+    /// There is more before it, or a line of it is cut.
+    pub is_cut: bool,
+}
+
+/// The last `most` lines of the file at `path`, each cut as `first_lines` has
+/// it.
+///
+/// Needed for what a build writes as it runs: its newest lines matter, and it can
+/// write for hours. No more than the last 256 KB are read.
+///
+/// Returns `None` for a file that is gone.
+pub fn end_of_file(path: &Path, most: usize) -> Option<FileEnd> {
+    const MOST_BYTES: u64 = 256 * 1024;
+    let mut file: File = File::open(path).ok()?;
+    let start: u64 = file.metadata().ok()?.len().saturating_sub(MOST_BYTES);
+    let mut bytes: Vec<u8> = Vec::new();
+    file.seek(SeekFrom::Start(start)).ok()?;
+    file.take(MOST_BYTES).read_to_end(&mut bytes).ok()?;
+    let text: Cow<'_, str> = String::from_utf8_lossy(&bytes);
+    // A read that starts inside a line leaves that one out, when others follow.
+    let whole_lines: &str = if start == 0 { &text } else { text.split_once('\n').map(|(_, rest)| rest).filter(|rest| !rest.is_empty()).unwrap_or(&text) };
+    let lines: &str = whole_lines.trim_end();
+    let first: usize = lines.rmatch_indices('\n').nth(most.saturating_sub(1)).map_or(0, |(at, _)| at + 1);
+    let (shown, _, is_a_line_cut) = first_lines(&lines[first..], most);
+    Some(FileEnd { text: shown, is_cut: start > 0 || first > 0 || is_a_line_cut })
+}
+
 /// The longest run of backticks in `text`.
 pub fn ticks_in(text: &str) -> usize {
     let mut longest: usize = 0;
@@ -214,5 +248,27 @@ mod tests {
         let (shown, more, is_a_line_cut) = first_lines(&"x".repeat(900), 2);
         assert!(shown.len() == LINE_LETTERS + " …".len() && shown.ends_with("x …") && more == 0 && is_a_line_cut);
         assert_eq!(block("", "a\n```\nb"), "````\na\n```\nb\n````");
+    }
+
+    /// The end of a long file is its last lines, whole ones, and of a short file
+    /// all of it.
+    ///
+    /// Red when the newest lines of a build are not there, or half a line stands
+    /// over them.
+    #[test]
+    fn the_end_of_a_file_is_its_last_lines() {
+        let path = std::env::temp_dir().join(format!("storvald_end_of_file_{}.output", std::process::id()));
+        let end_of = |text: &str, most: usize| {
+            std::fs::write(&path, text).expect("the file is written");
+            end_of_file(&path, most).map(|end| (end.text, end.is_cut))
+        };
+        assert_eq!(end_of("a\nb\nc\n", 2), Some(("b\nc".to_string(), true)));
+        assert_eq!(end_of("a\nb\nc\n", 3), Some(("a\nb\nc".to_string(), false)));
+        assert_eq!(end_of("", 3), Some((String::new(), false)));
+        let long: String = (0..100_000).map(|line| format!("line {line}\n")).collect();
+        let (text, is_cut) = end_of(&long, 50_000).expect("it is there");
+        assert!(is_cut && text.ends_with("\nline 99999") && text.lines().all(|line| line.len() == 10), "{:?}", text.lines().next());
+        std::fs::remove_file(&path).expect("the file is deleted");
+        assert_eq!(end_of_file(&path, 3), None);
     }
 }

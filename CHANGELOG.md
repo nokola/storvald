@@ -100,6 +100,8 @@ What changed in Storvald for the people who use it, newest first.
 - **"3 background tasks" stands under a chat's last words** while commands or agents work beside
   Claude, also once Claude's turn is over. Press it to see what each does, or to stop one. "Agents: 0 ·
   Tasks: 3" under the message opens the same list, which no longer pushes the message box up.
+- **Press a background task to see its command and what it has written so far.** New lines come as it
+  writes them. "Open all it wrote" shows a long text in a tab beside the chat.
 - **Fixed, in a gogo page of your own: typing went nowhere** after code took away the row that had the
   keyboard and gave the keyboard to another control at once.
 - **Copy and Run stand in the corner of the commands Claude gives you** in a chat. Run types them into
