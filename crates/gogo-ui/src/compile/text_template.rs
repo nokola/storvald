@@ -79,9 +79,10 @@ impl Compiler<'_> {
             }
             let Some(one) = self.text_template(n, template, &read) else { continue };
             let boxes: Vec<AstNode> = template.children.iter().filter_map(|item| if let AstItem::Node(line) = item { Some(line.clone()) } else { None }).collect();
-            // `on:change=` is the copy's own: the handler gets its block.
-            let heard: Vec<AstProp> = template.props.iter().filter(|p| p.key.starts_with("on:")).cloned().collect();
-            let row: AstNode = made(template, "Layers", None, heard, boxes);
+            // The copy's own: `on:change=`, whose handler gets its block, and how
+            // wide a bullet is.
+            let of_row: Vec<AstProp> = template.props.iter().filter(|p| p.key.starts_with("on:") || p.key == "width").cloned().collect();
+            let row: AstNode = made(template, "Layers", None, of_row, boxes);
             out.children.push(AstItem::Node(made(template, "repeat", Some(one.repeat.clone()), Vec::new(), vec![row])));
             read.push(one);
         }
@@ -151,10 +152,17 @@ impl Compiler<'_> {
                 ("for_type", AstValue::Str { text, key: None, .. }) if !text.is_empty() && !text.contains(char::is_whitespace) => Some(text),
                 ("for_type", _) => None,
                 ("on:change", _) if of == TemplateOf::CodeBlock => continue,
+                // A length in epx: the words of an item start where its bullet ends,
+                // before its boxes are laid out.
+                ("width", AstValue::Num { value, unit }) if of == TemplateOf::Bullet && unit.is_empty() && *value >= 0.0 => continue,
+                ("width", _) if of == TemplateOf::Bullet => {
+                    self.error_in(p.origin, "G9023", p.line, "`width=` of a `template Bullet` takes a number, how wide the bullet is in epx: `width=72`; the item's words start right of it");
+                    return None;
+                }
                 (other, _) => {
                     let says: &str = match of {
                         TemplateOf::CodeBlock => "the line says what code it is for (`for_type=sh`) and who hears of a block that comes into view or changes (`on:change=ShowPreview`), no more; a look goes on a box inside, and the looks of the block itself are its text theme's (`text_theme Reader { code_block background=#222 }`)",
-                        TemplateOf::Bullet => "the line says which items it is for (`for_type=worked`) and no more; a look goes on a box inside, and how far items move in is the text theme's (`text_theme Reader { list indent=24 }`)",
+                        TemplateOf::Bullet => "the line says which items it is for (`for_type=worked`) and how wide their bullet is (`width=72`), no more; a look goes on a box inside, and how far all items move in is the text theme's (`text_theme Reader { list indent=24 }`)",
                     };
                     self.error_in(p.origin, "G9023", p.line, format!("`{other}=` on a `template {}` line — {says}", of.word()));
                     return None;

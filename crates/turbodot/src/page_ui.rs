@@ -706,6 +706,16 @@ impl PageUi {
         self.runtime.items(&self.page, repeat)
     }
 
+    /// The boxes that `template`, one of a Document's (`template CodeBlock`,
+    /// `template Bullet`), shows in view, from the top down: a row for each
+    /// block of code or bullet, whose boxes `NAMES` has by name.
+    ///
+    /// Needed by a page that draws in them as the time goes on
+    /// (`surface_changed`).
+    pub fn rows_in_view(&self, template: impl RepeatName) -> &[NodeId] {
+        self.runtime.rows_in_view(&self.page, template)
+    }
+
     /// Key of the row `node` is in. `None`: node outside a row.
     ///
     /// Needed to tell which item an event belongs to: event names a node,

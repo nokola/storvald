@@ -4,15 +4,17 @@
 
 use crate::{chat, place};
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chat::*;
 use place::*;
 use serde_json::{Value, json};
 use storvald::AppState;
+use storvald::command_effects::{HEIGHT, WIDTH};
 use storvald::sessions::chat_path;
+use storvald::side_rows::RowKey;
 use storvald::ui::chat_page;
-use turbodot::Program;
+use turbodot::{MotionSetting, MotionSettings, Program};
 use turbodot::gogo::{Draw, Key, Kind, Mods, NodeId, NodeName, PointEpx, RectEpx, prop};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
@@ -754,6 +756,63 @@ fn press_line_of(program: &mut Program<AppState>, session: &str, words: &str) ->
     line
 }
 
+/// Where the words `words` of the talk start, across.
+fn words_start(program: &Program<AppState>, session: &str, words: &str) -> Epx {
+    let ui: &PageUi = chat_ui(program, session);
+    let found: Option<Epx> = ui.draws.iter().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { ui.page.rich(*rich).text().contains(words).then_some(rect.x) } else { None });
+    found.unwrap_or_else(|| panic!("`{words}` shows"))
+}
+
+/// A command that takes longer has an effect in place of its ring, in a bullet
+/// that is wide enough, and one picture of it follows the other. The command's
+/// words move right for it, and back once the command ended.
+///
+/// Red when the effect covers the words, stands still, or stays.
+#[test]
+fn a_command_that_takes_longer_has_an_effect_in_place_of_its_ring() {
+    let place: Place = Place::new("effect", &["boss.rs"]);
+    let (mut program, session) = with_chat(&place);
+    set_has_effects(&program, true);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Run the tests");
+    runs(&claude, "t1", "Run all tests", "cargo test");
+    until(&mut program, |program| talk(program, &session).contains("[tool_running]"));
+    let (began, with_ring): (Instant, Epx) = (Instant::now(), words_start(&program, &session, "Run all tests"));
+    until(&mut program, |program| talk(program, &session).contains("[tool_effect]"));
+    assert!(began.elapsed() > Duration::from_millis(1500), "a ring for the first two seconds: {:?}", began.elapsed());
+    frame(&mut program);
+    let ui: &PageUi = chat_ui(&program, &session);
+    let rows: Vec<NodeId> = ui.rows_in_view(CHAT.talk_tool_effect_bullet).to_vec();
+    assert_eq!(rows.len(), 1);
+    let effect = CHAT.talk_tool_effect_bullet.at(rows[0]).effect;
+    let (drawn, words): (RectEpx, Epx) = (ui.layout().expect("laid out").rect(effect), words_start(&program, &session, "Run all tests"));
+    assert_eq!((drawn.w, drawn.h), (Epx(WIDTH as f32), Epx(HEIGHT as f32)), "the page gives an effect the room it is drawn for");
+    assert!(words > drawn.right() && words > with_ring + Epx(40.0), "{words:?} right of {drawn:?}, {with_ring:?} with the ring");
+    let picture = |program: &Program<AppState>| -> Vec<Draw> { chat_ui(program, &session).page.surface_commands(effect).to_vec() };
+    let first: Vec<Draw> = picture(&program);
+    until(&mut program, |program| picture(program) != first && !picture(program).is_empty());
+    // A person who asked their PC for less motion has the ring, which stands.
+    let usual: MotionSettings = program.motion_settings();
+    program.set_motion_settings(MotionSettings { other_anims: MotionSetting::Off, ..usual });
+    until(&mut program, |program| talk(program, &session).contains("[tool_running]"));
+    // So has the chat that is opened again meanwhile.
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frames(&mut program);
+    set_has_effects(&program, true);
+    let row: RowKey = session_key(&program, 0);
+    tap(&mut program, &row);
+    until(&mut program, |program| talk(program, &session).contains("[tool_"));
+    frames(&mut program);
+    assert!(talk(&program, &session).contains("[tool_running]"), "{}", talk(&program, &session));
+    program.set_motion_settings(usual);
+    until(&mut program, |program| talk(program, &session).contains("[tool_effect]"));
+    ends(&claude, "t1", "ok", false);
+    until(&mut program, |program| talk(program, &session).contains("[tool_worked]"));
+    frame(&mut program);
+    assert!(chat_ui(&program, &session).rows_in_view(CHAT.talk_tool_effect_bullet).is_empty());
+    assert_eq!(words_start(&program, &session, "Run all tests"), with_ring);
+}
+
 /// The line of a group while it runs and after, its steps in the sheet, one of
 /// them in full, and what works beside Claude.
 #[test]
@@ -782,6 +841,13 @@ fn steps_are_drawn() {
     until(&mut program, |program| talk(program, &session).contains("Running 3 commands"));
     std::thread::sleep(Duration::from_millis(1100));
     draw(&gpu, &mut program, "steps_running.png");
+    set_has_effects(&program, true);
+    for picture in 1..=2 {
+        until(&mut program, |program| talk(program, &session).contains("[tool_effect]"));
+        std::thread::sleep(Duration::from_millis(600));
+        draw(&gpu, &mut program, &format!("steps_effect_{picture}.png"));
+    }
+    set_has_effects(&program, false);
     press_last_link(&mut program, &session);
     draw(&gpu, &mut program, "steps_sheet.png");
     ends(&claude, "t2", &(1..=18).map(|line| format!("test boss::fires_a_ring_{line} ... ok\n")).collect::<String>(), false);

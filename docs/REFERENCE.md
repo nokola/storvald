@@ -6688,6 +6688,11 @@ host.frame(0.0);
     move in (`list indent=` of the text theme), less the gap before the
     words, and one line high. With `halign=right, valign=center` they stand
     where a bullet does. Larger ones cover what lies beside them.
+  - **A wide bullet** says how wide it is on the template's line, in epx:
+    `template Bullet for_type=running, width=72 { … }`. The words of its item
+    start right of it. Those of other items stay, and so does what is under
+    the item in the list. A box higher than the line reaches over it and
+    under it, and moves nothing.
   - **Code writes the name by its type**: the build writes `enum Bullet {
     Running, Worked }` beside the page's `NAMES`, and
     `format!("- {} Build it", Bullet::Worked)` gives `- [worked] Build it`.
@@ -6697,6 +6702,9 @@ host.frame(0.0);
     (`worked`; empty for one that names none), `item.text`, and `item.row`, by
     which code reaches the boxes of that item:
     `NAMES.talk_failed_bullet.at(item.row).again`.
+  - **Code that draws in a bullet as time goes on** finds those in view with
+    `host.ui.rows_in_view(NAMES.talk_running_bullet)`: the row of each, from
+    the top down. It is the same for a `template CodeBlock`.
   - gogo makes a copy for each item in view. An item keeps its copy while it
     is in view, so a ring turns on as the text around it grows, and out of
     view it asks for no frame.

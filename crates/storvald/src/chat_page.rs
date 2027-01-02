@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use turbodot::gogo::markdown::markdown_words;
 use turbodot::gogo::outlines::motion::Seconds;
-use turbodot::gogo::{Key, WholeSizePx};
+use turbodot::gogo::{CommandSurface, Key, SurfaceCommands, WholeSizePx};
 use turbodot::{FindBar, FindBarEvent, Picture};
 use turbodot::prelude::*;
 
@@ -29,6 +29,7 @@ use crate::chat::{Chat, Doing, Look, Message};
 use crate::chat_pictures::{self, Pasted, in_markdown};
 use crate::chat_text::{answers_as, effort_name, model_name, short_number, time_spent, what_it_would_do};
 use crate::claude_anims::{AnimFor, ShownAnim};
+use crate::command_effects::PICTURE_TIME;
 use crate::code_previews::{CodeOf, CodePreviews, CopyButton};
 use crate::cut_text;
 use crate::end_in_view::{EndInView, PAST_THE_END};
@@ -37,7 +38,7 @@ use crate::find_key::{find_in_all_files, go_on_in_all_files, offer_all_files};
 use crate::project_page::ProjectPage;
 use crate::seconds_ticker::SecondsTicker;
 use crate::sessions::chat_path;
-use crate::steps::group_at;
+use crate::steps::{CLAUDE, group_at};
 use crate::open_task::ALL_IT_WROTE;
 use crate::steps_sheet::{self, StepsSheet};
 use crate::ui::chat_page::{Arrangement, Handler, NAMES, PAGE};
@@ -209,8 +210,14 @@ pub struct ChatPage {
     /// The seconds that the line under the chat says something has taken.
     seconds_said: u64,
     /// Wakes the window each second while the line of the steps counts: no
-    /// animation keeps the frames coming beside it.
+    /// animation keeps the frames coming beside it. While an effect plays there,
+    /// at each of its pictures.
     ticker: Option<SecondsTicker>,
+    /// What the chat heard last of whether this page plays effects. `None`:
+    /// nothing yet, and it has what an earlier page of it said.
+    has_effects: Option<bool>,
+    /// The number of the picture of `Look::effect` that shows.
+    effect_picture: u128,
     /// The most room the Document `talk` takes, as written on it last
     /// (`after_layout`).
     talk_room: Epx,
@@ -231,7 +238,7 @@ impl ChatPage {
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
         let previews: CodePreviews = CodePreviews::new(NAMES.talk, CodeOf::Project { folder: folder.clone(), near: "ui".to_string() });
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use_bytes: 0, sheet: StepsSheet::default(), seconds_said: 0, ticker: None, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copy: CopyButton::default(), previews, find: FindBar::new(NAMES.find) }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use_bytes: 0, sheet: StepsSheet::default(), seconds_said: 0, ticker: None, has_effects: None, effect_picture: 0, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copy: CopyButton::default(), previews, find: FindBar::new(NAMES.find) }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -315,6 +322,10 @@ impl ChatPage {
         }
         let Some(chat) = self.chat.clone() else { return };
         self.take_given_back(host, &chat);
+        let has_effects: bool = host.ui.runtime.plays_other_anims();
+        if self.has_effects.replace(has_effects) != Some(has_effects) {
+            chat.set_has_effects(has_effects);
+        }
         for said in chat.take_unheard() {
             host.platform.announce(&markdown_words(&said));
         }
@@ -354,9 +365,12 @@ impl ChatPage {
             ChatPage::show_picture(host, &self.anim);
         }
         self.seconds_said = ChatPage::show_doing(host, &self.anim, &look.doing, &look.background);
-        let ticks_since: Option<Instant> = look.doing.since().filter(|_| !ChatPage::is_beside_anim(&look.doing));
-        if self.ticker.as_ref().map(SecondsTicker::since) != ticks_since {
-            self.ticker = ticks_since.map(|since| SecondsTicker::start(host.waker(), since));
+        let ticks: Option<(Instant, Duration)> = match &look.effect {
+            Some(effect) => Some((effect.since, PICTURE_TIME)),
+            None => look.doing.since().filter(|_| !ChatPage::is_beside_anim(&look.doing)).map(|since| (since, Duration::from_secs(1))),
+        };
+        if self.ticker.as_ref().map(SecondsTicker::since_and_step) != ticks {
+            self.ticker = ticks.map(|(since, step)| SecondsTicker::start_each(host.waker(), since, step));
         }
         if look.queued != self.look.queued {
             ChatPage::show_queued(host, chat.folder(), &look.queued);
@@ -498,6 +512,20 @@ impl ChatPage {
     fn show_picture(host: &mut Host<AppState>, shown: &ShownAnim) {
         if let Some(anim) = shown.anim() {
             host.ui.runtime.set_prop(NAMES.claude_anim, prop::SOURCE, anim.picture);
+        }
+    }
+
+    /// Has the effect beside a command drawn again when it is time for its next
+    /// picture.
+    fn play_effect(&mut self, host: &mut Host<AppState>) {
+        let Some(effect) = &self.look.effect else { return };
+        let picture: u128 = effect.picture_at(Instant::now());
+        if std::mem::replace(&mut self.effect_picture, picture) == picture {
+            return;
+        }
+        // One line has an effect: that of the steps since the last words.
+        if let Some(row) = host.ui.rows_in_view(NAMES.talk_tool_effect_bullet).first().copied() {
+            host.ui.surface_changed(NAMES.talk_tool_effect_bullet.at(row).effect);
         }
     }
 
@@ -833,6 +861,10 @@ impl Page<AppState> for ChatPage {
         if is_anim_new || is_second_new {
             self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing, &self.look.background);
         }
+        self.play_effect(host);
+        if let Some(ticker) = &self.ticker {
+            ticker.seen();
+        }
         self.copy.follow(host, dt_sec);
         self.previews.follow(host);
         if let Some(secs) = &mut self.keep_draft_in_secs {
@@ -840,6 +872,12 @@ impl Page<AppState> for ChatPage {
             if *secs <= 0.0 {
                 self.keep_draft(host);
             }
+        }
+    }
+
+    fn draw_surface(&self, _app: &AppState, _surface: CommandSurface, out: &mut SurfaceCommands) {
+        if let Some(effect) = &self.look.effect {
+            effect.draw(Instant::now(), CLAUDE, out);
         }
     }
 

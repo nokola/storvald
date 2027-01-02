@@ -345,6 +345,9 @@ impl StepsSheet {
         if shows_a_time != self.clock.is_some() {
             self.clock = shows_a_time.then(|| SecondsTicker::start(host.waker(), Instant::now()));
         }
+        if let Some(clock) = &self.clock {
+            clock.seen();
+        }
         let second: u64 = clock_ms() / 1000;
         shows_a_time && std::mem::replace(&mut self.second, second) != second
     }

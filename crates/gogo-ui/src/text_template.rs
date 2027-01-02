@@ -19,10 +19,11 @@
 use crate::document::{DocumentView, ViewTemplate};
 use crate::input::EventKind;
 use crate::layout::{CodeLook, TextMeasure};
-use crate::page::{NO_NODE, NO_STR, NodeId, NodeName, Page, RichId, StrId};
+use crate::page::{Len, NO_NODE, NO_STR, NodeId, NodeName, Page, RichId, StrId};
+use crate::repeat::RepeatName;
 use crate::runtime::{ResolveChanges, Runtime};
 use crate::tree::{RowBlock, TextPlaced};
-use crate::units::{PointEpx, RectEpx};
+use crate::units::{Epx, PointEpx, RectEpx};
 
 /// One `template` of a `Document` (`Page::text_templates`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +242,17 @@ impl Runtime {
         self.text_placed.iter().any(|group| group.shown_template_rows().contains(&row))
     }
 
+    /// The boxes of each block of code, or of each bullet, that `template`, one
+    /// of a Document's, shows in view, from the top down.
+    ///
+    /// Needed so code reaches the boxes that change with the time and not with
+    /// the text, such as a drawing in a bullet: `NAMES` has those of each by
+    /// name, `NAMES.talk_busy_bullet.at(row).drawing`.
+    pub fn rows_in_view(&self, page: &Page, template: impl RepeatName) -> &[NodeId] {
+        let row: Option<NodeId> = page.repeats.iter().find(|repeat| repeat.node == template.repeat_node()).map(|repeat| repeat.template);
+        self.text_placed.iter().find(|group| Some(group.template) == row).map_or(&[], TextPlaced::shown_template_rows)
+    }
+
     /// The row of a `template CodeBlock` that the block of code `index` shows of
     /// `document`, from 0 among its text's blocks of code.
     ///
@@ -297,7 +309,22 @@ fn tell_changed_code(owed: &mut Vec<(NodeId, EventKind)>, group: &mut TextPlaced
 /// (`DocumentView::set_templates`): those of blocks of code first.
 pub(crate) fn templates_of(page: &Page, document: NodeId) -> Vec<ViewTemplate> {
     let of_kind = |of: TemplateOf| page.text_templates.iter().filter(move |template| template.document == document && template.of == of);
-    of_kind(TemplateOf::CodeBlock).chain(of_kind(TemplateOf::Bullet)).map(|template| ViewTemplate::new(template, page.repeats.iter().find(|repeat| repeat.node == template.repeat).map_or(NO_NODE, |repeat| repeat.template), (template.for_type != NO_STR).then(|| page.str(template.for_type)))).collect()
+    of_kind(TemplateOf::CodeBlock).chain(of_kind(TemplateOf::Bullet)).map(|template| {
+        let row: NodeId = page.repeats.iter().find(|repeat| repeat.node == template.repeat).map_or(NO_NODE, |repeat| repeat.template);
+        let bullet_width: Option<Epx> = if row == NO_NODE { None } else { bullet_width(page, template, row) };
+        ViewTemplate::new(template, row, (template.for_type != NO_STR).then(|| page.str(template.for_type)), bullet_width)
+    }).collect()
+}
+
+/// How wide `template`'s line says its bullets are (`width=72`), which the build
+/// writes on `row`, the template's hidden row.
+///
+/// Returns `None` for a line that does not say it, and for a block of code.
+pub(crate) fn bullet_width(page: &Page, template: &TextTemplate, row: NodeId) -> Option<Epx> {
+    match page.nodes[row].placement.width {
+        Len::Exact(width) if template.of == TemplateOf::Bullet => Some(width),
+        _ => None,
+    }
 }
 
 /// The names of the bullets that `document` has boxes for, for the reader of its

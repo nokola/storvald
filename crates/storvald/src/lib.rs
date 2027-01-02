@@ -49,7 +49,8 @@
 //!   is the one there is.
 //! - [`chat`]: one chat inside Storvald, kept in its session's folder;
 //!   [`chat_text`]: what it says, as Markdown; [`chat_page`]: its page
-//!   (`ui/chat_page.gogo`).
+//!   (`ui/chat_page.gogo`); [`command_effects`]: what plays there beside a
+//!   command that runs.
 //! - [`conversations`]: the conversations Claude Code keeps of a project,
 //!   held in Storvald or elsewhere.
 //! - [`programs`]: the programs beside Storvald's window, `claude` and
@@ -102,6 +103,7 @@ pub mod claude_anims;
 pub mod claude_code;
 mod code_fences;
 mod code_previews;
+pub mod command_effects;
 pub mod conversations;
 pub mod crash_page;
 pub mod create_page;
@@ -159,6 +161,7 @@ pub mod project_page;
 pub mod project_setup;
 pub mod project_tree_page;
 pub mod quiet_build;
+mod random;
 pub mod session_watch;
 mod screen_size;
 mod seconds_ticker;

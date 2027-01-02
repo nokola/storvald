@@ -34,7 +34,7 @@ fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
 
 /// Program after its first frame, on Home, with a first start's
 /// settings, kept nowhere.
-fn shown() -> Program<AppState> {
+pub fn shown() -> Program<AppState> {
     shown_with(None)
 }
 
@@ -81,7 +81,7 @@ fn pick(program: &mut Program<AppState>, button: NodeId, folder: Option<&Path>, 
 }
 
 /// Frames for `seconds`, 60 a second.
-fn run(program: &mut Program<AppState>, seconds: f32) {
+pub fn run(program: &mut Program<AppState>, seconds: f32) {
     for _ in 0..(seconds * 60.0).round() as u32 {
         frame(program, 1.0 / 60.0);
     }

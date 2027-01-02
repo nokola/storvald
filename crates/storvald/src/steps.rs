@@ -22,6 +22,9 @@ pub(crate) const SHOWN_LINES: usize = 400;
 /// name in Markdown.
 const INK: &str = "#E3E6EC";
 
+/// The page's `$claude`: of an effect beside a command, and of its title.
+pub(crate) const CLAUDE: [u8; 3] = [0xD9, 0x77, 0x57];
+
 /// What a step does, by its tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sort {
@@ -65,6 +68,11 @@ impl Sort {
             (Sort::Other, false) => "Used",
         }
     }
+}
+
+/// Whether `call` runs a command in a shell.
+pub(crate) fn is_command(call: &ToolCall) -> bool {
+    Sort::of(&call.name) == Sort::Command
 }
 
 /// How a step ended.
@@ -502,7 +510,10 @@ pub fn title_of(ended: &StepGroup, running: usize) -> String {
 /// Its dot is how the last one ended, and its words count those that failed.
 /// Needed because a search that finds nothing fails too: a dot that is red for
 /// one of thirty would be red nearly always.
-pub fn line_of(ended: &StepGroup, running: &[Step], seconds: u64, number: usize) -> String {
+///
+/// `effect`: the title of the effect that plays beside a command that runs
+/// (`command_effects`), in place of the ring.
+pub fn line_of(ended: &StepGroup, running: &[Step], seconds: u64, number: usize, effect: Option<&str>) -> String {
     let (bullet, color, words): (Option<Bullet>, &str, String) = if running.is_empty() {
         let words: String = match &ended.only {
             Some(step) => {
@@ -518,10 +529,14 @@ pub fn line_of(ended: &StepGroup, running: &[Step], seconds: u64, number: usize)
             steps => plain(&StepGroup::of(steps).sorts_in_words(true)),
         };
         let time: String = if seconds == 0 { String::new() } else { format!(" {}", time_spent(seconds)) };
-        (Some(Bullet::ToolRunning), INK, format!("{words}{time}"))
+        (Some(if effect.is_some() { Bullet::ToolEffect } else { Bullet::ToolRunning }), INK, format!("{words}{time}"))
     };
     let bullet: String = bullet.map_or_else(String::new, |bullet| format!("{bullet} "));
-    format!("- {bullet}[<span style='color:{color}'>{words} ›</span>]({GROUP}{number})")
+    let title: String = effect.filter(|_| !running.is_empty()).map_or_else(String::new, |title| {
+        let [red, green, blue]: [u8; 3] = CLAUDE;
+        format!("<span style='color:#{red:02X}{green:02X}{blue:02X}'>{}</span>  ", plain(title))
+    });
+    format!("- {bullet}{title}[<span style='color:{color}'>{words} ›</span>]({GROUP}{number})")
 }
 
 /// What the address of a group's line starts with.
@@ -633,7 +648,7 @@ mod tests {
         let running = |calls: &[ToolCall]| calls.iter().map(|call| Step::running(call, Path::new("game"), 34).expect("it asks nothing")).collect::<Vec<_>>();
         let ended = |calls: &[(ToolCall, bool)]| StepGroup::of(&calls.iter().map(|(call, is_error)| step(&kept(call, "", Value::Null, *is_error, 0))).collect::<Vec<_>>());
         let line = |ended: &StepGroup, running: &[Step]| {
-            let line: String = line_of(ended, running, if running.is_empty() { 0 } else { 34 }, 7);
+            let line: String = line_of(ended, running, if running.is_empty() { 0 } else { 34 }, 7, None);
             assert!(line.ends_with(" ›</span>](steps:7)"), "{line}");
             let (bullet, words) = line.split_once("[<span style='color:").expect("a link");
             (bullet.to_string(), words.split_once("'>").expect("its color").1.trim_end_matches(" ›</span>](steps:7)").to_string())
@@ -643,6 +658,8 @@ mod tests {
         assert_eq!(line(&none, &running(&[bash("cargo test", "Run the tests")])), at("- [tool_running] ", "Run the tests 34s"));
         assert_eq!(line(&none, &running(&[bash("cargo test", "")])), at("- [tool_running] ", "`cargo test` 34s"));
         assert_eq!(line(&none, &running(&[bash("a", ""), bash("b", ""), read("a_1.rs")])), at("- [tool_running] ", "Running 2 commands, reading a\\_1.rs 34s"));
+        let with_effect: String = line_of(&none, &running(&[bash("cargo test", "Run the tests")]), 34, 7, Some("LOAD \"*\",8,1"));
+        assert_eq!(with_effect, "- [tool_effect] <span style='color:#D97757'>LOAD \"\\*\",8,1</span>  [<span style='color:#E3E6EC'>Run the tests 34s ›</span>](steps:7)");
         let one: StepGroup = ended(&[(bash("cargo test", "Run the tests"), true)]);
         assert_eq!(line(&one, &[]), at("- [tool_failed] ", "Run the tests · failed"));
         let many: StepGroup = ended(&[(read("a.rs"), false), (bash("a", ""), true), (read("b/a.rs"), false), (read("a.rs"), false), (bash("b", ""), false)]);

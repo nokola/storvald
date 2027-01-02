@@ -14,6 +14,11 @@ What changed in Storvald for the people who use it, newest first.
   letter: in a chat or a session in a terminal, also while you are in another project.
 - **In "Working on", a session's icon shows what it does**: a ring turns while Claude works, and a hand
   waves while Claude waits for your answer. A screen reader says it in words.
+- **A small effect plays beside a command that runs for more than two seconds**, in place of its
+  ring, with a title: a vault that opens, a modem that dials, a radar. There are 63, and another one
+  comes every 20 seconds or more. A PC set to show fewer animations keeps the ring.
+- **Your own bullet in a text can be wide**: `template Bullet for_type=busy, width=72` in a `Document`
+  moves the item's words right of it, so a small drawing fits there.
 - **Terminals are in "Working on"**, beside the sessions, and "+ New terminal" stands under "+ New
   session". For a session in a terminal, type `claude` there: the terminal's row then shows the
   session's name and what it does. Closing Storvald no longer asks about a `claude` you typed that

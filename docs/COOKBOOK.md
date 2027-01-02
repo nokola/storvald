@@ -6335,6 +6335,9 @@ host.ui.append_markdown(NAMES.steps, &step);
 ```
 
 - **`halign=right, valign=center`** puts a small box where a bullet stands.
+- **Wider than a bullet**, as a small chart: write how wide it is on the
+  template's line, `template Bullet for_type=running, width=72 { … }`, and the
+  item's words start right of it.
 - **A name that no template has shows as words**, and so does the whole text
   on GitHub: `[worked] Run the tests`, after a plain bullet.
 - **One sort turns into another** when code writes the text again. For the last

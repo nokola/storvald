@@ -272,6 +272,36 @@ fn a_picture_plays_on_as_its_item_changes() {
     }
 }
 
+/// `width=` says how wide a bullet is: the item's words start right of it, as
+/// far from it as from any bullet, and fold in the room that is left. The items
+/// around it stay where they are, and the words move back once the item has
+/// another bullet.
+///
+/// Red when a small drawing in place of a bullet covers the first words of its
+/// item.
+#[test]
+fn a_wide_bullet_moves_its_items_words() {
+    let page: String = PAGE.replace("template Bullet for_type=failed {", "template Bullet for_type=wide, width=72 {\n                Rectangle width=fill, height=10, color=#FF0000\n            }\n            template Bullet for_type=failed {");
+    let long: &str = "Long words that nearly fill one line of this";
+    let talk = |bullet: &str| format!("- [worked] Build it\n- [{bullet}] {long}\n  - [worked] Inside\n- Plain");
+    let places = |fx: &Fx| ["Build it", long, "Inside", "Plain"].map(|words| fx.block(words));
+    for zoom in [1.0, 2.0] {
+        let page: String = page.replace("Document talk ", &format!("Document talk zoom={zoom}, "));
+        let mut fx: Fx = Fx::new(&page, &talk("worked"));
+        let gap: Epx = Epx(30.0 * zoom) - fx.bullet(0).expect("its boxes").1.right();
+        let narrow: [RectEpx; 4] = places(&fx);
+        fx.say(&talk("wide"));
+        let wide: [RectEpx; 4] = places(&fx);
+        assert_eq!(wide.map(|rect| rect.x), [Epx(30.0 * zoom), Epx(72.0 * zoom) + gap, Epx(60.0 * zoom), Epx(30.0 * zoom)], "at zoom {zoom}");
+        assert_eq!((wide[1].right(), narrow[1].right()), (Epx(400.0), Epx(400.0)), "its words end where they did");
+        assert!(wide[1].h > narrow[1].h, "they fold in less room: {:?}, {:?}", wide[1], narrow[1]);
+        let bar: RectEpx = fx.draws.iter().find_map(|draw| if let Draw::Quad { rect, color, .. } = draw { (color.0 == [255, 0, 0, 255]).then_some(*rect) } else { None }).expect("the boxes of the wide bullet");
+        assert_eq!((bar.x, bar.w), (Epx::ZERO, Epx(72.0 * zoom)));
+        fx.say(&talk("worked"));
+        assert_eq!(places(&fx), narrow, "back with another bullet");
+    }
+}
+
 /// Boxes are made for the items in view alone, and move with them.
 #[test]
 fn only_items_in_view_have_boxes() {
@@ -330,6 +360,8 @@ fn a_wrong_template_of_a_bullet_is_refused() {
         (format!("template Bullet for_type=Worked {dot}"), "takes one word of small letters, digits and `_`"),
         (format!("template Bullet for_type=x {dot}"), "`- [x]` is a task that is done"),
         (format!("template Bullet for_type=worked, size=8 {dot}"), "`size=` on a `template Bullet` line"),
+        (format!("template Bullet for_type=worked, width=hug {dot}"), "`width=` of a `template Bullet` takes a number"),
+        (format!("template CodeBlock for_type=sh, width=72 {dot}"), "`width=` on a `template CodeBlock` line"),
         (format!("template Bullet $title=\"\" {dot}"), "`$title` on a `template Bullet` line"),
         ("template Bullet for_type=worked { }".to_string(), "an empty `template Bullet` shows nothing"),
         (format!("template Bullet for_type=worked {dot}\n        template Bullet for_type=worked {dot}"), "a second `template Bullet for_type=worked`"),

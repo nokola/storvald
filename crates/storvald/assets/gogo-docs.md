@@ -297,7 +297,7 @@ Document notes width=fill, height=fill, padding=12, text=rich"""
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **A long line** of plain text or code goes on past the edge, and the text scrolls sideways. `wrap=true` folds it. Markdown always folds.
 - **Buttons beside code**: `template CodeBlock for_type=sh { … }` holds the boxes that each block of shell commands shows, and one with no `for_type=` those of every other block. `CodeLines` in it is where the code's lines go. A handler in it gets the block: `Handler::CopyCode(code)` has `code.text` and `code.language`.
-- **Your own bullet**: `template Bullet for_type=worked { … }` shows its boxes, such as a green dot, in place of the bullet of each item that starts `- [worked]`. Code writes that name as `Bullet::Worked`.
+- **Your own bullet**: `template Bullet for_type=worked { … }` shows its boxes, such as a green dot, in place of the bullet of each item that starts `- [worked]`. Code writes that name as `Bullet::Worked`. `width=72` on its line makes room for a wide one.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
 
@@ -3041,7 +3041,7 @@ List people width=240, height=120 {
 - `for_type=folder`, first on the line, makes it the template of the rows with `type=folder`: one template for each sort of row.
 - `for_layout=Column` makes it the one while the rows lie that way.
 - `template CodeBlock` in a Document is what each block of code of its text shows: `CodeLines` for its lines, and a `Copy` button beside them. `for_type=sh` makes it the one for shell commands.
-- `template Bullet for_type=worked` in a Document is what an item of its text shows in place of the bullet, when it starts `- [worked]`: a green dot, a ring that turns.
+- `template Bullet for_type=worked` in a Document is what an item of its text shows in place of the bullet, when it starts `- [worked]`: a green dot, a ring that turns. `width=72` on the line moves the item's words right of a wide one.
 - `template More` in a Toolbar is the "…" button for the tools that don't fit.
 
 <!-- line text_theme, state text_theme, property text_theme, part h1, part h2, part h3, part h4, part h5, part h6, part code, part link, part quote, part code_block, part quote_bar, part rule, part list, part picture, part table, part task -->
@@ -11784,6 +11784,9 @@ host.ui.append_markdown(NAMES.steps, &step);
 ```
 
 - **`halign=right, valign=center`** puts a small box where a bullet stands.
+- **Wider than a bullet**, as a small chart: write how wide it is on the
+  template's line, `template Bullet for_type=running, width=72 { … }`, and the
+  item's words start right of it.
 - **A name that no template has shows as words**, and so does the whole text
   on GitHub: `[worked] Run the tests`, after a plain bullet.
 - **One sort turns into another** when code writes the text again. For the last

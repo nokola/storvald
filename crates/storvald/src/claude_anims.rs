@@ -13,6 +13,7 @@
 use turbodot::gogo::ImageKey;
 use turbodot::gogo::outlines::motion::Seconds;
 
+use crate::random::Random;
 use crate::ui::assets::claude_anim;
 
 /// Shortest time an animation shows before another takes its place.
@@ -84,8 +85,7 @@ struct Showing {
 /// Needed apart from the chat's page so that which one shows, and for
 /// how long, is checked with no page.
 pub struct ShownAnim {
-    /// Never 0: `next_random` gives 0 for ever after a 0.
-    random: u32,
+    random: Random,
     /// Whether it is late at night, asked each time an animation is picked.
     is_late: fn() -> bool,
     now: Option<Showing>,
@@ -95,15 +95,13 @@ impl ShownAnim {
     /// With `seed`, the same animations show in the same order for as long as
     /// `is_late` gives the same answer.
     pub fn new(seed: u32, is_late: fn() -> bool) -> ShownAnim {
-        ShownAnim { random: seed | 1, is_late, now: None }
+        ShownAnim { random: Random::new(seed), is_late, now: None }
     }
 
     /// Seeded by the OS's random numbers: each chat's page shows other
     /// animations, and so does each start of Storvald.
     pub fn seeded_by_os() -> ShownAnim {
-        use std::hash::{BuildHasher, Hasher};
-        // Each `RandomState` is seeded by the OS's random numbers.
-        ShownAnim::new(std::collections::hash_map::RandomState::new().build_hasher().finish() as u32, is_late_by_clock)
+        ShownAnim { random: Random::seeded_by_os(), is_late: is_late_by_clock, now: None }
     }
 
     /// The animation that shows. `None` while Claude does nothing an
@@ -156,23 +154,12 @@ impl ShownAnim {
         };
         let count: usize = anims.len() + more.len();
         let anim_at = |at: usize| -> &'static ClaudeAnim { anims.get(at).unwrap_or_else(|| &more[at - anims.len()]) };
-        let at: usize = self.next_random() as usize % count;
+        let at: usize = self.random.below(count);
         let mut anim: &'static ClaudeAnim = anim_at(at);
         if before.is_some_and(|before| before.picture == anim.picture) {
             anim = anim_at((at + 1) % count);
         }
         Showing { shows_for, anim, left: anim.shown_for() }
-    }
-
-    /// The next of a row of numbers that looks random (xorshift).
-    ///
-    /// Needed in place of a crate of random numbers: which animation
-    /// shows needs no more.
-    fn next_random(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random >> 8
     }
 }
 

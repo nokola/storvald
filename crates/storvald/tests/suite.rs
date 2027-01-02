@@ -20,6 +20,7 @@ mod chat;
 mod chat_steps;
 mod claude_anims;
 mod command;
+mod command_effects;
 mod create;
 mod debug_mode;
 mod dragged_rows;

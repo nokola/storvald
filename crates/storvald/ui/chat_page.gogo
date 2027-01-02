@@ -102,11 +102,17 @@ View chatPage background=$back {
                                 }
                             }
                             // What the line of a group of steps has for a bullet
-                            // (`src/steps.rs`): a ring that turns while one runs, then a
-                            // dot.
+                            // (`src/steps.rs`): a ring that turns while one runs, an effect
+                            // beside a command that takes longer, then a dot.
                             // `margin_right=`: the dot is where the ring's middle was.
                             template Bullet for_type=tool_running {
                                 Image 12x12, source="res://assets/tabs/tab-busy.svg", is_playing=true, color=$claude, halign=right, valign=center, accessibility_name="Running"
+                            }
+                            // Beside a command that runs for a while, in the ring's place:
+                            // code draws it (`src/command_effects.rs`). Higher than the
+                            // line, it reaches a little over it and under it.
+                            template Bullet for_type=tool_effect, width=72 {
+                                Surface effect draw=commands, width=72, height=28, valign=center, clip_contents=true, accessibility_name="Running"
                             }
                             template Bullet for_type=tool_worked {
                                 Circle 8x8, color=$worked, halign=right, valign=center, margin_right=2

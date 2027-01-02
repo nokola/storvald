@@ -340,11 +340,6 @@ impl Measure {
         self.width < UNFOLDED_WIDTH
     }
 
-    /// The width a block of `kind`'s words fold at; `None` when they do not.
-    fn fold_width(&self, kind: BlockKind, lists: u8) -> Option<Epx> {
-        self.is_folded().then(|| self.words_width(kind, lists))
-    }
-
     /// The width a block of `kind`'s words have: a block of code's, all that is
     /// inside its plate, which is also as wide as its template's boxes are.
     ///
@@ -493,12 +488,15 @@ pub(crate) struct ViewTemplate {
     /// The language that word colors as (`Syntax::of_tag`), for a block of
     /// code.
     syntax: Syntax,
+    /// How wide the file says a bullet is (`template Bullet width=72`), as
+    /// written. `None`: as wide as the list's room for a bullet.
+    bullet_width: Option<Epx>,
 }
 
 impl ViewTemplate {
-    pub(crate) fn new(template: &TextTemplate, row: NodeId, for_type: Option<&str>) -> ViewTemplate {
+    pub(crate) fn new(template: &TextTemplate, row: NodeId, for_type: Option<&str>, bullet_width: Option<Epx>) -> ViewTemplate {
         let syntax: Syntax = for_type.filter(|_| template.of == TemplateOf::CodeBlock).map_or(Syntax::None, Syntax::of_tag);
-        ViewTemplate { repeat: template.repeat, row, of: template.of, for_type: for_type.map(Box::from), syntax }
+        ViewTemplate { repeat: template.repeat, row, of: template.of, for_type: for_type.map(Box::from), syntax, bullet_width }
     }
 
     /// The one of `templates` for a block of code in `language`: for that
@@ -1073,16 +1071,44 @@ impl DocumentView {
     pub(crate) fn shown_templates(&self) -> impl Iterator<Item = ShownTemplate> + '_ {
         let shown: &[ShownBlock] = if self.template_blocks.is_empty() { &[] } else { &self.shown };
         shown.iter().filter(|shown| matches!(shown.kind, BlockKind::Code | BlockKind::ListItem { .. })).filter_map(|shown| {
-            let room: RectEpx = if shown.kind == BlockKind::Code { shown.plate.inset(EdgesEpx::all(self.measure.code_pad)) } else { RectEpx { h: self.line_height, ..self.bullet_room(shown.words) } };
+            let room: RectEpx = if shown.kind == BlockKind::Code { shown.plate.inset(EdgesEpx::all(self.measure.code_pad)) } else { RectEpx { h: self.line_height, ..self.bullet_room(shown.index as usize, shown.words) } };
             self.template_of(shown.index as usize).map(|template| ShownTemplate { block: shown.index as usize, template: usize::from(template), room, rich: shown.rich })
         })
     }
 
-    /// Where the bullet or the number of an item is whose words are at `words`:
-    /// left of them, and as high.
-    fn bullet_room(&self, words: RectEpx) -> RectEpx {
-        let Measure { list_indent, font_size, .. } = self.measure;
-        RectEpx { x: words.x - list_indent, w: (list_indent - font_size * MARKER_GAP_EM).max(Epx::ZERO), ..words }
+    /// Where the bullet or the number of the item `index` is, whose words are at
+    /// `words`: left of them, and as high.
+    fn bullet_room(&self, index: usize, words: RectEpx) -> RectEpx {
+        let room: Epx = self.measure.list_indent + self.bullet_adds(index, &self.measure);
+        RectEpx { x: words.x - room, w: (room - self.measure.font_size * MARKER_GAP_EM).max(Epx::ZERO), ..words }
+    }
+
+    /// How much further the words of block `index` move in than its list says,
+    /// for the width its bullet's template has (`template Bullet width=72`).
+    ///
+    /// Needed so a wide bullet, a small drawing, does not cover the item's first
+    /// words.
+    ///
+    /// Gotcha: of that item's own words alone. What is under it in the list
+    /// stays where the list has it.
+    ///
+    /// Returns 0 for any other block, and below 0 for a bullet narrower than the
+    /// list's room.
+    fn bullet_adds(&self, index: usize, measure: &Measure) -> Epx {
+        let width: Option<Epx> = self.template_of(index).and_then(|template| self.templates()[usize::from(template)].bullet_width);
+        width.map_or(Epx::ZERO, |width| width * measure.zoom + measure.font_size * MARKER_GAP_EM - measure.list_indent)
+    }
+
+    /// The width that block `index`'s words have in `measure`: what its kind
+    /// leaves (`Measure::words_width`), less what its own bullet takes.
+    fn words_width(&self, index: usize, measure: &Measure) -> Epx {
+        (measure.words_width(self.blocks.kind(index), self.blocks.lists_around(index)) - self.bullet_adds(index, measure)).max(Epx(1.0))
+    }
+
+    /// The width that block `index`'s words fold at in `measure`; `None` when
+    /// they do not.
+    fn fold_width(&self, index: usize, measure: &Measure) -> Option<Epx> {
+        measure.is_folded().then(|| self.words_width(index, measure))
     }
 
     /// What a handler of a template's box is about: the block at `index` among
@@ -2022,7 +2048,7 @@ impl DocumentView {
             && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
         {
             let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size * at.measure.zoom, is_centered: false, image: shown.image, corner: shown.corner, task: None };
-            return crate::rich::picture_box_size(&line_box, at.measure.fold_width(kind, self.blocks.lists_around(index))).h;
+            return crate::rich::picture_box_size(&line_box, self.fold_width(index, &at.measure)).h;
         }
         if let BlockKind::TableRow { .. } = kind {
             return at.measure.font_size * GUESS_LINE_EM + self.row_frame(index, &at.measure);
@@ -2033,7 +2059,7 @@ impl DocumentView {
             _ => at.measure.font_size,
         };
         let line: Epx = size * GUESS_LINE_EM;
-        let per_line: usize = (at.measure.words_width(kind, self.blocks.lists_around(index)) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
+        let per_line: usize = (self.words_width(index, &at.measure) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
         let lines_of = |letters: usize| letters.div_ceil(per_line).max(1);
         match kind {
             BlockKind::Rule => at.measure.rule_height,
@@ -2090,7 +2116,7 @@ impl DocumentView {
             // An empty line is one line tall.
             SizeEpx { w: Epx::ZERO, h: text.measure(" ", at.measure.font_size, None, at.font).h }
         } else {
-            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, at.measure.fold_width(kind, self.blocks.lists_around(index)), at.font)
+            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, self.fold_width(index, &at.measure), at.font)
         };
         if kind == BlockKind::Code { SizeEpx { h: size.h + at.measure.code_pad * 2.0, ..size } } else { size }
     }
@@ -2375,8 +2401,8 @@ impl DocumentView {
             let lines: RectEpx = place.lines.unwrap_or(RectEpx::ZERO);
             return (RectEpx { x: plate.x + pad + lines.x, y: plate.y + pad + lines.y, ..lines }, plate);
         }
-        let width: Epx = self.widths.get(index).copied().unwrap_or_else(|| self.measure.words_width(kind, lists));
-        let words: RectEpx = RectEpx { x: self.measure.indent(kind, lists), y: top + pad, w: width, h: (height - pad * 2.0).max(Epx::ZERO) };
+        let width: Epx = self.widths.get(index).copied().unwrap_or_else(|| self.words_width(index, &self.measure));
+        let words: RectEpx = RectEpx { x: self.measure.indent(kind, lists) + self.bullet_adds(index, &self.measure), y: top + pad, w: width, h: (height - pad * 2.0).max(Epx::ZERO) };
         (words, plate)
     }
 
@@ -3218,7 +3244,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 continue;
             }
             BlockKind::ListItem { .. } if shown.marker != NO_RICH => {
-                let marker: RectEpx = view.bullet_room(words);
+                let marker: RectEpx = view.bullet_room(shown.index as usize, words);
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {

@@ -239,7 +239,16 @@ fn with_chat_that_starts(place: &Place) -> (Program<AppState>, String) {
     // Its page says so once it has read the chat's file, on a thread: a few
     // frames later on a busy machine.
     until(&mut program, |program| program.app().chats.iter().all(|chat| chat.is_running()) && is_there(program, &session, CHAT.nothing_said));
+    set_has_effects(&program, false);
     (program, session)
+}
+
+/// Whether an effect plays beside a command that runs for two seconds.
+///
+/// Needed off in a test that is not about them: on a slow machine the line of
+/// a command would be another one.
+pub fn set_has_effects(program: &Program<AppState>, has_effects: bool) {
+    program.app().chats.iter().for_each(|chat| chat.set_has_effects(has_effects));
 }
 
 /// As `with_chat_that_starts`, once the program runs.

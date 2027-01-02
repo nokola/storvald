@@ -1030,7 +1030,8 @@ impl Blocks {
 
     /// Whether block `index` shows as block `other_index` of `other`
     /// does: the same kind, letters and runs, each run in an equal format,
-    /// the same pictures in the same places.
+    /// the same pictures in the same places, the same name for its bullet, which
+    /// may be wider than another's (`template Bullet width=72`).
     ///
     /// Needed so a text read again keeps the laid-out height of each block
     /// it left as it was (`Document`): a reply that grows changes its
@@ -1044,6 +1045,7 @@ impl Blocks {
         kind == other_kind
             && self.lists_around(index) == other.lists_around(other_index)
             && self.info_of(index) == other.info_of(other_index)
+            && self.bullet_of(index) == other.bullet_of(other_index)
             && rich.text() == other_rich.text()
             && are_same_runs(rich, other_rich)
             && self.are_same_pictures(index, other, other_index)

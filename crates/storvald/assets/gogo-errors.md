@@ -4157,6 +4157,9 @@ item of a list has in place of its bullet.
   `for_type=worked` is the name an item starts with: `- [worked] Build it`.
   It takes small letters, digits and `_`, and is not `x`: `- [x]` is a task
   that is done.
+- `width=72` on the line of a `template Bullet` is how wide the bullet is, a
+  number in epx: no `fill`, no `hug`, no `$` name. The item's words start
+  right of it.
 - One template for each `for_type=`. `sh`, `bash` and `zsh` are one
   language.
 - One of each kind with no `for_type=`, for the code or the bullets the

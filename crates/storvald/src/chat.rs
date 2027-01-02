@@ -32,7 +32,8 @@ use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 use crate::settings::write_whole;
 use crate::side_rows::{ASKS, BUSY, IDLE};
-use crate::steps::{Step, StepGroup, line_of};
+use crate::command_effects::{EffectPicker, SHOWS_AFTER, ShownEffect};
+use crate::steps::{Step, StepGroup, is_command, line_of};
 
 /// The chat's file in its session's folder.
 pub const FILE_NAME: &str = "chat.jsonl";
@@ -334,6 +335,10 @@ struct State {
     seconds_written: u64,
     /// Counts how often `in_use` was written (`Chat::steps_serial`).
     steps_serial: u64,
+    /// The effect beside a command that runs, whose title is in `in_use`.
+    effects: EffectPicker,
+    /// A page that plays effects shows the chat (`Chat::set_has_effects`).
+    has_effects: bool,
     /// When the tools began that a window before a restart saw running, by their
     /// ids (`ChatNote::began`).
     began_before: BTreeMap<String, u64>,
@@ -454,6 +459,16 @@ impl State {
         self.uses.iter().map(|tool| self.seconds_of(tool)).max().unwrap_or_default()
     }
 
+    /// Has an effect play beside the command that has run longest, once that is a
+    /// while, and none while no command does.
+    ///
+    /// Returns whether another effect shows than before.
+    fn follow_effect(&mut self) -> bool {
+        let is_asked_about = |tool: &ToolInUse| self.questions.iter().any(|question| question.call == tool.call);
+        let since: Option<Instant> = self.uses.iter().filter(|tool| is_command(&tool.call) && !is_asked_about(tool)).map(|tool| tool.since).min();
+        self.effects.follow(since.filter(|since| self.has_effects && since.elapsed() >= SHOWS_AFTER), Instant::now())
+    }
+
     /// The steps that run, as a person reads them.
     fn running(&self, project: &Path) -> Vec<Step> {
         self.uses.iter().filter_map(|tool| Step::running(&tool.call, project, self.seconds_of(tool))).collect()
@@ -496,7 +511,7 @@ impl State {
         if self.group.is_empty() {
             return;
         }
-        let line: String = line_of(&self.group, &[], 0, self.number_of_group());
+        let line: String = line_of(&self.group, &[], 0, self.number_of_group(), None);
         self.group = StepGroup::default();
         begin(&mut self.markdown, &mut self.last, Author::Tool);
         self.markdown.push_str(&line);
@@ -627,6 +642,8 @@ pub struct Look {
     /// it from those: what shows after them until the next `in_use` takes its
     /// place. `None` with no step since.
     pub in_use: Option<Arc<str>>,
+    /// What plays beside a command in that line.
+    pub effect: Option<ShownEffect>,
     pub is_working: bool,
     pub doing: Doing,
     /// What it asks first, and how many more it asks.
@@ -976,8 +993,9 @@ impl Chat {
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
         let mut state = self.state();
-        // The line of the tools that run says every new second.
-        if state.seconds_written != state.seconds_in_use() {
+        // The line of the tools that run says every new second, and the title of
+        // the effect beside it.
+        if state.follow_effect() || state.seconds_written != state.seconds_in_use() {
             self.write_in_use(&mut state);
         }
         let doing: Doing = if state.is_working && state.questions.is_empty() {
@@ -990,6 +1008,7 @@ impl Chat {
         Look {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             in_use: state.in_use.clone(),
+            effect: state.effects.shown().copied(),
             is_working: state.is_working,
             doing,
             question: state.questions.front().cloned(),
@@ -1319,6 +1338,12 @@ impl Chat {
         self.end_unseen(&mut state);
     }
 
+    /// Whether the page that shows the chat plays an effect beside a command that
+    /// runs for longer: not where the person asked their PC for less motion.
+    pub fn set_has_effects(&self, has_effects: bool) {
+        self.state().has_effects = has_effects;
+    }
+
     fn end_unseen(&self, state: &mut State) {
         // What it started ends with it. The turn Claude begins when that is
         // done comes here again, and so does the one that answers what is
@@ -1548,12 +1573,13 @@ impl Chat {
 
     /// Writes the line of the steps since the last words anew, for the page.
     fn write_in_use(&self, state: &mut State) {
+        state.follow_effect();
         state.seconds_written = state.seconds_in_use();
         state.steps_serial += 1;
         let running: Vec<Step> = state.running(&self.project);
         state.in_use = (!running.is_empty() || !state.group.is_empty()).then(|| {
             let parted: &str = if state.markdown.is_empty() { "" } else { between(state.last, Author::Tool) };
-            format!("{parted}{}", line_of(&state.group, &running, state.seconds_written, state.number_of_group())).into()
+            format!("{parted}{}", line_of(&state.group, &running, state.seconds_written, state.number_of_group(), state.effects.shown().map(|effect| effect.title))).into()
         });
     }
 
@@ -1797,6 +1823,30 @@ mod tests {
         assert_eq!(look.question.map(|question| question.id).as_deref(), Some("asks"));
         assert_eq!(look.more_questions, 0, "the answered one does not ask again");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// An effect plays beside a command that ran for two seconds, with its title
+    /// before the command's words, until the command ends.
+    ///
+    /// Red when the words of each quick command jump, when one plays beside a
+    /// file that is read, or where the PC is asked for less motion.
+    #[test]
+    fn an_effect_plays_beside_a_command_that_ran_for_a_while() {
+        let folder: PathBuf = std::env::temp_dir().join("storvald_chat_effect");
+        for (tool, ran_ms, has_effects, plays) in [("Bash", 2_100, true, true), ("PowerShell", 90_000, true, true), ("Bash", 900, true, false), ("Bash", 2_100, false, false), ("Read", 90_000, true, false)] {
+            let chat: Arc<Chat> = Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::for_test(|| {}));
+            chat.set_has_effects(has_effects);
+            chat.state().began_before.insert("a".to_string(), clock_ms() - ran_ms);
+            chat.state().begins_tool("a".to_string(), ToolCall { name: tool.to_string(), input: json!({ "command": "cargo test", "file_path": "boss.rs" }) });
+            chat.write_in_use(&mut chat.state());
+            let look: Look = chat.look(0);
+            let line: String = look.in_use.expect("the tool's line").to_string();
+            let says: String = format!("{tool} for {ran_ms} ms: {line}");
+            assert_eq!((look.effect.is_some(), line.contains("- [tool_effect] <span style='color:#D97757'>"), line.contains("- [tool_running] [")), (plays, plays, !plays), "{says}");
+            assert!(look.effect.is_none_or(|effect| line.contains(&plain(effect.title))), "{says}");
+            chat.state().uses.clear();
+            assert!(chat.look(0).effect.is_none(), "{says}: it ended");
+        }
     }
 
     /// A command that runs while Storvald restarts says how long it has run since
