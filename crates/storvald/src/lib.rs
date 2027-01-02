@@ -447,17 +447,23 @@ impl AppState {
     /// Returns why the settings could not be written. The lists in
     /// memory are changed either way.
     pub fn open_project(&mut self, folder: PathBuf) -> Result<(), String> {
-        if self.tabs.open(&folder) {
-            self.look_for_remote_chats(vec![folder.clone()]);
-        }
-        self.write_tabs();
-        self.look_for_own_sources();
+        self.list_as_open(&folder);
         self.settings.note_opened(folder);
         self.write_settings()
     }
 
-    /// Takes `folder` off the recent projects, and writes the settings. Its tab
-    /// stays open, and nothing of it is deleted.
+    /// Lists `folder` among the open projects, once. One that was closed is as
+    /// its page was left (`OpenTabs::open`).
+    pub fn list_as_open(&mut self, folder: &Path) {
+        if self.tabs.open(folder) {
+            self.look_for_remote_chats(vec![folder.to_path_buf()]);
+        }
+        self.write_tabs();
+        self.look_for_own_sources();
+    }
+
+    /// Takes `folder` off the recent projects, and writes the settings. Nothing
+    /// of it is deleted, and a tab it has stays (`ShellPage::close_project`).
     ///
     /// Returns why the settings could not be written. The list in memory is
     /// changed either way.

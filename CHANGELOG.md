@@ -26,8 +26,8 @@ What changed in Storvald for the people who use it, newest first.
   when one starts to work, and a chat that asks you something counts as working. A press on Build
   builds at any time.
 - **Home shows your recent projects as boxes**, each with the letter and color of its tab. The X on a
-  box takes the project off the list and deletes nothing: press Undo beside "Removed from list.", or
-  Open Existing later.
+  box takes the project off the list, closes its tab and deletes nothing: press Undo beside "Removed
+  from list.", or Open Existing later.
 - **Fixed: tabs stayed scrolled after the window grew**, so the first ones, Home too, were out of view
   with room for them at the right. Lists and texts no longer show empty room past their end either.
 - **Storvald is darker, with purple buttons and links.** For the look of before, open Settings: pick

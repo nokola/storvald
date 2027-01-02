@@ -498,7 +498,6 @@ fn the_x_on_a_recent_project_takes_it_off_the_list() {
     assert_eq!(recent_rows(&program), [notes.display().to_string()]);
     assert!(rect(&program, HOME.undo_remove).w > Epx::ZERO, "it can be put back");
     assert!(lander.is_dir(), "its folder stays");
-    assert_eq!(program.app().tabs.projects.len(), 2, "and its tab");
     drop(program);
     assert_eq!(recent_rows(&shown_with(Some(data))), [notes.display().to_string()], "at the next start too");
 }

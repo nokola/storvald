@@ -377,16 +377,37 @@ impl ShellPage {
     ///
     /// One with a file that cannot be saved stays, and shows it.
     fn close_tab(&mut self, host: &mut Host<AppState>, folder: &Path) {
-        let Some((pane, content)) = box_of(host, folder) else { return };
+        let Some((pane, _)) = box_of(host, folder) else { return };
         if !ShellPage::is_in_title_bar(host, pane) && host.ui.move_pane_to_tabs_of(pane, NAMES.home) {
             self.note_shown(host);
-        } else if close_project_tab(host, content, folder) {
-            self.show_projects(host, None);
         } else {
-            let shown_in: PathBuf = ProjectPage::project_with_unsaved(host, folder);
-            self.show_project(host, &shown_in);
-            ProjectPage::with_project_page(host, &shown_in, |project, host| project.show_unsaved(host));
+            self.close_project(host, folder);
         }
+    }
+
+    /// Closes the project in `folder`, wherever its tab lies: a window of its own
+    /// goes with it. Home calls it for a project the person takes off its list.
+    ///
+    /// Returns false for one with a file that cannot be saved: it stays open, and
+    /// shows that file.
+    pub fn close_project(&mut self, host: &mut Host<AppState>, folder: &Path) -> bool {
+        let Some((_, content)) = box_of(host, folder) else { return true };
+        if close_project_tab(host, content, folder) {
+            self.show_projects(host, None);
+            return true;
+        }
+        let shown_in: PathBuf = ProjectPage::project_with_unsaved(host, folder);
+        self.show_project(host, &shown_in);
+        ProjectPage::with_project_page(host, &shown_in, |project, host| project.show_unsaved(host));
+        false
+    }
+
+    /// Gives the project in `folder` its tab back behind Home's, as its page was
+    /// left. The tab that shows stays.
+    pub fn open_again(&mut self, host: &mut Host<AppState>, folder: &Path) {
+        host.app.list_as_open(folder);
+        host.ui.open_new_panes_beside(NAMES.home);
+        self.show_projects(host, None);
     }
 
     /// Whether the tab of `pane` is in this window's title bar, as last laid

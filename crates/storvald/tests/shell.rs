@@ -303,6 +303,65 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     assert!(program.app().tabs.projects.is_empty());
 }
 
+/// The X on a project of Home closes its tab too, and Home stays in view. "Undo"
+/// opens the tab again with the files that were open, behind Home. The same for a
+/// project in a window of its own, which closes, and for one with no tab, which
+/// gets none.
+///
+/// Red when the tab of a project taken off the list stays, or when "Undo" brings
+/// back the box alone.
+#[test]
+fn the_x_on_home_closes_the_projects_tab() {
+    let folder: PathBuf = test_folder("x_on_home");
+    let projects: Vec<PathBuf> = ["a", "b", "c"].into_iter().map(|name| project_in(&folder, name)).collect();
+    std::fs::write(projects[1].join("plan.txt"), "text").expect("the file can be written");
+    let mut program: Program<AppState> = shown();
+    for (at, project) in projects.iter().enumerate() {
+        tap_home(&mut program, 1.0 + at as f64);
+        open(&mut program, project, 1.5 + at as f64);
+    }
+    let of_b: NodeId = box_of(&program, &projects[1]);
+    assert!(program.with_child_page(of_b, |page: &mut ProjectPage, host| page.open_link(host, "plan.txt".to_string())));
+    frame(&mut program, 1.0 / 60.0);
+    tap_home(&mut program, 5.0);
+    let press = |program: &mut Program<AppState>, node: NodeId, t: f64| {
+        let at: PointEpx = content(program).layout().expect("laid out").rect(node).center();
+        tap_at(program, at, t);
+        frame(program, 1.0 / 60.0);
+    };
+    let x_of = |program: &Program<AppState>, project: &Path| -> NodeId {
+        let ui: &PageUi = content(program);
+        HOME.projects.at(ui.row_for_key(HOME.recent_list, &ItemKey::from(project.display().to_string().as_str())).expect("its box")).remove
+    };
+    let recent = |program: &Program<AppState>| program.app().settings.recent_projects.clone();
+
+    let x: NodeId = x_of(&program, &projects[1]);
+    press(&mut program, x, 10.0);
+    assert_eq!((tab_folders(&program), picked(&program)), (vec![projects[0].clone(), projects[2].clone()], Some(TopPane::Home)));
+    assert_eq!(recent(&program), [projects[2].clone(), projects[0].clone()]);
+    press(&mut program, HOME.undo_remove, 11.0);
+    assert_eq!((tab_folders(&program).len(), picked(&program)), (3, Some(TopPane::Home)), "Home stays");
+    assert_eq!(recent(&program), [projects[2].clone(), projects[1].clone(), projects[0].clone()]);
+    assert_eq!(program.child_page::<ProjectPage>(box_of(&program, &projects[1])).expect("its page").open_files(), ["plan.txt"], "as it was left");
+
+    // One whose tab was closed before gets none back.
+    program.with_page(|shell: &mut ShellPage, host| assert!(shell.close_project(host, &projects[1])));
+    frame(&mut program, 1.0 / 60.0);
+    let x: NodeId = x_of(&program, &projects[1]);
+    press(&mut program, x, 12.0);
+    press(&mut program, HOME.undo_remove, 13.0);
+    assert_eq!((recent(&program).len(), tab_folders(&program)), (3, vec![projects[0].clone(), projects[2].clone()]));
+
+    // In a window of its own.
+    let window: WindowId = move_out(&mut program, &projects[0]);
+    tap_home(&mut program, 14.0);
+    while program.take_windows_ask().is_some() {}
+    let x: NodeId = x_of(&program, &projects[0]);
+    press(&mut program, x, 15.0);
+    assert_eq!(program.take_windows_ask(), Some(WindowsAsk::Close { id: window }));
+    assert_eq!((program.app().tabs.projects.len(), picked(&program)), (1, Some(TopPane::Home)));
+}
+
 /// While a project's tab shows, Home is asleep: its stars stand still
 /// and the program asks for no frame. Picked again, Home is the page it
 /// was, and its stars fly on.

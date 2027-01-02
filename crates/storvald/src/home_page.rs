@@ -70,6 +70,8 @@ struct Removed {
     folder: PathBuf,
     /// Where it was in the list, from 0.
     place: usize,
+    /// Its tab was open, and closed with the X.
+    had_tab: bool,
     /// How long "Undo" still shows.
     left_sec: f32,
 }
@@ -176,19 +178,32 @@ impl HomePage {
         host.ui.set_text(NAMES.note, &note);
     }
 
-    /// Takes the project in `folder` off the recent ones. "Undo" shows over the
-    /// boxes for a while, for this project alone.
+    /// Takes the project in `folder` off the recent ones, and closes its tab.
+    /// "Undo" shows over the boxes for a while, for this project alone.
+    ///
+    /// One with a file that cannot be saved stays in the list, and its tab shows
+    /// that file.
     fn remove_recent(&mut self, host: &mut Host<AppState>, folder: PathBuf) {
         let Some(place) = host.app.settings.recent_projects.iter().position(|recent| *recent == folder) else { return };
+        let had_tab: bool = host.app.tabs.project(&folder).is_some();
+        let mut is_closed: bool = true;
+        host.with_page::<ShellPage>(|shell, host| is_closed = shell.close_project(host, &folder));
+        if !is_closed {
+            return;
+        }
         let kept: Result<(), String> = host.app.forget_recent_project(&folder);
-        self.removed = Some(Removed { folder, place, left_sec: UNDO_SHOWS_SEC });
+        self.removed = Some(Removed { folder, place, had_tab, left_sec: UNDO_SHOWS_SEC });
         host.ui.set_visible(NAMES.removed, true);
         self.show_changed_list(host, kept);
     }
 
-    /// Puts the project taken off last back where it was in the list.
+    /// Puts the project taken off last back where it was in the list, and opens
+    /// its tab again if it had one. Home stays in view.
     fn undo_remove(&mut self, host: &mut Host<AppState>) {
-        let Some(Removed { folder, place, .. }) = self.removed.take() else { return };
+        let Some(Removed { folder, place, had_tab, .. }) = self.removed.take() else { return };
+        if had_tab {
+            host.with_page::<ShellPage>(|shell, host| shell.open_again(host, &folder));
+        }
         let kept: Result<(), String> = host.app.put_back_recent_project(folder, place);
         host.ui.set_visible(NAMES.removed, false);
         self.show_changed_list(host, kept);
