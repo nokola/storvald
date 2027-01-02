@@ -681,6 +681,12 @@ editor to keep.
 
 ### D. The chart's text
 
+The user, 2027-01-01: "Do we need charts? I was thinking mostly for example".
+Recommended since then: no chart, so no `BarChart`, no lines of our own and no
+word to Claude of them. `CodeLines` and `on:change=` stay: the docs' examples,
+drawn at once, need both. Any app can still draw a block of its own with them.
+What follows is kept in case a chart is wanted later.
+
 Recommended: lines of our own, a name and a number.
 
 ```text
