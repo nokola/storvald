@@ -1,6 +1,6 @@
-# `letter_typed` at commit bd1885db73cb66b079992b4b1cca0ae693d2676c: instructions by function, 660730 in all.
+# `letter_typed` at commit 0e17c716c57790388dfbf243abc132b690be8688: instructions by function, 661451 in all.
 # A function's own code only: what it calls is counted at the called function.
-59708 __memcpy_avx_unaligned_erms
+59732 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 28674 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -10,7 +10,7 @@
 18915 harfrust::ot::layout::apply_forward
 18825 <icu_segmenter::line::LineBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 17078 parley::shape::shape_text::<u16>
-15454 <gogo_ui::document::DocumentView>::show_settled
+16163 <gogo_ui::document::DocumentView>::show_settled
 13938 <parley_engine::shape::atom::Graphemes as core::iter::traits::iterator::Iterator>::next
 13656 <parley_engine::shape::shaped_text::ShapedText>::push_run
 12834 <parley_engine::shape::cluster::Mapper>::coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -56,7 +56,7 @@
 2487 <gogo_text::parley_parts::ParleyParts>::build_rich
 2481 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 2324 <parley::builder::RangedBuilder<()>>::build_into::<&str>
-2154 <gogo_ui::document::DocumentView>::settle
+2152 <gogo_ui::document::DocumentView>::settle
 2090 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 2028 <parley_engine::shape::atom::ShapedSlice>::atom_at_char
 1920 <parley::layout::data::LayoutData<()>>::process_shaped_run
@@ -82,8 +82,8 @@
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
 1097 gogo_ui::runtime::resolve_into
-1072 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
+1069 __memcmp_avx2_movbe
 1056 free
 1010 <gogo_ui::gap::PlaceList<gogo_ui::blocks::SourcePiece>>::partition_point::<<gogo_ui::blocks::SourceMap>::line_of::{closure#0}>
 984 <harfrust::buffer::Buffer>::sync
@@ -107,8 +107,8 @@
 721 gogo_ui::draw::walk
 678 <gogo_ui::draw::DrawCache>::patch
 674 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+636 <gogo_ui::runtime::Runtime>::frame_retained
 636 harfrust::shape::zero_mark_widths_by_gdef
-635 <gogo_ui::runtime::Runtime>::frame_retained
 630 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 624 <harfrust::buffer::Buffer>::enlarge
 618 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
@@ -271,7 +271,6 @@
 111 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 109 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure_rich
 109 gogo_ui::runtime::read_edits
-108 <gogo_ui::document::DocumentView>::words_size
 108 <std::sys::pal::unix::time::Timespec>::sub_timespec
 105 <gogo_text::TextEngine>::measured_keyed
 105 <gogo_ui::input::Input>::follow_runtime
@@ -282,6 +281,7 @@
 104 <parley::resolve::ResolvedStyle<()>>::apply
 102 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 102 <std::time::Instant>::now
+100 <gogo_ui::document::DocumentView>::words_size
 99 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#1}>
 99 <parley::layout::line_break::SubtreeHistory>::current
 99 core::ptr::drop_glue::<gogo_ui::document::edit::DocumentRows>

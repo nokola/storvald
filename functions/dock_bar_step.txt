@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit bd1885db73cb66b079992b4b1cca0ae693d2676c: instructions by function, 8771230 in all.
+# `dock_bar_step` at commit 0e17c716c57790388dfbf243abc132b690be8688: instructions by function, 8771203 in all.
 # A function's own code only: what it calls is counted at the called function.
 1476900 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -15,7 +15,7 @@
 89176 <gogo_ui::layout::LookCopy>::diff
 79548 <gogo_ui::layout::Lay>::stack_min'2
 78936 <gogo_ui::layout::Lay>::inner_inset
-76343 __memcpy_avx_unaligned_erms
+76331 __memcpy_avx_unaligned_erms
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 64050 <gogo_ui::layout::Lay>::content_min'2
@@ -98,10 +98,10 @@
 824 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#26}>
 702 gogo_ui::layout::written_rows_kind
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-462 __memcmp_avx2_movbe
+448 __memcmp_avx2_movbe
 429 <gogo_ui::page::Placement>::write
-414 <gogo_ui::runtime::Runtime>::frame_retained
 414 gogo_ui::layout::list_is_row
+413 <gogo_ui::runtime::Runtime>::frame_retained
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 390 gogo_ui::input::panes_of

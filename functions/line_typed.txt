@@ -1,10 +1,10 @@
-# `line_typed` at commit bd1885db73cb66b079992b4b1cca0ae693d2676c: instructions by function, 529066 in all.
+# `line_typed` at commit 0e17c716c57790388dfbf243abc132b690be8688: instructions by function, 529766 in all.
 # A function's own code only: what it calls is counted at the called function.
-67752 __memcpy_avx_unaligned_erms
+67776 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
-15607 <gogo_ui::document::DocumentView>::show_settled
+16317 <gogo_ui::document::DocumentView>::show_settled
 13330 <parley_engine::shape::atom::Graphemes as core::iter::traits::iterator::Iterator>::next
 13061 harfrust::ot::lookup::walk_sharing_second_glyph
 12462 parley_engine::shape::shaped_text::push_glyph_buffer
@@ -50,10 +50,10 @@
 2350 <gogo_ui::rich::RichText>::push_run
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2268 <parley::builder::RangedBuilder<()>>::build_into::<&str>
-2182 <gogo_ui::document::DocumentView>::settle
+2180 <gogo_ui::document::DocumentView>::settle
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2170 __memcmp_avx2_movbe
 2162 gogo_text::parley_parts::rich_keys
+2153 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -87,7 +87,7 @@
 706 core::slice::sort::unstable::ipnsort::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 697 <harfrust::buffer::Buffer>::sync
 678 <gogo_ui::draw::DrawCache>::patch
-635 <gogo_ui::runtime::Runtime>::frame_retained
+636 <gogo_ui::runtime::Runtime>::frame_retained
 630 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 623 <harfrust::buffer::GlyphInfo>::init_unicode_props
 618 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
@@ -170,12 +170,12 @@
 224 <parley::layout::run::Clusters<u16>>::new
 222 <gogo_edit::edit::TextEdit>::line_after
 218 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure_rich
-216 <gogo_ui::document::DocumentView>::words_size
 216 <harfrust::plan::ShapePlanKey>::matches
 211 <gogo_ui::blocks::SourceMap>::splice_lines
 204 <str>::trim_matches::<<char>::is_whitespace>
 204 fontique::fallback::canonical_locale
 201 <gogo_ui::runtime::Resolved>::kind_default_of
+200 <gogo_ui::document::DocumentView>::words_size
 200 parley::layout::line_break::hanging_whitespace::<u16>
 200 roundf
 199 <gogo_ui::document::tops::BlockTops>::splice_lines::<alloc::vec::into_iter::IntoIter<gogo_ui::units::Epx>>

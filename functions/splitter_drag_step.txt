@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit bd1885db73cb66b079992b4b1cca0ae693d2676c: instructions by function, 7853263 in all.
+# `splitter_drag_step` at commit 0e17c716c57790388dfbf243abc132b690be8688: instructions by function, 7853237 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1210142 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -16,7 +16,7 @@
 83270 <gogo_ui::layout::LookCopy>::diff
 76935 <gogo_ui::layout::Lay>::inner_inset
 70987 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-69621 __memcpy_avx_unaligned_erms
+69609 __memcpy_avx_unaligned_erms
 69401 <gogo_ui::runtime::Resolved>::kind_default_of
 63460 <gogo_ui::layout::Lay>::content_min'2
 60046 gogo_ui::layout::star_split
@@ -96,7 +96,7 @@
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 370 <gogo_ui::runtime::Runtime>::tick
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-347 __memcmp_avx2_movbe
+333 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 302 gogo_ui::input::panes_of
 300 gogo_ui::splitter::limits_of
