@@ -54,6 +54,7 @@
 // host program shows Markdown (`markdown`).
 #![cfg(feature = "markdown")]
 
+use gogo_ui::example::ExampleFile;
 use gogo_ui::{CompileOptions, Diagnostic, Page, Severity, compile, compile_file_with};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -108,108 +109,8 @@ fn fences(markdown: &str) -> Vec<Fence> {
 }
 
 /// An example with its "parts left out" marks removed.
-fn strip_elisions(example: &str) -> String {
-    let mut out: String = String::new();
-    for line in example.lines() {
-        let t: &str = line.trim();
-        if t == "// ..." || t == "…" || (t.starts_with("...") && t.ends_with("...")) {
-            continue;
-        }
-        out.push_str(&line.replace("{ ... }", "{ }").replace("{...}", "{ }").replace("{ … }", "{ }"));
-        out.push('\n');
-    }
-    out
-}
-
-/// Top-level words that declare something and are never a file's root
-/// (the same list `compile` skips when it looks for the root).
-const DECLARATIONS: &[&str] = &["uses", "allow", "theme", "style", "text_theme", "widget", "control", "anim", "page_transition", "arrangement", "atlas", "transition", "when"];
-
-fn first_word(statement: &str) -> &str {
-    let t: &str = statement.trim_start();
-    let end: usize = t.char_indices().find(|(i, c)| !(c.is_alphanumeric() || *c == '_' || (*i == 0 && *c == '$'))).map(|(i, _)| i).unwrap_or(t.len());
-    &t[..end]
-}
-
-/// The top-level statements of an example: each starts on a line at brace
-/// depth zero and runs to the line before the next one. Braces inside
-/// comments and strings do not count.
-fn statements(example: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut cur: String = String::new();
-    let mut depth: i32 = 0;
-    for line in example.lines() {
-        let starts_statement: bool = depth == 0 && !line.trim().is_empty() && !line.starts_with(' ') && !line.starts_with('\t') && !line.starts_with('}');
-        if starts_statement && !cur.trim().is_empty() {
-            out.push(std::mem::take(&mut cur));
-        }
-        let mut in_string: bool = false;
-        let mut prev: char = ' ';
-        let mut skip_next: bool = false;
-        for c in line.chars() {
-            if skip_next {
-                skip_next = false;
-            } else if in_string {
-                match c {
-                    '\u{5c}' => skip_next = true,
-                    '"' => in_string = false,
-                    _ => {}
-                }
-            } else if c == '"' {
-                in_string = true;
-            } else if c == '/' && prev == '/' {
-                break;
-            } else if c == '{' {
-                depth += 1;
-            } else if c == '}' {
-                depth -= 1;
-            }
-            prev = c;
-        }
-        cur.push_str(line);
-        cur.push('\n');
-    }
-    if !cur.trim().is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// A whole file made from an example: one that already has a single
-/// `View`/`Panel` root (or a root that is a control it declares) is
-/// returned as it is; a snippet gets its nodes put inside
-/// `View example { }`, with its declarations left at the top level.
-fn as_file(example: &str) -> String {
-    let all: Vec<String> = statements(example);
-    let is_declaration = |s: &String| -> bool {
-        let w: &str = first_word(s);
-        s.trim_start().starts_with("//") || w.starts_with('$') || DECLARATIONS.contains(&w)
-    };
-    let declared_controls: Vec<&str> = all.iter().filter(|s| matches!(first_word(s), "control" | "widget")).filter_map(|s| s.split_whitespace().nth(1)).map(|w| w.trim_end_matches('{')).collect();
-    let nodes: Vec<&String> = all.iter().filter(|s| !is_declaration(s)).collect();
-    if nodes.is_empty() {
-        return example.to_string();
-    }
-    if nodes.len() == 1 {
-        let root: &str = first_word(nodes[0]);
-        if root == "View" || root == "Panel" || root == "page" || declared_controls.contains(&root) {
-            return example.to_string();
-        }
-    }
-    let mut out: String = String::new();
-    for s in all.iter().filter(|s| is_declaration(s)) {
-        out.push_str(s);
-    }
-    out.push_str("View example {\n");
-    for s in nodes {
-        for line in s.lines() {
-            out.push_str("    ");
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out.push_str("}\n");
-    out
+fn as_written(example: &str) -> String {
+    ExampleFile::as_written(example).text
 }
 
 /// Reads a file an example names with `uses "…"`: paths are relative to
@@ -240,12 +141,12 @@ fn theme_values() -> String {
 /// theme, as `uses "styles/theme.gogo"` would bring it. The first try
 /// with no error is the answer; failing all, the try with the fewest.
 fn check_whole(example: &str) -> (String, Vec<Diagnostic>) {
-    let file: String = as_file(&strip_elisions(example));
-    let mut best: (String, Vec<Diagnostic>) = (file.clone(), errors_of(&file));
-    if best.1.is_empty() || file.lines().any(|l| l.trim_start().starts_with("uses ")) {
+    let file: ExampleFile = ExampleFile::of(example);
+    let mut best: (String, Vec<Diagnostic>) = (file.text.clone(), errors_of(&file.text));
+    if best.1.is_empty() || file.uses_files() {
         return best;
     }
-    for with_theme in [format!("{}{file}", theme_values()), format!("uses \"styles/theme.gogo\"\n{file}")] {
+    for with_theme in [theme_values(), "uses \"styles/theme.gogo\"\n".to_string()].map(|first| file.clone().with_first_lines(&first).text) {
         let errors: Vec<Diagnostic> = errors_of(&with_theme);
         if errors.len() < best.1.len() {
             best = (with_theme, errors);
@@ -261,7 +162,7 @@ fn check_whole(example: &str) -> (String, Vec<Diagnostic>) {
 /// before any name is looked up.
 fn grammar_errors(example: &str) -> Vec<Diagnostic> {
     let mut diags: Vec<Diagnostic> = Vec::new();
-    gogo_ui::parser::parse(&strip_elisions(example), &mut diags);
+    gogo_ui::parser::parse(&as_written(example), &mut diags);
     diags.into_iter().filter(|d| matches!(d.severity, Severity::Error)).collect()
 }
 
@@ -361,12 +262,12 @@ fn every_docs_example_holds() {
                 partial += 1;
                 let errors: Vec<Diagnostic> = grammar_errors(&fence.body);
                 if !errors.is_empty() {
-                    failures.push(format!("{rel}:{} (partial: grammar only)\n{}", fence.line, describe(&strip_elisions(&fence.body), &errors)));
+                    failures.push(format!("{rel}:{} (partial: grammar only)\n{}", fence.line, describe(&as_written(&fence.body), &errors)));
                 }
             } else if let Some(code) = mode.strip_prefix("error=") {
                 shown_errors += 1;
                 let (file, errors) = check_whole(&fence.body);
-                let as_written: Vec<Diagnostic> = errors_of(&strip_elisions(&fence.body));
+                let as_written: Vec<Diagnostic> = errors_of(&as_written(&fence.body));
                 if !errors.iter().chain(as_written.iter()).any(|e| e.code == code) {
                     let got: String = if errors.is_empty() { "no error".to_string() } else { errors.iter().map(|e| e.code.clone()).collect::<Vec<String>>().join(", ") };
                     failures.push(format!("{rel}:{} says it shows {code}, but the compiler reports {got}\n{}", fence.line, describe(&file, &errors)));
@@ -517,12 +418,12 @@ fn the_example_helpers_do_what_they_say() {
     assert_eq!((found[1].words.join(" "), found[1].body.as_str()), ("gogo partial".to_string(), "Label a\n"));
     assert_eq!(found[2].words, ["rust"]);
 
-    assert_eq!(strip_elisions("Row {\n    ...\n    ...recents...\n}\nColumn { ... }\n"), "Row {\n}\nColumn { }\n");
+    assert_eq!(as_written("Row {\n    ...\n    ...recents...\n}\nColumn { ... }\n"), "Row {\n}\nColumn { }\n");
 
     let snippet: &str = "style Big font_size=30\n$gap = 8\nLabel a .Big text=\"x\"\nLabel b text=\"y\"\n";
-    assert_eq!(as_file(snippet), "style Big font_size=30\n$gap = 8\nView example {\n    Label a .Big text=\"x\"\n    Label b text=\"y\"\n}\n");
+    assert_eq!(ExampleFile::of(snippet).text, "style Big font_size=30\n$gap = 8\nView example {\n    Label a .Big text=\"x\"\n    Label b text=\"y\"\n}\n");
     let page: &str = "View v {\n    Label a text=\"x\"\n}\n";
-    assert_eq!(as_file(page), page);
+    assert_eq!(ExampleFile::of(page).text, page);
 
     assert!(errors_of(page).is_empty());
     assert!(errors_of("View v {\n    Label a no_such_word=1\n}\n").iter().any(|e| e.code == "G2001"));

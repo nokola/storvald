@@ -30,6 +30,7 @@ use crate::live_program::{LiveProgram, LivePrograms};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain, turbodot_of};
 use crate::live_tests_page::LiveTestsPage;
 use crate::live_words::{HotReload, Words, built_ahead, hot_reload_note, listed, of_another_turbodot};
+use crate::message_text::markdown_from_message;
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::pick_tool::Picking;
@@ -280,7 +281,7 @@ impl LivePage {
                 host.ui.set_markdown(NAMES.mistakes, &mistakes);
             }
             host.ui.set_visible(NAMES.mistakes, !mistakes.is_empty());
-            let trouble: String = said.trouble.as_deref().map(escaped).unwrap_or_default();
+            let trouble: String = said.trouble.as_deref().map(markdown_from_message).unwrap_or_default();
             if host.ui.source_of(NAMES.trouble) != Some(&trouble) {
                 host.ui.set_markdown(NAMES.trouble, &trouble);
             }
@@ -579,7 +580,7 @@ fn show_lines(host: &mut Host<AppState>, node: NodeId, lines: &VecDeque<String>)
 /// did in it is.
 fn start_in_markdown(started_again: &StartedAgain) -> String {
     let StartedAgain { changed, why } = started_again;
-    let why: String = escaped(why.trim_end_matches('.'));
+    let why: String = markdown_from_message(why.trim_end_matches('.'));
     match listed(changed) {
         None => format!("App restarted because {why}."),
         Some(types) => format!("App restarted because {types} changed and the app's values couldn't be kept: {why}."),
@@ -607,7 +608,7 @@ pub fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path
     let mut place_of = |file: &Path, line: u32| {
         let (path, shown): (String, String) = place_in_project(project, file);
         let line_shown: String = if line == 0 { String::new() } else { format!(":{line}") };
-        let shown: String = escaped(&shown) + &line_shown;
+        let shown: String = markdown_from_message(&shown) + &line_shown;
         if !is_there(&project.join(file)) {
             return shown;
         }
@@ -617,31 +618,15 @@ pub fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path
     let mut lines: Vec<String> = Vec::new();
     if let Some(panic) = &said.panic {
         // A function that was stopped ends as a panic does, and says so.
-        let what: String = if panic.message.starts_with("stopped") { escaped(&panic.message) } else { format!("panicked: {}", escaped(&panic.message)) };
+        let what: String = if panic.message.starts_with("stopped") { markdown_from_message(&panic.message) } else { format!("panicked: {}", markdown_from_message(&panic.message)) };
         lines.push(format!("{} {what}", place_of(&panic.file, panic.line)));
     }
     for mistake in &said.mistakes {
-        let what: String = if mistake.kind == MistakeKind::Limit { format!("Can't run this code live: {}", escaped(&mistake.text)) } else { escaped(&mistake.text) };
+        let what: String = if mistake.kind == MistakeKind::Limit { format!("Can't run this code live: {}", markdown_from_message(&mistake.text)) } else { markdown_from_message(&mistake.text) };
         let of: String = mistake.function.as_ref().filter(|_| mistake.line == 0).map(|name| format!(" (in `{name}`)")).unwrap_or_default();
         lines.push(format!("{} {what}{of}", place_of(&mistake.file, mistake.line)));
     }
     lines.join(HARD_BREAK)
-}
-
-/// `text` as Markdown that shows it as it is, but for what is in backticks,
-/// which shows as code.
-fn escaped(text: &str) -> String {
-    let mut out: String = String::with_capacity(text.len());
-    let mut is_code: bool = false;
-    for letter in text.chars() {
-        is_code ^= letter == '`';
-        match letter {
-            '\n' | '\r' => out.push(' '),
-            '\\' | '*' | '_' | '[' | ']' | '<' | '>' | '&' | '~' | '#' | '|' if !is_code => out.extend(['\\', letter]),
-            _ => out.push(letter),
-        }
-    }
-    out
 }
 
 impl Page<AppState> for LivePage {

@@ -821,16 +821,16 @@ fn a_document_says_when_its_selection_changes() {
     let text: String = (0..100).map(|line| format!("line {line}\n")).collect();
     fx.rt.set_text(&mut fx.page, doc, &text);
     fx.frame();
-    assert!(fx.rt.take_selects(&fx.page).is_empty(), "nothing selected yet");
+    assert!(fx.rt.take_document_events(&fx.page).is_empty(), "nothing selected yet");
     let at: PointEpx = fx.letter("line 2", 2);
     fx.click(at, 1.0, Mods::NONE);
-    let events: EventList = fx.rt.take_selects(&fx.page);
+    let events: EventList = fx.rt.take_document_events(&fx.page);
     assert_eq!(events.len(), 1, "{events:?}");
     assert!(events[0].node == doc && events[0].kind == EventKind::Select && matches!(events[0].action, Some(Action::Named(name)) if fx.page.str(name) == "moved"), "{events:?}");
     assert_eq!(fx.rt.selection_start(doc), Some(SourceByte(text.find("line 2").expect("a line 2") + 2)), "where the click was");
     assert_eq!(fx.rt.selected_places(doc), None, "a click selects nothing");
     fx.click(at, 1.0, Mods::NONE);
-    assert!(fx.rt.take_selects(&fx.page).is_empty(), "the same place: no change");
+    assert!(fx.rt.take_document_events(&fx.page).is_empty(), "the same place: no change");
     let start: usize = text.find("line 80").expect("a line 80");
     assert!(fx.rect_of("line 80").is_none(), "far below the view");
     fx.rt.select_places(doc, SourceByte(start)..SourceByte(start + 7));
@@ -838,7 +838,7 @@ fn a_document_says_when_its_selection_changes() {
     assert_eq!(fx.rt.selected_places(doc), Some(SourceByte(start)..SourceByte(start + 7)));
     let shown: RectEpx = fx.rect_of("line 80").expect("the line code selected shows");
     assert!(shown.y >= Epx::ZERO && shown.y + shown.h <= Epx(300.0), "in the Document's view: {shown:?}");
-    assert_eq!(fx.rt.take_selects(&fx.page).len(), 1, "code's selection says so too");
+    assert_eq!(fx.rt.take_document_events(&fx.page).len(), 1, "code's selection says so too");
     let scroll: PointEpx = fx.rt.scroll_of(doc);
     fx.rt.select_places(doc, SourceByte(start)..SourceByte(start + 4));
     fx.frame();

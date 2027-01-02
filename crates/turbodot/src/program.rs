@@ -1567,7 +1567,7 @@ impl<A: App> Program<A> {
         // Selections of Documents that this frame's layout changed: code
         // that hears one (`on:select=`) runs now, and what it writes is
         // laid out in this frame.
-        if self.tell_selects() {
+        if self.tell_document_events() {
             self.carry_out_requests();
             self.place_code_pictures();
             is_moving |= self.frame_pages(0.0, size_px);
@@ -5098,10 +5098,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns true when a page heard one: its code may have written into
     /// a page.
-    fn tell_selects(&mut self) -> bool {
+    fn tell_document_events(&mut self) -> bool {
         let mut did_tell: bool = false;
         let mut from: usize = 0;
-        while let Some((id, events)) = self.stack.next_selects(from) {
+        while let Some((id, events)) = self.stack.next_document_events(from) {
             self.hand_events(id, &events);
             did_tell = true;
             from = id.index() + 1;

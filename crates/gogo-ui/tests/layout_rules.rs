@@ -691,3 +691,44 @@ fn one_written_padding_side_keeps_the_buttons_air_on_the_others() {
     let p = page("View v { Button b padding_left=9 { Label t text=\"Go\" } }");
     assert_eq!(p.nodes[p.find("b").unwrap()].placement.padding, [Epx(9.0), Epx(0.0), Epx(0.0), Epx(0.0)]);
 }
+
+// ----- Boxes that fill in a Flow (`width=fill`) ------------------------------
+
+/// A text beside a box, each at least 150 wide, in a Flow `width` wide, and a box
+/// under it.
+fn flow_of_two(width: u32) -> Fx {
+    Fx::new(&format!("View v {{\n    Column {{\n        Flow f width={width}, spacing=10 {{\n            Label words width=fill, min_width=150, wrap=true, text=\"{}\"\n            Panel side width=fill, min_width=150, min_height=20\n        }}\n        Panel under height=10\n    }}\n}}", "word ".repeat(30)))
+}
+
+/// A box that fills its line of a Flow is as tall as its words are at the width
+/// it gets there: side by side while both fit, one under the other else.
+///
+/// Red when a text that folds is as tall as its one long line: what comes next
+/// lies over its words.
+#[test]
+fn a_text_that_fills_in_a_flow_is_as_tall_as_its_lines() {
+    let (mut wide, mut narrow): (Fx, Fx) = (flow_of_two(400), flow_of_two(200));
+    let (words, side): (RectEpx, RectEpx) = (wide.rect("words"), wide.rect("side"));
+    assert_eq!((words.w, side.w, side.x, side.y), (Epx(195.0), Epx(195.0), Epx(205.0), words.y), "one line, shared");
+    let alone: RectEpx = rect(&format!("View v {{\n    Column {{\n        Label words width=195, wrap=true, text=\"{}\"\n    }}\n}}", "word ".repeat(30)), "words");
+    assert_eq!((words.h, side.h), (alone.h, alone.h), "as tall as its words at that width, and the box beside it too");
+    assert_eq!(wide.rect("under").y, words.bottom());
+    let (words, side): (RectEpx, RectEpx) = (narrow.rect("words"), narrow.rect("side"));
+    assert_eq!((words.w, side.w, side.y), (Epx(200.0), Epx(200.0), words.bottom() + Epx(10.0)), "too narrow for both");
+    assert_eq!((side.h, narrow.rect("under").y), (Epx(20.0), side.bottom()));
+}
+
+/// A box with a written width, in one that is wider, is as tall as its words
+/// are at that width.
+///
+/// Red when it counts the lines they have at its parent's width: what comes
+/// next lies over its last words.
+#[test]
+fn a_box_with_a_written_width_is_as_tall_as_its_words_are_there() {
+    for kind in ["Column", "Panel", "Row", "Flow"] {
+        let mut f: Fx = Fx::new(&format!("View v {{\n    Column {{\n        {kind} narrow width=200 {{\n            Label words width=fill, wrap=true, text=\"{}\"\n        }}\n        Panel under height=10\n    }}\n}}", "word ".repeat(30)));
+        let (words, under): (RectEpx, RectEpx) = (f.rect("words"), f.rect("under"));
+        assert_eq!((words.w, under.y), (Epx(200.0), words.bottom()), "{kind}");
+        assert!(words.h > Epx(100.0), "{kind}: {words:?} folds");
+    }
+}

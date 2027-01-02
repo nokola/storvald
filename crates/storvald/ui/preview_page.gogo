@@ -1,6 +1,7 @@
 // The page a `.gogo` file makes, beside the file's text, with what is wrong
 // with the file over it when a save has a mistake (`src/preview_page.rs`).
 uses "look.gogo"
+uses "code_preview.gogo"
 
 // The box picked's readout: its lines close together, and a link in the
 // accent, underlined.
@@ -136,7 +137,18 @@ page {
             // none, half each, and its bar gives either more; with no such
             // page it takes all of it.
             Document errorCard width=fill, height=fill, min_height=48, padding=6, padding_left=16, padding_right=16,
-                font_size=12, font_color=$ink, background=$side, text_theme=CardText, visibility=gone
+                font_size=12, font_color=$ink, background=$side, text_theme=CardText, visibility=gone {
+                // An example of the mistake, or of its fix, with what it draws
+                // beside it, and under it in a narrow pane.
+                template CodeBlock for_type=gogo, on:change=ExampleShown {
+                    Flow width=fill, spacing=10 {
+                        Row width=fill(2), min_width=250 {
+                            CodeLines
+                        }
+                        CodePreview example width=fill, min_width=210
+                    }
+                }
+            }
             Splitter errorSplit color=$rule
             Layers pane width=fill, height=fill, on:zoom=PageZoomed {
                 // Zoomed, the page keeps its layout and is drawn larger, as a

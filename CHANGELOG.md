@@ -83,8 +83,19 @@ What changed in Storvald for the people who use it, newest first.
 - **Copy and Run stand in the corner of the commands Claude gives you** in a chat. Run types them into
   a terminal beside the chat, in the project's folder, and stops at the first one that fails. Other
   code has Copy.
-- **In a gogo page of your own, the blocks of code in a `Document` can have such buttons**: write
-  them in `template CodeBlock for_type=sh { … }`. The code of a press gets the block's text.
+- **Each example in gogo's docs shows what it draws**, beside its code, or under it in a narrow
+  pane. You can press and hover it, and its animations play. Press Copy to copy the code. What an
+  error means, under the preview of a `.gogo` file, shows the same way: each wrong example has the
+  compiler's words beside it.
+- **See what gogo code draws, in a chat and in a Markdown file**: press Preview beside the code. It
+  finds your project's files and pictures, follows while Claude writes on, and says what is wrong
+  with its line. Hide takes it away.
+- **In a gogo page of your own, you say what a block of code in a `Document` shows**:
+  `template CodeBlock for_type=sh { Row { … } }` holds a `CodeLines`, where the code goes, and your
+  buttons beside it or a picture under it. The code of a press gets the block's text, and
+  `on:change=` on the template's line hears each block that comes into view.
+- **Fixed, in a gogo page of your own: words that fold ran over what is under them** in a box with a
+  written width in a wider one (`Column width=200`), and in a box with `width=fill` in a `Flow`.
 - **A command in a chat shows from its start, with a ring that turns while it runs**, then a green
   dot, or a red one when it failed. The same for each file Claude reads or changes. After its title
   it says how long it has run, from one second on, and the time stays there once it ended.

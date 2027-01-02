@@ -38,18 +38,17 @@
 //! children (B36-DES stage 3). The two must agree bit for bit — the
 //! equivalence pin runs both after every step.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::text_template::ControlsRoom;
 use crate::locale::Locale;
 use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, ClipText, Layout, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
 use crate::drop_down::{ARROW_EPX, ARROW_GAP, ROW_MARK_EPX};
-use crate::rich::{FormatId, LineBox, RichStr};
+use crate::rich::{FormatId, LineBox, NO_RICH, RichStr, RichText};
 use crate::runtime::{ResolveChanges, Resolved, RowWindowLook, WindowRowLook};
 use crate::tree::Children;
 
@@ -574,6 +573,8 @@ pub const DEFAULT_TREE_INDENT: Epx = Epx(16.0);
 /// Air a wrapping label's bound gets past the width it is granted — float
 /// noise, not a visible size (see the Label measure).
 const WRAP_SLACK_EPX: Epx = Epx(0.01);
+/// The narrowest a `CodeLines` that fills gets, in ems of its Document's text.
+const CODE_LINES_LEAST_EM: f32 = 6.0;
 /// A Button with no `padding` declared gets this air around its content.
 pub const BUTTON_PADDING: [Epx; 4] = [Epx(12.0), Epx(6.0), Epx(12.0), Epx(6.0)];
 pub const SLIDER_HEIGHT: Epx = Epx(32.0);
@@ -732,7 +733,7 @@ struct StackLists {
     is_fixed: Vec<bool>,
 }
 
-struct Lay<'a> {
+pub(crate) struct Lay<'a> {
     page: &'a Page,
     res: &'a Resolved,
     text: &'a dyn TextMeasure,
@@ -772,6 +773,37 @@ struct Lay<'a> {
     /// (`Lay::toolbar_cut`), by the Toolbar: the frame road reads it after
     /// the pass (`LayoutCache::toolbar_cut`).
     toolbar_cuts: Vec<(NodeId, u32)>,
+    /// What a `CodeLines` measures (`code_lines_min`). In a cell: a Document
+    /// that hugs its words writes them in the midst of a measure.
+    code_words: RefCell<CodeWords>,
+}
+
+/// The words of the block of code that a `template CodeBlock` is laid out for.
+///
+/// Needed apart from the nodes: one template serves every block of a text, so
+/// its `CodeLines` has no words of its own.
+pub(crate) struct CodeWords {
+    /// The words, when `in_page` names none.
+    pub(crate) words: RichText,
+    /// The words of a block that shows, which the page has already.
+    pub(crate) in_page: RichId,
+    pub(crate) look: CodeLook,
+}
+
+/// How a Document shows the words of its blocks of code, besides their formats.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CodeLook {
+    pub(crate) font_size: Epx,
+    pub(crate) font: StrId,
+    pub(crate) zoom: f32,
+    /// A line too long for its room goes on in the next row.
+    pub(crate) is_folded: bool,
+}
+
+impl Default for CodeWords {
+    fn default() -> CodeWords {
+        CodeWords { words: RichText::new(), in_page: NO_RICH, look: CodeLook { font_size: Epx::ZERO, font: NO_STR, zoom: 1.0, is_folded: true } }
+    }
 }
 
 /// The room a box took in a sentence's line: its size, margins in, and
@@ -801,6 +833,7 @@ struct Tables {
     box_room: Vec<BoxRoom>,
     box_places: Vec<(NodeId, RectEpx)>,
     toolbar_cuts: Vec<(NodeId, u32)>,
+    code_words: CodeWords,
 }
 
 /// The tables a plain `layout` works in, kept by a caller that lays out
@@ -913,13 +946,13 @@ enum Axis {
 
 impl<'a> Lay<'a> {
     fn new(page: &'a Page, res: &'a Resolved, text: &'a dyn TextMeasure, tables: Tables) -> Lay<'a> {
-        let Tables { rects, written, memo, is_placed, spare_stack_lists, box_room, box_places, toolbar_cuts } = tables;
-        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists: RefCell::new(spare_stack_lists), box_room, box_places, toolbar_cuts }
+        let Tables { rects, written, memo, is_placed, spare_stack_lists, box_room, box_places, toolbar_cuts, code_words } = tables;
+        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists: RefCell::new(spare_stack_lists), box_room, box_places, toolbar_cuts, code_words: RefCell::new(code_words) }
     }
 
     /// The tables back, for a caller that keeps them.
     fn into_tables(self) -> Tables {
-        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists.into_inner(), box_room: self.box_room, box_places: self.box_places, toolbar_cuts: self.toolbar_cuts }
+        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists.into_inner(), box_room: self.box_room, box_places: self.box_places, toolbar_cuts: self.toolbar_cuts, code_words: self.code_words.into_inner() }
     }
 
     /// Writes the rect a box gives `id`. Every rect of the pass is
@@ -1521,6 +1554,14 @@ impl<'a> Lay<'a> {
 
     fn size_at_uncached(&self, id: NodeId, avail_w: Option<Epx>, final_w: bool) -> (Epx, Epx) {
         let p = self.placement(id);
+        // A box with a written width has that much room for its content,
+        // whatever its parent offers. Needed because the words of a
+        // `Column width=200` in a wider Column would count the lines they have
+        // at the wider one: what comes next would lie over their last lines.
+        let avail_w: Option<Epx> = match p.width {
+            Len::Exact(width) if !final_w => Some(width.max(p.min_width)),
+            _ => avail_w,
+        };
         // A box with a cap (`max_width=`) is never wider than the cap, so
         // its content is measured at a width the cap allows: a wrapping
         // label counts the lines it has at the width the box ends up
@@ -2024,7 +2065,7 @@ impl<'a> Lay<'a> {
                         let (across, beside): (Epx, Epx) = self.scroll_bars(id);
                         let width: Option<Epx> = inner_w.map(|w| (w - beside).max(Epx::ZERO));
                         let cap: Epx = (cap - inset[1] - inset[3] - across).max(Epx::ZERO);
-                        (w, crate::document::hug_height(self.page, self.res, id, width, statics, cap, self.text) + across)
+                        (w, crate::document::hug_height(self.page, self.res, id, width, statics, cap, self.text, self) + across)
                     }
                     _ => (w, statics),
                 }
@@ -2089,6 +2130,7 @@ impl<'a> Lay<'a> {
             // A Surface has no size of its own: gogo does not know what
             // code draws, so the file's words size it.
             Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Surface => (Epx::ZERO, Epx::ZERO),
+            Kind::CodeLines => self.code_lines_min(id, inner_w),
             Kind::Slider => (Epx::ZERO, self.own(id, SLIDER_HEIGHT)),
             // As thick as its line along the stack, and no size across:
             // the stack stretches it.
@@ -2106,6 +2148,75 @@ impl<'a> Lay<'a> {
             }
         };
         (cw + inset[0] + inset[2], ch + inset[1] + inset[3])
+    }
+
+    /// The least size of the CodeLines `id`, `room` wide inside its padding:
+    /// as tall as the lines of its block of code are (`code_words`).
+    ///
+    /// Gotcha: one that fills asks for a few letters' width, not for its
+    /// longest word: a long path folds, and the buttons beside it stay in the
+    /// block.
+    fn code_lines_min(&self, id: NodeId, room: Option<Epx>) -> (Epx, Epx) {
+        let code: Ref<'_, CodeWords> = self.code_words.borrow();
+        let words: RichStr<'_> = if code.in_page == NO_RICH { code.words.as_rich_str() } else { self.page.rich(code.in_page) };
+        let CodeLook { font_size, font, zoom, is_folded } = code.look;
+        // No block was laid out yet: the template's own row, which shows nothing.
+        if font_size == Epx::ZERO {
+            return (Epx::ZERO, Epx::ZERO);
+        }
+        let font: Option<&str> = (font != NO_STR).then(|| self.page.str(font));
+        let placement: &Placement = self.placement(id);
+        let is_hugging: bool = matches!(placement.width, Len::Hug(_));
+        let is_capped: bool = placement.max_width.is_some() || placement.max_width_fill;
+        let bound: Option<Epx> = room.filter(|_| is_folded && (!is_hugging || is_capped));
+        // With no letter it is one line tall.
+        let SizeEpx { w, h } = if words.text().is_empty() { self.text.measure(" ", font_size, None, font) } else { self.text.measure_rich(words.zoomed(zoom), font_size, bound, font) };
+        (if is_hugging { w + WRAP_SLACK_EPX } else { w.min(font_size * CODE_LINES_LEAST_EM) }, h)
+    }
+
+    /// Writes the words of a block of code, for the `CodeLines` of the template
+    /// that is laid out next.
+    pub(crate) fn write_code(&self, look: CodeLook, write: impl FnOnce(&mut RichText)) {
+        let mut code: RefMut<'_, CodeWords> = self.code_words.borrow_mut();
+        (code.in_page, code.look) = (NO_RICH, look);
+        write(&mut code.words);
+    }
+
+    /// How tall the boxes of a Document's template are, `width` wide, for the
+    /// words in `code_words`. `row`: the template's own hidden row, or a copy
+    /// of it.
+    ///
+    /// Needed by a Document that hugs its words, in the midst of a layout:
+    /// nothing is placed.
+    pub(crate) fn template_height(&self, row: NodeId, width: Epx) -> Epx {
+        // The row is in no layout, so no run forgets its measures.
+        let mut memo: RefMut<'_, Vec<Vec<Memo>>> = self.memo.borrow_mut();
+        self.res.tree.all_subtree(row).for_each(|node| memo[node.index()].clear());
+        drop(memo);
+        self.sizing_children(row).map(|child| self.child_extent(child, Some(width)).1).fold(Epx::ZERO, Epx::max)
+    }
+
+    /// Lays out the boxes of a Document's template as `template_height`
+    /// measures them.
+    ///
+    /// Returns how tall they are, and where the `CodeLines` among them puts
+    /// the lines, from the boxes' top left; `None` when they have none, or it
+    /// is `gone`.
+    pub(crate) fn place_template(&mut self, row: NodeId, width: Epx) -> (Epx, Option<RectEpx>) {
+        let room: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: width, h: self.template_height(row, width) };
+        self.place_in_no_layout(row, room);
+        let lines: Option<NodeId> = self.res.tree.all_subtree(row).find(|node| self.page.nodes[*node].kind == Kind::CodeLines && self.is_placed[node.index()]);
+        (room.h, lines.map(|lines| self.inner_of(lines, self.rects[lines])))
+    }
+
+    /// Places all in `node`, which no layout places, in `room`.
+    fn place_in_no_layout(&mut self, node: NodeId, room: RectEpx) {
+        for under in self.res.tree.all_subtree(node) {
+            self.rects[under] = RectEpx::ZERO;
+            self.is_placed[under.index()] = false;
+        }
+        self.put(node, room);
+        self.place_children(node, room);
     }
 
     /// How tall an Input of many lines is that is as tall as its words
@@ -2485,8 +2596,23 @@ impl<'a> Lay<'a> {
     /// `sizes`, in `avail` of width. A Toolbar that wraps its tools is one,
     /// and its tools with `valign=baseline` stand on one line of letters in
     /// each of its lines.
-    fn lines_of_flow(&self, id: NodeId, children: &[NodeId], sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
+    ///
+    /// A child with `width=fill` gets the height in `sizes` that it has at the
+    /// width its line gives it: a wrapping text there is as tall as its lines.
+    fn lines_of_flow(&self, id: NodeId, children: &[NodeId], sizes: &mut [(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
         let mut rows: Vec<FlowRow> = flow_rows(sizes, avail, spacing);
+        for row in &mut rows {
+            let (left, weights): (Epx, f32) = self.left_of_line(row, children, sizes, avail, spacing);
+            if weights == 0.0 {
+                continue;
+            }
+            for i in row.first..row.end {
+                if matches!(self.placement(children[i]).width, Len::Fill(_)) {
+                    sizes[i].1 = self.size_final(children[i], self.width_in_line(children[i], sizes[i].0, left, weights)).1;
+                }
+            }
+            row.height = sizes[row.first..row.end].iter().map(|size| size.1).fold(Epx::ZERO, Epx::max);
+        }
         if self.node(id).kind == Kind::Toolbar {
             for row in &mut rows {
                 if let Some((over, under)) = self.over_and_under((row.first..row.end).map(|i| (children[i], sizes[i].0, sizes[i].1))) {
@@ -2496,6 +2622,24 @@ impl<'a> Lay<'a> {
             }
         }
         rows
+    }
+
+    /// What the children of `row`, a line of a Flow `avail` wide, leave of it,
+    /// and the weights of those that share that (`width=fill`).
+    fn left_of_line(&self, row: &FlowRow, children: &[NodeId], sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> (Epx, f32) {
+        let used: Epx = sizes[row.first..row.end].iter().map(|size| size.0).sum::<Epx>() + spacing * (row.end - row.first).saturating_sub(1) as f32;
+        let weights: f32 = children[row.first..row.end].iter().map(|child| if let Len::Fill(weight) = self.placement(*child).width { weight } else { 0.0 }).sum();
+        ((avail - used).max(Epx::ZERO), weights)
+    }
+
+    /// How wide `child` is in its line of a Flow, `own` by itself: with
+    /// `width=fill` (GP34, the shipped expand flag) its share of what the line
+    /// leaves too, up to its `max_width=`.
+    fn width_in_line(&self, child: NodeId, own: Epx, left: Epx, weights: f32) -> Epx {
+        let placement: &Placement = self.placement(child);
+        let Len::Fill(weight) = placement.width else { return own };
+        let stretched: Epx = if weights > 0.0 { own + left * weight / weights } else { own };
+        placement.max_width.map_or(stretched, |cap| stretched.min(cap))
     }
 
     /// The place and the height of `c`, `w` wide, across Row `id`, whose
@@ -2514,7 +2658,7 @@ impl<'a> Lay<'a> {
     /// empty space under it.
     ///
     /// Gotcha: a child with `width=fill` still answers with no width: what it
-    /// gets is known only once the lines are packed.
+    /// gets is known only once the lines are packed (`lines_of_flow`).
     fn size_in_flow(&self, c: NodeId) -> (Epx, Epx) {
         let written: Option<Epx> = if let Len::Exact(width) = self.placement(c).width { Some(width) } else { None };
         self.size_at(c, written)
@@ -2523,7 +2667,7 @@ impl<'a> Lay<'a> {
     fn flow_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
-        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_in_flow(*c)).collect();
+        let mut sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_in_flow(*c)).collect();
         let widest = sizes.iter().map(|s| s.0).fold(Epx::ZERO, Epx::max);
         match inner_w {
             None => {
@@ -2542,7 +2686,7 @@ impl<'a> Lay<'a> {
                 // on the S24, 2026-09-28). Placing it at that width breaks
                 // the rows at the same items: each row fits, and the item
                 // that broke a row still does not.
-                let rows = self.lines_of_flow(id, &children, &sizes, avail.max(widest), spacing);
+                let rows = self.lines_of_flow(id, &children, &mut sizes, avail.max(widest), spacing);
                 let total_h: Epx = rows.iter().map(|r| r.height).sum::<Epx>() + spacing * (rows.len().saturating_sub(1)) as f32;
                 let packed_w: Epx = rows.iter().map(|r| sizes[r.first..r.end].iter().map(|s| s.0).sum::<Epx>() + spacing * (r.end - r.first).saturating_sub(1) as f32).fold(widest, Epx::max);
                 (packed_w, total_h)
@@ -2961,7 +3105,7 @@ impl<'a> Lay<'a> {
     fn place_flow(&mut self, id: NodeId, inner: RectEpx) {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
-        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_in_flow(*c)).collect();
+        let mut sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_in_flow(*c)).collect();
         if prop::Axis::read(self.res, self.page, id, PropKey::Orientation) == Some(prop::Axis::Vertical) {
             // `orientation=vertical` (GPAR97, WrapPanel's other axis):
             // items run DOWN and wrap into columns — the same packing,
@@ -2998,16 +3142,10 @@ impl<'a> Lay<'a> {
             }
             return;
         }
-        let rows = self.lines_of_flow(id, &children, &sizes, inner.w, spacing);
+        let rows = self.lines_of_flow(id, &children, &mut sizes, inner.w, spacing);
         let mut y = inner.y;
         for row in rows {
-            // `width=fill` in a Flow stretches across its LINE (GP34, the
-            // shipped expand flag): the row's leftover is shared by the
-            // fill children by weight; everyone else keeps their measure.
-            let count = row.end - row.first;
-            let used: Epx = sizes[row.first..row.end].iter().map(|s| s.0).sum::<Epx>() + spacing * count.saturating_sub(1) as f32;
-            let weights: f32 = (row.first..row.end).map(|i| if let Len::Fill(n) = self.placement(children[i]).width { n } else { 0.0 }).sum();
-            let extra = (inner.w - used).max(Epx(0.0));
+            let (left, weights): (Epx, f32) = self.left_of_line(&row, &children, &sizes, inner.w, spacing);
             let mut x = inner.x;
             for i in row.first..row.end {
                 let c = children[i];
@@ -3016,14 +3154,7 @@ impl<'a> Lay<'a> {
                 // Image centring default holds on the line's cross axis.
                 let mut p = *self.placement(c);
                 image_center_default(self.node(id).kind, self.node(c).kind, &mut p);
-                let w = if let Len::Fill(n) = p.width {
-                    // The stretch stops at a numeric cap (the cap law:
-                    // a box never grows past its cap).
-                    let stretched = if weights > 0.0 { w + extra * n / weights } else { w };
-                    p.max_width.map_or(stretched, |c| stretched.min(c))
-                } else {
-                    w
-                };
+                let w: Epx = self.width_in_line(c, w, left, weights);
                 let (cy, ch) = free_axis(y, row.height, p.height, p.valign, None, None, h, p.min_height, p.max_height, false, false);
                 let cy: Epx = match row.letters {
                     Some(letters) if p.valign == Align::Baseline => self.text.on_pixel(y + letters) - self.baseline_of(c, w, ch),
@@ -4331,46 +4462,34 @@ impl LayoutCache {
         self.tables.toolbar_cuts.iter().find(|(node, _)| *node == toolbar).map(|(_, cut)| *cut)
     }
 
-    /// The room the boxes in `row`, the hidden row of a `template CodeBlock`,
-    /// take of a block of code.
+    /// Has `ask` lay out the boxes of a Document's templates
+    /// (`Lay::place_template`), which no run does.
     ///
-    /// Needed before the layout, which asks a Document how tall its blocks
-    /// are.
-    pub(crate) fn room_of_controls(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, row: NodeId) -> ControlsRoom {
-        let n: usize = self.tables.memo.len().max(page.nodes.len());
-        self.tables.memo.resize_with(n, Vec::new);
-        // The row is in no layout, so no run forgets its measures.
-        for node in res.tree.all_subtree(row) {
-            self.tables.memo[node.index()].clear();
-        }
-        let lay = Lay::new(page, res, text, std::mem::take(&mut self.tables));
-        let mut room: ControlsRoom = ControlsRoom::default();
-        for child in lay.sizing_children(row) {
-            let (w, h): (Epx, Epx) = lay.child_extent(child, None);
-            if lay.placement(child).halign == Align::End {
-                room.right = room.right.max(w);
-            }
-            room.height = room.height.max(h);
-        }
+    /// Needed between the page's layout and the lay-out of its Documents: a
+    /// block of code is as tall as its template's boxes are.
+    pub(crate) fn with_templates<R>(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, ask: impl FnOnce(&mut Lay<'_>) -> R) -> R {
+        let mut lay: Lay<'_> = Lay::new(page, res, text, std::mem::take(&mut self.tables));
+        let answer: R = ask(&mut lay);
         self.tables = lay.into_tables();
-        room
+        answer
     }
 
     /// Lays out `node`, which no layout places (`tree::TextPlaced`), and all
     /// in it in `room`, a rectangle on the page, and writes what each shows
     /// into `rects`.
     ///
-    /// Needed for the boxes over a block of code, whose place is known after
-    /// the layout. Call it after this frame's `run`, which makes the tables as
-    /// long as the page is.
-    pub(crate) fn place_apart(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, node: NodeId, room: RectEpx, rects: &mut [RectEpx]) {
+    /// Needed for the boxes of a Document's templates, whose place is known
+    /// after the layout. `code`: the words of the block of code they are for, as
+    /// the page has them, and how they show. Call it after this frame's `run`, which makes the
+    /// tables as long as the page is.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn place_apart(&mut self, page: &Page, res: &Resolved, text: &dyn TextMeasure, node: NodeId, room: RectEpx, code: Option<(RichId, CodeLook)>, rects: &mut [RectEpx]) {
         let mut lay = Lay::new(page, res, text, std::mem::take(&mut self.tables));
-        for under in res.tree.all_subtree(node) {
-            lay.rects[under] = RectEpx::ZERO;
-            lay.is_placed[under.index()] = false;
+        if let Some((in_page, look)) = code {
+            let words: &mut CodeWords = lay.code_words.get_mut();
+            (words.in_page, words.look) = (in_page, look);
         }
-        lay.put(node, room);
-        lay.place_children(node, room);
+        lay.place_in_no_layout(node, room);
         (self.pans[node.index()], self.parts[node.index()], self.rects[node.index()]) = (PointEpx::ZERO, room, room);
         lay.show_under(node, NO_NODE, true, &mut self.pans, &mut self.parts, &mut self.rects);
         self.tables = lay.into_tables();

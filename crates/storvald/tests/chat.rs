@@ -2220,6 +2220,17 @@ fn a_chat_is_drawn() {
     let copy: RectEpx = (0..20).filter_map(|block| button_over_code(chat_ui(&program, &session), block, "Copy")).last().expect("it shows");
     tap_at(&mut program, copy.center());
     draw(&mut program, "chat_code_copied.png");
+    // "Preview" under gogo code: what it draws, and a mistake with its line.
+    answer(&mut program, &session, &place.programs.chat(0), "A menu:\n\n```gogo\nColumn spacing=8 {\n    Label title text=\"Moon Lander\", font_size=22\n    Button start text=\"Start\"\n    Button quit text=\"Quit\"\n}\n```\n\nAnd this does not build:\n\n```gogo\nColumn spacing=8 {\n    Label title txt=\"Moon Lander\"\n}\n```");
+    for block in 0..2 {
+        let preview: RectEpx = (0..20).filter_map(|block| button_over_code(chat_ui(&program, &session), block, "Preview")).next().unwrap_or_else(|| panic!("block {block} has the button"));
+        tap_at(&mut program, preview.center());
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            frame(&mut program);
+        }
+    }
+    draw(&mut program, "chat_gogo_code.png");
     drop(program);
 
     // Pictures: one in the talk, two in the message that is written.
@@ -2974,6 +2985,62 @@ fn run_over_commands_types_them_into_a_terminal_beside() {
     run_last(&mut program, 3);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2 && place.programs.console(1).has_heard("ls\r"));
     assert_eq!(shell.take_heard(), "");
+}
+
+/// gogo code in a chat has "Preview", which shows what the code draws under it, or
+/// its mistake with the line, and "Hide", which takes it away. What was pressed
+/// stays where it is. While Claude writes on in that code, what shows follows.
+///
+/// Red when a press does nothing, when the words jump to the end of the chat, or
+/// when the page of half the code stays.
+#[test]
+fn preview_over_gogo_code_shows_what_it_draws() {
+    let place: Place = Place::new("chat_preview", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let words: String = "More words.\n\n".repeat(30);
+    answer(&mut program, &session, &claude, &format!("{words}```gogo\nLabel one text=\"Ready\"\n```\n\nAnd:\n\n```gogo\nLabel one txt=\"Ready\"\n```"));
+    let button = |program: &Program<AppState>, block: usize, words: &str| button_over_code(chat_ui(program, &session), block, words);
+    // The labels of the page of block `block`, or the mistake in its place.
+    let shown = |program: &Program<AppState>, block: usize| -> String {
+        let ui: &PageUi = chat_ui(program, &session);
+        let preview = CHAT.talk_gogo_code.at(ui.runtime.code_block_row(&ui.page, CHAT.talk, block).expect("in view")).preview;
+        let layout = ui.layout().expect("laid out");
+        if layout.rect(preview.root).h == Epx::ZERO || ui.runtime.resolved().gone(&ui.page, preview.root) {
+            return String::new();
+        }
+        if !ui.runtime.resolved().gone(&ui.page, preview.problem_room) {
+            return ui.source_of(preview.problem).unwrap_or_default().to_string();
+        }
+        let page: &PageUi = program.child_page_ui_in(&[shown_box(program), pane_of(program, &session).expect("the chat has a pane"), preview.page]).expect("its page");
+        (0..page.page.nodes.len()).map(NodeId::from_index).filter_map(|node| page.text_of(node)).filter(|words| !words.is_empty()).collect::<Vec<&str>>().join(", ")
+    };
+    assert_eq!((shown(&program, 0), shown(&program, 1)), (String::new(), String::new()), "nothing is drawn before a press");
+    for (block, draws) in [(0, "Ready"), (1, "**Line 1, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?")] {
+        let at: RectEpx = button(&program, block, "Preview").expect("it shows");
+        tap_at(&mut program, at.center());
+        until(&mut program, |program| !shown(program, block).is_empty());
+        frames(&mut program);
+        assert_eq!(shown(&program, block), draws);
+        assert_eq!(button(&program, block, "Hide"), Some(at), "what was pressed stays where it is");
+        press(&mut program, &session, CHAT.to_end);
+        frames(&mut program);
+    }
+    let hide: RectEpx = button(&program, 0, "Hide").expect("it shows");
+    tap_at(&mut program, hide.center());
+    frames(&mut program);
+    assert_eq!((shown(&program, 0).as_str(), button(&program, 0, "Preview").is_some()), ("", true));
+
+    // Claude writes code: pressed after its first line.
+    say(&mut program, "Another");
+    let write = |words: &str| claude.say(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "text_delta", "text": words } } }));
+    write("```gogo\nColumn {\n    Label one text=\"One\"\n}\n");
+    until(&mut program, |program| button(program, 2, "Preview").is_some());
+    let preview: RectEpx = button(&program, 2, "Preview").expect("it shows");
+    tap_at(&mut program, preview.center());
+    until(&mut program, |program| shown(program, 2) == "One");
+    write("Label two text=\"Two\"\n");
+    until(&mut program, |program| shown(program, 2).contains("Two"));
 }
 
 /// "Run" in a chat that is a guest in another project's page opens the terminal

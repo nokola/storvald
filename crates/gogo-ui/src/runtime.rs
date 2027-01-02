@@ -1663,8 +1663,8 @@ pub struct Runtime {
     /// One entry per root, however often it flipped.
     settles_owed: Vec<NodeId>,
     /// Documents whose selection changed in a layout and whose
-    /// `on:select` event is not handed out yet (`take_selects`).
-    selects_owed: Vec<NodeId>,
+    /// `on:select` event is not handed out yet (`take_document_events`).
+    pub(crate) document_events_owed: Vec<(NodeId, crate::input::EventKind)>,
     /// The states a tool holds on a node (`force_states`): input does not
     /// take them away.
     forced_states: Vec<(NodeId, u16)>,
@@ -1748,6 +1748,9 @@ pub struct Runtime {
     /// A host's Checks show or hide since the placed tree was built: the
     /// next resolve builds it again.
     pub(crate) is_text_placed_moved: bool,
+    /// A box of a Document's `template` may have another size than when its
+    /// blocks of code were laid out (`note_changed_template_boxes`).
+    pub(crate) have_template_boxes_changed: bool,
     /// `sentence_words` when the Markdown was last read: another count
     /// reads every Markdown Label again.
     #[cfg(feature = "markdown")]
@@ -1806,7 +1809,7 @@ pub struct Runtime {
     static_look: DeclaredLook,
     /// The last resolve's report for the retained layout and draw list
     /// (B36-DES stage 3): `resolve_changes`.
-    resolve_changes: ResolveChanges,
+    pub(crate) resolve_changes: ResolveChanges,
     /// Nodes whose text `set_text` rewrote in place since the last
     /// resolve — moved into `resolve_changes.rewritten` there.
     pub(crate) pending_rewrites: Vec<NodeId>,
@@ -1915,7 +1918,7 @@ impl Runtime {
             glide_widget_rules: Vec::new(),
             hears_settled_arrangements: page.intern_lookup("arrangement_settled") != NO_STR,
             settles_owed: Vec::new(),
-            selects_owed: Vec::new(),
+            document_events_owed: Vec::new(),
             forced_states: Vec::new(),
             dirty: true,
             is_root_posed_by_host: false,
@@ -2008,6 +2011,7 @@ impl Runtime {
             #[cfg(feature = "markdown")]
             tasks_owed: Vec::new(),
             is_text_placed_moved: false,
+            have_template_boxes_changed: false,
             #[cfg(feature = "markdown")]
             markdown_words: 0,
             #[cfg(feature = "markdown")]
@@ -2223,6 +2227,7 @@ impl Runtime {
             #[cfg(feature = "markdown")]
             tasks_owed: _,
             is_text_placed_moved: _,
+            have_template_boxes_changed: _,
             #[cfg(feature = "markdown")]
             markdown_words: _,
             #[cfg(feature = "markdown")]
@@ -2330,7 +2335,7 @@ impl Runtime {
             glide_widget_rules: _,
             hears_settled_arrangements: _,
             settles_owed: _,
-            selects_owed: _,
+            document_events_owed: _,
             pending_settle: _,
             scroll_clamp_pending: _,
             rows_changed: _,
@@ -8048,30 +8053,34 @@ impl Runtime {
         (shown.bottom() > rect.y && shown.y < rect.bottom() && !view.is_beside_view(own)).then_some(shown)
     }
 
-    /// The `on:select` events of the Documents whose selection the last
-    /// layout changed, each Document once, with its line's action carried
-    /// out first, as an input call does.
-    ///
-    /// Needed after the layout: it finds the letters a press was on, so
-    /// only then is the selection known. A host hands the events to the
-    /// page's code and lays the page out again in the same frame.
-    ///
-    /// Returns no event, and allocates nothing, while none is owed.
-    /// Whether a Document's `on:select` is owed (`take_selects`).
+    /// Whether the last layout of the page's Documents owes an event
+    /// (`take_document_events`).
     ///
     /// Needed so a host asks every page each frame for the price of one
     /// test: nearly no frame owes one.
     #[inline]
-    pub fn has_selects_owed(&self) -> bool {
-        !self.selects_owed.is_empty()
+    pub fn has_document_events(&self) -> bool {
+        !self.document_events_owed.is_empty()
     }
 
-    pub fn take_selects(&mut self, page: &Page) -> crate::input::EventList {
+    /// The events that the last layout of the page's Documents raised: the
+    /// `on:select=` of each whose selection changed, and the `on:change=` of a
+    /// `template CodeBlock` for each block of code that came into view or has
+    /// another text. Its line's action is carried out first, as an input call
+    /// does.
+    ///
+    /// Needed after the layout: it finds the letters a press was on, and the
+    /// blocks in view. A host hands the events to the page's code and lays the
+    /// page out again in the same frame.
+    ///
+    /// Returns no event, and allocates nothing, while none is owed.
+    pub fn take_document_events(&mut self, page: &Page) -> crate::input::EventList {
         let mut events: crate::input::EventList = crate::input::EventList::new();
-        for node in std::mem::take(&mut self.selects_owed) {
-            let Some(action) = crate::input::event_action(page, node, "select") else { continue };
+        for (node, kind) in std::mem::take(&mut self.document_events_owed) {
+            let event: crate::input::Event = crate::input::Event::on(page, node, kind);
+            let Some(action) = event.action else { continue };
             self.carry_out(page, node, action);
-            events.push(crate::input::Event { node, kind: crate::input::EventKind::Select, action: Some(action) });
+            events.push(event);
         }
         events
     }
@@ -8554,7 +8563,11 @@ impl Runtime {
         // Out of `self` while the views lay out: a view reads its text's
         // folder, and its selection is written.
         let mut sources: Vec<DocumentSource> = std::mem::take(&mut self.document_sources);
+        let have_boxes_changed: bool = std::mem::take(&mut self.have_template_boxes_changed);
         for view in views.iter_mut() {
+            if have_boxes_changed {
+                view.forget_code_places();
+            }
             let node: NodeId = view.node;
             let Some(&rect) = rects.get(node.index()) else { continue };
             let res: &Resolved = &self.resolved;
@@ -8612,8 +8625,8 @@ impl Runtime {
             let gutter: Epx = if is_numbered { crate::document::line_number_room(view, view.blocks.len(), font_size, font_name, text) } else { Epx::ZERO };
             view.gutter = gutter;
             let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
-            let measure: crate::document::Measure = crate::document::Measure::of(page, res, node, &looks, view.controls_rooms, if is_folded { inner.w } else { crate::document::UNFOLDED_WIDTH });
-            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line, crate::document::Around::NOTHING);
+            let measure: crate::document::Measure = crate::document::Measure::of(page, res, node, &looks, if is_folded { inner.w } else { crate::document::UNFOLDED_WIDTH });
+            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line, 0);
             // Out while the view lays out, as the folder is.
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
@@ -8641,7 +8654,8 @@ impl Runtime {
                 task_checks,
                 is_numbered,
             };
-            let laid: crate::document::LaidOut = view.lay_out(&at, text, &mut page.rich_texts, &mut scratch, &mut found);
+            let settled: crate::document::Settled = if view.templates().is_empty() { view.settle(&at, text, None, &mut scratch) } else { self.retained_layout.with_templates(page, res, text, |boxes| view.settle(&at, text, Some(boxes), &mut scratch)) };
+            let laid: crate::document::LaidOut = view.show_settled(settled, &at, text, &mut page.rich_texts, &mut found);
             view.text_origin = PointEpx { x: inner.x - rect.x, y: inner.y - rect.y + text_top };
             // Each shown task's Check where its box is, as the Document's
             // blocks are drawn (`document::push_draws`): from its block's
@@ -8668,8 +8682,8 @@ impl Runtime {
                     is_changed = true;
                 }
                 let selected: (SourceByte, SourceByte) = editing.selected();
-                if std::mem::replace(&mut editing.was_selected, selected) != selected && !self.selects_owed.contains(&node) && crate::input::event_action(page, node, "select").is_some() {
-                    self.selects_owed.push(node);
+                if std::mem::replace(&mut editing.was_selected, selected) != selected && !self.document_events_owed.iter().any(|(owed, _)| *owed == node) && crate::input::event_action(page, node, "select").is_some() {
+                    self.document_events_owed.push((node, crate::input::EventKind::Select));
                 }
             } else if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node)
                 && (kept.selection.is_some() || !kept.asks.is_empty() || !view.marked_for.is_empty() || view.has_carets())
@@ -8681,8 +8695,8 @@ impl Runtime {
                 }
                 let selected: Option<(usize, usize)> = kept.selection.map(|selection| selection.range()).map(|(start, end)| (view.sources.words_at(start), view.sources.words_at(end))).filter(|(from, to)| from < to);
                 let are_carets_gone: bool = view.drop_carets();
-                if was != kept.selection && !self.selects_owed.contains(&node) && crate::input::event_action(page, node, "select").is_some() {
-                    self.selects_owed.push(node);
+                if was != kept.selection && !self.document_events_owed.iter().any(|(owed, _)| *owed == node) && crate::input::event_action(page, node, "select").is_some() {
+                    self.document_events_owed.push((node, crate::input::EventKind::Select));
                 }
                 if selected.as_slice() != view.marked_for || laid.is_changed || was != kept.selection || are_carets_gone {
                     let has_handles: bool = kept.selection.is_some_and(|selection| selection.has_handles);
@@ -10947,9 +10961,6 @@ impl Runtime {
         }
         if !self.document_sources.is_empty() {
             self.read_documents(page);
-            if !page.text_templates.is_empty() {
-                self.measure_code_controls(page, text);
-            }
         }
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
@@ -11289,6 +11300,9 @@ impl Runtime {
         let mut r: Resolved = std::mem::take(&mut self.resolved);
         resolve_into(page, self, &mut r);
         self.resolved = r;
+        if !page.text_templates.is_empty() {
+            self.note_changed_template_boxes();
+        }
         // With this frame's look: an Image shown in this frame plays
         // from this frame on, and `is_moving` asks for the next.
         if self.players.iter().any(|player| player.picture.is_some()) {

@@ -1,6 +1,7 @@
-//! The boxes a Document puts over each block of code of its text
-//! (`template CodeBlock`): where they sit, what they leave the words, and the
-//! block a press on one reaches the page with (docs/todo-claude.md, CL102).
+//! What a Document shows for each block of code of its text (`template
+//! CodeBlock`): its boxes, where they put the code's lines (`CodeLines`), and
+//! the block a press or `on:change=` reaches the page with
+//! (docs/todo-claude.md, CL102; docs/todo-gogo-tools.md, GT114).
 #![cfg(feature = "markdown")]
 
 use gogo_ui::layout::{FixedAdvance, RectEpx};
@@ -9,20 +10,27 @@ use gogo_ui::{Buttons, CodeBlock, Draw, Epx, Input, KeptFrame, NodeId, Page, Pha
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
-/// A chat: `Copy` and `Run` on shell blocks, `Copy` on every other one. The
-/// room of each button is its width and 4 at its right.
+/// A chat: `Copy` and `Run` beside the lines of shell blocks, `Copy` beside
+/// those of every other one, which can show a `more` of 60 under it.
 const PAGE: &str = r#"
 View v {
     Column col valign=top {
         Document talk height=300 {
             template CodeBlock for_type=sh {
-                Row halign=right, valign=top, spacing=6, margin_right=4, margin_top=4 {
-                    Button copy text="Copy", width=50, height=20, on:activate=CopyCode
-                    Button run text="Run", width=40, height=20, on:activate=RunCode
+                Row spacing=6 {
+                    CodeLines
+                    Button copy valign=top, text="Copy", width=50, height=20, on:activate=CopyCode
+                    Button run valign=top, text="Run", width=40, height=20, on:activate=RunCode
                 }
             }
-            template CodeBlock {
-                Button copy halign=right, valign=top, margin_right=4, margin_top=4, text="Copy", width=50, height=20, on:activate=CopyCode
+            template CodeBlock on:change=CodeChanged {
+                Column {
+                    Row spacing=6 {
+                        CodeLines lines
+                        Button copy valign=top, text="Copy", width=50, height=20, on:activate=CopyCode
+                    }
+                    Rectangle more height=60, width=fill, color=#FF0000, visibility=gone
+                }
             }
         }
     }
@@ -58,6 +66,37 @@ impl Fx {
         let document: NodeId = self.talk();
         self.rt.set_markdown(&mut self.page, document, talk);
         self.frame();
+    }
+
+    /// The box `name` of the row that the block of code `block` shows.
+    fn part(&self, block: usize, name: &str) -> NodeId {
+        let row: NodeId = self.rt.code_block_row(&self.page, self.talk(), block).unwrap_or_else(|| panic!("block {block} shows boxes"));
+        let is_named = |node: &NodeId| self.page.str(self.page.nodes[*node].name).ends_with(&format!("/{name}"));
+        let is_in_row = |node: &NodeId| std::iter::successors(Some(*node), |at| (*at != NodeId::new(0)).then(|| self.page.nodes[*at].parent)).any(|at| at == row);
+        self.page.node_ids().filter(is_named).find(is_in_row).unwrap_or_else(|| panic!("a `{name}` in block {block}"))
+    }
+
+    /// The blocks that `on:change=` told of since the last call, and lays the
+    /// page out again, as a host does.
+    fn told(&mut self) -> Vec<String> {
+        let events: Vec<gogo_ui::Event> = self.rt.take_document_events(&self.page).into_iter().collect();
+        let told: Vec<String> = events.iter().map(|event| {
+            assert_eq!(self.page.handler_name(event), Some("CodeChanged"));
+            let Some(TextPlace::CodeBlock(code)) = self.rt.text_place_of(&self.page, event.node) else { panic!("the event's row is a block's") };
+            assert_eq!(code.row, event.node);
+            code.text
+        }).collect();
+        self.frame();
+        told
+    }
+
+    fn scroll(&mut self, y: f32) {
+        self.rt.set_scroll(self.talk(), PointEpx { x: Epx::ZERO, y: Epx(y) });
+        self.frame();
+    }
+
+    fn rect(&self, node: NodeId) -> RectEpx {
+        self.kept.frame().rects()[node.index()]
     }
 
     fn frame(&mut self) {
@@ -108,58 +147,160 @@ impl Fx {
     }
 }
 
-/// The user's ask: `Copy` and `Run` in the top right corner of a block of
-/// shell commands, in the first frame its text shows.
+/// The user's ask: `Copy` and `Run` at the right of a block of shell commands,
+/// in the first frame its text shows.
 #[test]
-fn a_block_of_code_has_its_templates_boxes_in_its_corner() {
+fn a_block_of_code_shows_its_templates_boxes_beside_its_lines() {
     let fx = Fx::new(PAGE, TALK);
     let shell: RectEpx = fx.block("cd wgpu");
     let (copy, run): (RectEpx, RectEpx) = (fx.button(0, "Copy"), fx.button(0, "Run"));
-    // The plate is the words' rectangle and 8 around it.
-    assert_eq!((run.right(), run.y), (Epx(400.0 - 4.0), shell.y - Epx(8.0) + Epx(4.0)), "{run:?} in the corner of {shell:?}");
+    // The boxes have the plate less 8 on each side.
+    assert_eq!((run.right(), run.y), (Epx(400.0 - 8.0), shell.y), "{run:?} beside {shell:?}");
     assert_eq!((copy.right(), copy.y), (run.x - Epx(6.0), run.y));
+    assert_eq!((shell.x, shell.right()), (Epx(8.0), copy.x - Epx(6.0)), "the lines have the room that is left");
     // The block with no language has the other template's.
     assert!(fx.button(1, "Copy").y > run.bottom());
     assert_eq!((fx.words("Copy").len(), fx.words("Run").len()), (2, 1), "drawn in the frame the text came");
 }
 
-/// A press on a button reaches the page with the block it lies over: its
-/// commands, as the text has them.
+/// A press on a button reaches the page with its block: its commands, as the
+/// text has them, and the boxes it shows.
 #[test]
-fn a_press_on_a_box_over_code_carries_the_code() {
+fn a_press_on_a_box_beside_code_carries_the_code() {
     let mut fx = Fx::new(PAGE, TALK);
-    let shell: CodeBlock = CodeBlock { language: "sh".to_string(), text: "cd wgpu\ngit push".to_string() };
+    let row = |fx: &Fx, block: usize| fx.rt.code_block_row(&fx.page, fx.talk(), block).expect("a row");
+    let shell: CodeBlock = CodeBlock { language: "sh".to_string(), info: String::new(), text: "cd wgpu\ngit push".to_string(), row: row(&fx, 0) };
     assert_eq!(fx.press(fx.button(0, "Run")), [("RunCode".to_string(), Some(shell.clone()))]);
     assert_eq!(fx.press(fx.button(0, "Copy")), [("CopyCode".to_string(), Some(shell))]);
-    assert_eq!(fx.press(fx.button(1, "Copy")), [("CopyCode".to_string(), Some(CodeBlock { language: String::new(), text: "all done".to_string() }))]);
-    assert_eq!(fx.rt.text_place_of(&fx.page, fx.talk()), None, "the Document itself is over no block");
+    let plain: CodeBlock = CodeBlock { language: String::new(), info: String::new(), text: "all done".to_string(), row: row(&fx, 1) };
+    assert_eq!(fx.press(fx.button(1, "Copy")), [("CopyCode".to_string(), Some(plain))]);
+    assert_eq!(fx.rt.text_place_of(&fx.page, fx.talk()), None, "the Document itself is of no block");
 }
 
 /// A long line of code goes on in the next row before it comes under the
-/// buttons.
+/// buttons, a path with no space in it too.
 #[test]
-fn code_folds_before_the_boxes_over_it() {
+fn code_folds_beside_its_boxes() {
+    for long in ["word ".repeat(30), "word/".repeat(30)] {
+        let with: Fx = Fx::new(PAGE, &format!("```sh\n{long}\n```"));
+        let words: RectEpx = with.block("word");
+        assert_eq!(words.right() + Epx(6.0), with.button(0, "Copy").x, "its room ends where the first button's space starts");
+        assert_eq!(with.button(0, "Run").right(), Epx(392.0), "no button is pushed out");
+    }
     let long: String = "word ".repeat(30);
-    let with: Fx = Fx::new(PAGE, &format!("```sh\n{long}\n```"));
-    let words: RectEpx = with.block("word");
-    assert_eq!(words.right() + Epx(8.0), with.button(0, "Copy").x, "its room ends 8 before the first button");
-    let bare: String = PAGE.replace("template CodeBlock {", "template CodeBlock for_type=rust {").replace("for_type=sh", "for_type=toml");
+    let bare: String = PAGE.replace("template CodeBlock on:change", "template CodeBlock for_type=rust, on:change").replace("for_type=sh", "for_type=toml");
     let without: Fx = Fx::new(&bare, &format!("```sh\n{long}\n```"));
     assert_eq!(without.block("word").right(), Epx(400.0 - 8.0), "a block with no template takes its whole width");
-    assert!(words.h > without.block("word").h, "so it has more rows");
+    assert!(Fx::new(PAGE, &format!("```sh\n{long}\n```")).block("word").h > without.block("word").h, "so it has more rows");
     assert!(without.rt.code_block_row(&without.page, without.talk(), 0).is_none());
 }
 
-/// A template taller than one line of code makes the block as tall as it is.
+/// Boxes taller than one line of code make the block as tall as they are.
 #[test]
 fn a_block_of_code_is_as_tall_as_its_boxes() {
     let tall: String = PAGE.replace("width=50, height=20", "width=50, height=60");
     let fx: Fx = Fx::new(&tall, "```\none\n```\n\nAfter.");
-    let button: RectEpx = fx.button(0, "Copy");
     // The plate starts 8 over the words; the next block is 0.75 ems of the 15
     // epx text under it.
     let plate_top: Epx = fx.block("one").y - Epx(8.0);
-    assert_eq!(fx.block("After").y - plate_top, Epx(64.0) + Epx(11.25), "{button:?}");
+    assert_eq!(fx.block("After").y - plate_top, Epx(60.0 + 16.0) + Epx(11.25));
+}
+
+/// What code shows under the lines of one block makes that block taller, in the
+/// frame it does so, and no other one.
+#[test]
+fn a_box_that_opens_under_the_lines_makes_its_block_taller() {
+    for height in ["height=300", "height=hug, max_height=700"] {
+        let mut fx: Fx = Fx::new(&PAGE.replace("height=300", height), "```\none\n```\n\nBetween.\n\n```\ntwo\n```\n\nAfter.");
+        let of = |fx: &Fx| ["one", "Between", "two", "After"].map(|words| fx.block(words).y);
+        let (before, was_tall): ([Epx; 4], Epx) = (of(&fx), fx.rect(fx.talk()).h);
+        let more: NodeId = fx.part(0, "more");
+        fx.rt.set_visible(&mut fx.page, more, true);
+        fx.frame();
+        let open: [Epx; 4] = of(&fx);
+        assert_eq!(open, [before[0], before[1] + Epx(60.0), before[2] + Epx(60.0), before[3] + Epx(60.0)], "{height}");
+        assert_eq!(fx.rect(more).y, fx.button(0, "Copy").bottom(), "under the lines and their button");
+        assert_eq!(fx.rect(fx.talk()).h - was_tall, if height.contains("hug") { Epx(60.0) } else { Epx::ZERO });
+        fx.rt.set_visible(&mut fx.page, more, false);
+        fx.frame();
+        assert_eq!(of(&fx), before, "{height}: and as tall as before once it is gone");
+    }
+}
+
+/// A template with no `CodeLines` shows its boxes in place of the code: a chart
+/// of its numbers.
+#[test]
+fn a_template_with_no_code_lines_shows_no_code() {
+    let chart: String = PAGE.replace("template CodeBlock for_type=sh {", "template CodeBlock for_type=chart {\n                Rectangle bar height=40, width=100, color=#00FF00\n            }\n            template CodeBlock for_type=sh {");
+    let mut fx: Fx = Fx::new(&chart, "```chart\nbefore 21\nafter 9\n```\n\nThe end.");
+    let is_drawn = |fx: &Fx, words: &str| fx.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if fx.page.rich(*rich).text().starts_with(words)));
+    assert!(!is_drawn(&fx, "before") && is_drawn(&fx, "The end"));
+    assert_eq!((fx.rect(fx.part(0, "bar")).y, fx.block("The end").y), (Epx(8.0), Epx(56.0 + 11.25)), "as tall as the bar, and 8 around it");
+    // A press on it is a press on no letter, and all of the text is still
+    // selected with its code.
+    fx.press(fx.rect(fx.part(0, "bar")));
+    assert_eq!(fx.input.selected_text(&fx.page, &fx.rt), None);
+    let talk: NodeId = fx.talk();
+    fx.rt.select_places(talk, gogo_ui::SourceByte(0)..gogo_ui::SourceByte(44));
+    fx.frame();
+    assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("before 21\nafter 9\n\nThe end."));
+    assert!(!is_drawn(&fx, "before"));
+}
+
+/// Code hides the lines of a block, and shows them again.
+#[test]
+fn code_hides_the_lines_of_one_block() {
+    let mut fx: Fx = Fx::new(PAGE, "```\none\ntwo\nthree\n```\n\nAfter.");
+    let (lines, was_at): (NodeId, Epx) = (fx.part(0, "lines"), fx.block("After").y);
+    fx.rt.set_visible(&mut fx.page, lines, false);
+    fx.frame();
+    assert!(!fx.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if fx.page.rich(*rich).text().starts_with("one"))));
+    assert_eq!(fx.block("After").y, Epx(20.0 + 16.0 + 11.25), "as tall as its button");
+    fx.rt.set_visible(&mut fx.page, lines, true);
+    fx.frame();
+    assert_eq!((fx.block("After").y, fx.block("one").y), (was_at, Epx(8.0)));
+}
+
+/// `on:change=` says of each block once, as it comes into view, and again when
+/// its text is another: a reply that grows.
+#[test]
+fn a_block_that_comes_into_view_or_changes_is_told() {
+    let many: String = (0..40).map(|at| format!("Step {at}:\n\n```\nmake {at}\n```\n\n")).collect();
+    let mut fx: Fx = Fx::new(PAGE, &many);
+    let first: Vec<String> = fx.told();
+    assert!(first.len() > 2 && first[..3] == ["make 0", "make 1", "make 2"], "{first:?}");
+    assert!(fx.told().is_empty(), "told once");
+    fx.scroll(1000.0);
+    let later: Vec<String> = fx.told();
+    assert!(!later.is_empty() && later.iter().all(|code| !first.contains(code)), "{later:?}");
+    fx.scroll(0.0);
+    assert!(fx.told().is_empty(), "the first ones have their rows still");
+
+    let mut fx: Fx = Fx::new(PAGE, "```\nls\n```\n\n```\npw");
+    assert_eq!(fx.told(), ["ls", "pw"]);
+    fx.say("```\nls\n```\n\n```\npwd\n```\n\nDone.");
+    assert_eq!(fx.told(), ["pwd"], "the one that grew alone");
+}
+
+/// What code opened in a block is open when the block comes into view again, and
+/// stays with its block when words come before it.
+#[test]
+fn a_block_keeps_its_boxes() {
+    let many: String = (0..40).map(|at| format!("Step {at}:\n\n```\nmake {at}\n```\n\n")).collect();
+    let mut fx: Fx = Fx::new(PAGE, &many);
+    let more: NodeId = fx.part(1, "more");
+    fx.rt.set_visible(&mut fx.page, more, true);
+    fx.frame();
+    let open: RectEpx = fx.rect(more);
+    fx.scroll(2000.0);
+    assert!(fx.rt.code_block_row(&fx.page, fx.talk(), 1).is_none(), "out of view");
+    let in_view: Vec<usize> = (0..40).filter(|block| fx.rt.code_block_row(&fx.page, fx.talk(), *block).is_some()).collect();
+    assert!(in_view.len() > 2 && in_view.iter().all(|block| fx.part(*block, "more") != more), "no other block has them meanwhile: {in_view:?}");
+    fx.scroll(0.0);
+    assert_eq!((fx.part(1, "more"), fx.rect(more)), (more, open));
+    fx.say(&format!("New first words.\n\n```\nnew\n```\n\n{many}"));
+    assert_eq!(fx.part(2, "more"), more, "`make 1` is the third block now");
+    assert_ne!(fx.part(1, "more"), more);
 }
 
 /// `sh`, `bash` and `zsh` are one language; another word is another one.
@@ -167,6 +308,15 @@ fn a_block_of_code_is_as_tall_as_its_boxes() {
 fn a_template_serves_every_word_of_its_language() {
     let fx: Fx = Fx::new(PAGE, "```bash\na\n```\n\n```ZSH\nb\n```\n\n```rust\nc\n```\n\n```nonsense\nd\n```");
     assert_eq!((fx.words("Run").len(), fx.words("Copy").len()), (2, 4));
+}
+
+/// What a text says after a block's language reaches the page with the block,
+/// and the language alone picks the template.
+#[test]
+fn the_words_after_the_language_come_with_the_block() {
+    let mut fx: Fx = Fx::new(PAGE, "```sh  title=Push it\nls\n```");
+    let Some(CodeBlock { language, info, .. }) = fx.press(fx.button(0, "Run")).pop().and_then(|(_, code)| code) else { panic!("`Run` of the shell's template") };
+    assert_eq!((language.as_str(), info.as_str()), ("sh", "title=Push it"));
 }
 
 /// A press anywhere on a block that is a link follows the link, so no box lies
@@ -198,7 +348,7 @@ fn the_boxes_scroll_with_their_code() {
         let buttons: Vec<RectEpx> = fx.words("Run");
         assert_eq!(blocks.len(), buttons.len(), "one for each block in view at {y}");
         for (block, button) in blocks.iter().zip(&buttons) {
-            assert!(button.y >= block.y - Epx(8.0) && button.y < block.bottom(), "at {y}: {button:?} lies over {block:?}");
+            assert!(button.y >= block.y && button.y < block.bottom(), "at {y}: {button:?} is beside {block:?}");
         }
     }
     let Some(CodeBlock { text, .. }) = fx.press(fx.words("Run")[1]).pop().and_then(|(_, code)| code) else { panic!("a press on a button carries its code") };
@@ -224,15 +374,15 @@ fn a_reply_that_grows_keeps_the_boxes_of_its_code() {
     assert_eq!((fx.words("Run").len(), fx.words("Copy").len()), (0, 0));
 }
 
-/// A Document that hugs its words is as tall as its code is with the buttons'
-/// room, in the frame its text comes.
+/// A Document that hugs its words is as tall as its code is beside the buttons,
+/// in the frame its text comes.
 #[test]
 fn a_hugging_document_counts_the_boxes_room() {
     let hug: String = PAGE.replace("height=300", "height=hug, max_height=700");
     let long: String = "word ".repeat(30);
     let fx: Fx = Fx::new(&hug, &format!("```sh\n{long}\n```"));
     let words: RectEpx = fx.block("word");
-    assert_eq!(fx.kept.frame().rects()[fx.talk().index()].h, words.h + Epx(16.0));
+    assert_eq!(fx.rect(fx.talk()).h, words.h + Epx(16.0));
 }
 
 /// A `repeat` the build makes for a template is no child a Document stacks over
@@ -246,10 +396,10 @@ fn a_template_takes_no_room_over_the_text() {
     assert_eq!(fx.block("First").y, Epx(50.0));
 }
 
-/// What lies over a block takes a press on its boxes alone: the code under it
-/// is selected with the mouse as any words are, and the wheel scrolls.
+/// The boxes of a block take a press on themselves alone: its lines are
+/// selected with the mouse as any words are.
 #[test]
-fn the_code_under_the_boxes_is_selected_with_the_mouse() {
+fn the_code_beside_the_boxes_is_selected_with_the_mouse() {
     let mut fx: Fx = Fx::new(PAGE, TALK);
     let words: RectEpx = fx.block("cd wgpu");
     let (from, to): (PointEpx, PointEpx) = (PointEpx { x: words.x + Epx(1.0), y: words.y + Epx(4.0) }, PointEpx { x: words.x + Epx(30.0), y: words.y + Epx(4.0) });
@@ -295,13 +445,18 @@ fn refusals(src: &str) -> Vec<String> {
 #[test]
 fn a_wrong_template_of_a_document_is_refused() {
     let of = |template: &str| format!("View v {{\n    Document talk height=300 {{\n        {template}\n    }}\n}}\n");
-    let button: &str = "{ Button copy halign=right, text=\"Copy\", on:activate=CopyCode }";
+    let button: &str = "{ Row {\n CodeLines\n Button copy text=\"Copy\", on:activate=CopyCode\n } }";
     for (template, says) in [
         (format!("template Code {button}"), "a Document has two templates: `template CodeBlock`"),
         (format!("template CodeBlock for_type=300 {button}"), "takes one word, the language a text says"),
         (format!("template CodeBlock for_type=sh, padding=4 {button}"), "`padding=` on a `template CodeBlock` line"),
         (format!("template CodeBlock $title=\"\" {button}"), "`$title` on a `template CodeBlock` line"),
         ("template CodeBlock for_type=sh { when hovered { }  Button copy text=\"Copy\", on:activate=CopyCode }".to_string(), "`when` right in a `template CodeBlock`"),
+        (format!("template Bullet on:change=Changed {button}"), "`on:change=` on a `template Bullet` line"),
+        (format!("template CodeBlock on:activate=Pressed {button}"), "`on:activate=` on a `template CodeBlock` line"),
+        ("template CodeBlock {\n CodeLines\n CodeLines\n }".to_string(), "a second `CodeLines` in one `template CodeBlock`"),
+        ("template CodeBlock { CodeLines { Label text=\"x\" } }".to_string(), "`CodeLines` holds no children"),
+        ("template Bullet { CodeLines }".to_string(), "`CodeLines` outside a Document's `template CodeBlock`"),
         ("template CodeBlock for_type=sh { }".to_string(), "an empty `template CodeBlock` shows nothing"),
         (format!("template CodeBlock for_type=sh {button}\n        template CodeBlock for_type=bash {button}"), "a second `template CodeBlock` for one language"),
         (format!("template CodeBlock {button}\n        template CodeBlock {button}"), "a second `template CodeBlock` with no `for_type=`"),
@@ -320,9 +475,11 @@ fn a_wrong_template_of_a_document_is_refused() {
 fn a_handler_over_code_is_declared_with_the_block() {
     let c = compile(PAGE, &|_| None);
     let rust: String = gogo_ui::emit::emit_rust(&c.page, "chat").expect("the page builds");
-    for line in ["CopyCode(gogo_ui::CodeBlock),", "RunCode(gogo_ui::CodeBlock),", "const TAKES_TEXT_PLACE: &'static [&'static str] = &[\"CopyCode\", \"RunCode\"];", "(\"RunCode\", gogo_ui::TextPlace::CodeBlock(about)) => Some(Handler::RunCode(about)),"] {
+    for line in ["CopyCode(gogo_ui::CodeBlock),", "RunCode(gogo_ui::CodeBlock),", "const TAKES_TEXT_PLACE: &'static [&'static str] = &[\"CopyCode\", \"RunCode\", \"CodeChanged\"];", "(\"RunCode\", gogo_ui::TextPlace::CodeBlock(about)) => Some(Handler::RunCode(about)),"] {
         assert!(rust.contains(line), "{line}\n{rust}");
     }
+    for line in ["CodeChanged(gogo_ui::CodeBlock),", "pub talk_sh_code: gogo_ui::RepeatNames<TalkShCodeSlot>,", "pub talk_code: gogo_ui::RepeatNames<TalkCodeSlot>,", "pub more: NodeId,"] {
+        assert!(rust.contains(line), "code reaches the boxes of the block it got: {line}\n{rust}");
+    }
     assert!(!rust.contains("TAKES_ROW"), "{rust}");
-    assert!(!rust.contains("Rows"), "the template's rows are no rows a page fills: {rust}");
 }

@@ -90,6 +90,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::DoubleClick => "double_click".to_string(),
             EventKind::Reselect => "reselect".to_string(),
             EventKind::Select => "select".to_string(),
+            EventKind::CodeChange => "code_change".to_string(),
         })
         .collect()
 }

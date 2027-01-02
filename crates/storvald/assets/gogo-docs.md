@@ -138,6 +138,28 @@ Circle dot color=accent, width=12, height=12
 Circle ring border_color=accent, border_thickness=1.5, width=50, height=50
 ```
 
+<!-- line CodeLines -->
+Where the lines of a block of code go. A line in a Document's `template CodeBlock`.
+
+```gogo
+Document talk width=fill, height=fill {
+    template CodeBlock for_type=sh {
+        Row spacing=6 {
+            CodeLines
+            Button copy valign=top, text="Copy", on:activate=CopyCode
+        }
+    }
+}
+```
+
+- Its width is the room that the boxes beside it leave, and a longer line folds there. Its height is that of its lines.
+- `padding=` is the room around them: `padding=3` has the first line in the middle of a button beside it that is 6 taller than a line.
+- The Document draws the lines: the text theme says their font and their plate, and the person selects them as any words.
+- A box over it or under it, in a `Column`, makes its block taller: what the code draws, a note.
+- A template with no `CodeLines` shows its boxes in place of the code, such as a chart of its numbers.
+- It holds nothing. A template has one at most, and the line builds in a `template CodeBlock` alone (G9023).
+- Code hides the lines of one block by the line's name: `CodeLines lines`, then `NAMES.talk_sh_code.at(code.row).lines`.
+
 <!-- line Column -->
 Puts boxes one below the other. They touch, unless you write `spacing=`: the room between each two of them. `gap` makes room at one place.
 
@@ -260,7 +282,7 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 - **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link of its own text goes to `on:run_activate=`, then a web address opens in the browser. A link on the line that opens a block of code, after its language, makes the whole block that link. A link in a Label that stands in it is the Label's: its `Run` hears the press, `on:activate=`. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **A long line** of plain text or code goes on past the edge, and the text scrolls sideways. `wrap=true` folds it. Markdown always folds.
-- **Buttons over code**: `template CodeBlock for_type=sh { … }` puts boxes over each block of shell commands, and one with no `for_type=` over every other block. The code's lines end before boxes with `halign=right`. A handler in it gets the block: `Handler::CopyCode(code)` has `code.text` and `code.language`.
+- **Buttons beside code**: `template CodeBlock for_type=sh { … }` holds the boxes that each block of shell commands shows, and one with no `for_type=` those of every other block. `CodeLines` in it is where the code's lines go. A handler in it gets the block: `Handler::CopyCode(code)` has `code.text` and `code.language`.
 - **Your own bullet**: `template Bullet for_type=worked { … }` shows its boxes, such as a green dot, in place of the bullet of each item that starts `- [worked]`. Code writes that name as `Bullet::Worked`.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
@@ -1436,6 +1458,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Label`
 - `Run`
 - `Document`
+- `CodeLines`
 - `Image`
 - `Rectangle`
 - `Circle`
@@ -1671,6 +1694,8 @@ Column spacing=8 {
 ```
 
 The handler carries the value: `Handler::SizeChanged(f32)`, `Handler::GridChanged(bool)`. A field's carries none: read its text. While a drag goes on, `edit` comes.
+
+On a Document's `template CodeBlock` line it says that a block of code came into view, or that its text is another: `Handler::ChartChanged(code)`.
 
 A value that the code writes raises nothing.
 
@@ -2070,7 +2095,7 @@ It reads better in a long row, and is needed where the file has another `$item`.
 On an `each` line of an anim or a `page_transition`, `as` names the box each step moves, so a step can work out its number from it:
 
 ```gogo
-style Card width=40, height=60
+style Card width=40, height=60, background=panel, corner_radius=4
 anim fan {
     each .Card as $card {
         rotate to=6 * $card.index, duration=0.3
@@ -2993,7 +3018,7 @@ List people width=240, height=120 {
 
 - `for_type=folder`, first on the line, makes it the template of the rows with `type=folder`: one template for each sort of row.
 - `for_layout=Column` makes it the one while the rows lie that way.
-- `template CodeBlock` in a Document is what lies over each block of code of its text: a `Copy` button. `for_type=sh` makes it the one for shell commands.
+- `template CodeBlock` in a Document is what each block of code of its text shows: `CodeLines` for its lines, and a `Copy` button beside them. `for_type=sh` makes it the one for shell commands.
 - `template Bullet for_type=worked` in a Document is what an item of its text shows in place of the bullet, when it starts `- [worked]`: a green dot, a ring that turns.
 - `template More` in a Toolbar is the "…" button for the tools that don't fit.
 
@@ -4562,6 +4587,8 @@ Layers {
 Layers {
     Tiles catalog width=fill, max_width=380, halign=center, cols=2 {
         // all of a phone, 380 in the middle of a tablet
+        Panel first height=40, background=teal
+        Panel second height=40, background=purple
     }
 }
 ```
@@ -4620,7 +4647,7 @@ Column spacing=8 {
 `mouse_buttons=any`: the box's `on:pointer=` or `on:pointer_multi=` hears every button of the mouse. A painting pans with the middle one.
 
 ```gogo
-Layers painting width=fill, height=fill, interactive=true,
+Layers painting width=fill, height=fill, background=panel, interactive=true,
     on:pointer_multi=paint, on:wheel=zoom, mouse_buttons=any
 ```
 
@@ -5466,8 +5493,8 @@ Where something ends.
 **In an `anim`**: the value at the end of the step. Without `from=` the step starts at the value of that moment, so an anim that breaks into another one does not jump.
 
 ```gogo
-anim fadeOut { veil.opacity to=0, duration=0.4 }
-Rectangle veil color=charcoal, size=120x40, on:show=play(fadeOut)
+anim dim { veil.opacity to=0.3, duration=0.4 }
+Rectangle veil color=teal, size=120x40, on:show=play(dim)
 ```
 
 **On a `Gradient`**: the point where its colors end, from `0x0`, the top left corner, to `1x1`, the bottom right. `from=` is where they start.
@@ -5964,6 +5991,8 @@ style ActionButton min_height=36, background=$chrome {
     transition held -> any duration=0.2,  easing=elastic_out // finger up
     when held background=$accent
 }
+
+Button okButton .ActionButton text="OK"
 ```
 
 With only the entering rule, leaving mirrors it. (A scale-down squish while
@@ -5979,6 +6008,8 @@ style MenuButton width=220, height=48 {
     transition duration=0.08
     when held background=#FFFFFF, scale=0.95
 }
+
+Button startButton .MenuButton text="Start"
 ```
 
 The value holds while the state holds and hands back on release, timed
@@ -6090,6 +6121,8 @@ the theme the same way `background` does:
 style MenuButton width=220, height=48 {
     when held background=#FFFFFF, font_color=#000000
 }
+
+Button startButton .MenuButton text="Start"
 ```
 
 WPF's `Foreground` and CSS's `color` both land here. Gogo's `color=` is
@@ -9513,7 +9546,8 @@ Layers padding_left=10, padding_right=10 {
 ```gogo
 Layers body {
     Column fileOps valign=bottom, margin_left=40, margin_bottom=90 {
-        ...
+        Button openButton text="Open"
+        Button saveButton text="Save"
     }
 }
 ```
@@ -10149,7 +10183,7 @@ landing to its lift:
 ```gogo
 View page {
     Layers width=fill, height=fill {
-        Panel ground width=fill, height=fill, interactive=true,
+        Panel ground width=fill, height=fill, background=panel, interactive=true,
             on:pointer_multi=ground_fingers
     }
 }
@@ -11535,27 +11569,36 @@ Handler::LinkPressed(link) => {
   where it is.
 
 <!-- question How do I put a Copy button on a block of code? -->
-Write a `template CodeBlock` in the Document that shows the text. Its boxes
-lie over each block of code, and a handler in it gets the block:
+Write a `template CodeBlock` in the Document that shows the text. It holds what
+each block of code shows: `CodeLines` is where the code's lines go, and a
+handler in it gets the block:
 
 ```gogo
 View chatPage {
     Document reply width=fill, height=fill, padding=12 {
         template CodeBlock for_type=sh {
-            Row halign=right, valign=top, margin=4, spacing=6 {
-                Button copy text="Copy", on:activate=CopyCode
-                Button run text="Run", on:activate=RunCode
+            Row spacing=6 {
+                CodeLines
+                Button copy valign=top, text="Copy", on:activate=CopyCode
+                Button run valign=top, text="Run", on:activate=RunCode
             }
         }
         template CodeBlock {
-            Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+            Row spacing=6 {
+                CodeLines
+                Button copy valign=top, text="Copy", on:activate=CopyCode
+            }
         }
     }
 }
 ```
 
 ```rust partial
-Handler::CopyCode(code) => host.platform.copy_text(&code.text),
+Handler::CopyCode(code) => {
+    host.platform.copy_text(&code.text);
+    // The button that was pressed, in the boxes of that block.
+    host.ui.set_text(NAMES.reply_code.at(code.row).copy, "Copied");
+}
 // `run_in_shell`: your program's own.
 Handler::RunCode(code) => self.run_in_shell(&code.text),
 ```
@@ -11563,10 +11606,39 @@ Handler::RunCode(code) => self.run_in_shell(&code.text),
 - **`for_type=sh`** is for the blocks that open with three backticks and
   `sh`, `bash` or `zsh`. The template with no `for_type=` is for every other
   block of code.
-- **`halign=right`** keeps the code out from under the buttons: its lines fold
-  before them.
+- **The lines fold beside the buttons**: `CodeLines` has the room that they
+  leave.
+- **`NAMES.reply_code`** is the template with no `for_type=` of the Document
+  `reply`, `NAMES.reply_sh_code` the one for `sh`.
 - **Run only what the person pressed.** The text may come from elsewhere, and
   a command can delete files: show it, and let the person start it.
+
+<!-- question How do I draw a block of code my own way, as a chart? -->
+Leave `CodeLines` out of the template: the block then shows your boxes in place
+of its lines. `on:change=` hands your code each block that comes into view, and
+again when its text grows:
+
+```gogo
+View chatPage {
+    Document reply width=fill, height=fill, padding=12 {
+        template CodeBlock for_type=chart, on:change=ChartChanged {
+            Surface bars draw=commands, width=fill, height=120
+        }
+    }
+}
+```
+
+```rust partial
+// A line of the block is a name and a number: `before 21`.
+Handler::ChartChanged(code) => self.draw_bars(host, NAMES.reply_chart_code.at(code.row).bars, &code.text),
+```
+
+- **The text stays readable** where nobody draws it: GitHub shows the lines.
+- **Under the lines, not in their place**: a `Column` with `CodeLines` and your
+  box. A box that starts with `visibility=gone` opens when a button's handler
+  shows it, and its block gets as tall as it needs.
+- **What your handler writes shows in the same frame.** A block keeps its boxes,
+  so it is asked for once, not at each scroll.
 
 <!-- question How do I show a colored dot or my own icon as a bullet? -->
 Write a `template Bullet` for each sort of item in the Document that shows
@@ -11805,7 +11877,7 @@ when expanded {
 
 Layers chrome {
     // base pose: the bar hangs 30 below the edge, the tile parks past the corner
-    Layers bar width=fill, valign=bottom, height=80, margin_bottom=-30 { ... }
+    Layers bar width=fill, valign=bottom, height=80, margin_bottom=-30, background=panel { ... }
     Button tile 60x60, halign=right, valign=bottom,
             margin_right=-80, margin_bottom=200, text="fullscreen"
 }
@@ -12403,8 +12475,9 @@ Grid cols=[hug, fill],
      areas=["header header : 60",
             "nav    body   : fill",
             "footer footer : 40"] {
-    Panel header { ... }              // binds to the area named "header"
+    Panel header background=panel { ... }    // binds to the area named "header"
     Column nav { ... }
+    Label body text="The page"
     Rectangle footer color=$chrome
 }
 ```
@@ -12619,10 +12692,10 @@ View v {
 pin them with `@position`:
 
 ```gogo
-Gradient veil  fill=radial, stops=[accent, alpha(accent, 0)]      // fade to clear
-Gradient sky   angle=90, stops=[#0F1B2B, #4A6FA5]         // aimed linear (90 = to right)
-Gradient wheel fill=conic, stops=[red, yellow, green, blue, red]
-Gradient flash fill=radial,
+Gradient veil  120x40, fill=radial, stops=[accent, alpha(accent, 0)]      // fade to clear
+Gradient sky   120x40, angle=90, stops=[#0F1B2B, #4A6FA5]         // aimed linear (90 = to right)
+Gradient wheel 40x40, fill=conic, stops=[red, yellow, green, blue, red]
+Gradient flash 120x40, fill=radial,
     stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B, 0)@1]    // hold, then fade
 ```
 

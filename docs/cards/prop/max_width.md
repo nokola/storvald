@@ -17,6 +17,8 @@ Layers {
 Layers {
     Tiles catalog width=fill, max_width=380, halign=center, cols=2 {
         // all of a phone, 380 in the middle of a tablet
+        Panel first height=40, background=teal
+        Panel second height=40, background=purple
     }
 }
 ```

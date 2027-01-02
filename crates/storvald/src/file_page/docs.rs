@@ -61,10 +61,8 @@ pub(super) struct Docs {
     left: Vec<(DocsOf, SourceByte)>,
     /// The place at the top of the next page that shows.
     top: SourceByte,
-    /// The Markdown of the page that shows, and its examples as "Copy" copies
-    /// them.
+    /// The Markdown of the page that shows.
     page: String,
-    examples: Vec<String>,
     /// The file that writes the name that shows is read, on a thread.
     reading: Option<Receiver<Option<String>>>,
 }
@@ -265,7 +263,8 @@ impl FilePage {
         let Some((comment, lines)) = text.and_then(|text| written_at(text, line as usize, most_lines)) else { return };
         let file: &str = file.as_deref().unwrap_or(&self.path);
         let mut page: String = if comment.is_empty() { String::new() } else { format!("{comment}\n\n") };
-        page.push_str(&format!("```gogo\n{lines}\n```\n\n"));
+        // A part of a file: it draws nothing by itself.
+        page.push_str(&format!("```gogo partial\n{lines}\n```\n\n"));
         page.push_str(&match own {
             Some(file) if own_page_transition_at(file).is_some() => OWN_PAGE_TRANSITION_NOTE.to_string(),
             Some(_) => OWN_WIDGET_NOTE.to_string(),
@@ -305,21 +304,20 @@ impl FilePage {
         self.docs.looks_in_secs = None;
     }
 
-    /// Shows `text` under `name` and `about`, what that is ("Pill", "widget"),
-    /// with "Copy" under each of its examples.
+    /// Shows `text` under `name` and `about`, what that is ("Pill", "widget").
+    /// Each of its examples shows what it draws (`FilePage::examples`).
     fn show_page(&mut self, host: &mut Host<AppState>, name: &str, about: &str, text: String) {
         let top: SourceByte = std::mem::take(&mut self.docs.top);
         // As it shows already: what was scrolled to and copied stays.
         if self.docs.page == text {
             return;
         }
-        let (page, examples) = with_copy(&text, None);
-        self.docs.page = text;
-        self.docs.examples = examples;
+        self.copy.say_copy(host);
         host.ui.set_text(NAMES.docs_word, name);
         host.ui.set_text(NAMES.docs_sort, about);
         host.ui.set_visible(NAMES.docs_head, true);
-        host.ui.set_markdown(NAMES.docs, &page);
+        host.ui.set_markdown(NAMES.docs, &text);
+        self.docs.page = text;
         // A place, no distance: a page's parts have their height once they were
         // in view, and a distance shows others until then.
         host.ui.runtime.set_place_at_top(NAMES.docs, top);
@@ -381,15 +379,11 @@ impl FilePage {
         self.go_to_docs(host, DocsOf::Page(DocsPage::Home));
     }
 
-    /// A link in the docs: a word's page, "Copy", or the line that writes a
-    /// name. A web page's opens in the browser by itself.
+    /// A link in the docs: a word's page, or the line that writes a name. A web
+    /// page's opens in the browser by itself.
     pub(super) fn docs_link_pressed(&mut self, host: &mut Host<AppState>, link: LinkId) {
         let Some(address) = host.ui.link_url(NAMES.docs, link).map(str::to_string) else { return };
-        if let Some(at) = address.strip_prefix("copy:").and_then(|at| at.parse::<usize>().ok()).filter(|at| *at < self.docs.examples.len()) {
-            host.platform.copy_text(&self.docs.examples[at]);
-            host.ui.set_markdown(NAMES.docs, &with_copy(&self.docs.page, Some(at)).0);
-            self.docs_find.text_changed();
-        } else if let Some(page) = DocsPage::at(&address) {
+        if let Some(page) = DocsPage::at(&address) {
             self.go_to_docs(host, DocsOf::Page(page));
         } else if address == "place:"
             && let Some(DocsOf::Name(place)) = self.docs.shown.clone()
@@ -401,11 +395,8 @@ impl FilePage {
             && let Err(why) = self.copy_own_into_project(host, own)
         {
             // Under the block, where the link was pressed.
-            let page: String = format!("{}\n\n{why}", self.docs.page);
-            let (shown, examples) = with_copy(&page, None);
-            self.docs.page = page;
-            self.docs.examples = examples;
-            host.ui.set_markdown(NAMES.docs, &shown);
+            self.docs.page.push_str(&format!("\n\n{why}"));
+            host.ui.set_markdown(NAMES.docs, &self.docs.page);
         }
     }
 
@@ -473,32 +464,6 @@ fn written_at(text: &str, line: usize, most_lines: usize) -> Option<(String, Str
     Some((comment.join(" "), own.join("\n")))
 }
 
-/// `text`, a page, with "Copy" under each block of gogo code, "Copied" under
-/// the one that was. Returns the blocks too, in their order.
-fn with_copy(text: &str, copied: Option<usize>) -> (String, Vec<String>) {
-    let mut out: String = String::with_capacity(text.len() + 64);
-    let mut examples: Vec<String> = Vec::new();
-    let mut open: Option<String> = None;
-    for line in text.split_inclusive('\n') {
-        out.push_str(line);
-        match &mut open {
-            None if line.starts_with("```gogo") => open = Some(String::new()),
-            Some(example) if line.starts_with("```") => {
-                if !line.ends_with('\n') {
-                    out.push('\n');
-                }
-                let word: &str = if copied == Some(examples.len()) { "Copied" } else { "Copy" };
-                out.push_str(&format!("\n[{word}](copy:{})\n", examples.len()));
-                examples.push(std::mem::take(example));
-                open = None;
-            }
-            Some(example) => example.push_str(line),
-            None => {}
-        }
-    }
-    (out, examples)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,14 +478,5 @@ mod tests {
         assert_eq!(written_at(text, 11, MOST_LINES), None, "the file is shorter now");
         let long: String = format!("Column {{\n{}}}", "    Label text=\"a\"\n".repeat(40));
         assert_eq!(written_at(&long, 1, MOST_LINES).unwrap().1.lines().count(), MOST_LINES + 1);
-    }
-
-    #[test]
-    fn each_example_can_be_copied() {
-        let text: &str = "Words.\n\n```gogo\nLabel a\n```\n\n```text\nno\n```\n\n```gogo\nLabel b\n    c\n```";
-        let (page, examples) = with_copy(text, None);
-        assert_eq!(examples, ["Label a\n", "Label b\n    c\n"]);
-        assert_eq!(page, "Words.\n\n```gogo\nLabel a\n```\n\n[Copy](copy:0)\n\n```text\nno\n```\n\n```gogo\nLabel b\n    c\n```\n\n[Copy](copy:1)\n");
-        assert_eq!(with_copy(text, Some(1)).0, page.replace("[Copy](copy:1)", "[Copied](copy:1)"));
     }
 }

@@ -6558,37 +6558,57 @@ host.frame(0.0);
   a web page's or a mail's;
   `Runtime::link_url(&page, readme, LinkId(0))` reads it (in TurboDot,
   `host.ui.link_url(NAMES.readme, link)`).
-- **Boxes over its blocks of code**: a `template CodeBlock` holds what
-  lies over each block of code of a Markdown text, such as a button that
-  copies it. gogo makes a copy for each block in view:
+- **What its blocks of code show**: a `template CodeBlock` holds the boxes
+  that each block of code of a Markdown text shows, such as its lines with a
+  button that copies them. gogo makes a copy for each block:
 
   ```gogo
   Document talk width=fill, height=fill {
       template CodeBlock for_type=sh {
-          Row halign=right, valign=top, margin=4, spacing=6 {
-              Button copy text="Copy", on:activate=CopyCode
-              Button run text="Run", on:activate=RunCode
+          Row spacing=6 {
+              CodeLines
+              Button copy valign=top, text="Copy", on:activate=CopyCode
+              Button run valign=top, text="Run", on:activate=RunCode
           }
       }
       template CodeBlock {
-          Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+          Row spacing=6 {
+              CodeLines
+              Button copy valign=top, text="Copy", on:activate=CopyCode
+          }
       }
   }
   ```
 
+  - **`CodeLines`** is where the code's lines go. Its width is the room that
+    the boxes beside it leave, where longer lines fold, and its height is that
+    of its lines. The Document still draws, selects and finds them as all of
+    its words. Written once in a template, with the placement words of any box
+    and `padding=`. A template with no `CodeLines` shows its boxes in place of
+    the code: a chart of its numbers.
   - **`for_type=`** is the word after the three backticks. Every word of a
     language counts: `for_type=sh` serves `bash` and `zsh` too. A template
     with no `for_type=` serves each block the others leave, and one with no
-    word. A block with no template has nothing over it.
+    word. A block with no template shows its lines.
   - **A handler gets the block**: `Handler::RunCode(code)`, a
-    `gogo_ui::CodeBlock` with `code.language` (`sh`, as the text has it)
-    and `code.text` (its lines, with no line end after the last). Two
+    `gogo_ui::CodeBlock` with `code.language` (`sh`, as the text has it),
+    `code.info` (the words after the language on that line), `code.text` (its
+    lines, with no line end after the last) and `code.row` (its boxes). Two
     templates may name one handler, as `CopyCode` here.
-  - **The boxes lie in the block's plate**, at their `halign=` and
-    `valign=`. The code's lines fold before the boxes with `halign=right`,
-    so no letter is under a button, and a block is never lower than its
-    boxes are.
-  - **A block that is a link has none**: a press anywhere on it is the
+  - **Code reaches the boxes of that block by `code.row`**: the build names
+    each template in `NAMES` by its Document and its word, `talk_sh_code` and
+    `talk_code` here, and `NAMES.talk_sh_code.at(code.row).copy` is the Copy
+    button of the block that was pressed.
+  - **`on:change=`** on the template's line says that a block came into view
+    for the first time, or has another text than before, as in a reply that
+    grows: `template CodeBlock for_type=chart, on:change=ChartChanged { … }`.
+    The handler gets the block, and what it writes shows in the same frame.
+  - **The boxes have the plate less its padding** (`code_block padding=` of the
+    text theme), and the block is as tall as they are. A box that opens under
+    the lines makes that block taller.
+  - **A block keeps its copy** while the text has it: what code or the reader
+    did to its boxes is there when the block comes into view again.
+  - **A block that is a link has no template**: a press anywhere on it is the
     link's.
   - The mistakes are build error `G9023`. A test finds a block's boxes with
     `Runtime::code_block_row(&page, talk, 0)`.
@@ -6625,7 +6645,9 @@ host.frame(0.0);
     A name that no template has does not build. In the code of a widget,
     the widget's name comes first: `ChatBullet`.
   - **A handler gets the item**: a `gogo_ui::BulletItem` with `item.bullet`
-    (`worked`; empty for one that names none) and `item.text`.
+    (`worked`; empty for one that names none), `item.text`, and `item.row`, by
+    which code reaches the boxes of that item:
+    `NAMES.talk_failed_bullet.at(item.row).again`.
   - gogo makes a copy for each item in view. An item keeps its copy while it
     is in view, so a ring turns on as the text around it grows, and out of
     view it asks for no frame.

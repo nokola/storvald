@@ -26,6 +26,7 @@ use turbodot::box_lines::{BoxLine, BoxLines};
 use turbodot::{FileOnlyPage, MarkLook};
 
 use crate::AppState;
+use crate::code_previews::{CodeOf, CodePreviews};
 use crate::gogo_names::GogoNames;
 use crate::screen_size::{fit_in, picks_are_settings, screen_of};
 use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
@@ -152,6 +153,8 @@ pub struct PreviewPage {
     folder: PathBuf,
     /// The file, from the project's folder.
     path: String,
+    /// What the examples in a mistake's entry of gogo's error catalog draw.
+    examples: CodePreviews,
     /// The files that file `uses`, as its last compile read them.
     uses: Vec<String>,
     /// The `Preview::stamp` of the page that shows; `None` while none does.
@@ -247,7 +250,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, zoom: PageZoom::new(zoom_parts::UI_PREVIEW), uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, pick_tool: PickTool::default(), is_page_scrolled: false, is_hovered_stale: false, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
+        PreviewPage { examples: CodePreviews::new(NAMES.error_card, CodeOf::Docs), folder, path, zoom: PageZoom::new(zoom_parts::UI_PREVIEW), uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, pick_tool: PickTool::default(), is_page_scrolled: false, is_hovered_stale: false, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -789,6 +792,7 @@ impl Page<AppState> for PreviewPage {
         self.size_page(host);
         self.show_why(host);
         self.find_input_boxes(host);
+        self.examples.after_layout(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -897,6 +901,7 @@ impl Page<AppState> for PreviewPage {
                 let _ = host.app.set_why_panel_height(height);
             }
             // A link of the readout: its line, here or in another file.
+            Handler::ExampleShown(code) => self.examples.show_example(host, NAMES.error_card_gogo_code.at(code.row).example, &code),
             Handler::WhyLinkPressed(link) => {
                 let Some(at) = host.ui.link_url(NAMES.why, link).and_then(place_of_link) else { return };
                 self.pick = Some(at);

@@ -37,6 +37,7 @@ pub mod font_style;
 pub mod frame;
 mod gap;
 pub mod emit;
+pub mod example;
 pub mod field;
 pub mod input;
 pub mod layout;

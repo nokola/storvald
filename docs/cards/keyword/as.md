@@ -15,7 +15,7 @@ It reads better in a long row, and is needed where the file has another `$item`.
 On an `each` line of an anim or a `page_transition`, `as` names the box each step moves, so a step can work out its number from it:
 
 ```gogo
-style Card width=40, height=60
+style Card width=40, height=60, background=panel, corner_radius=4
 anim fan {
     each .Card as $card {
         rotate to=6 * $card.index, duration=0.3

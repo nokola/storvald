@@ -2143,7 +2143,10 @@ fn row_names_impl(struct_name: &str, root: &str, indent: &str) -> String {
 /// (`<repeat>/item`): (repeat node, prefix). A Dock's own, which no file
 /// writes, are left out.
 fn repeat_templates(page: &Page) -> Vec<(NodeId, String)> {
-    page.repeats.iter().filter(|r| !is_made_by_build(page, r.node)).map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
+    // The rows of a Document's `template` have names too, which its handlers'
+    // blocks say the row for; a Document with no name gives them none.
+    let has_names = |repeat: NodeId| !is_made_by_build(page, repeat) || is_text_template(page, repeat) && !page.str(page.nodes[repeat].name).contains('#');
+    page.repeats.iter().filter(|r| has_names(r.node)).map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
 }
 
 /// The Rust source of `pub mod <module>`. `Err` for a name clash the

@@ -13,7 +13,7 @@ use storvald::preview_page::PreviewPage;
 use storvald::side_rows::RowKey;
 use storvald::text_file::Encoding;
 use storvald::zoom_parts;
-use storvald::ui::{file_page, preview_page, project_page};
+use storvald::ui::{CodePreviewNames, file_page, preview_page, project_page};
 use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx, SourceByte, Tap};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
@@ -1914,6 +1914,11 @@ fn press_docs_link(open: &mut Open, path: &str, address: &str) {
     panic!("no link to `{address}` in {}", open.words(path, FILE.docs));
 }
 
+/// The boxes of the block of code `index` of the docs under the file at `path`.
+fn example(open: &mut Open, path: &str, index: usize) -> file_page::DocsGogoCodeSlot {
+    open.in_file(path, |_, host| FILE.docs_gogo_code.at(host.ui.runtime.code_block_row(&host.ui.page, FILE.docs, index).expect("the block is in view")))
+}
+
 /// Under a `.gogo` file's page, the docs of the word at the caret: a word of
 /// gogo's own with its example, a name of the project with the lines that write
 /// it, also those of another file. On a line's end they are of its widget, on
@@ -1934,7 +1939,7 @@ fn the_docs_follow_the_caret() {
     };
     let [word, sort, page] = at(&mut open, "paddi");
     assert_eq!((word.as_str(), sort.as_str()), ("padding", "property"));
-    assert!(page.starts_with("The room between its edge and what is in it.\n\n```gogo\nPanel plate") && page.contains("[Copy](copy:0)"), "{page}");
+    assert!(page.starts_with("The room between its edge and what is in it.\n\n```gogo\nPanel plate"), "{page}");
     // Its value, still that property.
     assert_eq!(at(&mut open, "padding=8")[0], "padding");
     assert_eq!(at(&mut open, "    Col")[0], "Column");
@@ -1943,15 +1948,19 @@ fn the_docs_follow_the_caret() {
     // The project's names, here and in the file it uses.
     let [word, sort, page] = at(&mut open, "        Pil");
     assert_eq!((word.as_str(), sort.as_str()), ("Pill", "widget"));
-    assert_eq!(page, "What a card has.\n\n```gogo\nwidget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n```\n\n[Copy](copy:0)\n\n[menu.gogo, line 3](place:)");
+    assert_eq!(page, "What a card has.\n\n```gogo partial\nwidget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n```\n\n[menu.gogo, line 3](place:)");
     assert_eq!(at(&mut open, "$acc")[1], "color");
-    assert_eq!(docs(&mut open, FILE_PATH)[2], "```gogo\n$accent = #5B8CFF\n```\n\n[Copy](copy:0)\n\n[look.gogo, line 2](place:)");
-    // An example is copied, and the link says so.
+    assert_eq!(docs(&mut open, FILE_PATH)[2], "```gogo partial\n$accent = #5B8CFF\n```\n\n[look.gogo, line 2](place:)");
+    // An example is copied, and its button says so for a while.
     while open.program.take_platform_ask().is_some() {}
-    press_docs_link(&mut open, FILE_PATH, "copy:0");
+    let copy: NodeId = example(&mut open, FILE_PATH, 0).copy_code;
+    open.press(FILE_PATH, copy);
     let Some(PlatformAsk::CopyText { text }) = open.program.take_platform_ask() else { panic!("nothing was copied") };
-    assert_eq!(text, "$accent = #5B8CFF\n");
-    assert!(docs(&mut open, FILE_PATH)[2].contains("[Copied](copy:0)"));
+    assert_eq!(text, "$accent = #5B8CFF");
+    let says = |open: &mut Open| open.in_file(FILE_PATH, |_, host| host.ui.text_of(copy).unwrap_or_default().to_string());
+    assert_eq!(says(&mut open), "Copied");
+    frames_asked_for(&mut open.program);
+    assert_eq!(says(&mut open), "Copy");
     // The line that writes it, in the other file.
     press_docs_link(&mut open, FILE_PATH, "place:");
     open.read("look.gogo");
@@ -1987,7 +1996,7 @@ fn one_of_gogos_own_shows_its_lines_and_copies_into_the_project() {
     assert_eq!(open.open_files(), ["menu.gogo"], "no file opens");
     let [word, sort, page] = docs(&mut open, "menu.gogo");
     assert_eq!((word.as_str(), sort.as_str()), ("feather", "gogo's own page transition"));
-    assert!(page.contains(&format!("```gogo\n{block}\n```\n\n[Copy](copy:0)\n\n[Copy into my project](own:)\n\nThis page transition is made available by gogo.")), "{page}");
+    assert!(page.contains(&format!("```gogo partial\n{block}\n```\n\n[Copy into my project](own:)\n\nThis page transition is made available by gogo.")), "{page}");
     // A widget of gogo's, by F12: its lines, and no copy.
     let after: usize = PAGE.find("ProgressBar").expect("there") + "ProgressBar".len();
     open.press("menu.gogo", FILE.code);
@@ -2364,6 +2373,124 @@ fn docs_are_turned_on_and_off() {
     assert!((open.rect("look.gogo", FILE.docs_pane).h - taller).0.abs() < 1.0, "in the other file too");
 }
 
+/// Shows `text`, Markdown, as the docs under the file at `path`, in a window
+/// `width` wide, for one frame.
+fn show_as_docs(open: &mut Open, path: &str, text: &str, width: f32) {
+    let size: SizeEpx = SizeEpx { w: Epx(width), h: Epx(900.0) };
+    frames_asked_for(&mut open.program);
+    open.in_file(path, |_, host| host.ui.runtime.set_prop(FILE.docs_pane, turbodot::gogo::prop::HEIGHT, turbodot::gogo::prop::Sizing::Exact(Epx(600.0))));
+    open.program.frame(size, 1.0 / 60.0);
+    open.in_file(path, |_, host| host.ui.set_markdown(FILE.docs, text));
+    open.program.frame(size, 1.0 / 60.0);
+}
+
+/// What a preview shows: the words of the boxes of its page that show, or what is
+/// wrong in their place; empty for one that does not show.
+fn previewed(open: &mut Open, path: &str, preview: CodePreviewNames) -> String {
+    open.in_file(path, |_, host| {
+        let shows = |ui: &PageUi, node: NodeId| !ui.runtime.resolved().gone(&ui.page, node) && ui.layout().expect("laid out").rect(node).h > Epx::ZERO;
+        if shows(host.ui, preview.problem_room) {
+            return host.ui.source_of(preview.problem).or_else(|| host.ui.text_of(preview.problem)).unwrap_or_default().to_string();
+        }
+        let mut words: Vec<String> = Vec::new();
+        if shows(host.ui, preview.page) {
+            host.with_child_page(preview.page, |_: &mut FileOnlyPage, host| words = (0..host.ui.page.nodes.len()).map(NodeId::from_index).filter(|node| shows(host.ui, *node)).filter_map(|node| host.ui.text_of(node)).filter(|words| !words.is_empty()).map(str::to_string).collect());
+        }
+        words.join(", ")
+    })
+}
+
+/// An example in the docs has what it draws beside it, and under it where the
+/// pane is narrow, in the frame it shows in: as tall as what it holds. One with a
+/// mistake shows the mistake, with the line of the example. A part of a page, and
+/// one with nothing to see, show their code alone.
+///
+/// Red when an example shows nothing or another one's page, when a mistake names
+/// a line that the reader does not see, or when an empty plate shows.
+#[test]
+fn an_example_in_the_docs_shows_what_it_draws() {
+    const PATH: &str = "menu.gogo";
+    const PAGE: &str = "```gogo\nLabel one text=\"Saved\", font_size=40, font_color=$accent\nButton two text=\"Undo\"\n```\n\n```gogo error=G2001\n$size = 20\nLabel one text=\"Saved\"\nLabel two txt=\"Gone\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nPanel empty width=40, height=40\n```";
+    let mut open: Open = Open::with("typing_examples", &[(PATH, "View menu { }\n")]);
+    open.show(PATH);
+    show_as_docs(&mut open, PATH, PAGE, 2000.0);
+    let rows: Vec<file_page::DocsGogoCodeSlot> = (0..5).map(|index| example(&mut open, PATH, index)).collect();
+    let shown: Vec<String> = rows.iter().map(|row| previewed(&mut open, PATH, row.example)).collect();
+    assert_eq!(shown, ["Saved, Undo", "**Line 3, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?", "", "", ""], "with the docs' own `$accent`");
+    for row in &rows[2..] {
+        assert_eq!(open.rect(PATH, row.example.root).h, Epx::ZERO, "no empty plate");
+    }
+    let (code, beside): (RectEpx, RectEpx) = (open.rect(PATH, rows[0].root), open.rect(PATH, rows[0].example.root));
+    assert!(beside.x > code.center().x && (beside.y - code.y).0.abs() < 1.0, "{beside:?} beside the code, in {code:?}");
+    assert!(beside.h > Epx(100.0) && beside.h < Epx(150.0), "as tall as its two boxes: {beside:?}");
+    show_as_docs(&mut open, PATH, PAGE, 1100.0);
+    let (code, under): (RectEpx, RectEpx) = (open.rect(PATH, rows[0].root), open.rect(PATH, rows[0].example.root));
+    assert!((under.x - code.x).0.abs() < 1.0 && under.y > code.y + Epx(30.0) && under.bottom() <= code.bottom() + Epx(0.5), "{under:?} under the code, in {code:?}");
+}
+
+/// gogo code in a Markdown file has "Preview": it shows what the code draws under
+/// it, with the files of the project, and "Hide" takes that away. Nothing is drawn
+/// before.
+///
+/// Red when a press does nothing, when the project's own `uses` are not found, or
+/// when the file's other words move away from the button that was pressed.
+#[test]
+fn gogo_code_in_a_markdown_file_shows_what_it_draws() {
+    const PATH: &str = "look.md";
+    let words: String = "Words.\n\n".repeat(40);
+    let text: String = format!("{words}```gogo\nuses \"look.gogo\"\nPill one label=\"Ready\"\n```\n\n{words}");
+    let mut open: Open = Open::with("typing_markdown_preview", &[(PATH, &text), ("app/ui/look.gogo", "widget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n")]);
+    open.show(PATH);
+    open.in_file(PATH, |_, host| host.ui.runtime.set_place_at_top(FILE.markdown, SourceByte(text.find("```gogo").expect("the code") - 20)));
+    frame(&mut open.program);
+    let row: file_page::MarkdownGogoCodeSlot = open.in_file(PATH, |_, host| FILE.markdown_gogo_code.at(host.ui.runtime.code_block_row(&host.ui.page, FILE.markdown, 0).expect("in view")));
+    assert_eq!((previewed(&mut open, PATH, row.preview), open.words(PATH, row.preview_code)), (String::new(), "Preview".to_string()));
+    let button: RectEpx = open.rect(PATH, row.preview_code);
+    open.press(PATH, row.preview_code);
+    let started: std::time::Instant = std::time::Instant::now();
+    while previewed(&mut open, PATH, row.preview).is_empty() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "it is drawn");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame(&mut open.program);
+    }
+    assert_eq!((previewed(&mut open, PATH, row.preview).as_str(), open.words(PATH, row.preview_code).as_str()), ("Ready", "Hide"));
+    assert_eq!(open.rect(PATH, row.preview_code), button, "what was pressed stays where it is");
+    open.press(PATH, row.preview_code);
+    frame(&mut open.program);
+    assert_eq!((previewed(&mut open, PATH, row.preview), open.words(PATH, row.preview_code)), (String::new(), "Preview".to_string()));
+}
+
+/// Draws pages of the docs in a large window, each example with what it draws
+/// beside it, for a person to look at (`target/pictures/examples_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn examples_are_drawn() {
+    const WRONG: &str = "View menu {\n    Label hello text=\"Hello\", font_colr=red\n}\n";
+    let mut open: Open = Open::with("typing_examples_drawn", &[("menu.gogo", "View menu {\n    Label hello text=\"Hello\"\n}\n"), ("wrong.gogo", WRONG)]);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let draw = |open: &mut Open, name: &str| {
+        for _ in 0..60 {
+            open.program.frame(SizeEpx { w: Epx(1500.0), h: Epx(900.0) }, 1.0 / 60.0);
+        }
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("examples_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    };
+    open.show("menu.gogo");
+    for (name, link) in [("padding", "word:property/padding"), ("repeat", "word:line/repeat"), ("question", "docs:question/3")] {
+        let page: String = storvald::gogo_docs::DocsPage::at(link).and_then(|page| page.text()).expect("a page");
+        show_as_docs(&mut open, "menu.gogo", &page, 1500.0);
+        draw(&mut open, name);
+    }
+    // Scrolled with the mouse over a preview, which ends at the docs' edge.
+    let over: PointEpx = { let preview: NodeId = example(&mut open, "menu.gogo", 0).example.root; open.rect("menu.gogo", preview).center() };
+    open.program.wheel(over, -1.5, Mods::NONE);
+    draw(&mut open, "scrolled");
+    // What a mistake means: each example of it with what the compiler says.
+    open.show("wrong.gogo");
+    open.read_names("wrong.gogo");
+    draw(&mut open, "mistake");
+}
+
 /// Draws the docs under a page, for a person to look at
 /// (`target/pictures/docs_*.png`).
 #[test]
@@ -2377,7 +2504,8 @@ fn docs_are_drawn() {
         let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("docs_{name}.png"));
         gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
     }
-    press_docs_link(&mut open, "menu.gogo", "copy:0");
+    let copy: NodeId = example(&mut open, "menu.gogo", 0).copy_code;
+    open.press("menu.gogo", copy);
     let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/docs_copied.png"));
     gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
     // The home page and what it leads to, higher than the pane is at first.

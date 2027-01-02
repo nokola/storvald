@@ -133,7 +133,7 @@ fn whole_path(place: &Path, works_in: &Path) -> Result<PathBuf, String> {
 
 /// Every `.gogo` file in `folder`, at any depth, by its path. What Git ignores
 /// is passed: a build's copies.
-fn pages_in(folder: &Path) -> Vec<PathBuf> {
+pub(crate) fn pages_in(folder: &Path) -> Vec<PathBuf> {
     let walk = ignore::WalkBuilder::new(folder).hidden(false).ignore(false).require_git(false).filter_entry(|entry| entry.file_name() != LEFT_OUT).build();
     let mut pages: Vec<PathBuf> = walk.filter_map(Result::ok).map(|entry| entry.into_path()).filter(|path| is_gogo(&path.to_string_lossy()) && path.is_file()).collect();
     pages.sort();

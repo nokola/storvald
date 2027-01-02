@@ -4112,8 +4112,8 @@ List files width=fill, height=fill, row_height=24 {
 ## G9023 — `template CodeBlock` and `template Bullet` rules
 
 A Document has two kinds of template: `template CodeBlock`, the boxes that
-lie over each block of code of its text, and `template Bullet`, the boxes
-that an item of a list has in place of its bullet.
+each block of code of its text shows, and `template Bullet`, the boxes that an
+item of a list has in place of its bullet.
 
 - The line says what the template is for, and no more. For code,
   `for_type=sh` is the word a text has after the three backticks. A word
@@ -4125,8 +4125,12 @@ that an item of a list has in place of its bullet.
   language.
 - One of each kind with no `for_type=`, for the code or the bullets the
   others leave.
+- `on:change=` on the line of a `template CodeBlock` says who hears of a block
+  that comes into view or has another text. It takes no other `on:`.
 - It holds boxes. A look goes on a box in it, and so does a `when`; the
   looks of the block of code itself are the text theme's `code_block`.
+- `CodeLines` is where the code's lines go. A `template CodeBlock` has one, or
+  none to show other boxes in their place, and no other place takes it.
 - It takes no `$` names: no line places a block of code or a bullet, so
   none can give them a value. A handler in the template gets the block or
   the item.
@@ -4138,17 +4142,23 @@ Wrong: the padding is no word of the template's line.
 ```gogo error=G9023
 Document talk width=fill, height=fill {
     template CodeBlock for_type=sh, padding=4 {
-        Button copy halign=right, valign=top, text="Copy", on:activate=CopyCode
+        Row {
+            CodeLines
+            Button copy text="Copy", on:activate=CopyCode
+        }
     }
 }
 ```
 
-Right: the room around the button is the button's.
+Right: the room around the boxes is a box's.
 
 ```gogo
 Document talk width=fill, height=fill {
     template CodeBlock for_type=sh {
-        Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+        Row padding=4 {
+            CodeLines
+            Button copy text="Copy", on:activate=CopyCode
+        }
     }
 }
 ```

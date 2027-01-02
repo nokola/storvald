@@ -119,6 +119,7 @@ words! {
     "Label" => "Words to read.",
     "Run" => "How a few words of a Label's text look.",
     "Document" => "A long text: a Markdown file, code, a log. It can be typed in.",
+    "CodeLines" => "Where the lines of a block of code go, in a `template CodeBlock`.",
     "Button" => "Does something when it is pressed.",
     "Image" => "A picture.",
     "Rectangle" => "One flat color.",

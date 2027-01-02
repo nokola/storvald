@@ -29,6 +29,7 @@ use crate::chat::{Chat, Doing, Look, Message};
 use crate::chat_pictures::{self, Pasted, in_markdown};
 use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, time_spent, what_it_would_do};
 use crate::claude_anims::{AnimFor, ShownAnim};
+use crate::code_previews::{CodeOf, CodePreviews, CopyButton};
 use crate::cut_text::{self, Pressed};
 use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
@@ -53,12 +54,6 @@ pub const DRAFT_FILE_NAME: &str = "draft.md";
 /// Gotcha: a Storvald that is ended by force within this time loses the
 /// letters typed in it.
 const KEEP_DRAFT_AFTER_SECS: f32 = 1.0;
-
-/// What the button over a block of code says, as in the page's file.
-const COPY: &str = "Copy";
-
-/// How long it says "Copied" once it was pressed.
-const SAYS_COPIED_SECS: f32 = 1.5;
 
 /// What Claude does, for the line under a chat. While it thinks or writes, the
 /// line has the words of the animation beside it (`ClaudeAnim::caption`), then
@@ -218,9 +213,10 @@ pub struct ChatPage {
     /// How far the line that says what Claude does is moved down from the foot
     /// of `talk`, as written on it last (`after_layout`).
     line_moved_down: Epx,
-    /// The "Copy" over a block of code that says "Copied", and for how many
-    /// seconds more.
-    copied: Option<(NodeId, f32)>,
+    /// The "Copy" beside a block of code.
+    copy: CopyButton,
+    /// What the blocks of gogo code draw, once "Preview" is pressed.
+    previews: CodePreviews,
     /// Finds words in what was said (Ctrl+F).
     find: FindBar,
 }
@@ -230,7 +226,8 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use: LinesInUse::default(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copied: None, find: FindBar::new(NAMES.find) }
+        let previews: CodePreviews = CodePreviews::new(NAMES.talk, CodeOf::Project { folder: folder.clone(), near: "ui".to_string() });
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_stop_asked: false, is_model_list_due: false, kept_draft: String::new(), keep_draft_in_secs: None, anim: ShownAnim::seeded_by_os(), in_use: LinesInUse::default(), seconds_said: 0, ticker: None, is_unfolding: false, talk_room: Epx::ZERO, line_moved_down: Epx::ZERO, copy: CopyButton::default(), previews, find: FindBar::new(NAMES.find) }
     }
 
     /// Writes the words in the box to their file in the session's folder, and
@@ -688,17 +685,6 @@ impl ChatPage {
         host.focus(NAMES.prompt);
     }
 
-    /// Has `copy`, the "Copy" over a block of code, say "Copied" for a while.
-    ///
-    /// Needed because nothing else on the screen changes with the clipboard:
-    /// the person would press again.
-    fn say_copied(&mut self, host: &mut Host<AppState>, copy: NodeId) {
-        if let Some((before, _)) = self.copied.replace((copy, SAYS_COPIED_SECS)) {
-            host.ui.set_text(before, COPY);
-        }
-        host.ui.set_text(copy, "Copied");
-    }
-
     /// Shows "Press Esc again to stop, any other key to dismiss" (`is_on`), or
     /// takes it away.
     ///
@@ -828,13 +814,8 @@ impl Page<AppState> for ChatPage {
         if is_anim_new || is_second_new {
             self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing);
         }
-        if let Some((copy, secs)) = &mut self.copied {
-            *secs -= dt_sec;
-            if *secs <= 0.0 {
-                host.ui.set_text(*copy, COPY);
-                self.copied = None;
-            }
-        }
+        self.copy.follow(host, dt_sec);
+        self.previews.follow(host);
         if let Some(secs) = &mut self.keep_draft_in_secs {
             *secs -= dt_sec;
             if *secs <= 0.0 {
@@ -844,7 +825,7 @@ impl Page<AppState> for ChatPage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || !self.pasting.is_empty() || self.keep_draft_in_secs.is_some() || self.copied.is_some()
+        self.is_reading() || !self.pasting.is_empty() || self.keep_draft_in_secs.is_some() || self.copy.is_due() || self.previews.is_due()
     }
 
     /// The chat's pane closes: the words in the box wait in their file.
@@ -930,6 +911,9 @@ impl Page<AppState> for ChatPage {
             self.end.let_go();
         }
         self.find.after_layout(host, NAMES.talk);
+        if self.previews.after_layout(host) {
+            self.end.let_go();
+        }
         // `layout.rect` is in sizes on screen, a size written on a box in
         // sizes as the file writes them: the chat's zoom is between them.
         let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.talk);
@@ -1086,9 +1070,15 @@ impl Page<AppState> for ChatPage {
                     host.focus(NAMES.prompt);
                 }
             }
-            Handler::CopyCode(code) => {
-                host.platform.copy_text(&code.text);
-                self.say_copied(host, event.node);
+            Handler::CopyCode(code) => self.copy.pressed(host, event.node, &code.text),
+            Handler::PreviewCode(code) => {
+                self.previews.pressed(host, event.node, NAMES.talk_gogo_code.at(code.row).preview, &code);
+                host.focus(NAMES.prompt);
+            }
+            // Claude writes on in it.
+            Handler::GogoCodeChanged(code) => {
+                let boxes = NAMES.talk_gogo_code.at(code.row);
+                self.previews.code_changed(host, boxes.preview_code, boxes.preview, &code);
             }
             Handler::RunCode(code) => {
                 let (of, chat): (&Path, String) = (&self.folder, chat_path(&self.session));

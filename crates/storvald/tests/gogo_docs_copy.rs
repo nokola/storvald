@@ -1,7 +1,7 @@
 //! The docs of gogo that the program carries against the files they are made
 //! of: the cards and the cookbook.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The words a card is of: its own by its file (`prop/wrap.md`), and those its
 /// first line adds (`<!-- also: property padding_left -->`).
@@ -85,9 +85,34 @@ fn the_carried_docs_are_the_cards_and_the_cookbook() {
         // The other docs are on the web.
         add(&format!("question {question}"), &answer.replace("](assets.md", "](https://github.com/nokola/storvald/blob/main/docs/assets.md"));
     }
-    let file: PathBuf = own.join("assets/gogo-docs.md");
-    if std::env::var_os("STORVALD_WRITE_DOCS").is_some() {
-        std::fs::write(&file, &book).expect("written");
+    assert_carried(&own.join("assets/gogo-docs.md"), &book, "docs/cards or docs/COOKBOOK.md");
+}
+
+/// `assets/gogo-docs-files.md` is the `.gogo` files of `docs/examples`, one after
+/// the other. To write it again after one changed: as the docs' copy, above.
+///
+/// Needed because an example in the docs `uses` them, and the docs show what it
+/// draws.
+#[test]
+fn the_carried_example_files_are_those_of_the_docs() {
+    let own: &Path = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found: Vec<(String, String)> = Vec::new();
+    cards(&own.join("../../docs/examples"), "", &mut found);
+    found.retain(|(path, _)| path.ends_with(".gogo"));
+    found.sort();
+    let mut files: String = "<!-- Made of docs/examples by tests/gogo_docs_copy.rs: change those, then run it with STORVALD_WRITE_DOCS=1. -->\n".to_string();
+    for (path, text) in &found {
+        files.push_str(&format!("\n<!-- {path} -->\n{}\n", text.trim()));
     }
-    assert!(std::fs::read_to_string(&file).is_ok_and(|carried| carried.replace("\r\n", "\n") == book), "assets/gogo-docs.md is older than docs/cards or docs/COOKBOOK.md: run this test with STORVALD_WRITE_DOCS=1");
+    assert!(found.iter().any(|(path, _)| path == "styles/theme.gogo"), "{found:?}");
+    assert_carried(&own.join("assets/gogo-docs-files.md"), &files, "docs/examples");
+}
+
+/// Fails when `file`, a copy that the program carries, is not `text`, made of
+/// `of`; with `STORVALD_WRITE_DOCS=1` it is written first.
+fn assert_carried(file: &Path, text: &str, of: &str) {
+    if std::env::var_os("STORVALD_WRITE_DOCS").is_some() {
+        std::fs::write(file, text).expect("written");
+    }
+    assert!(std::fs::read_to_string(file).is_ok_and(|carried| carried.replace("\r\n", "\n") == text), "{} is older than {of}: run this test with STORVALD_WRITE_DOCS=1", file.display());
 }

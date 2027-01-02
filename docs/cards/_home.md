@@ -24,6 +24,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Label`
 - `Run`
 - `Document`
+- `CodeLines`
 - `Image`
 - `Rectangle`
 - `Circle`

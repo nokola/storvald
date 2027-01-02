@@ -830,6 +830,8 @@ fn event_carries(event: &str, kind: Kind, behavior: Option<Payload>) -> EventCar
         None => match kind {
             Kind::Slider | Kind::Splitter => EventCarries::Number,
             Kind::Check | Kind::Toggle | Kind::Button => EventCarries::OnOff,
+            // A `template CodeBlock`'s: its handler gets the block itself.
+            Kind::Layers => EventCarries::Nothing,
             _ => EventCarries::Other,
         },
     }
@@ -1501,6 +1503,11 @@ pub struct Compiler<'a> {
     /// A List by its line and name, and what its templates cover: for
     /// the check of a `when` that writes its `layout`.
     list_covers: Vec<(u32, StrId, TemplateCover)>,
+    /// The `template` lines of the Documents read so far
+    /// (`list_text_templates`).
+    text_templates: Vec<text_template::ReadTemplate>,
+    /// A `CodeLines` was read: where each is gets checked.
+    has_code_lines: bool,
     /// Each with its slot, awaiting arena lookups.
     pending_drivers: Vec<(NodeId, PendingDriver)>,
     /// GP52 `behavior slider` rows awaiting arena ids.
@@ -2063,6 +2070,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         host_answered: Vec::new(),
         list_templates: HashMap::new(),
         list_covers: Vec::new(),
+        text_templates: Vec::new(),
+        has_code_lines: false,
         pending_drivers: Vec::new(),
         pending_behaviors: Vec::new(),
         pending_follows: Vec::new(),
@@ -9580,6 +9589,14 @@ impl Compiler<'_> {
         if kind == Kind::Button {
             self.check_autorepeat(&tmp, n.line);
         }
+        // The lines of a block of code take the room that the boxes beside them
+        // leave.
+        if kind == Kind::CodeLines {
+            self.has_code_lines = true;
+            if tmp.node.placement.width == Len::Unset {
+                tmp.node.placement.width = Len::Fill(1.0);
+            }
+        }
         // Two words of an Input that its count of lines makes pointless.
         if kind == Kind::Input {
             let has = |key: PropKey| tmp.props.iter().any(|pr| pr.key == key);
@@ -9811,7 +9828,7 @@ impl Compiler<'_> {
         // A shape draws itself and holds nothing. Needed because a child
         // written in its block is placed over the shape, and a shape with
         // no size of its own does not grow to hold it.
-        if matches!(kind, Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider) {
+        if matches!(kind, Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider | Kind::CodeLines) {
             let child: Option<&AstNode> = n.children.iter().find_map(|c| match c {
                 AstItem::Node(c) if !matches!(c.type_word.as_str(), "when" | "transition" | "theme") => Some(c),
                 _ => None,

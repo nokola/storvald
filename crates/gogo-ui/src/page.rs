@@ -713,6 +713,11 @@ pub enum Kind {
     /// window its page is in (`action=`). gogo knows no window: the program
     /// that shows the page does it, when the button says `activate`.
     WindowButton,
+    /// `CodeLines`: where a Document's `template CodeBlock` puts the lines of
+    /// the block of code it is for (`crate::text_template`). The Document
+    /// draws and selects them there, as all of its words. As wide as its room
+    /// and as tall as its lines folded in it. Holds no node of its own.
+    CodeLines,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -946,6 +951,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Label", Kind::Label),
     ("Run", Kind::Run),
     ("Document", Kind::Document),
+    ("CodeLines", Kind::CodeLines),
     ("Button", Kind::Button),
     ("Image", Kind::Image),
     ("Rectangle", Kind::Rectangle),
@@ -2146,6 +2152,8 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Divider => &[BOX, &[PropKey::Color, PropKey::Thickness]],
         // A line: its stack says how long it is, `thickness=` how thick.
         Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Brightness, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
+        // The text theme has the look: the box says where the lines go.
+        Kind::CodeLines => &[BOX, PADDING],
         // The child page has the look: the box says where it goes.
         Kind::ChildPage => &[BOX, &[PropKey::PageFile, PropKey::OpenPagesInside, PropKey::ClipContents]],
         // Structure words: their line takes clauses or one size word, no

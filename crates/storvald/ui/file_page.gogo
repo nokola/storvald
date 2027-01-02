@@ -2,6 +2,7 @@
 // the four boxes shows, by what the file is; a `.gogo` file's text has the
 // page it makes beside it (`src/file_page.rs`).
 uses "look.gogo"
+uses "code_preview.gogo"
 
 // Code in letters all one width, in a Markdown file too.
 text_theme FileText {
@@ -86,7 +87,20 @@ View filePage background=$back {
                         // last words are at the top, as the code does.
                         Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
                             text_theme=FileText, scroll_past_end=true, visibility=gone, on:run_activate=LinkPressed,
-                            on:zoom=MarkdownZoomed
+                            on:zoom=MarkdownZoomed {
+                            // "Preview" shows what the code draws, under it
+                            // (`FilePage::previews`).
+                            template CodeBlock for_type=gogo, on:change=GogoCodeChanged {
+                                Column width=fill, spacing=6 {
+                                    Row width=fill, spacing=4 {
+                                        CodeLines
+                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, on:activate=CopyCode
+                                        Button previewCode .CodeTool, width=62, text="Preview", valign=top, on:activate=PreviewCode
+                                    }
+                                    CodePreview preview
+                                }
+                            }
+                        }
                         // Any other text, a line a line, each with its number,
                         // and a Markdown file as it is written. Typed in here,
                         // and saved when the keyboard leaves it. In a `.gogo`
@@ -167,7 +181,19 @@ View filePage background=$back {
                         // says how many others have the words.
                         FindBar docsFind placeholder="Find in the docs", field=fill, room=hug, visibility=gone, on:asked=Find
                         Document docs width=fill, height=fill, padding=16, padding_top=4, font_size=13, font_color=$ink,
-                            text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed
+                            text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed {
+                            // An example with what it draws beside it; in a
+                            // narrow pane that is under it (`FilePage::examples`).
+                            template CodeBlock for_type=gogo, on:change=ExampleShown {
+                                Flow width=fill, spacing=10 {
+                                    Row width=fill(2), min_width=290, spacing=4 {
+                                        CodeLines
+                                        Button copyCode .CodeTool, width=54, text="Copy", valign=top, background=$side, on:activate=CopyCode
+                                    }
+                                    CodePreview example width=fill, min_width=210
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -15,6 +15,10 @@ use turbodot::gogo::{GogoWord, WordSort};
 /// none, `<!-- question How do I …? -->` the answer to that.
 const BOOK: &str = include_str!("../assets/gogo-docs.md");
 
+/// The `.gogo` files of `docs/examples`, each after its path: `<!--
+/// styles/theme.gogo -->`.
+const EXAMPLE_FILES: &str = include_str!("../assets/gogo-docs-files.md");
+
 /// What stands before what a page is of.
 const HEAD: &str = "\n<!-- ";
 
@@ -28,6 +32,13 @@ static PAGES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| BOOK.split(HEAD).sk
 
 pub(crate) fn pages() -> impl Iterator<Item = (&'static str, &'static str)> {
     PAGES.iter().copied()
+}
+
+/// What the file at `path` says, one of `docs/examples` that the docs' examples
+/// use: `styles/theme.gogo`.
+pub(crate) fn file_of_docs(path: &str) -> Option<&'static str> {
+    static FILES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| EXAMPLE_FILES.split(HEAD).skip(1).filter_map(|file| file.split_once(" -->\n")).collect());
+    FILES.iter().find(|(at, _)| *at == path).map(|(_, text)| *text)
 }
 
 /// The questions of the cookbook, in its order, with their answers.

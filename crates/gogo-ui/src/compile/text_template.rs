@@ -3,16 +3,18 @@
 
 use super::Compiler;
 use super::dock::made;
-use crate::ast::{AstItem, AstNode, AstValue};
-use crate::page::{NO_NODE, NO_STR, NodeId, StrId};
+use crate::ast::{AstItem, AstNode, AstProp, AstValue};
+use crate::page::{Kind, NO_NODE, NO_STR, NodeId, StrId};
 use crate::syntax::Syntax;
 use crate::text_template::{MOST_BULLET_TEMPLATES, MOST_CODE_TEMPLATES, TemplateOf, TextTemplate};
 
 /// A `template` line of a Document that was read.
-struct ReadTemplate {
+pub(super) struct ReadTemplate {
     of: TemplateOf,
     /// What its `for_type=` says.
     for_type: Option<String>,
+    /// The name of the `repeat` the build makes of it, in the file.
+    repeat: String,
 }
 
 impl TemplateOf {
@@ -26,19 +28,29 @@ impl TemplateOf {
         }
     }
 
-    /// What is between a Document's name and the template's `for_type=` in the
-    /// name of the `repeat` the build makes. No name a file writes has a `#`.
-    fn in_name(self) -> &'static str {
-        match self {
-            TemplateOf::CodeBlock => "#code:",
-            TemplateOf::Bullet => "#bullet:",
+    /// The name of the `repeat` that holds the boxes of this template of the
+    /// Document `document`: `docsGogoCode`, `docsCode`, `docsWorkedBullet`. Code
+    /// reaches the boxes by it: `NAMES.docs_gogo_code.at(code.row)`.
+    ///
+    /// A Document with no name gives one that no code can say.
+    fn repeat_name(self, document: &AstNode, for_type: Option<&str>) -> String {
+        let part: &str = match self {
+            TemplateOf::CodeBlock => "Code",
+            TemplateOf::Bullet => "Bullet",
+        };
+        // `c++` and `c#` are names as `cpp` and `csharp`.
+        let word: String = for_type.unwrap_or_default().replace('+', "p").replace('#', "sharp").replace(|letter: char| !letter.is_ascii_alphanumeric(), "_");
+        let word: String = word.get(..1).map(str::to_ascii_uppercase).unwrap_or_default() + word.get(1..).unwrap_or_default();
+        match &document.name {
+            Some(document) => format!("{document}{word}{part}"),
+            None => format!("document#{}{word}{part}", document.line),
         }
     }
 
     /// A line to write inside the template, for an error.
     fn example(self) -> &'static str {
         match self {
-            TemplateOf::CodeBlock => "Button copy halign=right, valign=top, text=\"Copy\", on:activate=CopyCode",
+            TemplateOf::CodeBlock => "CodeLines",
             TemplateOf::Bullet => "Circle dot size=8, halign=right, valign=center, color=#3FB950",
         }
     }
@@ -65,24 +77,26 @@ impl Compiler<'_> {
             if template.type_word != "template" {
                 continue;
             }
-            let Some(one) = self.text_template(template, &read) else { continue };
+            let Some(one) = self.text_template(n, template, &read) else { continue };
             let boxes: Vec<AstNode> = template.children.iter().filter_map(|item| if let AstItem::Node(line) = item { Some(line.clone()) } else { None }).collect();
-            let row: AstNode = made(template, "Layers", None, Vec::new(), boxes);
-            // A Document with no name is told from another one by its line.
-            let of: String = n.name.clone().unwrap_or_else(|| format!("document{}", n.line));
-            out.children.push(AstItem::Node(made(template, "repeat", Some(format!("{of}{}{}", one.of.in_name(), one.for_type.as_deref().unwrap_or_default())), Vec::new(), vec![row])));
+            // `on:change=` is the copy's own: the handler gets its block.
+            let heard: Vec<AstProp> = template.props.iter().filter(|p| p.key.starts_with("on:")).cloned().collect();
+            let row: AstNode = made(template, "Layers", None, heard, boxes);
+            out.children.push(AstItem::Node(made(template, "repeat", Some(one.repeat.clone()), Vec::new(), vec![row])));
             read.push(one);
         }
+        self.text_templates.extend(read);
         out
     }
 
-    /// Checks one `template` line of a Document. `before`: the ones before it.
+    /// Checks one `template` line of the Document `document`. `before`: the ones
+    /// before it.
     ///
     /// Returns `None` for a line that was refused (its error is out).
-    fn text_template(&mut self, t: &AstNode, before: &[ReadTemplate]) -> Option<ReadTemplate> {
+    fn text_template(&mut self, document: &AstNode, t: &AstNode, before: &[ReadTemplate]) -> Option<ReadTemplate> {
         let Some(of) = TemplateOf::ALL.into_iter().find(|of| t.name.as_deref() == Some(of.word())) else {
             let shown: &str = t.name.as_deref().unwrap_or("");
-            self.error_in(t.origin, "G9023", t.line, format!("`template {shown}` in a Document — a Document has two templates: `template CodeBlock`, what shows over each block of code of its text, as in `template CodeBlock for_type=sh {{ {} }}`, and `template Bullet`, what shows in place of an item's bullet, as in `template Bullet for_type=worked {{ {} }}`", TemplateOf::CodeBlock.example(), TemplateOf::Bullet.example()));
+            self.error_in(t.origin, "G9023", t.line, format!("`template {shown}` in a Document — a Document has two templates: `template CodeBlock`, what each block of code of its text shows, as in `template CodeBlock for_type=sh {{ {} }}`, and `template Bullet`, what shows in place of an item's bullet, as in `template Bullet for_type=worked {{ {} }}`", TemplateOf::CodeBlock.example(), TemplateOf::Bullet.example()));
             return None;
         };
         let word: &str = of.word();
@@ -111,7 +125,7 @@ impl Compiler<'_> {
         }
         if !t.children.iter().any(|item| matches!(item, AstItem::Node(_))) {
             let shows: &str = match of {
-                TemplateOf::CodeBlock => "what lies over each block of code",
+                TemplateOf::CodeBlock => "what each block of code shows",
                 TemplateOf::Bullet => "what shows in place of the bullet",
             };
             self.error_in(t.origin, "G9023", t.line, format!("an empty `template {word}` shows nothing — write in it {shows}: `{}`", of.example()));
@@ -120,7 +134,8 @@ impl Compiler<'_> {
         for line in t.children.iter().filter_map(|item| if let AstItem::Assign { key, dollar: false, line, .. } = item { Some((key, *line)) } else { None }) {
             self.error_in(t.origin, "G0022", line.1, format!("`{} = …` is only legal inside a `when` block; a look goes on a box inside the `template`", line.0));
         }
-        let one: ReadTemplate = ReadTemplate { of, for_type };
+        let repeat: String = of.repeat_name(document, for_type.as_deref());
+        let one: ReadTemplate = ReadTemplate { of, for_type, repeat };
         self.is_first_of_its_type(t, &one, before).then_some(one)
     }
 
@@ -135,9 +150,10 @@ impl Compiler<'_> {
                 ("for_type", AstValue::Ident { word, .. }) => Some(word),
                 ("for_type", AstValue::Str { text, key: None, .. }) if !text.is_empty() && !text.contains(char::is_whitespace) => Some(text),
                 ("for_type", _) => None,
+                ("on:change", _) if of == TemplateOf::CodeBlock => continue,
                 (other, _) => {
                     let says: &str = match of {
-                        TemplateOf::CodeBlock => "the line says what code it is for (`for_type=sh`) and no more; a look goes on a box inside, and the looks of the block itself are its text theme's (`text_theme Reader { code_block background=#222 }`)",
+                        TemplateOf::CodeBlock => "the line says what code it is for (`for_type=sh`) and who hears of a block that comes into view or changes (`on:change=ShowPreview`), no more; a look goes on a box inside, and the looks of the block itself are its text theme's (`text_theme Reader { code_block background=#222 }`)",
                         TemplateOf::Bullet => "the line says which items it is for (`for_type=worked`) and no more; a look goes on a box inside, and how far items move in is the text theme's (`text_theme Reader { list indent=24 }`)",
                     };
                     self.error_in(p.origin, "G9023", p.line, format!("`{other}=` on a `template {}` line — {says}", of.word()));
@@ -195,19 +211,43 @@ impl Compiler<'_> {
     }
 
     /// Lists the `template` lines of Documents with the nodes they became
-    /// (`Page::text_templates`).
+    /// (`Page::text_templates`), and checks where the page's `CodeLines` are.
     pub(super) fn list_text_templates(&mut self) {
-        for at in 0..self.page.repeats.len() {
-            let repeat: NodeId = self.page.repeats[at].node;
-            let name: StrId = self.page.nodes[repeat].name;
-            if name == NO_STR {
-                continue;
+        let read: Vec<ReadTemplate> = std::mem::take(&mut self.text_templates);
+        if !read.is_empty() {
+            for at in 0..self.page.repeats.len() {
+                let repeat: NodeId = self.page.repeats[at].node;
+                let (name, document): (StrId, NodeId) = (self.page.nodes[repeat].name, self.page.nodes[repeat].parent);
+                if name == NO_STR || document == NO_NODE || self.page.nodes[document].kind != Kind::Document {
+                    continue;
+                }
+                // In a widget's body its name has the instance's before it.
+                let of_file: &str = self.page.str(name).rsplit('/').next().unwrap_or_default();
+                let Some(one) = read.iter().find(|one| one.repeat == of_file) else { continue };
+                let for_type: StrId = one.for_type.as_deref().map_or(NO_STR, |word| self.intern(word));
+                self.page.text_templates.push(TextTemplate { document, repeat, of: one.of, for_type });
             }
-            let Some((of, for_type)) = TemplateOf::ALL.into_iter().find_map(|of| self.page.str(name).rsplit_once(of.in_name()).map(|(_, for_type)| (of, for_type.to_string()))) else { continue };
-            let document: NodeId = self.page.nodes[repeat].parent;
-            debug_assert!(document != NO_NODE, "a template is written in a Document");
-            let for_type: StrId = if for_type.is_empty() { NO_STR } else { self.intern(&for_type) };
-            self.page.text_templates.push(TextTemplate { document, repeat, of, for_type });
+        }
+        if self.has_code_lines {
+            self.check_code_lines();
+        }
+    }
+
+    /// Checks that each `CodeLines` is in a `template CodeBlock`, and alone
+    /// there.
+    ///
+    /// Needed once the page is built: one may be in a widget that a template
+    /// places.
+    fn check_code_lines(&mut self) {
+        let mut shown_in: Vec<NodeId> = Vec::new();
+        for lines in (0..self.page.nodes.len()).map(NodeId::from_index).filter(|node| self.page.nodes[*node].kind == Kind::CodeLines).collect::<Vec<NodeId>>() {
+            let template: Option<NodeId> = std::iter::successors(Some(lines), |at| Some(self.page.nodes[*at].parent).filter(|above| *above != NO_NODE)).find(|at| self.page.text_templates.iter().any(|template| template.repeat == *at && template.of == TemplateOf::CodeBlock));
+            let line: u32 = self.page.nodes[lines].line;
+            match template {
+                None => self.error_at(lines.index(), "G9023", line, "`CodeLines` outside a Document's `template CodeBlock` — it says where the lines of a block of code go: `template CodeBlock for_type=sh { CodeLines }`, in a `Row` with a button beside them; text of your own is a `Label`"),
+                Some(template) if shown_in.contains(&template) => self.error_at(lines.index(), "G9023", line, "a second `CodeLines` in one `template CodeBlock` — the lines of a block show in one place"),
+                Some(template) => shown_in.push(template),
+            }
         }
     }
 }

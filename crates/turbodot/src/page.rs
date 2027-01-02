@@ -2712,6 +2712,8 @@ pub struct FileOnlyPage {
     sample_rows: Option<usize>,
     /// The boxes marked in its first frame (`with_marks`).
     marks: Vec<(NodeId, crate::MarkLook)>,
+    /// The box whose size each layout explains (`explaining`).
+    explained: Option<NodeId>,
 }
 
 /// Where a `FileOnlyPage`'s picture comes from.
@@ -2724,7 +2726,7 @@ enum FileOnly {
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new(), explained: None }
     }
 
     /// The page of a file compiled while the program runs, with the
@@ -2743,7 +2745,7 @@ impl FileOnlyPage {
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
     pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new(), explained: None }
     }
 
     /// A page with no code for a picture that is open already.
@@ -2754,7 +2756,7 @@ impl FileOnlyPage {
     /// WARNING: put it in that page's place. A page made of it panics.
     #[cfg(feature = "live")]
     pub(crate) fn with_its_file_open() -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(None), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+        FileOnlyPage { file: FileOnly::WithFiles(None), arrangement: None, variant: None, accent: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new(), explained: None }
     }
 
     /// The page, in the arrangement `name` its file declares from its
@@ -2821,6 +2823,17 @@ impl FileOnlyPage {
     /// letter.
     pub fn with_marks(mut self, marks: Vec<(NodeId, crate::MarkLook)>) -> FileOnlyPage {
         self.marks = marks;
+        self
+    }
+
+    /// The page, with the story of why `node` has its size told by each of its
+    /// layouts, from the first on (`PageUi::explain_size_of`).
+    ///
+    /// Needed by a page that makes the box of this one as tall as what it
+    /// holds: asked for once the page shows, the story comes a frame late, and
+    /// the box jumps.
+    pub fn explaining(mut self, node: NodeId) -> FileOnlyPage {
+        self.explained = Some(node);
         self
     }
 
@@ -2913,6 +2926,10 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
             ui.runtime.go_instant_id(gogo_ui::ArrangementId::from_index(at));
         }
         ui.set_marks(&self.marks);
+        // `None` leaves what the page before this one explained (`keeping_state`).
+        if self.explained.is_some() {
+            ui.explain_size_of(self.explained);
+        }
     }
     fn frame(&mut self, _host: &mut Host<'_, A>, _dt_sec: f32) {}
     fn needs_frames(&mut self, _app: &A) -> bool {

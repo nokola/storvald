@@ -1,7 +1,7 @@
 `mouse_buttons=any`: the box's `on:pointer=` or `on:pointer_multi=` hears every button of the mouse. A painting pans with the middle one.
 
 ```gogo
-Layers painting width=fill, height=fill, interactive=true,
+Layers painting width=fill, height=fill, background=panel, interactive=true,
     on:pointer_multi=paint, on:wheel=zoom, mouse_buttons=any
 ```
 

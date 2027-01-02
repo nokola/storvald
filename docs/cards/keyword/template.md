@@ -17,6 +17,6 @@ List people width=240, height=120 {
 
 - `for_type=folder`, first on the line, makes it the template of the rows with `type=folder`: one template for each sort of row.
 - `for_layout=Column` makes it the one while the rows lie that way.
-- `template CodeBlock` in a Document is what lies over each block of code of its text: a `Copy` button. `for_type=sh` makes it the one for shell commands.
+- `template CodeBlock` in a Document is what each block of code of its text shows: `CodeLines` for its lines, and a `Copy` button beside them. `for_type=sh` makes it the one for shell commands.
 - `template Bullet for_type=worked` in a Document is what an item of its text shows in place of the bullet, when it starts `- [worked]`: a green dot, a ring that turns.
 - `template More` in a Toolbar is the "…" button for the tools that don't fit.

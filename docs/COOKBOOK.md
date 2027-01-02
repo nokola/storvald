@@ -258,6 +258,8 @@ style ActionButton min_height=36, background=$chrome {
     transition held -> any duration=0.2,  easing=elastic_out // finger up
     when held background=$accent
 }
+
+Button okButton .ActionButton text="OK"
 ```
 
 With only the entering rule, leaving mirrors it. (A scale-down squish while
@@ -276,6 +278,8 @@ style MenuButton width=220, height=48 {
     transition duration=0.08
     when held background=#FFFFFF, scale=0.95
 }
+
+Button startButton .MenuButton text="Start"
 ```
 
 The value holds while the state holds and hands back on release, timed
@@ -396,6 +400,8 @@ the theme the same way `background` does:
 style MenuButton width=220, height=48 {
     when held background=#FFFFFF, font_color=#000000
 }
+
+Button startButton .MenuButton text="Start"
 ```
 
 WPF's `Foreground` and CSS's `color` both land here. Gogo's `color=` is
@@ -4032,7 +4038,8 @@ Layers padding_left=10, padding_right=10 {
 ```gogo
 Layers body {
     Column fileOps valign=bottom, margin_left=40, margin_bottom=90 {
-        ...
+        Button openButton text="Open"
+        Button saveButton text="Save"
     }
 }
 ```
@@ -4703,7 +4710,7 @@ landing to its lift:
 ```gogo
 View page {
     Layers width=fill, height=fill {
-        Panel ground width=fill, height=fill, interactive=true,
+        Panel ground width=fill, height=fill, background=panel, interactive=true,
             on:pointer_multi=ground_fingers
     }
 }
@@ -6147,27 +6154,36 @@ Handler::LinkPressed(link) => {
 
 ## How do I put a Copy button on a block of code?
 
-Write a `template CodeBlock` in the Document that shows the text. Its boxes
-lie over each block of code, and a handler in it gets the block:
+Write a `template CodeBlock` in the Document that shows the text. It holds what
+each block of code shows: `CodeLines` is where the code's lines go, and a
+handler in it gets the block:
 
 ```gogo
 View chatPage {
     Document reply width=fill, height=fill, padding=12 {
         template CodeBlock for_type=sh {
-            Row halign=right, valign=top, margin=4, spacing=6 {
-                Button copy text="Copy", on:activate=CopyCode
-                Button run text="Run", on:activate=RunCode
+            Row spacing=6 {
+                CodeLines
+                Button copy valign=top, text="Copy", on:activate=CopyCode
+                Button run valign=top, text="Run", on:activate=RunCode
             }
         }
         template CodeBlock {
-            Button copy halign=right, valign=top, margin=4, text="Copy", on:activate=CopyCode
+            Row spacing=6 {
+                CodeLines
+                Button copy valign=top, text="Copy", on:activate=CopyCode
+            }
         }
     }
 }
 ```
 
 ```rust partial
-Handler::CopyCode(code) => host.platform.copy_text(&code.text),
+Handler::CopyCode(code) => {
+    host.platform.copy_text(&code.text);
+    // The button that was pressed, in the boxes of that block.
+    host.ui.set_text(NAMES.reply_code.at(code.row).copy, "Copied");
+}
 // `run_in_shell`: your program's own.
 Handler::RunCode(code) => self.run_in_shell(&code.text),
 ```
@@ -6175,10 +6191,42 @@ Handler::RunCode(code) => self.run_in_shell(&code.text),
 - **`for_type=sh`** is for the blocks that open with three backticks and
   `sh`, `bash` or `zsh`. The template with no `for_type=` is for every other
   block of code.
-- **`halign=right`** keeps the code out from under the buttons: its lines fold
-  before them.
+- **The lines fold beside the buttons**: `CodeLines` has the room that they
+  leave.
+- **`NAMES.reply_code`** is the template with no `for_type=` of the Document
+  `reply`, `NAMES.reply_sh_code` the one for `sh`.
 - **Run only what the person pressed.** The text may come from elsewhere, and
   a command can delete files: show it, and let the person start it.
+
+---
+
+## How do I draw a block of code my own way, as a chart?
+
+Leave `CodeLines` out of the template: the block then shows your boxes in place
+of its lines. `on:change=` hands your code each block that comes into view, and
+again when its text grows:
+
+```gogo
+View chatPage {
+    Document reply width=fill, height=fill, padding=12 {
+        template CodeBlock for_type=chart, on:change=ChartChanged {
+            Surface bars draw=commands, width=fill, height=120
+        }
+    }
+}
+```
+
+```rust partial
+// A line of the block is a name and a number: `before 21`.
+Handler::ChartChanged(code) => self.draw_bars(host, NAMES.reply_chart_code.at(code.row).bars, &code.text),
+```
+
+- **The text stays readable** where nobody draws it: GitHub shows the lines.
+- **Under the lines, not in their place**: a `Column` with `CodeLines` and your
+  box. A box that starts with `visibility=gone` opens when a button's handler
+  shows it, and its block gets as tall as it needs.
+- **What your handler writes shows in the same frame.** A block keeps its boxes,
+  so it is asked for once, not at each scroll.
 
 ---
 
@@ -6441,7 +6489,7 @@ when expanded {
 
 Layers chrome {
     // base pose: the bar hangs 30 below the edge, the tile parks past the corner
-    Layers bar width=fill, valign=bottom, height=80, margin_bottom=-30 { ... }
+    Layers bar width=fill, valign=bottom, height=80, margin_bottom=-30, background=panel { ... }
     Button tile 60x60, halign=right, valign=bottom,
             margin_right=-80, margin_bottom=200, text="fullscreen"
 }
@@ -7063,8 +7111,9 @@ Grid cols=[hug, fill],
      areas=["header header : 60",
             "nav    body   : fill",
             "footer footer : 40"] {
-    Panel header { ... }              // binds to the area named "header"
+    Panel header background=panel { ... }    // binds to the area named "header"
     Column nav { ... }
+    Label body text="The page"
     Rectangle footer color=$chrome
 }
 ```
@@ -7297,10 +7346,10 @@ View v {
 pin them with `@position`:
 
 ```gogo
-Gradient veil  fill=radial, stops=[accent, alpha(accent, 0)]      // fade to clear
-Gradient sky   angle=90, stops=[#0F1B2B, #4A6FA5]         // aimed linear (90 = to right)
-Gradient wheel fill=conic, stops=[red, yellow, green, blue, red]
-Gradient flash fill=radial,
+Gradient veil  120x40, fill=radial, stops=[accent, alpha(accent, 0)]      // fade to clear
+Gradient sky   120x40, angle=90, stops=[#0F1B2B, #4A6FA5]         // aimed linear (90 = to right)
+Gradient wheel 40x40, fill=conic, stops=[red, yellow, green, blue, red]
+Gradient flash 120x40, fill=radial,
     stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B, 0)@1]    // hold, then fade
 ```
 

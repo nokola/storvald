@@ -517,7 +517,7 @@ pub struct Blocks {
     /// a block a line.
     in_lists: Vec<(u32, u8)>,
     /// Each block of code that says what it is written in
-    /// (`push_code_block`): its place, and the bytes of its word in
+    /// (`push_code_block`): its place, and the bytes of what it says in
     /// `names`, in the order of the text.
     code_blocks: Vec<(u32, u32, u32)>,
     /// Each item whose bullet has a name (`name_bullet`): its block, and where
@@ -640,31 +640,37 @@ impl Blocks {
         self.push_block(kind);
     }
 
-    /// As `push_block_in_lists`, for a block of code in `language`, the word
-    /// its text says after the three backticks; empty for a block that says
-    /// none.
+    /// As `push_block_in_lists`, for a block of code whose text says `info`
+    /// after the three backticks: its language, and what comes after it. Empty
+    /// for a block that says none.
     ///
-    /// Needed so a Document puts the boxes of its `template CodeBlock
-    /// for_type=sh` over it. A block of code started by `push_block` takes
-    /// none.
-    pub fn push_code_block(&mut self, language: &str, lists: u8) {
+    /// Needed so a Document shows the boxes of its `template CodeBlock
+    /// for_type=sh` for it. A block of code started by `push_block` has none.
+    pub fn push_code_block(&mut self, info: &str, lists: u8) {
         let start: u32 = self.names.len() as u32;
-        self.names.push_str(language);
+        self.names.push_str(info.trim());
         self.code_blocks.push((u32::try_from(self.blocks.len()).expect("4 G blocks or less"), start, self.names.len() as u32));
         self.push_block_in_lists(BlockKind::Code, lists);
     }
 
-    /// What block `index`, one of `push_code_block`, is written in; `None` for
-    /// any other block.
-    pub(crate) fn language_of(&self, index: usize) -> Option<&str> {
+    /// What block `index`, one of `push_code_block`, says after its three
+    /// backticks: its language, and the rest of the line. `None` for any other
+    /// block.
+    pub(crate) fn info_of(&self, index: usize) -> Option<(&str, &str)> {
         let at: usize = self.code_blocks.binary_search_by_key(&(index as u32), |(block, ..)| *block).ok()?;
+        Some(self.code_info(at))
+    }
+
+    /// `info_of` the block at `at` among `code_blocks`.
+    fn code_info(&self, at: usize) -> (&str, &str) {
         let (_, start, end): (u32, u32, u32) = self.code_blocks[at];
-        Some(&self.names[start as usize..end as usize])
+        let info: &str = &self.names[start as usize..end as usize];
+        info.split_once(char::is_whitespace).map_or((info, ""), |(language, rest)| (language, rest.trim_start()))
     }
 
     /// Each block of `push_code_block`, with what it is written in.
     pub(crate) fn code_blocks(&self) -> impl Iterator<Item = (usize, &str)> {
-        self.code_blocks.iter().map(|&(block, start, end)| (block as usize, &self.names[start as usize..end as usize]))
+        self.code_blocks.iter().enumerate().map(|(at, (block, ..))| (*block as usize, self.code_info(at).0))
     }
 
     /// How many lists deep the item is that block `index` belongs to; 0 for a
@@ -1020,7 +1026,7 @@ impl Blocks {
         let (other_kind, other_rich): (BlockKind, RichStr<'_>) = other.block(other_index);
         kind == other_kind
             && self.lists_around(index) == other.lists_around(other_index)
-            && self.language_of(index) == other.language_of(other_index)
+            && self.info_of(index) == other.info_of(other_index)
             && rich.text() == other_rich.text()
             && rich.runs().len() == other_rich.runs().len()
             && rich.runs().iter().zip(other_rich.runs()).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other_rich.format(other_run.format))

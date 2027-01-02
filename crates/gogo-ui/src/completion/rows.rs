@@ -168,7 +168,7 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
 /// The test `every_word_offered_is_taken` holds it to what the compiler takes.
 fn held_by(kind: Kind) -> (&'static [&'static str], bool) {
     match kind {
-        Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider | Kind::Splitter | Kind::ChildPage | Kind::AdBanner | Kind::Run | Kind::Seat | Kind::Gap | Kind::Skip | Kind::Slider | Kind::Input | Kind::MenuItem => (&[], false),
+        Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider | Kind::Splitter | Kind::ChildPage | Kind::CodeLines | Kind::AdBanner | Kind::Run | Kind::Seat | Kind::Gap | Kind::Skip | Kind::Slider | Kind::Input | Kind::MenuItem => (&[], false),
         Kind::Document => (&["template"], false),
         Kind::Label => (&["Run"], false),
         Kind::Choice => (&["Radio"], true),
@@ -200,7 +200,7 @@ fn row_of(kind: Kind) -> Option<&'static str> {
 
 /// The kinds that go in any box.
 fn kinds_anywhere() -> impl Iterator<Item = &'static str> {
-    const ELSEWHERE: [Kind; 17] = [Kind::View, Kind::Divider, Kind::Splitter, Kind::Run, Kind::MenuItem, Kind::Pane, Kind::Radio, Kind::ListItem, Kind::Tab, Kind::TreeItem, Kind::GridRow, Kind::Skip, Kind::Gap, Kind::Slot, Kind::Seat, Kind::Empty, Kind::Repeat];
+    const ELSEWHERE: [Kind; 18] = [Kind::CodeLines, Kind::View, Kind::Divider, Kind::Splitter, Kind::Run, Kind::MenuItem, Kind::Pane, Kind::Radio, Kind::ListItem, Kind::Tab, Kind::TreeItem, Kind::GridRow, Kind::Skip, Kind::Gap, Kind::Slot, Kind::Seat, Kind::Empty, Kind::Repeat];
     KIND_WORDS.iter().filter(|(_, kind)| !ELSEWHERE.contains(kind)).map(|(word, _)| *word)
 }
 
@@ -355,6 +355,15 @@ impl<'a> Rows<'a> {
         self.push_lines(&OWN_WIDGETS.iter().map(|own| own.name).collect::<Vec<&str>>());
     }
 
+    /// Where the lines of a block of code go, for a line in a Document's
+    /// `template CodeBlock`, however deep.
+    fn push_code_lines(&mut self) {
+        let is_code_template = |line: &[Word<'a>]| line.first().is_some_and(|word| word.text == "template") && line.get(1).is_some_and(|word| word.text == "CodeBlock");
+        if (0..).map_while(|out| self.spot.block(out)).any(is_code_template) {
+            self.push_lines(&["CodeLines"]);
+        }
+    }
+
     /// Whether the line is in the block of a Dock's `template TitleBar`: the
     /// title bar of the windows its panes are dragged into.
     fn is_in_docks_title_bar(&self) -> bool {
@@ -421,6 +430,7 @@ impl<'a> Rows<'a> {
                 if self.spot.block_head(1) != Some("Document") {
                     self.push_lines(&["when", "transition"]);
                 }
+                self.push_code_lines();
                 // Where the tabs of a pane's window sit in its bar.
                 if self.is_in_docks_title_bar() {
                     self.push_lines(&["PaneTabs"]);
@@ -440,6 +450,7 @@ impl<'a> Rows<'a> {
                 }
                 if holds_any {
                     self.push_kinds();
+                    self.push_code_lines();
                     self.push_lines(&["seat"]);
                     if self.heads().any(|head| matches!(head, "widget" | "control")) {
                         self.push_lines(&["slot"]);

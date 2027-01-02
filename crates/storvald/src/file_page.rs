@@ -30,6 +30,7 @@ use turbodot::{ClipboardAct, FindBar, FindBarEvent};
 use turbodot::prelude::*;
 
 use crate::cannot::{cannot, name_at};
+use crate::code_previews::{CodeOf, CodePreviews, CopyButton};
 use crate::{AppState, UnsavedFile};
 use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
@@ -517,6 +518,12 @@ pub struct FilePage {
     completing: Completing,
     /// What the word at its caret does, under its page.
     docs: Docs,
+    /// What the examples in the docs draw.
+    examples: CodePreviews,
+    /// What the gogo code in a Markdown file draws, once "Preview" is pressed.
+    previews: CodePreviews,
+    /// The "Copy" beside a block of code, in the file or in the docs.
+    copy: CopyButton,
     /// The file's pane was picked while its text did not show yet: the
     /// text takes the keyboard once it does (`take_keyboard`).
     is_keyboard_due: bool,
@@ -547,7 +554,8 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, shows_preview: true, is_hidden_preview_behind: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false, picture_play: None }
+        let previews: CodePreviews = CodePreviews::new(NAMES.markdown, CodeOf::Project { folder: folder.clone(), near: folder_of(&path).to_string() });
+        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, shows_preview: true, is_hidden_preview_behind: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), examples: CodePreviews::new(NAMES.docs, CodeOf::Docs), previews, copy: CopyButton::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false, picture_play: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1209,6 +1217,8 @@ impl Page<AppState> for FilePage {
         self.text_zoom.apply(host.ui, &host.app.settings.zoom, &text_boxes());
         self.markdown_zoom.apply(host.ui, &host.app.settings.zoom, &markdown_boxes());
         self.follow_docs(host, dt_sec);
+        self.previews.follow(host);
+        self.copy.follow(host, dt_sec);
         self.follow_wrap(host);
         self.play_picture(host, dt_sec);
     }
@@ -1252,7 +1262,7 @@ impl Page<AppState> for FilePage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || self.is_hidden_preview_behind || self.keep_in_secs.is_some() || (self.shows_preview && self.docs.is_due()) || self.is_handler_due() || self.picture_play.as_ref().is_some_and(|play| play.is_moving())
+        self.is_reading() || self.previews.is_due() || self.copy.is_due() || self.is_hidden_preview_behind || self.keep_in_secs.is_some() || (self.shows_preview && self.docs.is_due()) || self.is_handler_due() || self.picture_play.as_ref().is_some_and(|play| play.is_moving())
     }
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
@@ -1335,6 +1345,8 @@ impl Page<AppState> for FilePage {
         }
         self.find.after_layout(host, self.searched());
         self.docs_find.after_layout(host, NAMES.docs);
+        self.examples.after_layout(host);
+        self.previews.after_layout(host);
         // Last: a field above may have taken the keyboard.
         self.follow_caret(host);
     }
@@ -1438,6 +1450,14 @@ impl Page<AppState> for FilePage {
             }
             Handler::NamesFound => self.take_names(host),
             Handler::DocsLinkPressed(link) => self.docs_link_pressed(host, link),
+            Handler::ExampleShown(code) => self.examples.show_example(host, NAMES.docs_gogo_code.at(code.row).example, &code),
+            Handler::CopyCode(code) => self.copy.pressed(host, event.node, &code.text),
+            Handler::PreviewCode(code) => self.previews.pressed(host, event.node, NAMES.markdown_gogo_code.at(code.row).preview, &code),
+            // The file was saved again.
+            Handler::GogoCodeChanged(code) => {
+                let boxes = NAMES.markdown_gogo_code.at(code.row);
+                self.previews.code_changed(host, boxes.preview_code, boxes.preview, &code);
+            }
             Handler::DocsHome => self.docs_home(host),
             Handler::DocsPinned(is_pinned) => self.pin_docs(host, is_pinned),
             Handler::DocsBack => self.docs_back(host),

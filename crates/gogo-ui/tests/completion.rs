@@ -530,6 +530,7 @@ fn room_in(kind: Kind) -> String {
         Kind::GridRow => in_column("Grid x cols=[fill, fill] { row { Panel\n%\n} }"),
         Kind::Tiles => in_column("Tiles x cols=2 {\n%\n}"),
         Kind::Popup => in_column("Popup x side=bottom {\n%\n}"),
+        Kind::CodeLines => in_column("Document x { template CodeBlock { CodeLines {\n%\n} } }"),
         Kind::Toolbar => in_column("Toolbar x overflow=wrap {\n%\n}"),
         Kind::TitleBar => in_column("TitleBar x show_under_system_title_bar_macos_linux=true {\n%\n}"),
         Kind::WindowButton => in_column("TitleBar t show_under_system_title_bar_macos_linux=true { WindowButton x action=close {\n%\n} }"),
@@ -548,14 +549,18 @@ fn room_in(kind: Kind) -> String {
     }
 }
 
-/// In a Document's `template CodeBlock` the list offers boxes, and no `when`,
-/// which the compiler refuses there.
+/// In a Document's `template CodeBlock` the list offers boxes and the code's
+/// lines, in a box of it too, and no `when`, which the compiler refuses there.
 #[test]
-fn a_template_over_code_is_offered_boxes() {
+fn a_template_of_code_is_offered_boxes_and_lines() {
     let words = |source: &str| -> Vec<String> { offered_in(source).0.expect("a list").rows.iter().map(|row| row.word.clone()).collect() };
-    let over_code: Vec<String> = words("View v {\n Document d {\n  template CodeBlock for_type=sh {\n   |\n  }\n }\n}");
-    assert_eq!(words("View v {\n Document d {\n  template Bullet for_type=worked {\n   |\n  }\n }\n}"), over_code, "the same in place of a bullet");
-    assert!(over_code.iter().any(|word| word == "Button") && !over_code.iter().any(|word| word == "when"), "{over_code:?}");
+    let mut of_code: Vec<String> = words("View v {\n Document d {\n  template CodeBlock for_type=sh {\n   |\n  }\n }\n}");
+    assert!(of_code.iter().any(|word| word == "Button") && !of_code.iter().any(|word| word == "when"), "{of_code:?}");
+    let lines: usize = of_code.iter().position(|word| word == "CodeLines").expect("the code's lines");
+    of_code.remove(lines);
+    assert_eq!(words("View v {\n Document d {\n  template Bullet for_type=worked {\n   |\n  }\n }\n}"), of_code, "the boxes alone in place of a bullet");
+    assert!(words("View v {\n Document d {\n  template CodeBlock {\n   Row {\n    |\n   }\n  }\n }\n}").contains(&"CodeLines".to_string()));
+    assert!(!words("View v {\n Row {\n  |\n }\n}").contains(&"CodeLines".to_string()));
     assert_eq!(words("View v {\n Document d {\n  te|\n }\n}").first().map(String::as_str), Some("template"));
 }
 

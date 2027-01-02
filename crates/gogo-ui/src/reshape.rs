@@ -187,7 +187,7 @@ fn without_counts(name: &str) -> String {
 fn is_held_by_code(kind: Kind) -> bool {
     match kind {
         Kind::View | Kind::Panel | Kind::Column | Kind::Row | Kind::Flow | Kind::Layers | Kind::Scroll | Kind::Grid | Kind::Tiles | Kind::Label | Kind::Button | Kind::WindowButton | Kind::TitleBar | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient => false,
-        Kind::Gap | Kind::GridRow | Kind::Skip | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Run | Kind::Toolbar | Kind::Divider | Kind::Menu | Kind::MenuItem | Kind::Splitter => false,
+        Kind::Gap | Kind::GridRow | Kind::Skip | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Run | Kind::Toolbar | Kind::Divider | Kind::Menu | Kind::MenuItem | Kind::Splitter | Kind::CodeLines => false,
         Kind::Slider | Kind::Input | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Choice | Kind::List | Kind::ListItem | Kind::Repeat | Kind::Custom | Kind::Surface | Kind::AdBanner | Kind::ChildPage => true,
         Kind::Document | Kind::Tabs | Kind::Tab | Kind::Tree | Kind::TreeItem | Kind::Dock | Kind::Pane | Kind::DropDown => true,
     }
@@ -547,7 +547,9 @@ impl<'a> SameNodes<'a> {
                 }
                 let node: &Node = &self.fresh.nodes[at];
                 let name: &str = self.fresh.str(node.name);
-                if !is_held_by_code(node.kind) && let Some(back) = gone.iter().find(|gone| gone.name == name) {
+                // A template is one run of numbers, so none of it comes back alone.
+                let can_come_back: bool = !is_held_by_code(node.kind) && !self.is_in_fresh_template[at];
+                if can_come_back && let Some(back) = gone.iter().find(|gone| gone.name == name) {
                     return back.node;
                 }
                 next += 1;

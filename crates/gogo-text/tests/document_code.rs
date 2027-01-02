@@ -159,7 +159,7 @@ impl Fx {
         let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(self.font.to_string()), images: &[] };
         let mut events: EventList = self.input.touch(&self.page, &mut self.runtime, self.kept.frame(), &measure, touch);
         self.frame();
-        events.extend(self.runtime.take_selects(&self.page));
+        events.extend(self.runtime.take_document_events(&self.page));
         events.iter().map(|event: &Event| event.kind).collect()
     }
 }

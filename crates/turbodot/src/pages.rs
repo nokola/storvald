@@ -2156,17 +2156,17 @@ impl PageStack {
 
     /// The first page at or after place `from` with a Document whose
     /// selection the last layout changed, and the events its `on:select=`
-    /// lines hear (`Runtime::take_selects`).
+    /// lines hear (`Runtime::take_document_events`).
     ///
     /// Needed by a host that calls a page's code with the events: it asks
     /// page by page, because that code may free a page.
     ///
     /// Returns `None` when no page from there on has one. Allocates
     /// nothing then.
-    pub fn next_selects(&mut self, from: usize) -> Option<(PageId, EventList)> {
+    pub fn next_document_events(&mut self, from: usize) -> Option<(PageId, EventList)> {
         for at in from..self.pages.len() {
-            let Some(page) = self.pages[at].as_mut().filter(|page| page.runtime.has_selects_owed()) else { continue };
-            let events: EventList = page.runtime.take_selects(&page.page);
+            let Some(page) = self.pages[at].as_mut().filter(|page| page.runtime.has_document_events()) else { continue };
+            let events: EventList = page.runtime.take_document_events(&page.page);
             if !events.is_empty() {
                 return Some((PageId(at), events));
             }

@@ -2358,14 +2358,18 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   press with two handles; a pressed Document has the keyboard (Ctrl+A,
   a copy). Its selection is two places in the text code wrote
   (`Runtime::selected_places`); `selection_color=` paints it. A
-  `template CodeBlock [for_type=<word>] { … }` line in its body holds the
-  boxes that lie over each block of code of its Markdown (design:
-  docs/todo-claude.md, CL102): one template a language, one with no
-  `for_type=` for the rest, no `$params`, 8 at most (G9023). gogo makes a
-  copy for each block in view and lays it out in the block's plate after
-  the text (`crate::text_template`); the block's lines fold before its
-  `halign=right` boxes. A handler in it carries the block
-  (`Handler::CopyCode(CodeBlock)`), not a row. A
+  `template CodeBlock [for_type=<word>][, on:change=<Handler>] { … }` line in
+  its body holds the boxes that each block of code of its Markdown shows
+  (design: docs/todo-claude.md, CL102; docs/todo-gogo-tools.md, GT114): one
+  template a language, one with no `for_type=` for the rest, no `$params`, 8 at
+  most (G9023). `CodeLines`, once in it, is a leaf where the Document draws the
+  block's lines, `width=fill` unless written; with none the boxes stand in their
+  place. gogo makes a copy for each block that comes into view, which stays the
+  block's, and lays it out in the block's plate after the text
+  (`crate::text_template`): the block is as tall as its copy. A handler in it
+  carries the block (`Handler::CopyCode(CodeBlock)`), not a row; `on:change=`
+  raises one as a block comes into view and when its text changes. The names of
+  its boxes are `NAMES.<document>_<word>_code.at(code.row)`. A
   `template Bullet [for_type=<name>] { … }` line holds the boxes an item of
   a list has in place of its bullet (design: docs/todo-claude.md, CL101):
   the item starts `- [name]`, where a task has `[x]`, and the reader of the

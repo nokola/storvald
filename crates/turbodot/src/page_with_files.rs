@@ -61,6 +61,20 @@ impl PageWithFiles {
     /// WARNING: reads every file, and hashes what each holds: call it on a
     /// thread.
     pub fn read<P: AsRef<Path>>(compiled: Compiled, res_folders: &[P]) -> PageWithFiles {
+        PageWithFiles::read_with(compiled, |name| find_file(name, res_folders))
+    }
+
+    /// Takes the files of the pictures and fonts `compiled` names from `find`,
+    /// which gets each as the page names it (`res://assets/moon.png`) and says
+    /// where it is, and what it holds; `None` in place of that for a file that
+    /// is not there.
+    ///
+    /// Needed by a tool that shows pages with no folder of their own, as the
+    /// examples of a doc: it carries the files, or has one stand in for all.
+    ///
+    /// Gotcha: what a picture file is, its place's ending says: an `.svg` is
+    /// imported as one, also where the page asked for a `.png`.
+    pub fn read_with(compiled: Compiled, find: impl Fn(&str) -> (PathBuf, Option<Vec<u8>>)) -> PageWithFiles {
         let mut import_errors: Vec<Diagnostic> = Vec::new();
         #[cfg(feature = "import")]
         let mut settings = crate::import::settings::SettingsOfFiles::default();
@@ -69,7 +83,7 @@ impl PageWithFiles {
             .names
             .iter()
             .map(|name| {
-                let (file, read) = read_file(name, res_folders, |bytes| bytes);
+                let (file, read) = named_by_what_it_holds(name, find(name));
                 #[cfg(feature = "import")]
                 let mut imported = |path: &Path, bytes: Vec<u8>| imported(path, bytes, &mut settings);
                 let read = read.and_then(|(key, bytes)| match imported(&file.path, bytes) {
@@ -82,9 +96,10 @@ impl PageWithFiles {
                 (file, read)
             })
             .collect();
-        let fonts: Vec<FileRead<Vec<u8>>> = compiled.page.font_files().into_iter().filter(|name| name.starts_with("res://")).map(|name| read_file(name, res_folders, |bytes| bytes)).collect();
+        let fonts: Vec<FileRead<Vec<u8>>> = compiled.page.font_files().into_iter().filter(|name| name.starts_with("res://")).map(|name| named_by_what_it_holds(name, find(name))).collect();
         let mut page: Page = compiled.page;
         page.drop_translation_keys();
+        page.drop_depth_surfaces();
         PageWithFiles { page, pictures, fonts, import_errors }
     }
 
@@ -159,24 +174,30 @@ fn imported(path: &Path, bytes: Vec<u8>) -> Result<Vec<u8>, Diagnostic> {
     Err(Diagnostic::error("A0009", 0, "an SVG read while the program runs is imported by TurboDot's `import` feature, which this program is built without"))
 }
 
-/// Reads the file `name` (`res://assets/a.png`) names under the first of
-/// `res_folders` that has it, and names what it holds: its path with a
-/// hash of its bytes, so a file saved again gets a name of its own. `keep`
-/// makes the bytes what the caller keeps. A file no folder has is looked
-/// for in the first.
-fn read_file<B, P: AsRef<Path>>(name: &str, res_folders: &[P], keep: impl FnOnce(Vec<u8>) -> B) -> FileRead<B> {
+/// The file `name` (`res://assets/a.png`) names under the first of
+/// `res_folders` that has it, and what it holds. A file no folder has is
+/// looked for in the first.
+fn find_file<P: AsRef<Path>>(name: &str, res_folders: &[P]) -> (PathBuf, Option<Vec<u8>>) {
     let inside: &str = name.strip_prefix("res://").unwrap_or(name);
     let mut places = res_folders.iter().map(|folder| folder.as_ref().join(inside));
     // Read at once, with no question first whether it is there: each takes
     // the disk a tenth of a millisecond.
-    let Some((path, bytes)) = places.clone().find_map(|place| std::fs::read(&place).ok().map(|bytes| (place, bytes))) else {
-        return (PageFile { name: name.to_string(), path: places.next().unwrap_or_else(|| PathBuf::from(inside)), stamp: None }, None);
-    };
+    match places.clone().find_map(|place| std::fs::read(&place).ok().map(|bytes| (place, bytes))) {
+        Some((path, bytes)) => (path, Some(bytes)),
+        None => (places.next().unwrap_or_else(|| PathBuf::from(inside)), None),
+    }
+}
+
+/// The file at `path` that a page names `name`, and what it holds with a name
+/// for it: its path with a hash of its bytes, so a file saved again gets a name
+/// of its own.
+fn named_by_what_it_holds(name: &str, (path, bytes): (PathBuf, Option<Vec<u8>>)) -> FileRead<Vec<u8>> {
+    let Some(bytes) = bytes else { return (PageFile { name: name.to_string(), path, stamp: None }, None) };
     let mut hasher: DefaultHasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     let stamp: u64 = hasher.finish();
     let key: String = format!("{}#{stamp:016x}", path.display());
-    (PageFile { name: name.to_string(), path, stamp: Some(stamp) }, Some((key, keep(bytes))))
+    (PageFile { name: name.to_string(), path, stamp: Some(stamp) }, Some((key, bytes)))
 }
 
 #[cfg(test)]
@@ -196,5 +217,19 @@ mod tests {
         let read: PageWithFiles = PageWithFiles::read(compiled, &[Path::new("no folder")]);
         let hello = read.page().find("hello").expect("a Label");
         assert!(matches!(read.page().prop(hello, PropKey::Text), Some(Value::VText { key: NO_KEY, .. })), "{:?}", read.page().prop(hello, PropKey::Text));
+    }
+
+    /// A page takes its files from code, each by the name the page says, and no
+    /// `Surface` of it asks for a depth buffer: no code draws there.
+    ///
+    /// Red when a debug build of a program with no depth buffer would end at the
+    /// preview of a page with a 3D world.
+    #[test]
+    fn a_page_takes_its_files_from_code() {
+        let compiled: Compiled = gogo_ui::compile("View v {\n    Image one source=\"res://one.png\"\n    Image two source=\"res://two.png\"\n    Surface world draw=gpu, depth=true\n}", &|_| None);
+        assert!(compiled.page.has_depth_surface());
+        let read: PageWithFiles = PageWithFiles::read_with(compiled, |name| (PathBuf::from(name), (name == "res://one.png").then(|| vec![1, 2, 3])));
+        assert_eq!(read.files().map(|file| (file.name.as_str(), file.stamp.is_some())).collect::<Vec<_>>(), [("res://one.png", true), ("res://two.png", false)]);
+        assert!(!read.page().has_depth_surface());
     }
 }

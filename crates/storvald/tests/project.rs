@@ -1797,6 +1797,13 @@ fn the_previews_error_is_copied_and_explained() {
     assert!(problem.starts_with("ui/menu.gogo:2: error G2001: `font_colr=`"), "{problem}");
     let card: String = error_card_shown(&mut program, "ui/menu.gogo").expect("its entry shows under it");
     assert!(card.starts_with("**Explanation of Error G2001**\n\nUnknown property\n") && !card.contains("\n## "), "one entry, its own: {card}");
+    // Its first example: what it says is wrong shows beside the code.
+    let mistake: Option<String> = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let row: NodeId = host.ui.runtime.code_block_row(&host.ui.page, PREVIEW.error_card, 0)?;
+        host.ui.source_of(PREVIEW.error_card_gogo_code.at(row).example.problem).map(str::to_string)
+    })
+    .expect("the file has a preview");
+    assert!(mistake.as_deref().is_some_and(|mistake| mistake.contains(", G2001:** ")), "{mistake:?}");
     // The explanation, the last good page, the bar between them, and the
     // preview's own box.
     let rooms = |program: &mut Program<AppState>| -> (RectEpx, RectEpx, RectEpx, RectEpx) {

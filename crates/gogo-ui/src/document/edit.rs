@@ -672,7 +672,7 @@ impl DocumentView {
             return self.row_height;
         }
         let size: Epx = self.measure.font_size;
-        let per_line: usize = (self.measure.words_width(BlockKind::Line, super::Around::NOTHING) / (size * super::GUESS_LETTER_EM).max(Epx(0.1))).floor().max(1.0) as usize;
+        let per_line: usize = (self.measure.words_width(BlockKind::Line, 0) / (size * super::GUESS_LETTER_EM).max(Epx(0.1))).floor().max(1.0) as usize;
         let letters: usize = self.blocks.letters_end(line) - self.blocks.letters_start(line);
         size * super::GUESS_LINE_EM * letters.div_ceil(per_line).max(1) as f32
     }
@@ -754,7 +754,7 @@ impl DocumentView {
     pub(super) fn letters_across(&self, line: usize, letters: (usize, usize), at: &ViewPlace<'_>, text: &dyn TextMeasure) -> (Epx, Epx) {
         let (start, end): (usize, usize) = (self.blocks.letters_start(line), self.blocks.letters_end(line));
         let words: &str = self.blocks.letters_of(line);
-        let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line, super::Around::NOTHING), at.view_height);
+        let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line, 0), at.view_height);
         let mut across = |letter: usize| Epx(rows.x_of(words, RowPlace::new(SourceByte(words.floor_char_boundary(letter.clamp(start, end) - start)))));
         (across(letters.0), across(letters.1))
     }
@@ -766,7 +766,7 @@ impl DocumentView {
         let place: RowPlace = RowPlace::new(place);
         let line: usize = self.block_of(place);
         let words: RectEpx = self.shown.iter().find(|shown| shown.index as usize == line)?.words;
-        let mut rows: DocumentRows<'_> = DocumentRows::new(measure, font, self.measure.font_size, self.measure.words_width(BlockKind::Line, super::Around::NOTHING), Epx::ZERO).zoomed(self.measure.zoom);
+        let mut rows: DocumentRows<'_> = DocumentRows::new(measure, font, self.measure.font_size, self.measure.words_width(BlockKind::Line, 0), Epx::ZERO).zoomed(self.measure.zoom);
         let rect: RectEpx = rows.caret_rect(text, place);
         let origin: PointEpx = self.text_place();
         Some(RectEpx { x: origin.x + words.x + rect.x, y: origin.y + words.y + rect.y, ..rect })
@@ -806,7 +806,7 @@ impl DocumentView {
             self.caret_lines.extend((first..whole.end.min(lines.end)).map(|line| line as u32));
         }
         if are_carets_shown {
-            let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line, super::Around::NOTHING), at.view_height).zoomed(at.measure.zoom);
+            let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line, 0), at.view_height).zoomed(at.measure.zoom);
             let newest: Caret = edit.newest_caret();
             for caret in carets {
                 let line: usize = self.block_of(caret.row_place());
@@ -965,7 +965,7 @@ mod tests {
 
         fn at(scroll: Epx) -> ViewPlace<'static> {
             ViewPlace {
-                measure: Measure { width: Epx(200.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: Epx(8.0), code_font_size: None, rule_height: Epx(1.0), list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0, controls: crate::text_template::ControlsRooms::default() },
+                measure: Measure { width: Epx(200.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: Epx(8.0), code_font_size: None, rule_height: Epx(1.0), list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0 },
                 task_checks: &[],
                 font: None,
                 bullet: "•",

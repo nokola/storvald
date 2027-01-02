@@ -1,0 +1,32 @@
+// What a block of gogo code draws, and the buttons beside its lines. The pages
+// with a text in Markdown place them in its `template CodeBlock`; code fills them
+// (`src/code_previews.rs`).
+uses "look.gogo"
+
+// A button beside the lines of a block of code, as high as one line with the
+// room around it (`CodeLines padding=3`).
+style CodeTool height=23, background=$back, font_color=$ink, font_size=12, padding=0, padding_left=8, padding_right=8, corner_radius=4 {
+    when hovered background=$hover
+    when held background=$pick
+}
+
+// What is wrong with the code: a name in backticks in letters all one width, with
+// no plate, for a message can list thirty of them.
+text_theme CodeProblem spacing=6 {
+    code font="res://assets/Roboto Mono Regular.ttf", background=#00000000
+}
+
+widget CodePreview {
+    // `background=`: lighter than gogo's own `panel` and its buttons, so an
+    // example's plate shows on it.
+    Column width=fill, height=fill, background=#33363E, border_color=$rule, border_thickness=1, corner_radius=6, clip_contents=true, visibility=gone {
+        // The code's page, drawn by gogo: the mouse, a press and an animation
+        // work in it, and none of it reaches code. As tall as what it holds
+        // (`CodePreviews::after_layout`).
+        ChildPage page width=fill, height=fill
+        // In its place its mistakes, each with its line.
+        Scroll problemRoom width=fill, height=hug, max_height=180, allow=vertical, visibility=gone {
+            Label problem text="", width=fill, wrap=true, padding=10, font_size=12, font_color=$warn, text_theme=CodeProblem
+        }
+    }
+}

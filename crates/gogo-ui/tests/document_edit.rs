@@ -117,7 +117,7 @@ impl Fx {
         self.input.tick(&self.page, &mut self.rt, self.kept.frame(), 0.016);
         self.rt.tick(&mut self.page, 0.016);
         self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &self.text, &mut self.draws, None);
-        let selects: EventList = self.rt.take_selects(&self.page);
+        let selects: EventList = self.rt.take_document_events(&self.page);
         self.selects += selects.len();
     }
 

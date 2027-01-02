@@ -9,4 +9,6 @@ Column spacing=8 {
 
 The handler carries the value: `Handler::SizeChanged(f32)`, `Handler::GridChanged(bool)`. A field's carries none: read its text. While a drag goes on, `edit` comes.
 
+On a Document's `template CodeBlock` line it says that a block of code came into view, or that its text is another: `Handler::ChartChanged(code)`.
+
 A value that the code writes raises nothing.

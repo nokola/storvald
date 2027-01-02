@@ -260,6 +260,15 @@ impl Page {
         self.nodes.get(node.index()).is_some_and(|n| n.kind == Kind::Surface) && self.prop(node, PropKey::Depth) == Some(Value::VBool(true))
     }
 
+    /// Takes `depth=true` off every `Surface` of the page.
+    ///
+    /// Needed for a page that shows with no code of its own, as in a preview: no
+    /// draw call is made there, and the program that shows it may have no depth
+    /// buffer, which ends a debug build.
+    pub fn drop_depth_surfaces(&mut self) {
+        self.props.iter_mut().filter(|prop| prop.key == PropKey::Depth).for_each(|prop| prop.value = Value::VBool(false));
+    }
+
     /// The kept list of `surface`, if code wrote one.
     pub(crate) fn surface_list(&self, surface: NodeId) -> Option<&SurfaceList> {
         self.surface_lists.iter().find(|list| list.node == surface)

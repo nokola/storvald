@@ -429,7 +429,7 @@ impl<'a> Reader<'a> {
                 if is_link {
                     self.out.push_block_in_lists(BlockKind::Code, lists);
                 } else {
-                    self.out.push_code_block(language, lists);
+                    self.out.push_code_block(&info, lists);
                 }
                 self.code_link = is_link.then_some(info);
                 self.code_state = LineState::default();

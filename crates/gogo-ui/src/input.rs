@@ -657,8 +657,14 @@ pub enum EventKind {
     /// it (`Runtime::selection_start`, `selected_places`).
     ///
     /// Raised after the frame's layout, which finds the letters a press
-    /// was on: `Runtime::take_selects` hands it out, in the same frame.
+    /// was on: `Runtime::take_document_events` hands it out, in the same frame.
     Select,
+    /// A block of code of a Document's text came into view, or has another text
+    /// than before (`on:change=` on a `template CodeBlock`), on the row that
+    /// shows it: the handler gets the block (`Runtime::text_place_of`).
+    ///
+    /// No finger makes it: `Runtime::take_document_events` hands it out.
+    CodeChange,
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -683,7 +689,7 @@ impl Event {
         let choice: u16 = page.nodes[node].choice;
         let action: Option<Action> = match kind {
             EventKind::Change(_) if choice != NO_CHOICE => page.choices[choice as usize].action,
-            EventKind::Change(_) => event_action(page, node, "change"),
+            EventKind::Change(_) | EventKind::CodeChange => event_action(page, node, "change"),
             EventKind::Press => event_action(page, node, "press"),
             EventKind::Release => event_action(page, node, "release"),
             EventKind::Autorepeat => event_action(page, node, "autorepeat"),

@@ -25,9 +25,9 @@ pub(crate) struct Preview {
     /// The first mistake in words, with its line; beside a page, the first
     /// picture or font file it names that is not there.
     pub(crate) problem: Option<String>,
-    /// Every mistake of the file and of those it `uses`, as `problem` says
-    /// the first (`mistakes`).
-    errors: Vec<String>,
+    /// Every mistake of the file and of those it `uses`, each with the
+    /// project's path of its file, none for the file itself (`mistakes`).
+    pub(crate) errors: Vec<Diagnostic>,
     /// The code of the mistake (`G2028`), whose entry of gogo's error
     /// catalog shows under it; `None` for a problem of no code.
     pub(super) code: Option<String>,
@@ -70,7 +70,7 @@ impl Preview {
     /// page that places them does.
     pub(crate) fn mistakes(&self, path: &str) -> Vec<String> {
         match self.problem.as_deref() {
-            _ if !self.errors.is_empty() => self.errors.clone(),
+            _ if !self.errors.is_empty() => self.errors.iter().map(|error| error.to_text(path)).collect(),
             None | Some(NOTHING_TO_SHOW) => Vec::new(),
             Some(_) if self.page.is_none() && self.code.is_some() => Vec::new(),
             // A picture that is not there, a crash.
@@ -195,14 +195,14 @@ pub(super) fn error_card(code: &str) -> Option<String> {
 
 /// What the preview says of a file that makes no page and has no widget:
 /// a file of styles and `$values` only.
-const NOTHING_TO_SHOW: &str = "No View or widget to show.";
+pub(crate) const NOTHING_TO_SHOW: &str = "No View or widget to show.";
 
 /// Whether `text`, a `.gogo` file, declares the widget `name` itself, on a
 /// line of its own: `widget ProgressBar $value=0 {`.
 ///
 /// Needed because a compile lists the widgets of the files the file `uses`
 /// too, and a file of widgets shows its own.
-fn declares(text: &str, name: &str) -> bool {
+pub(crate) fn declares(text: &str, name: &str) -> bool {
     text.lines().any(|line| declared_on(line) == Some(name))
 }
 
@@ -270,7 +270,7 @@ fn widget_problem(diag: &Diagnostic, parts: &[(RangeInclusive<u32>, String)], pa
 /// is.
 ///
 /// Returns the page's text, and the lines of each widget's part of it.
-fn widgets_page(file: &str, widgets: &[&WidgetInfo]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
+pub(crate) fn widgets_page(file: &str, widgets: &[&WidgetInfo]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
     let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
     let mut lines: Vec<(RangeInclusive<u32>, String)> = Vec::with_capacity(widgets.len());
     for (at, widget) in widgets.iter().enumerate() {
@@ -323,11 +323,14 @@ pub(super) fn internal_error(why: &str) -> String {
 /// prints it (`ui/look.gogo:3: error G2001: …`). `asked` gives the
 /// project's path of each file the compile asked for.
 fn problem_text(diag: &Diagnostic, path: &str, asked: &[(String, String)]) -> String {
-    let file: String = match diag.file.as_str() {
-        "" => path.to_string(),
-        name => asked.iter().find(|(asked, _)| asked == name).map_or_else(|| name.to_string(), |(_, found)| found.clone()),
-    };
-    Diagnostic { file, ..diag.clone() }.to_text(path)
+    in_project(diag, asked).to_text(path)
+}
+
+/// `diag` with the project's path of the file it is in, which `asked` gives
+/// for each file the compile asked for; none for the file compiled.
+fn in_project(diag: &Diagnostic, asked: &[(String, String)]) -> Diagnostic {
+    let file: String = asked.iter().find(|(asked, _)| *asked == diag.file).map_or_else(|| diag.file.clone(), |(_, found)| found.clone());
+    Diagnostic { file, ..diag.clone() }
 }
 
 /// Where the `res://` paths of a `.gogo` file of a project are looked for.
@@ -433,7 +436,7 @@ pub(crate) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_
     let mut compiled: Compiled = compile_with(&text, &loader, options());
     let errors = || compiled.diags.iter().filter(|diag| diag.severity == Severity::Error);
     let mistake: Option<String> = errors().next().map(|diag| diag.code.clone());
-    let errors: Vec<String> = errors().map(|diag| problem_text(diag, path, &asked.borrow())).collect();
+    let errors: Vec<Diagnostic> = errors().map(|diag| in_project(diag, &asked.borrow())).collect();
     // Those the file itself says: the page made of its widgets is another text.
     let names: Arc<GogoNames> = Arc::new(GogoNames {
         written: std::mem::take(&mut compiled.written_names),
@@ -461,7 +464,8 @@ pub(crate) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
     if let Some(code) = mistake {
-        return Preview { errors: errors.clone(), ..Preview::without_page(errors[0].clone(), uses, stamp.finish()).with_code(&code).with_names(names) };
+        let problem: String = errors[0].to_text(path);
+        return Preview { errors, ..Preview::without_page(problem, uses, stamp.finish()).with_code(&code).with_names(names) };
     }
     if has_longer_texts {
         compiled.page.lengthen_texts();

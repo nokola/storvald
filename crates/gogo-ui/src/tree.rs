@@ -45,7 +45,27 @@ pub(crate) struct TextPlaced {
     pub(crate) shown: (u32, u32),
     /// For the rows of a Document's `template`, beside `nodes`: the block of the
     /// text each is for. Empty for Checks.
-    pub(crate) blocks: Vec<u32>,
+    pub(crate) blocks: Vec<RowBlock>,
+}
+
+/// The block of a text that a row of a Document's `template` is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RowBlock {
+    /// Its place among all blocks; `RowBlock::NONE` for a row that had none yet.
+    pub(crate) block: u32,
+    /// What the block said when the row's `on:change=` last heard of it
+    /// (`DocumentView::code_key`); 0 before.
+    pub(crate) told: u64,
+    /// The `DocumentView::text_serial` that `told` was compared at.
+    pub(crate) told_at: u64,
+}
+
+impl RowBlock {
+    pub(crate) const NONE: u32 = u32::MAX;
+
+    pub(crate) const fn of(block: u32) -> RowBlock {
+        RowBlock { block, told: 0, told_at: 0 }
+    }
 }
 
 impl TextPlaced {

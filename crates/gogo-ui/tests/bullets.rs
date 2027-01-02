@@ -189,7 +189,8 @@ fn a_template_with_no_type_is_every_plain_bullet() {
 fn a_press_on_a_bullet_carries_its_item() {
     let mut fx: Fx = Fx::new(PAGE, TALK);
     let (_, button): (&str, RectEpx) = fx.bullet(1).expect("its boxes");
-    assert_eq!(fx.press(button), [("TryAgain".to_string(), Some(TextPlace::Bullet(BulletItem { bullet: "failed".to_string(), text: "Push it".to_string() })))]);
+    let row: NodeId = fx.rt.bullet_row(&fx.page, fx.page.find("talk").expect("the Document"), 1).expect("its boxes");
+    assert_eq!(fx.press(button), [("TryAgain".to_string(), Some(TextPlace::Bullet(BulletItem { bullet: "failed".to_string(), text: "Push it".to_string(), row })))]);
 }
 
 /// A word that changes shows its other boxes in that frame, and the items

@@ -157,6 +157,7 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::Reselect => "reselect".to_string(),
             EventKind::Zoom { to, .. } => format!("zoom {to}"),
             EventKind::Select => "select".to_string(),
+            EventKind::CodeChange => "code_change".to_string(),
         })
         .collect()
 }
