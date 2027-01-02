@@ -242,6 +242,35 @@ fn a_picture_plays_in_a_bullet_in_view() {
     assert!(!fx.rt.is_moving(), "gone with its item");
 }
 
+/// An item whose words are written anew each second keeps its bullet's box, and
+/// the picture in it turns on from where it was.
+///
+/// Red when the ring of a command that runs jumps back each time the line says
+/// another second.
+#[test]
+fn a_picture_plays_on_as_its_item_changes() {
+    let page: String = PAGE.replace(r#"Label word text="W", halign=right, valign=center"#, r#"Image ring 12x12, source="res://ring.svg", is_playing=true"#);
+    let item = |seconds: u32| format!("- [worked] Runs {seconds}s");
+    let mut fx: Fx = Fx::new(&page, &item(1));
+    let ring: NodeId = fx.page.node_ids().find(|node| fx.page.nodes[*node].kind == Kind::Image).expect("the ring");
+    let picture: ImageKey = fx.rt.resolved().get(&fx.page, ring, prop::SOURCE).expect("its picture");
+    fx.rt.set_picture_motion_ends([(picture, MotionEnd::Never)].into_iter());
+    (0..10).for_each(|_| fx.frame());
+    let shown = |fx: &Fx| -> (NodeId, f32) {
+        let row: NodeId = fx.rt.bullet_row(&fx.page, fx.talk(), 0).expect("its bullet");
+        let ring: NodeId = fx.page.node_ids().find(|node| fx.page.nodes[*node].parent == row).expect("the ring there");
+        (ring, fx.rt.resolved().get(&fx.page, ring, prop::PICTURE_TIME).expect("it plays").0)
+    };
+    for seconds in 1..12 {
+        let (box_before, time_before): (NodeId, f32) = shown(&fx);
+        let talk: NodeId = fx.talk();
+        fx.rt.replace_markdown_end(&mut fx.page, talk, item(seconds).len(), &item(seconds + 1));
+        fx.frame();
+        let (box_now, time): (NodeId, f32) = shown(&fx);
+        assert!(box_now == box_before && time > time_before && time < time_before + 0.1, "{box_before:?} at {time_before}, then {box_now:?} at {time}");
+    }
+}
+
 /// Boxes are made for the items in view alone, and move with them.
 #[test]
 fn only_items_in_view_have_boxes() {

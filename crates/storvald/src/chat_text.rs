@@ -138,6 +138,18 @@ pub fn model_name(model: &str) -> String {
     )
 }
 
+/// `text_muted` of a dark page, for a part of a line in Markdown: no theme's
+/// color has a name there.
+const DIM: &str = "#9AA3AD";
+
+/// What a tool's line says last of how long it has run, dim: ` 34s`.
+///
+/// Returns "" for its first second: most tools are over by then, and a time at
+/// each of their lines would hide those that took long.
+fn time_in_line(seconds: u64) -> String {
+    if seconds == 0 { String::new() } else { format!(" <span style='color:{DIM}'>{}</span>", time_spent(seconds)) }
+}
+
 /// How long something has taken, in few letters: `23s`, `1m 23s`.
 pub fn time_spent(seconds: u64) -> String {
     match seconds / 60 {
@@ -314,12 +326,13 @@ fn command_of(call: &ToolCall) -> &str {
 
 /// What `call` is: the tool, and the file, the command or the words it works
 /// with. `line`: the line of the file that matters. `ended`: how it ended, such
-/// as `: failed`.
+/// as `: failed`. `seconds`: how long it has run (`time_in_line`).
 ///
 /// A command has two lines: what Claude says it is for, then how it starts. One
 /// that Claude says nothing about has the second alone.
-fn line_of(call: &ToolCall, project: &Path, line: Option<u64>, ended: &str) -> String {
+fn line_of(call: &ToolCall, project: &Path, line: Option<u64>, ended: &str, seconds: u64) -> String {
     let name: String = plain(&call.name);
+    let ended: String = format!("{ended}{}", time_in_line(seconds));
     let command: &str = command_of(call);
     if !command.is_empty() {
         let (title, start): (String, String) = (title_of(call), start_of_command(command));
@@ -335,19 +348,19 @@ fn title_of(call: &ToolCall) -> String {
     in_a_line(call.input["description"].as_str().unwrap_or_default())
 }
 
-/// The line of a tool while it runs: as `used` starts it, so nothing but the
-/// ring before it changes once it ended.
+/// The line of a tool that has run for `seconds`: as `used` starts it, so
+/// nothing but the ring before it changes once it ended.
 ///
 /// Returns `None` for a tool that asks the person something: the questions
 /// show, and then the answers.
-pub fn in_use(call: &ToolCall, project: &Path) -> Option<String> {
-    call.asked().is_empty().then(|| line_of(call, project, call.input["offset"].as_u64(), ""))
+pub fn in_use(call: &ToolCall, project: &Path, seconds: u64) -> Option<String> {
+    call.asked().is_empty().then(|| line_of(call, project, call.input["offset"].as_u64(), "", seconds))
 }
 
-/// The line of a tool whose turn was cut short while it ran. `None` as
-/// `in_use` has it.
-pub fn stopped(call: &ToolCall, project: &Path) -> Option<String> {
-    call.asked().is_empty().then(|| line_of(call, project, call.input["offset"].as_u64(), ": stopped"))
+/// The line of a tool whose turn was cut short after it ran for `seconds`.
+/// `None` as `in_use` has it.
+pub fn stopped(call: &ToolCall, project: &Path, seconds: u64) -> Option<String> {
+    call.asked().is_empty().then(|| line_of(call, project, call.input["offset"].as_u64(), ": stopped", seconds))
 }
 
 /// What a chat shows of a tool's use that ended (`used`).
@@ -363,11 +376,11 @@ pub struct ToolLine {
 
 /// The line of a tool's use that ended, with what it changed under it:
 /// `Edit [src/boss.rs:88](…)` and the change. `session`, `id`: whose tool it
-/// was, and which use of one.
+/// was, and which use of one. `seconds`: how long it ran, 0 when nobody knows.
 ///
 /// What a command wrote is behind a link at its end, `show 53 lines`: a person
 /// reads on past it, and few commands are opened.
-pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &str) -> ToolLine {
+pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &str, seconds: u64) -> ToolLine {
     if let Some(text) = asked_and_answered(call, end) {
         return ToolLine { text, outcome: None, whole: None };
     }
@@ -375,7 +388,7 @@ pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path, session: &str, id: &
     let ended: &str = if is_refused { ": you said no" } else if end.is_error { ": failed" } else { "" };
     let outcome: Option<ToolOutcome> = Some(if end.is_error { ToolOutcome::Failed } else { ToolOutcome::Worked });
     let change: Option<(String, u64)> = change_of(&end.result["structuredPatch"]);
-    let mut text: String = line_of(call, project, change.as_ref().map(|(_, line)| *line).or(call.input["offset"].as_u64()), ended);
+    let mut text: String = line_of(call, project, change.as_ref().map(|(_, line)| *line).or(call.input["offset"].as_u64()), ended, seconds);
     if is_refused {
         return ToolLine { text, outcome, whole: None };
     }
@@ -436,7 +449,7 @@ mod tests {
 
     /// The line of a tool's use, with no file for a long text.
     fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
-        super::used(call, end, project, "s", "toolu_01abcdef").text
+        super::used(call, end, project, "s", "toolu_01abcdef", 0).text
     }
 
     fn call(name: &str, input: Value) -> ToolCall {
@@ -499,14 +512,34 @@ mod tests {
         assert_eq!(untitled("ls", 1), "PowerShell `ls` [show 1 line](</.storvald/sessions/s/said/ls-abcdef.txt>)");
         assert_eq!(untitled(&"four ".repeat(30), 0), format!("PowerShell `{} …`", "four ".repeat(16).trim_end()), "its first 80 letters");
         assert_eq!(used(&call("Grep", json!({ "pattern": "fn *x" })), &ToolEnd { text: "src/a.rs".to_string(), ..ToolEnd::default() }, project()), "Grep fn \\*x");
-        assert_eq!(in_use(&bash, project()), Some(format!("{title}{start}")), "the line it has once it ended");
-        assert_eq!(stopped(&bash, project()), Some(format!("{title}: stopped{start}")));
-        assert_eq!(in_use(&call("Edit", json!({ "file_path": path("src/a.rs") })), project()).as_deref(), Some("Edit [src/a.rs](</src/a.rs>)"));
-        assert_eq!(in_use(&call("TodoWrite", json!({ "todos": [] })), project()).as_deref(), Some("TodoWrite"));
-        let outcome = |end: &ToolEnd| super::used(&bash, end, project(), "s", "toolu_01abcdef").outcome;
+        assert_eq!(in_use(&bash, project(), 0), Some(format!("{title}{start}")), "the line it has once it ended");
+        assert_eq!(stopped(&bash, project(), 0), Some(format!("{title}: stopped{start}")));
+        assert_eq!(in_use(&call("Edit", json!({ "file_path": path("src/a.rs") })), project(), 0).as_deref(), Some("Edit [src/a.rs](</src/a.rs>)"));
+        assert_eq!(in_use(&call("TodoWrite", json!({ "todos": [] })), project(), 0).as_deref(), Some("TodoWrite"));
+        let outcome = |end: &ToolEnd| super::used(&bash, end, project(), "s", "toolu_01abcdef", 0).outcome;
         assert_eq!(outcome(&said(20)), Some(ToolOutcome::Worked));
         assert_eq!(outcome(&ToolEnd { is_error: true, ..said(20) }), Some(ToolOutcome::Failed));
         assert_eq!(outcome(&ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }), Some(ToolOutcome::Failed));
+    }
+
+    /// A tool that runs for a second or longer says so after its title, or after
+    /// its command when it has none. The time stays there once it ended, before
+    /// the link to what it wrote.
+    ///
+    /// Red when a time is under the command, or a line changes its place as the
+    /// command ends.
+    #[test]
+    fn a_line_says_how_long_its_tool_ran() {
+        let time = |words: &str| format!(" <span style='color:#9AA3AD'>{words}</span>");
+        let titled: ToolCall = call("Bash", json!({ "command": "cargo test", "description": "Run the tests" }));
+        assert_eq!(in_use(&titled, project(), 34), Some(format!("Bash **Run the tests**{}  \n`cargo test`", time("34s"))));
+        assert_eq!(stopped(&titled, project(), 83), Some(format!("Bash **Run the tests**: stopped{}  \n`cargo test`", time("1m 23s"))));
+        let bash: ToolCall = call("Bash", json!({ "command": "ls" }));
+        assert_eq!(in_use(&bash, project(), 2), Some(format!("Bash `ls`{}", time("2s"))));
+        let wrote: ToolEnd = ToolEnd { text: "a\n".to_string(), ..ToolEnd::default() };
+        assert_eq!(super::used(&bash, &wrote, project(), "s", "toolu_01abcdef", 2).text, format!("Bash `ls`{} [show 1 line](</.storvald/sessions/s/said/ls-abcdef.txt>)", time("2s")));
+        let edit: ToolCall = call("Edit", json!({ "file_path": path("a.rs") }));
+        assert_eq!(super::used(&edit, &ToolEnd { is_error: true, text: "no".to_string(), ..ToolEnd::default() }, project(), "s", "toolu_01abcdef", 3).text, format!("Edit [a.rs](</a.rs>): failed{}\n\n```\nno\n```", time("3s")));
     }
 
     /// What was asked stays in the talk with the answer, whether it was
@@ -518,7 +551,7 @@ mod tests {
         let answers = json!({ "answers": { "Which *fruits*?": "Apple, Pear", "Which hero?": "None:\nplum", "Music?": "The user skipped this question" }, "annotations": { "Music?": { "unanswered": "skipped" } } });
         assert_eq!(used(&ask, &ToolEnd { result: answers, ..ToolEnd::default() }, project()), "Which \\*fruits\\*? **Apple, Pear**\n- Which hero? **None: plum**\n- Music? *no answer*");
         assert_eq!(used(&ask, &ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }, project()), "AskUserQuestion: you said no");
-        assert_eq!(in_use(&ask, project()), None, "the questions show");
+        assert_eq!(in_use(&ask, project(), 0), None, "the questions show");
     }
 
     /// What a question shows: the command, or the lines that would change.

@@ -118,10 +118,9 @@ View chatPage background=$back {
                                 Label doingStep text="", padding_left=6, font_size=14, font_color=$ink, visibility=gone
                                 Label doingBesideAnimTime text="", font_size=14, font_color=$ink, visibility=gone
                             }
-                            // A program that starts: words alone. Under a tool in use:
-                            // the time alone, for the tool's line says what it is.
+                            // A program that starts: words alone. Under a tool in use
+                            // nothing: the tool's line says what runs, and for how long.
                             Label doing text="", clip_text=end, valign=center, font_size=12, font_color=$dim, visibility=gone
-                            Label doingTime text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                         }
                         // While the person reads further up: back to the end.
                         Button toEnd 32x32, halign=center, valign=bottom, margin_bottom=8, corner_radius=16,

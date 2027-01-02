@@ -7737,7 +7737,9 @@ impl Runtime {
     /// command that runs and then ended: with all of it written again
     /// (`set_markdown`) the reader loses what they selected.
     ///
-    /// Gotcha: what was selected in those last bytes is selected no more.
+    /// Gotcha: a selection of nothing but letters that differ from those there is
+    /// gone. Any other stays on its letters, and one around those that differ goes
+    /// around the new ones.
     ///
     /// WARNING: stops the program for a node that is not a Label or a Document,
     /// and for `bytes` that end inside a letter.
@@ -7750,8 +7752,7 @@ impl Runtime {
         if page.nodes[node].kind == Kind::Document {
             let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return self.set_document_source(node, more, true, None) };
             kept.stop_editing();
-            kept.cut_end(bytes);
-            kept.source.push_str(more);
+            kept.replace_end(bytes, more);
             kept.is_markdown = true;
             kept.is_owed = true;
             // Blocks read on another thread are of the text before.
@@ -12211,19 +12212,37 @@ impl DocumentSource {
         }
     }
 
-    /// Takes the last `bytes` bytes off `source`, and the places in them.
+    /// Writes `more` in place of the last `bytes` bytes of `source`. What is
+    /// selected, highlighted or a link there stays on its letters, where those
+    /// are in `more` too: before the first letter that differs, or after the
+    /// last one. A place around the letters that differ goes on around the new
+    /// ones; one with no other letter in it goes.
     #[cfg(feature = "markdown")]
-    fn cut_end(&mut self, bytes: usize) {
-        if bytes == 0 {
+    fn replace_end(&mut self, bytes: usize, more: &str) {
+        let from: usize = self.source.len().saturating_sub(bytes);
+        let old: &str = &self.source[from..];
+        let same_start: usize = old.chars().zip(more.chars()).take_while(|(old, new)| old == new).map(|(letter, _)| letter.len_utf8()).sum();
+        let same_end: usize = old[same_start..].chars().rev().zip(more[same_start..].chars().rev()).take_while(|(old, new)| old == new).map(|(letter, _)| letter.len_utf8()).sum();
+        let (gone_from, gone_to): (usize, usize) = (from + same_start, self.source.len() - same_end);
+        let old_len: usize = self.source.len();
+        self.source.truncate(from);
+        self.source.push_str(more);
+        // Nothing but new letters after the old ones: every place stands.
+        if gone_from == old_len {
             return;
         }
-        self.source.truncate(self.source.len().saturating_sub(bytes));
-        let end: usize = self.source.len();
-        let is_there = |place: &SourceByte| place.0 <= end;
-        self.selection = self.selection.filter(|selection| is_there(&selection.range().1));
+        let new_len: usize = self.source.len();
+        let moved = |place: SourceByte| -> Option<SourceByte> {
+            if place.0 <= gone_from { Some(place) } else { (place.0 >= gone_to).then(|| SourceByte(new_len - (old_len - place.0))) }
+        };
+        let has_letters_left = |start: SourceByte, end: SourceByte| start.0 < gone_from || end.0 > gone_to;
+        self.selection = self.selection.filter(|selection| has_letters_left(selection.range().0, selection.range().1)).and_then(|selection| selection.moved(moved));
         self.are_highlights_owed |= !self.highlights.is_empty();
-        self.highlights.retain(|(_, last)| is_there(last));
-        self.is_link_owed |= self.link.take_if(|(_, last, _)| !is_there(last)).is_some();
+        self.highlights = std::mem::take(&mut self.highlights).into_iter().filter(|(start, end)| has_letters_left(*start, *end)).filter_map(|(start, end)| Some((moved(start)?, moved(end)?))).collect();
+        if let Some((start, end, link)) = self.link {
+            self.link = moved(start).zip(moved(end)).filter(|_| has_letters_left(start, end)).map(|(start, end)| (start, end, link));
+            self.is_link_owed = true;
+        }
     }
 
     fn new(node: NodeId, source: String, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) -> DocumentSource {

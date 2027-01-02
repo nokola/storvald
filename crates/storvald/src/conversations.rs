@@ -273,7 +273,7 @@ fn pieces_of(lines: &str, project: &Path, session: &str) -> Vec<Piece> {
             let id: &str = part["tool_use_id"].as_str().unwrap_or_default();
             if let Some(call) = uses.remove(id) {
                 let end = ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["toolUseResult"].clone() };
-                let ToolLine { text, outcome, whole } = used(&call, &end, project, session, id);
+                let ToolLine { text, outcome, whole } = used(&call, &end, project, session, id, 0);
                 keep(Piece { outcome, whole, ..Piece::new(at.clone(), Author::Tool, text) });
             }
         }

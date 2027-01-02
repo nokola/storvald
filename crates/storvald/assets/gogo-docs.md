@@ -11381,7 +11381,8 @@ fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
 - **The reader's selection stays** while the reply grows.
 - **A last line that changes**, such as a command that runs and then ended:
   `host.ui.replace_markdown_end(NAMES.sample, old.len(), new)` writes the
-  text's last bytes anew, and the selection above them stays.
+  text's last bytes anew. What the reader selected stays selected, in those
+  bytes too: a time that counts in a line does not take the selection away.
 - `needs_frames` keeps frames coming while the reply arrives; the page
   asks for none once it is whole.
 

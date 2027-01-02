@@ -86,8 +86,8 @@ What changed in Storvald for the people who use it, newest first.
 - **In a gogo page of your own, the blocks of code in a `Document` can have such buttons**: write
   them in `template CodeBlock for_type=sh { … }`. The code of a press gets the block's text.
 - **A command in a chat shows from its start, with a ring that turns while it runs**, then a green
-  dot, or a red one when it failed. The same for each file Claude reads or changes. How long it has
-  run stands under it.
+  dot, or a red one when it failed. The same for each file Claude reads or changes. After its title
+  it says how long it has run, from one second on, and the time stays there once it ended.
 - **Your own bullets in a `Document` of a gogo page**: `template Bullet for_type=worked { … }` shows
   a dot, a picture that plays or a button in place of the bullet of each item that starts
   `- [worked]`. In code the name is a type: `Bullet::Worked`.
@@ -120,9 +120,8 @@ What changed in Storvald for the people who use it, newest first.
   `Image`, for as long as the Image shows. A row turns it on by its item, a `when` and code too.
 - **In a gogo page of your own, a button centers what it holds**, as it centers its `text=`: a
   picture, a label, a row of both. `halign=left` puts it at the start again, as in a menu's row.
-- **The line under a chat says how long each step has taken**: "Bash: cargo test 1m 23s",
-  "Thinking 2s", "Compacting… 23s". While Claude compacts, one animation plays until Claude is
-  done.
+- **The line under a chat says how long each step has taken**: "Thinking 2s", "Compacting… 23s".
+  While Claude compacts, one animation plays until Claude is done.
 - **What a command said stands under the command**, moved in and in smaller letters. **Press it to
   see the rest**: up to 20 lines unfold in the chat, more open in a tab beside it, where you can
   search them. The same for the lines an edit changed.

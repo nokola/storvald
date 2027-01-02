@@ -47,9 +47,22 @@ fn chat_ui<'a>(program: &'a Program<AppState>, session: &str) -> &'a PageUi {
     program.child_page_ui_in(&[shown_box(program), pane_of(program, session).expect("the chat has a pane")]).expect("its page")
 }
 
-/// All that a chat's page shows of what was said, as Markdown.
+/// All that a chat's page shows of what was said, as Markdown, but for how long
+/// each tool ran (`times`): a test on a slow machine waits a second or more.
 fn talk(program: &Program<AppState>, session: &str) -> String {
-    chat_ui(program, session).source_of(CHAT.talk).unwrap_or_default().to_string()
+    let whole: &str = chat_ui(program, session).source_of(CHAT.talk).unwrap_or_default();
+    let mut parts = whole.split(TIME_START);
+    let first: &str = parts.next().unwrap_or_default();
+    first.to_string() + &parts.map(|part| part.split_once("</span>").expect("a time ends").1).collect::<String>()
+}
+
+/// What a time in a tool's line starts with.
+const TIME_START: &str = " <span style='color:#9AA3AD'>";
+
+/// How long each tool ran that says a time, from the first on: `1s`.
+fn times(program: &Program<AppState>, session: &str) -> Vec<String> {
+    let whole: &str = chat_ui(program, session).source_of(CHAT.talk).unwrap_or_default();
+    whole.split(TIME_START).skip(1).map(|part| part.split_once("</span>").expect("a time ends").0.to_string()).collect()
 }
 
 fn label(program: &Program<AppState>, session: &str, node: NodeId) -> String {
@@ -115,13 +128,9 @@ fn doing_words(program: &Program<AppState>, session: &str) -> String {
 }
 
 /// How long the line under the chat says that what Claude does has taken;
-/// "" while it says no time. The time is on the Label that looks as the
-/// line's words do: one beside the animation, one after words alone.
+/// "" while it says no time.
 fn doing_time(program: &Program<AppState>, session: &str) -> String {
-    let (beside_anim, alone): (String, String) = (label(program, session, CHAT.doing_beside_anim_time), label(program, session, CHAT.doing_time));
-    let is_beside_anim: bool = !label(program, session, CHAT.doing_beside_anim).is_empty();
-    assert!(if is_beside_anim { alone.is_empty() } else { beside_anim.is_empty() }, "the time looks as its words do: {beside_anim:?} {alone:?}");
-    beside_anim + &alone
+    label(program, session, CHAT.doing_beside_anim_time)
 }
 
 /// Where `node` of the chat's page is in the window.
@@ -2243,6 +2252,8 @@ fn a_chat_is_drawn() {
     draw(&mut program, "chat_command.png");
     for (id, command, title) in [("t2", "git push origin main", "Push the fix"), ("t3", "cargo clippy --workspace", "Look for warnings")] {
         place.programs.chat(0).say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command, "description": title } }] } }));
+        // The one that fails took a second: its time stays there.
+        std::thread::sleep(Duration::from_millis(if id == "t2" { 1100 } else { 0 }));
         place.programs.chat(0).say(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": "", "is_error": id == "t2" }] } }));
     }
     until(&mut program, |program| talk(program, &session).contains("[tool_worked] Bash **Look"));
@@ -2466,7 +2477,7 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!((line.1 - talk.1).abs() < 0.5 && line.0 > talk.0 + 20.0 && line.1 < area.1 - 100.0, "right under the last words, not at the pane's bottom: {talk:?} {line:?} {area:?}");
 
     // A tool has its own line in the chat: the one under it is as tall as with a
-    // picture, and says nothing in the first second.
+    // picture, and says nothing.
     let before_tool: &ClaudeAnim = shown_anim(&program, &session).expect("it shows");
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
     until(&mut program, runs_tests);
@@ -2560,17 +2571,77 @@ fn an_animation_plays_beside_what_claude_does() {
     assert!(zoom > 1.1, "the chat is zoomed: {zoom}");
     assert!((line.1 - talk.1).abs() < 0.5 && (line.1 - area.1).abs() < 0.5, "zoomed: {talk:?} {line:?} {area:?}");
 
-    // A second after a command began, the line says how long it has run: under
-    // the words of the command's own line, in the pane.
-    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "long", "name": "Bash", "input": { "command": "cargo test ".repeat(20) } }] } }));
-    until(&mut program, runs_tests);
+}
+
+/// From its second second on, a command that runs says how long, after its
+/// title, and the line under the chat says nothing. Each of two commands says
+/// its own time, and keeps the one it had as it ended, in a new window too. A
+/// command that the person is asked about has run since they said yes.
+///
+/// Red when a time stands alone under a command, when it stands still while the
+/// command runs or goes on once it ended, or when it counts how long the person
+/// was away.
+#[test]
+fn a_command_says_how_long_it_ran() {
+    let place: Place = Place::new("chat_times", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let uses = |id: &str, title: &str| json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": "cargo run", "description": title } }] } });
+    let used = |id: &str| json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": "" }] } });
+    say(&mut program, "Check it");
+    claude.say(uses("t1", "Build"));
+    until(&mut program, |program| talk(program, &session).contains("**Build**"));
     std::thread::sleep(Duration::from_millis(1100));
     frame(&mut program);
-    assert!(["1s", "2s"].contains(&doing_time(&program, &session).as_str()), "{:?}", doing_time(&program, &session));
-    let (time, area): (RectEpx, RectEpx) = (place_of(&program, &session, CHAT.doing_time), place_of(&program, &session, CHAT.talk_area));
-    let ui: &PageUi = chat_ui(&program, &session);
-    let command: RectEpx = ui.draws.iter().rev().find_map(|draw| if let Draw::RichText { rect, rich, .. } = draw { ui.page.rich(*rich).text().starts_with("Bash cargo test").then_some(*rect) } else { None }).expect("the command's line");
-    assert!((time.x - command.x).0.abs() < zoom && time.y >= command.bottom() && time.bottom() < area.bottom(), "{command:?} {time:?} {area:?}");
+    let first: Vec<String> = times(&program, &session);
+    assert!(["1s", "2s"].contains(&first[0].as_str()) && doing_time(&program, &session).is_empty() && doing_words(&program, &session).is_empty(), "{first:?}");
+    let whole = |program: &Program<AppState>| chat_ui(program, &session).source_of(CHAT.talk).unwrap_or_default().to_string();
+    assert!(whole(&program).ends_with(&format!("- [tool_running] Bash **Build**{TIME_START}{}</span>  \n  `cargo run`", first[0])), "{}", whole(&program));
+    let shown = |program: &Program<AppState>, words: &str| {
+        let ui: &PageUi = chat_ui(program, &session);
+        ui.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if ui.page.rich(*rich).text().starts_with(words)))
+    };
+    assert!(shown(&program, &format!("Bash Build {}", first[0])), "after the title, as words");
+
+    // The second command, which the person is asked about: its time begins with
+    // their yes.
+    claude.say(uses("t2", "Test"));
+    claude.say(json!({ "type": "control_request", "request_id": "r", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo run", "description": "Test" } } }));
+    until(&mut program, |program| is_there(program, &session, CHAT.question));
+    std::thread::sleep(Duration::from_millis(1100));
+    frame(&mut program);
+    assert_eq!(times(&program, &session).len(), 1, "the one that is asked about does not run");
+    press(&mut program, &session, CHAT.allow);
+    until(&mut program, |program| !is_there(program, &session, CHAT.question));
+    assert_eq!(times(&program, &session).len(), 1, "it runs since now");
+    std::thread::sleep(Duration::from_millis(1100));
+    frame(&mut program);
+    let [of_first, of_second] = times(&program, &session).try_into().expect("two times");
+    assert!(seconds_in(&of_first) >= seconds_in(&first[0]) + 2 && seconds_in(&of_second) < seconds_in(&of_first) - 1, "{of_first} {of_second}");
+
+    // The first one ends: its time stands from then on.
+    claude.say(used("t1"));
+    until(&mut program, |program| talk(program, &session).contains("- [tool_worked] Bash **Build**"));
+    let ended: String = times(&program, &session)[0].clone();
+    std::thread::sleep(Duration::from_millis(1100));
+    frame(&mut program);
+    let [of_first, of_second_now] = times(&program, &session).try_into().expect("two times");
+    assert!(of_first == ended && seconds_in(&of_second_now) > seconds_in(&of_second), "{ended} {of_first}, {of_second} {of_second_now}");
+    claude.say(used("t2"));
+    until(&mut program, |program| says_claude_thinks(program, &session));
+    frames(&mut program);
+    let at_the_end: Vec<String> = times(&program, &session);
+    assert_eq!(at_the_end.len(), 2);
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !talk(program, &session).is_empty());
+    assert_eq!(times(&again, &session), at_the_end);
+}
+
+/// `3s` as a number.
+fn seconds_in(time: &str) -> u64 {
+    time.strip_suffix('s').and_then(|seconds| seconds.parse().ok()).unwrap_or_else(|| panic!("less than a minute: {time}"))
 }
 
 /// What each item in `session`'s chat has for a bullet, from the first on:

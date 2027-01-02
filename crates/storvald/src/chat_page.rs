@@ -519,7 +519,8 @@ impl ChatPage {
     /// while a program starts. While Claude thinks or writes, the words are the
     /// animation's, and which of the two it does comes after them. Last, how
     /// long that has taken (`Doing::since`), from the first second on. Under a
-    /// tool in use, whose line says what it is, that time is all.
+    /// tool in use it says nothing: the tool's own line says what runs, and for
+    /// how long.
     ///
     /// Returns the seconds the line says, 0 with no time.
     fn show_doing(host: &mut Host<AppState>, shown: &ShownAnim, doing: &Doing) -> u64 {
@@ -540,10 +541,9 @@ impl ChatPage {
         host.ui.set_visible(NAMES.doing_step_line, is_beside_anim);
         ChatPage::say(host, NAMES.doing_step, step);
         ChatPage::say(host, NAMES.doing, if is_beside_anim { "" } else { words });
-        let seconds: u64 = doing.since().map_or(0, |since| since.elapsed().as_secs());
+        let seconds: u64 = doing.since().filter(|_| is_beside_anim).map_or(0, |since| since.elapsed().as_secs());
         let time: String = if seconds == 0 { String::new() } else { time_spent(seconds) };
-        ChatPage::say(host, NAMES.doing_beside_anim_time, if is_beside_anim { &time } else { "" });
-        ChatPage::say(host, NAMES.doing_time, if is_beside_anim { "" } else { &time });
+        ChatPage::say(host, NAMES.doing_beside_anim_time, &time);
         host.ui.runtime.go(if *doing == Doing::Nothing { Arrangement::Base } else { Arrangement::Working });
         seconds
     }
@@ -818,12 +818,13 @@ impl Page<AppState> for ChatPage {
         self.take_pasted(host);
         self.follow(host);
         // The animation's time counts while it shows, the line's on the
-        // clock: the line says each new second.
+        // clock: the line says each new second. Those of tools are in the
+        // chat's look (`Chat::look`).
         let is_anim_new: bool = ChatPage::is_beside_anim(&self.look.doing) && self.anim.advance(Seconds(dt_sec));
         if is_anim_new {
             ChatPage::show_picture(host, &self.anim);
         }
-        let is_second_new: bool = self.look.doing.since().is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
+        let is_second_new: bool = self.look.doing.since().filter(|_| ChatPage::is_beside_anim(&self.look.doing)).is_some_and(|since| since.elapsed().as_secs() != self.seconds_said);
         if is_anim_new || is_second_new {
             self.seconds_said = ChatPage::show_doing(host, &self.anim, &self.look.doing);
         }

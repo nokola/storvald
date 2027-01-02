@@ -6463,8 +6463,8 @@ host.frame(0.0);
   all one width, and at a line's start in any. `append_markdown` adds words
   to the end: only the blocks the new words changed are laid out again.
   `replace_markdown_end` writes the last bytes of the text anew, for a line
-  that changes while the text grows; the reader keeps what they selected
-  above it.
+  that changes while the text grows; the reader keeps what they selected,
+  but for a selection of changed letters alone.
   The text is read before the next frame's layout, and read again when a
   part's look changes (a theme turned dark, another text theme picked).
   `rt.source_of(readme)` (in TurboDot, `host.ui.source_of(NAMES.readme)`)

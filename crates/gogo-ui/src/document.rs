@@ -231,6 +231,16 @@ impl Selection {
     pub(crate) fn range(&self) -> (SourceByte, SourceByte) {
         if self.focus.0 >= self.anchor.0 { (self.anchor.0, self.anchor.1.max(self.focus.1)) } else { (self.focus.0, self.anchor.1) }
     }
+
+    /// The same selection in a text that changed: `moved` says where a place
+    /// is now.
+    ///
+    /// Returns `None` when `moved` knows one of its places no more.
+    #[cfg(feature = "markdown")]
+    pub(crate) fn moved(self, moved: impl Fn(SourceByte) -> Option<SourceByte>) -> Option<Selection> {
+        let both = |(start, end): (SourceByte, SourceByte)| Some((moved(start)?, moved(end)?));
+        Some(Selection { anchor: both(self.anchor)?, focus: both(self.focus)?, ..self })
+    }
 }
 
 /// What a Document's blocks' heights depend on, besides their words:

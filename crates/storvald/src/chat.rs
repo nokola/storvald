@@ -9,11 +9,11 @@
 //! it (`keeper`): the next window hears it again (`Chat::reattach`), with what
 //! it did in its turn so far, and what this one noted of it (`ChatNote`).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -190,8 +190,8 @@ pub enum Doing {
 }
 
 impl Doing {
-    /// Since when it goes on, for the time beside its words. After a restart:
-    /// since this window hears it.
+    /// Since when it goes on, for the time beside its words, or in the lines of
+    /// the tools. After a restart: since this window hears it, but for tools.
     ///
     /// Returns `None` where the line says no time.
     pub fn since(&self) -> Option<Instant> {
@@ -233,7 +233,12 @@ struct ToolInUse {
     /// The agent's number for it.
     id: String,
     call: ToolCall,
+    /// When it began to run, for the time in its line. One that the person was
+    /// asked about runs once they said yes (`Chat::answer`).
     since: Instant,
+    /// `since` by the clock, in ms since 1970: a window after a restart reads it
+    /// (`ChatNote::began`).
+    began_ms: u64,
     /// Its line, when it ended before one that Claude began earlier.
     ///
     /// Needed because Claude uses several tools at once, and each line stays
@@ -285,6 +290,11 @@ struct State {
     /// shows after `markdown` (`Chat::write_in_use`).
     uses: Vec<ToolInUse>,
     in_use: Option<Arc<str>>,
+    /// What `seconds_in_use` was as `in_use` was written.
+    seconds_written: u64,
+    /// When the tools began that a window before a restart saw running, by their
+    /// ids (`ChatNote::began`).
+    began_before: BTreeMap<String, u64>,
     questions: VecDeque<Question>,
     /// What the person said while Claude was at work: said once its turn is
     /// over.
@@ -352,8 +362,36 @@ impl State {
 
     /// Claude began to use a tool, `call`, with the number `id`.
     fn begins_tool(&mut self, id: String, call: ToolCall) {
-        self.uses.push(ToolInUse { id, call, since: Instant::now(), ended: None });
+        let (now, now_ms): (Instant, u64) = (Instant::now(), clock_ms());
+        // A clock that was set back since says nothing of use.
+        let began_ms: u64 = self.began_before.remove(&id).filter(|began| *began <= now_ms).unwrap_or(now_ms);
+        let since: Instant = now.checked_sub(Duration::from_millis(now_ms - began_ms)).unwrap_or(now);
+        self.uses.push(ToolInUse { id, call, since, began_ms, ended: None });
         self.uses_tools_or_thinks();
+    }
+
+    /// The person answered a question about `call`: its tool runs from now on.
+    ///
+    /// Needed so its line says how long a command took, and not how long the
+    /// person was away.
+    fn runs_from_now(&mut self, call: &ToolCall) {
+        let Some(tool) = self.uses.iter_mut().find(|tool| tool.ended.is_none() && tool.call == *call) else { return };
+        (tool.since, tool.began_ms) = (Instant::now(), clock_ms());
+        if matches!(self.doing, Doing::Uses { .. }) {
+            self.uses_tools_or_thinks();
+        }
+    }
+
+    /// How long `tool` has run, in whole seconds. 0 while the person is asked
+    /// whether it may.
+    fn seconds_of(&self, tool: &ToolInUse) -> u64 {
+        if self.questions.iter().any(|question| question.call == tool.call) { 0 } else { tool.since.elapsed().as_secs() }
+    }
+
+    /// The seconds the lines of the tools that run say, all together: another
+    /// number when one of them is to be written anew.
+    fn seconds_in_use(&self) -> u64 {
+        self.uses.iter().filter(|tool| tool.ended.is_none()).map(|tool| self.seconds_of(tool)).sum()
     }
 
     /// Its program runs, or is about to.
@@ -462,6 +500,9 @@ struct ChatNote {
     background: Background,
     #[serde(default, skip_serializing_if = "RemoteControl::is_off")]
     remote_control: RemoteControl,
+    /// When each tool that runs began (`ToolInUse::began_ms`), by its id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    began: BTreeMap<String, u64>,
 }
 
 /// What a page shows of a chat, from the last look on.
@@ -582,6 +623,7 @@ impl Chat {
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         (state.is_working, state.is_stopping, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.said, note.is_nameless, note.answered);
         (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
+        state.began_before = note.began;
         if matches!(state.remote_control, RemoteControl::On(_) | RemoteControl::Reconnecting(_)) {
             // The window before may be of a Storvald that did not keep it.
             remote_control::note(self.folder(), true);
@@ -675,7 +717,7 @@ impl Chat {
     /// it changed.
     fn keep_note(&self, state: &mut State) {
         self.keep_queued(state);
-        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, queued: state.queued.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone() };
+        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, queued: state.queued.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone(), began: state.uses.iter().filter(|tool| tool.ended.is_none()).map(|tool| (tool.id.clone(), tool.began_ms)).collect() };
         let Ok(note) = serde_json::to_value(note) else { return };
         if state.noted.as_ref() == Some(&note) {
             return;
@@ -823,7 +865,11 @@ impl Chat {
     /// What there is beyond the first `shown` bytes of its Markdown, and what
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
-        let state = self.state();
+        let mut state = self.state();
+        // The line of each tool that runs says every new second.
+        if state.seconds_written != state.seconds_in_use() {
+            self.write_in_use(&mut state);
+        }
         let doing: Doing = if state.is_working && state.questions.is_empty() {
             state.doing.clone()
         } else if state.is_starting && !state.queued.is_empty() {
@@ -1071,6 +1117,7 @@ impl Chat {
             && let Some(agent) = &mut state.agent
         {
             agent.answer(&question, answer);
+            state.runs_from_now(&question.call);
         }
         state.answered.push(id.to_string());
         self.keep_note(&mut state);
@@ -1200,7 +1247,7 @@ impl Chat {
             AgentEvent::Uses(id, call) => state.begins_tool(id, call),
             AgentEvent::Used(id, end) => {
                 if let Some(at) = state.uses.iter().position(|tool| tool.id == id && tool.ended.is_none()) {
-                    let ToolLine { text, outcome, whole } = used(&state.uses[at].call, &end, &self.project, &self.session, &id);
+                    let ToolLine { text, outcome, whole } = used(&state.uses[at].call, &end, &self.project, &self.session, &id, state.seconds_of(&state.uses[at]));
                     let piece = Piece { outcome, whole, ..Piece::new(now(), Author::Tool, text) };
                     self.append(&mut state, &piece);
                     state.uses[at].ended = Some(piece);
@@ -1209,7 +1256,12 @@ impl Chat {
                 state.uses_tools_or_thinks();
             }
             AgentEvent::Asks(question) => state.questions.push_back(question),
-            AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
+            // Answered elsewhere, with Remote Control.
+            AgentEvent::AskGone(id) => {
+                if let Some(question) = state.questions.iter().position(|question| question.id == id).and_then(|at| state.questions.remove(at)) {
+                    state.runs_from_now(&question.call);
+                }
+            }
             AgentEvent::Named(name) => state.name = Some(name),
             AgentEvent::ConversationIs(id) => state.conversation = Some(id),
             AgentEvent::Picked(went) => {
@@ -1345,7 +1397,7 @@ impl Chat {
         state.doing = Doing::Nothing;
         self.settle_tools(state, true);
         for tool in std::mem::take(&mut state.uses) {
-            if let Some(text) = stopped(&tool.call, &self.project).filter(|_| is_cut_short) {
+            if let Some(text) = stopped(&tool.call, &self.project, state.seconds_of(&tool)).filter(|_| is_cut_short) {
                 self.add(state, &Piece { outcome: Some(ToolOutcome::Failed), ..Piece::new(now(), Author::Tool, text) });
             }
         }
@@ -1373,7 +1425,7 @@ impl Chat {
         for tool in &state.uses {
             let line: Option<String> = match &tool.ended {
                 Some(piece) => Some(in_item(&piece.text, piece.outcome.map(Bullet::from))),
-                None => in_use(&tool.call, &self.project).map(|text| in_item(&text, Some(Bullet::ToolRunning))),
+                None => in_use(&tool.call, &self.project, state.seconds_of(tool)).map(|text| in_item(&text, Some(Bullet::ToolRunning))),
             };
             let Some(line) = line else { continue };
             if !(state.markdown.is_empty() && lines.is_empty()) {
@@ -1383,6 +1435,7 @@ impl Chat {
             last = Some(Author::Tool);
         }
         state.in_use = (!lines.is_empty()).then(|| lines.into());
+        state.seconds_written = state.seconds_in_use();
     }
 
     /// Adds a finished piece to what shows and to the file.
@@ -1443,6 +1496,11 @@ fn ends_a_line(file: &mut std::fs::File) -> std::io::Result<bool> {
     let mut last: [u8; 1] = [0];
     file.read_exact(&mut last)?;
     Ok(last[0] == b'\n')
+}
+
+/// The moment now by the clock, in ms since 1970.
+fn clock_ms() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
 
 /// The date and the time now, as a piece has them.
@@ -1605,6 +1663,37 @@ mod tests {
         assert!(look.is_working, "the note says Claude works");
         assert_eq!(look.question.map(|question| question.id).as_deref(), Some("asks"));
         assert_eq!(look.more_questions, 0, "the answered one does not ask again");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A command that runs while Storvald restarts says how long it has run since
+    /// it began, and the window after the next restart knows it too. One that a
+    /// note does not tell of has run since this window heard of it.
+    ///
+    /// Red when a build of ten minutes says "3s" after an update.
+    #[test]
+    fn a_command_runs_on_through_a_restart() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_chat_ran_on_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let uses = |id: &str| line(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": id } }] } }));
+        let began_ms: u64 = clock_ms() - 83_000;
+        let note: serde_json::Value = serde_json::to_value(ChatNote { is_working: true, began: BTreeMap::from([("build".to_string(), began_ms), ("ended".to_string(), 7)]), ..ChatNote::default() }).unwrap();
+        let chat: Arc<Chat> = Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::for_test(|| {}));
+        let lines: Vec<FromProgram> = vec![FromProgram::Again(uses("build")), FromProgram::CaughtUp, FromProgram::Line(uses("test"))];
+        let programs: Arc<dyn Programs> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::new(lines), note, to_program: Mutex::new(None) });
+        assert!(chat.reattach(&programs));
+        let began: Instant = Instant::now();
+        let in_use = || chat.look(0).in_use.unwrap_or_default();
+        while !in_use().contains("`test`") {
+            assert!(began.elapsed() < Duration::from_secs(10), "it uses both: {}", in_use());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let lines: Arc<str> = in_use();
+        assert!(lines.lines().next().is_some_and(|line| line.contains("`build`") && line.contains(">1m ")), "{lines}");
+        assert!(!lines.lines().last().expect("the second").contains(">1m "), "{lines}");
+        let noted: ChatNote = serde_json::from_value(chat.state().noted.clone().expect("a note")).expect("read");
+        assert_eq!((noted.began.len(), noted.began["build"]), (2, began_ms), "those that run: {:?}", noted.began);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

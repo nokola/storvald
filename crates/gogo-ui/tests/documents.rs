@@ -985,8 +985,10 @@ fn a_selection_stays_while_a_reply_grows() {
 }
 
 /// The end of a text written anew (`replace_markdown_end`) leaves the blocks
-/// before it, what is selected in them, and where the reader is. What was
-/// selected in the old end is selected no more.
+/// before it, what is selected in them, and where the reader is. In the end
+/// itself what was selected stays selected, and highlighted, where its letters
+/// are still there: before what changed, after it, and around it. A selection
+/// of changed letters alone is gone.
 ///
 /// Red when a line that changes at a chat's end takes the reader's selection
 /// away, lays the whole chat out again, or leaves its old words.
@@ -1015,6 +1017,37 @@ fn the_end_of_a_text_is_written_anew() {
     fx.rt.replace_markdown_end(&mut fx.page, doc, "Next".len(), "Later");
     fx.frame();
     assert_eq!(fx.selected(), None, "its words are gone");
+
+    // A time that counts in the middle of the last line.
+    let counted = |seconds: u32| format!("It tests ✓ {seconds}s in folder");
+    fx.rt.replace_markdown_end(&mut fx.page, doc, "Later".len(), &counted(9));
+    fx.frame();
+    let highlight = |fx: &mut Fx, words: &str| {
+        let start: usize = fx.rt.source_of(doc).expect("its text").find(words).expect("the words");
+        let place = gogo_ui::SourceByte(start)..gogo_ui::SourceByte(start + words.len());
+        fx.rt.highlight_places(doc, std::slice::from_ref(&place));
+    };
+    highlight(&mut fx, "folder");
+    for (letter, word) in [(4, "tests"), (18, "folder")] {
+        let place: PointEpx = fx.letter("It tests", letter);
+        select(&mut fx, place);
+        assert_eq!(fx.selected().as_deref(), Some(word));
+        for (before, now) in [(9, 10), (10, 9)] {
+            fx.rt.replace_markdown_end(&mut fx.page, doc, counted(before).len(), &counted(now));
+            fx.frame();
+            assert_eq!((fx.selected().as_deref(), fx.highlights().len()), (Some(word), 2), "selected, and the highlight: {before}s, then {now}s");
+        }
+    }
+    // All of the line, from its first letter to its last.
+    let (from, to): (PointEpx, PointEpx) = (fx.letter("It tests", 0), fx.letter("It tests", 24));
+    for (phase, at) in [(Phase::Down, from), (Phase::Move, to), (Phase::Up, to)] {
+        fx.touch(Touch::mouse(phase, at, 9.0, if phase == Phase::Up { Buttons::NONE } else { Buttons::PRIMARY }));
+    }
+    let all: String = fx.selected().expect("the line");
+    assert!(all.starts_with("It tests ✓ 9s in"), "{all}");
+    fx.rt.replace_markdown_end(&mut fx.page, doc, counted(9).len(), &counted(10));
+    fx.frame();
+    assert_eq!(fx.selected(), Some(all.replace("9s", "10s")), "with the time it shows now");
 }
 
 /// A finger held still on a Document's word selects it, shows two handles
