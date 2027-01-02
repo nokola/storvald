@@ -1331,7 +1331,7 @@
     "file": "svg/leaning.svg"
   },
   {
-    "id": "vacuum-pack",d
+    "id": "vacuum-pack",
     "group": "Compacting",
     "when": "Compacting the conversation",
     "caption": "Vacuum packing…",
