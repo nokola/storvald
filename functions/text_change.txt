@@ -1,4 +1,4 @@
-# `text_change` at commit 5d85d57bd881eca60ac4680109b0e6bf2a47460c: instructions by function, 68474 in all.
+# `text_change` at commit 9c982b9f00ceea5782066f6b60b05f845552dd63: instructions by function, 68476 in all.
 # A function's own code only: what it calls is counted at the called function.
 14601 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -26,7 +26,7 @@
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 270 gogo_text::parley_parts::layout_key
 264 <gogo_ui::runtime::Resolved>::gone_by_id
-248 <gogo_ui::runtime::Runtime>::frame_retained
+250 <gogo_ui::runtime::Runtime>::frame_retained
 210 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 202 <turbodot::pages::PageUi>::relayout
