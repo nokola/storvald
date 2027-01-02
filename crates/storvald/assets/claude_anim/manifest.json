@@ -1363,5 +1363,181 @@
     "width": 72,
     "height": 28,
     "file": "svg/conveyor.svg"
+  },
+  {
+    "id": "bullets",
+    "group": "Simulation",
+    "when": "Several errors at once",
+    "caption": "Not today…",
+    "duration": 8.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "bullets.svg"
+  },
+  {
+    "id": "kung-fu",
+    "group": "Simulation",
+    "when": "Installing or learning a skill",
+    "caption": "I know kung fu…",
+    "duration": 10.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "kung-fu.svg"
+  },
+  {
+    "id": "no-spoon",
+    "group": "Simulation",
+    "when": "Rethinking the problem",
+    "caption": "There is no spoon…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "no-spoon.svg"
+  },
+  {
+    "id": "spoon-code",
+    "group": "Simulation",
+    "when": "Rewriting something",
+    "caption": "There is no spoon…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "spoon-code.svg"
+  },
+  {
+    "id": "claude-bends",
+    "group": "Simulation",
+    "when": "Working around a limit",
+    "caption": "There is no spoon…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "claude-bends.svg"
+  },
+  {
+    "id": "slow-dodge",
+    "group": "Simulation",
+    "when": "Getting around an error",
+    "caption": "Missed me…",
+    "duration": 8.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "slow-dodge.svg"
+  },
+  {
+    "id": "the-jump",
+    "group": "Simulation",
+    "when": "Trying a bold change",
+    "caption": "Free your mind…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "the-jump.svg"
+  },
+  {
+    "id": "see-code",
+    "group": "Simulation",
+    "when": "Reading the code",
+    "caption": "Seeing the code…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "see-code.svg"
+  },
+  {
+    "id": "hero-land",
+    "group": "Simulation",
+    "when": "Starting a task",
+    "caption": "Making an entrance…",
+    "duration": 8.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "hero-land.svg"
+  },
+  {
+    "id": "rabbit-hole",
+    "group": "Wonderland",
+    "when": "Digging into the details",
+    "caption": "Down the rabbit hole…",
+    "duration": 10.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "rabbit-hole.svg"
+  },
+  {
+    "id": "white-rabbit",
+    "group": "Wonderland",
+    "when": "Following a lead",
+    "caption": "Follow the white rabbit…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "white-rabbit.svg"
+  },
+  {
+    "id": "mushroom",
+    "group": "Wonderland",
+    "when": "Finding the right size",
+    "caption": "One side makes you taller…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "mushroom.svg"
+  },
+  {
+    "id": "cat-grin",
+    "group": "Wonderland",
+    "when": "Most of it is gone now",
+    "caption": "All that is left is a grin…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "cat-grin.svg"
+  },
+  {
+    "id": "drink-me",
+    "group": "Compacting",
+    "when": "Compacting the conversation",
+    "caption": "Drink me…",
+    "duration": 10.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "drink-me.svg"
+  },
+  {
+    "id": "tea-party",
+    "group": "Wonderland",
+    "when": "Taking a short break",
+    "caption": "Tea party…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "tea-party.svg"
+  },
+  {
+    "id": "looking-glass",
+    "group": "Wonderland",
+    "when": "Comparing two versions",
+    "caption": "Through the looking glass…",
+    "duration": 9.0,
+    "playback": "loop",
+    "width": 72,
+    "height": 28,
+    "file": "looking-glass.svg"
   }
 ]
