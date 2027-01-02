@@ -165,7 +165,7 @@ impl TerminalPage {
             _ if is_go_to_key(key, mods) => _ = host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to(host)),
             // A shell needs no Ctrl+F; an editor turns a page with it.
             _ if FindKey::of(key, mods) == Some(FindKey::Here) && !self.terminal.does_program_fill_screen() => {
-                host.with_parent_page(|project: &mut ProjectPage, host| project.find_from_pane(host));
+                host.with_parent_page(|project: &mut ProjectPage, host| project.find_in_pane(host));
             }
             _ if FindKey::of(key, mods) == Some(FindKey::InAllFiles) => {
                 let words: String = self.terminal.selected().filter(|words| !words.contains('\n')).unwrap_or_default();

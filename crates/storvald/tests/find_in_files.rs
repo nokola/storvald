@@ -1,7 +1,7 @@
 //! Ctrl+F pressed again: the box over a project's tree that finds words in all
 //! files of the project.
 
-use crate::guests::{FILE, in_file, let_go_pane_over, open_and_keep, pane_of, read};
+use crate::guests::{FILE, in_file, let_go_pane_over, open_and_keep, pane_of, read, two_projects};
 use crate::place;
 
 use std::path::PathBuf;
@@ -10,10 +10,11 @@ use place::*;
 use storvald::AppState;
 use storvald::pane_kind::{TREE_PATH, guest_path};
 use storvald::project_page::ProjectPage;
+use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::terminal_path;
 use storvald::ui::project_page::Pane;
-use turbodot::gogo::{Key, Mods, NodeId, NodeName, PointEpx, RectEpx};
+use turbodot::gogo::{Key, Mods, NodeId, NodeName, PointEpx, RectEpx, Side};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{Program, WindowId};
 
@@ -105,8 +106,8 @@ fn does_hint_show(program: &Program<AppState>, path: &str) -> bool {
 fn ctrl_f_again_finds_in_all_files() {
     let (_place, mut program) = with_moons("find_all");
     tap(&mut program, &RowKey::File("src".to_string()));
+    // The row pressed has the keyboard, and the file is the pane in use.
     open_and_keep(&mut program, "plan.txt");
-    in_file(&mut program, "plan.txt", |_, host| host.focus(FILE.code));
     let scrolled = |program: &Program<AppState>| (tree_ui(program).is_opened(TREE.lists, &ItemKey::from(&RowKey::File("src".to_string()))), row_rect(program, &RowKey::File("plan.txt".to_string())));
     let before: (bool, RectEpx) = scrolled(&program);
     assert_eq!(shown_sides(&program), (false, true));
@@ -220,6 +221,42 @@ fn ctrl_f_in_a_terminal_says_where_the_next_one_leads() {
     until(&mut program, |program| program.app().terminals[0].text().contains("full"));
     press(&mut program, Key::Char('f'), Mods::CTRL);
     assert!(!does_hint_show(&program, &path) && shell.take_heard().contains('\u{6}'), "an editor's own key");
+}
+
+/// A picture has nothing to type in. After a press on it nothing has the keyboard,
+/// so Ctrl+F shows the hint over it: as its row in the tree was pressed, and as the
+/// person comes back from the box. The same with two projects side by side.
+///
+/// Red when the box keeps the keyboard after a press on the picture: one Ctrl+F
+/// then leads to all files with no hint (docs/todo-claude.md/CL118).
+#[test]
+fn ctrl_f_over_a_picture_shows_the_hint_each_time() {
+    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#f00"/></svg>"##;
+    let (place, rover, mut program) = two_projects("find_picture_file", &[("moon.svg", SVG)]);
+    tap(&mut program, &RowKey::File("moon.svg".to_string()));
+    read(&mut program, "moon.svg");
+    let twice = |program: &mut Program<AppState>, when: &str| {
+        press(program, Key::Char('f'), Mods::CTRL);
+        assert!(does_hint_show(program, "moon.svg") && !in_box(program).1, "{when}: the first says where the next leads");
+        press(program, Key::Char('f'), Mods::CTRL);
+        assert!(!does_hint_show(program, "moon.svg") && in_box(program).1, "{when}: the next goes there");
+    };
+    twice(&mut program, "from its row");
+    for when in ["after a press on it", "after another", "beside another project"] {
+        if when == "beside another project" {
+            assert!(program.with_page(|_: &mut ShellPage, host| {
+                let [moon, rover]: [NodeId; 2] = [&place.folder, &rover].map(|folder| host.ui.row_for_key(SHELL.top, &ItemKey::Str(folder.display().to_string())).expect("its pane"));
+                assert!(host.ui.move_pane_beside(rover, moon, Side::Right));
+            }));
+            show_project(&mut program, &place.folder);
+            assert_eq!(program.app().tabs.shown.len(), 2);
+        }
+        let picture: PointEpx = rect(&program, PROJECT.open_files.at(pane_of(&program, "moon.svg")).content).center();
+        tap_at(&mut program, picture);
+        frames(&mut program);
+        assert!(!in_box(&program).1, "the box let go of the keyboard");
+        twice(&mut program, when);
+    }
 }
 
 /// The lines follow the files: one that is saved, one that comes, one that goes,

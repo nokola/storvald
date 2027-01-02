@@ -142,6 +142,8 @@ What changed in Storvald for the people who use it, newest first.
   back, and the next Esc leads back to where you were. Ctrl+Shift+F goes to the box at once. Where
   nothing finds, as in a terminal, the first Ctrl+F says where the second one leads; an editor that
   fills the terminal and an app that runs live keep Ctrl+F.
+- **An app of your own can take the keyboard from every control**: `host.unfocus()`, for a page with
+  nothing to type in.
 - **A chat has empty room under its last line**, and the animation beside what Claude does starts
   further right than Claude's words, so you see it at once.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a

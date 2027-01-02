@@ -675,19 +675,21 @@ impl FilePage {
     /// tab, a key, or a press in the pane. What of this page has the
     /// keyboard keeps it, else the text takes it, and every other page
     /// lets go (`Host::focus`). A file whose text does not show yet
-    /// takes it once its text does.
+    /// takes it once its text does. Over one that shows no text, such as a
+    /// picture, nothing has the keyboard.
     ///
     /// Needed so a key goes to the file in use: after a click on a tab,
     /// the tab had the keyboard and Ctrl+F went nowhere, or to another
     /// file that kept it, whose find bar opened.
     pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
-        if !self.shows_text {
-            self.is_keyboard_due = true;
+        self.is_keyboard_due = !self.shows_text && self.is_reading();
+        if self.is_keyboard_due {
             return;
         }
-        self.is_keyboard_due = false;
-        let node: NodeId = host.ui.input.focused().unwrap_or(self.searched());
-        host.focus(node);
+        match host.ui.input.focused().or(self.shows_text.then(|| self.searched())) {
+            Some(node) => host.focus(node),
+            None => host.unfocus(),
+        }
     }
 
     /// The page of the file, with `place` in its text selected and in view once
@@ -1349,7 +1351,7 @@ impl Page<AppState> for FilePage {
         if std::mem::take(&mut self.is_left_at_due) {
             self.left_at = host.ui.place_at_top(NAMES.markdown);
         }
-        if self.is_keyboard_due && self.shows_text {
+        if self.is_keyboard_due && (self.shows_text || !self.is_reading()) {
             self.take_keyboard(host);
         }
         if std::mem::take(&mut self.is_text_menu_due) {

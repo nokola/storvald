@@ -6,17 +6,18 @@
 //! What looks through the files is `find_in_files`.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use turbodot::gogo::{Key, RowAtTop};
+use turbodot::gogo::{Key, Mods, RowAtTop};
 use turbodot::prelude::*;
 
 use super::ProjectPage;
+use crate::chat_page::ChatPage;
 use crate::file_icons::icon_of;
 use crate::file_page::{FilePage, PlaceToShow};
 use crate::find_in_files::{FilesToSearch, Found, FoundFile, FoundLine, LINES_AT_MOST, Search, Words};
-use crate::pane_kind::{TREE_PATH, is_tree};
+use crate::pane_kind::{PaneKind, TREE_PATH, is_tree, project_and_path};
 use crate::project_files::folder_of;
 use crate::project_tree_page::ProjectTreePage;
 use crate::ui::project_page::{NAMES, Pane};
@@ -121,18 +122,44 @@ fn items_of(found: &Found) -> Vec<Item> {
 }
 
 impl ProjectPage {
-    /// Ctrl+F that no page took: the pane in use has nothing to find in. Shows a
-    /// hint there, and goes to the box at the next Ctrl+F. Goes there at once
-    /// from the tree, and with no pane open.
-    pub(crate) fn find_from_pane(&mut self, host: &mut Host<AppState>) {
-        let pane: Option<String> = ProjectPage::pane_in_use(host).filter(|pane| !is_tree(pane));
-        let Some(pane) = pane.filter(|pane| self.find.hint.as_ref().is_none_or(|hint| hint.pane != *pane)) else {
-            self.find_in_all_files(host, "");
+    /// Ctrl+F that no page with the keyboard took: finds in the pane in use, by
+    /// the find bar of its chat or its file. One with nothing to find in shows a
+    /// hint, and the next Ctrl+F goes to the box over the tree. With the tree in
+    /// use, or no pane open, the first one does.
+    ///
+    /// Needed from a row of the tree: a file pressed there shows beside it, and the
+    /// row keeps the keyboard.
+    pub(crate) fn find_in_pane(&mut self, host: &mut Host<AppState>) {
+        let Some(pane) = ProjectPage::pane_in_use(host) else { return self.find_in_all_files(host, "") };
+        let (of, own): (&Path, &str) = project_and_path(&pane, &self.folder);
+        let kind: PaneKind = PaneKind::of(own);
+        if kind == PaneKind::Tree {
+            // Another project's: it finds in the files of that one.
+            ProjectPage::with_project_page(host, of, |page, host| page.find_in_all_files(host, ""));
             return;
-        };
+        }
+        if ProjectPage::hand_ctrl_f_to(host, &pane, kind) {
+            return;
+        }
+        if self.find.hint.as_ref().is_some_and(|hint| hint.pane == pane) {
+            return self.find_in_all_files(host, "");
+        }
         self.hide_find_hint(host);
         ProjectPage::show_find_hint(host, &pane, true);
         self.find.hint = Some(Hint { pane, left_sec: HINT_SHOWS_SEC });
+    }
+
+    /// Hands Ctrl+F to the page of the chat or the file in `pane`. Returns whether
+    /// it took the key.
+    fn hand_ctrl_f_to(host: &mut Host<AppState>, pane: &str, kind: PaneKind) -> bool {
+        let Some((_, content)) = ProjectPage::box_of(host, pane) else { return false };
+        let mut is_taken: bool = false;
+        match kind {
+            PaneKind::Chat(_) => _ = host.with_child_page(content, |chat: &mut ChatPage, host| is_taken = chat.shortcut(host, Key::Char('f'), Mods::CTRL)),
+            PaneKind::File => _ = host.with_child_page(content, |file: &mut FilePage, host| is_taken = file.shortcut(host, Key::Char('f'), Mods::CTRL)),
+            _ => {}
+        }
+        is_taken
     }
 
     fn show_find_hint(host: &mut Host<AppState>, pane: &str, shows: bool) {

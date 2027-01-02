@@ -3552,15 +3552,12 @@ impl Page<AppState> for ProjectPage {
             self.walk_jumps(host, key == Key::Left);
             return true;
         }
-        // Two projects show and the person is in none of them yet: for Ctrl+P the
-        // window's own page lists the files of both alike.
-        if !host.has_keyboard() && host.app.tabs.shown.len() > 1 {
-            return false;
-        }
         match FindKey::of(key, mods) {
-            Some(FindKey::Here) => self.find_from_pane(host),
+            Some(FindKey::Here) => self.find_in_pane(host),
             Some(FindKey::InAllFiles) => self.find_in_all_files(host, ""),
-            None if is_go_to_key(key, mods) => self.open_go_to(host),
+            // Two projects show and the person is in none of them yet: the window's
+            // own page lists the files of both alike.
+            None if is_go_to_key(key, mods) && (host.has_keyboard() || host.app.tabs.shown.len() < 2) => self.open_go_to(host),
             None => return false,
         }
         true

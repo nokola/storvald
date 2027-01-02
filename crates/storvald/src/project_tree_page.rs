@@ -318,13 +318,19 @@ impl Page<AppState> for ProjectTreePage {
         self.focus_due(host);
     }
 
-    /// Ctrl+F in the tree, and Ctrl+Shift+F: the box over it has the keyboard.
+    /// Ctrl+Shift+F, and Ctrl+F in the box that finds in all files: the box has
+    /// the keyboard, its words selected. From a row of the tree the project's
+    /// page takes Ctrl+F (`ProjectPage::find_in_pane`).
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
-        let is_for_find: bool = FindKey::of(key, mods).is_some();
-        if is_for_find {
+        let is_asked: bool = match FindKey::of(key, mods) {
+            Some(FindKey::Here) => host.ui.input.focused() == Some(NAMES.find_words),
+            Some(FindKey::InAllFiles) => true,
+            None => false,
+        };
+        if is_asked {
             self.note(host, TreeNoted::FindAsked);
         }
-        is_for_find
+        is_asked
     }
 
     /// Back (Esc) empties the box that finds in all files, and the tree is as it

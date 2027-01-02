@@ -189,7 +189,9 @@ fn a_page_that_stands_in_for_a_window_closes_by_a_step_back() {
 }
 
 /// A field that code gives the keyboard in one window leaves the field of
-/// another window its caret: each window has a keyboard focus of its own.
+/// another window its caret: each window has a keyboard focus of its own. Code
+/// that takes the keyboard from all controls (`Host::unfocus`) does so in its own
+/// window.
 ///
 /// Red when a find bar opened in one window takes the caret out of a field
 /// of the other window.
@@ -202,6 +204,8 @@ fn a_field_focused_in_one_window_keeps_the_other_windows() {
     frame_both(&mut program, tools);
     assert_eq!(program.ui().input.focused(), Some(NAMES.field), "the first window's field keeps the keyboard");
     assert_eq!(program.in_window(tools, |program| program.ui().input.focused()), Some(Some(NAMES.second_field)));
+    assert!(program.with_page::<FileOnlyPage>(|_, host| host.unfocus()));
+    assert_eq!((program.ui().input.focused(), program.in_window(tools, |program| program.ui().input.focused())), (None, Some(Some(NAMES.second_field))), "the first window's lets go");
 }
 
 /// Red when a page asks to close a window by its name and nothing happens.

@@ -404,6 +404,27 @@ impl<'a, A: 'static> Host<'a, A> {
     /// next layout (`Page::after_layout`). A field of another page that
     /// lets go is not heard (its `on:change`), nor this page's own.
     pub fn focus(&mut self, node: impl gogo_ui::NodeName) {
+        self.take_focus_from_other_pages();
+        let _ = self.ui.focus(node);
+    }
+
+    /// Takes the keyboard from the control that has it, in whichever page of
+    /// this page's window: no control hears the next key, and a shortcut goes to
+    /// the page drawn on top (`Page::shortcut`).
+    ///
+    /// Needed when a person goes to a page with nothing to type in, such as a
+    /// picture: the field they come from, in another page, would go on taking
+    /// their keys.
+    ///
+    /// Gotcha: as with `focus`, a field that lets go is not heard (its
+    /// `on:change`).
+    pub fn unfocus(&mut self) {
+        self.take_focus_from_other_pages();
+        let _ = self.ui.input.focus_on(&self.ui.page, &mut self.ui.runtime, self.ui.kept.frame(), None);
+    }
+
+    /// Every other page of this page's window lets go of the keyboard.
+    fn take_focus_from_other_pages(&mut self) {
         // The pages of this page's window: each window has a keyboard focus
         // of its own, which a field of another window leaves as it is.
         let facts: &crate::device_facts::ProgramFacts = self.device.facts;
@@ -418,7 +439,6 @@ impl<'a, A: 'static> Host<'a, A> {
                 let _ = other.input.focus_on(&other.page, &mut other.runtime, other.kept.frame(), None);
             }
         }
-        let _ = self.ui.focus(node);
         // The pages that called into this one are in no slot above.
         self.nav.is_keyboard_taken = true;
     }
