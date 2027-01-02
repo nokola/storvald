@@ -1,4 +1,4 @@
-# `many_carets_down` at commit b05d12c555105e59dd9f2f4d04da7467557d6c6f: instructions by function, 3373710319 in all.
+# `many_carets_down` at commit 682bd4e1f207d7ceef44d924c57d15fd3d040246: instructions by function, 3373719056 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -24,7 +24,7 @@
 47345310 <gogo_ui::document::edit::DocumentRows>::read_line
 44907351 __memset_avx2_unaligned_erms
 40616642 <parley::layout::run::Run<u16>>::line_slice
-40141447 __memcpy_avx_unaligned_erms
+40138795 __memcpy_avx_unaligned_erms
 35272347 <harfrust::buffer::Buffer>::push
 28921404 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 28859193 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -60,7 +60,7 @@
 1343545 <gogo_ui::blocks::SourceMap>::line_of
 1316053 <alloc::vec::Vec<gogo_edit::caret::Caret> as alloc::vec::spec_from_iter::SpecFromIter<gogo_edit::caret::Caret, core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<gogo_edit::caret::Caret>>, <gogo_edit::caret::Carets>::each<<gogo_edit::edit::TextEdit>::move_carets::{closure#0}>::{closure#0}>>>::from_iter
 1019010 harfrust::ot::lookup::gsub::apply_ligature::<2>
-905665 <gogo_ui::document::edit::DocumentRows>::caret_rect
+911508 <gogo_ui::document::edit::DocumentRows>::caret_rect
 896093 core::slice::sort::stable::drift::sort::<(usize, gogo_edit::caret::Caret), <[(usize, gogo_edit::caret::Caret)]>::sort_by_key<(usize, usize), <gogo_edit::caret::Carets>::new::{closure#0}>::{closure#0}>
 883142 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 609461 _int_malloc
@@ -69,8 +69,8 @@
 221877 <fontique::family_name::NameKey>::from_str
 207210 _int_free_merge_chunk
 201334 realloc
+197816 gogo_ui::document::push_draws
 194400 _int_realloc
-192116 gogo_ui::document::push_draws
 135868 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 132400 <alloc::raw_vec::RawVecInner>::finish_grow
 130563 <parley::layout::line_break::BreakLines<()>>::start_new_line
@@ -111,7 +111,7 @@
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 29370 core::unicode::unicode_data::conversions::to_lower
-29241 __memcmp_avx2_movbe
+28881 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>
@@ -154,7 +154,7 @@
 13083 <parley::layout::run::Run<u16>>::glyphs_in
 13083 <std::sys::sync::once::futex::Once>::call
 12816 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
-12370 <gogo_ui::document::DocumentView>::lay_out
+12661 <gogo_ui::document::DocumentView>::lay_out
 12282 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
 11748 <gogo_text::parley_parts::ParleyParts>::lay_out
 11748 fontique::matching::match_font
@@ -211,7 +211,7 @@
 4806 parley_engine::shape::shaper::features_to_harfrust
 4539 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 4539 harfrust::ot::gpos::position_finish_offsets
-4412 0x000000000524c680
+4412 0x000000000524e680
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
 3760 floorf
@@ -240,7 +240,7 @@
 1068 <parley::resolve::ResolveContext>::features
 1068 <parley_engine::analyzer::Analyzer>::analyze
 994 gogo_ui::draw::walk'2
-971 <gogo_ui::runtime::Runtime>::lay_out_documents
+966 <gogo_ui::runtime::Runtime>::lay_out_documents
 823 __rustc::__rust_no_alloc_shim_is_unstable_v2
 741 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 721 gogo_ui::draw::walk
@@ -274,7 +274,7 @@
 153 <gogo_ui::layout::LayoutCache>::run
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 145 core::ptr::drop_glue::<gogo_ui::document::edit::DocumentRows>
-137 <gogo_ui::input::Input>::key
+138 <gogo_ui::input::Input>::key
 135 <gogo_ui::runtime::Resolved>::color_by_id
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
@@ -287,7 +287,6 @@
 105 <gogo_ui::runtime::Runtime>::edit_document::<<gogo_ui::input::Input>::key_in_document::{closure#0}>
 105 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 104 <gogo_ui::layout::LookCopy>::follow
-102 <gogo_ui::document::DocumentView>::lay_out::{closure#14}
 99 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#1}>
 98 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
@@ -319,6 +318,7 @@
 55 <turbodot::pages::PageStack>::get
 54 gogo_ui::layout::document_view
 53 <gogo_ui::runtime::Runtime>::glide_in_place
+52 core::ptr::drop_glue::<gogo_ui::syntax::CodeColors>
 51 <turbodot::pages::PageStack>::key_to
 51 gogo_ui::draw::walk::{closure#3}
 51 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
@@ -334,36 +334,35 @@
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
-43 core::ptr::drop_glue::<gogo_ui::syntax::CodeColors>
 42 __set_vma_name
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 38 <gogo_ui::runtime::Runtime>::compose_motion
 38 <gogo_ui::runtime::Runtime>::start_editing
+38 core::ptr::drop_glue::<gogo_ui::rich::RichText>
+35 <gogo_ui::input::Input>::key_in_document
 35 <gogo_ui::runtime::Runtime>::settle_presses
-34 core::ptr::drop_glue::<gogo_ui::rich::RichText>
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 34 gogo_ui::zoom::settle
-33 <gogo_ui::input::Input>::key_in_document
 33 <turbodot::pages::PageStack>::get_mut
 33 __glibc_morecore
 33 brk
 31 <gogo_ui::runtime::Resolved>::text_size
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 26 <gogo_ui::document::DocumentView>::place_link
 26 <gogo_ui::document::DocumentView>::rows_look
 26 <gogo_ui::input::Input>::menu_key
 26 gogo_ui::document::edit::edit_key
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <gogo_ui::document::edit::Editing>::run
 24 gogo_ui::draw::selection_color
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 23 <gogo_ui::document::DocumentView>::set_colors
+23 <gogo_ui::input::Input>::key_for_menus
 22 <gogo_ui::input::Input>::tabs_key
 22 <gogo_ui::input::Input>::takes_every_key
 22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-21 <gogo_ui::input::Input>::key_for_menus
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 19 <alloc::vec::Vec<gogo_edit::edit::ClosedPair>>::retain::<<gogo_edit::edit::TextEdit>::forget_left_pairs::{closure#0}>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>

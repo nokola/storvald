@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit b05d12c555105e59dd9f2f4d04da7467557d6c6f: instructions by function, 113020 in all.
+# `leave_and_come_back` at commit 682bd4e1f207d7ceef44d924c57d15fd3d040246: instructions by function, 113032 in all.
 # A function's own code only: what it calls is counted at the called function.
 10349 _int_free_merge_chunk
 9123 <gogo_ui::runtime::Runtime>::tick
@@ -93,11 +93,11 @@
 107 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 102 gogo_ui::zoom::settle
 98 <turbodot::program::Program<storvald_perf::AppState>>::page_covers_screen
+87 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 86 <gogo_ui::runtime::Resolved>::override_of_by_id
 82 <turbodot::program::Program<storvald_perf::AppState>>::back_body
 76 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
-75 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 75 core::ptr::drop_glue::<turbodot::pages::PageUi>
 72 gogo_ui::layout::sym_diff_nodes
 71 <turbodot::program::Program<storvald_perf::AppState>>::start_enter

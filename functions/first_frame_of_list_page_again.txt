@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit b05d12c555105e59dd9f2f4d04da7467557d6c6f: instructions by function, 8494882 in all.
+# `first_frame_of_list_page_again` at commit 682bd4e1f207d7ceef44d924c57d15fd3d040246: instructions by function, 8494890 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483669 <gogo_ui::page::Page>::kind_default::{closure#0}
 1233001 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -127,7 +127,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 167 <gogo_ui::runtime::Runtime>::compose_motion
-164 0x000000000524c680
+164 0x000000000524e680
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 148 <gogo_ui::layout::Lay>::place_children
@@ -161,7 +161,7 @@
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 59 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
-50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
