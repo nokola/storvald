@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 9d36bed94a866c15289082602674801ba293113e: instructions by function, 148104 in all.
+# `open_controls_page` at commit 5d85d57bd881eca60ac4680109b0e6bf2a47460c: instructions by function, 148104 in all.
 # A function's own code only: what it calls is counted at the called function.
 73103 __memcpy_avx_unaligned_erms
 7853 <gogo_ui::runtime::Runtime>::new

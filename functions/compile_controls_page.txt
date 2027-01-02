@@ -1,4 +1,4 @@
-# `compile_controls_page` at commit 9d36bed94a866c15289082602674801ba293113e: instructions by function, 3360037 in all.
+# `compile_controls_page` at commit 5d85d57bd881eca60ac4680109b0e6bf2a47460c: instructions by function, 3360101 in all.
 # A function's own code only: what it calls is counted at the called function.
 274215 _int_malloc
 255195 <gogo_ui::compile::Compiler>::node_inner'2
@@ -103,9 +103,9 @@
 1809 <gogo_ui::page::Page>::mark_touch_margins
 1795 <gogo_ui::page::Page>::mark_text_styles
 1738 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
+1635 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
 1590 <alloc::string::String as core::fmt::Write>::write_str
-1571 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1526 <&mut core::iter::traits::iterator::Iterator::any::check<&&str, gogo_ui::compile::untranslated_in_value::{closure#0}>::{closure#0} as core::ops::function::FnMut<((), &&str)>>::call_mut
 1488 core::slice::memchr::memchr_aligned
 1451 <alloc::vec::Vec<gogo_ui::page::Value> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Value, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::page::Page>::note_file_fonts::{closure#0}>, <gogo_ui::page::Page>::note_file_fonts::{closure#1}>>>::from_iter
