@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit 7e6896c6a1b71640594f7805c9ed41c4344debe6: instructions by function, 563065 in all.
+# `dock_drag_step` at commit 18fc654280be8864bdd78f7f53221438fbbbbdec: instructions by function, 562959 in all.
 # A function's own code only: what it calls is counted at the called function.
 89468 <gogo_ui::layout::LookCopy>::diff
 87993 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -26,9 +26,9 @@
 1122 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 660 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 559 <gogo_ui::runtime::Resolved>::gone_by_id
-543 <gogo_ui::page::Placement>::write
+429 <gogo_ui::page::Placement>::write
 411 <gogo_ui::dock::Dock>::landing_of
-406 <gogo_ui::runtime::Runtime>::frame_retained
+408 <gogo_ui::runtime::Runtime>::frame_retained
 370 <gogo_ui::runtime::Runtime>::tick
 306 <gogo_ui::input::Input>::tell_kept
 305 <gogo_ui::input::Input>::drag_tab
@@ -62,8 +62,8 @@
 78 <gogo_ui::runtime::Runtime>::is_moving
 76 <gogo_ui::dock::Dock>::place_of
 75 <gogo_ui::dock::Part>::each_open::<gogo_ui::tab_drag::groups_open_in::{closure#0}>'2
+75 <gogo_ui::input::Input>::touch
 74 <gogo_ui::draw::DrawCache>::run
-73 <gogo_ui::input::Input>::touch
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::draw::own_opacity
@@ -89,10 +89,10 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 34 gogo_ui::zoom::settle
 34 storvald_perf::counts::counted::<storvald_perf::scenarios::dock_drag_step::{closure#0}>::{closure#0}
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::group::{closure#0}>::{closure#0}
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_of::{closure#3}>
 26 <gogo_ui::dock::Part>::is_folded'2
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 gogo_ui::runtime::shown_for_key
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
