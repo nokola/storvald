@@ -89,8 +89,6 @@ fn says_claude_does(program: &Program<AppState>, session: &str, step: &str) -> b
 
 /// What moves on the chat's tab in the place of Claude's icon: "busy", "asks".
 /// "": the icon shows.
-///
-/// Red here when two of the three show, or the one that shows stands still.
 #[track_caller]
 fn sign_on_tab(program: &Program<AppState>, session: &str) -> &'static str {
     let ui: &PageUi = content(program);
@@ -100,14 +98,7 @@ fn sign_on_tab(program: &Program<AppState>, session: &str) -> &'static str {
     let pane: NodeId = ui.rows(PROJECT.open_files).into_iter().find(|row| ui.row_key(*row).is_some_and(is_its)).expect("the chat has a pane");
     let strip: NodeId = ui.strip_of_pane(pane).expect("its strip");
     let row: NodeId = ui.runtime.picked_tab_row(&ui.page, strip).expect("its tab, the picked one");
-    let shown: Vec<(NodeId, &str)> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && ui.layout().expect("laid out").rect(*node).w > Epx::ZERO).map(|node| (node, ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next().unwrap_or_default())).filter(|(_, name)| ["icon", "busy", "asks"].contains(name)).collect();
-    let &[(node, shown)] = &shown[..] else { panic!("one of the three: {shown:?}") };
-    assert_eq!(ui.runtime.is_picture_moving(node), shown != "icon", "{shown} moves");
-    match shown {
-        "busy" => "busy",
-        "asks" => "asks",
-        _ => "",
-    }
+    sign_in(ui, row)
 }
 
 /// What the line under the chat says that Claude does: beside the animation,
@@ -2321,7 +2312,7 @@ fn every_control_has_a_name() {
     named(&program, "a project");
     go_on_in_terminal(&place, &mut program, 0);
     named(&program, "a terminal");
-    let rows: Vec<String> = program.access_nodes().into_iter().filter(|(_, node)| node.role == AccessRole::TreeRow).map(|(_, node)| node.name).collect();
+    let rows: Vec<String> = rows_as_heard(&program);
     let at = |start: &str| rows.iter().position(|row| row.starts_with(start)).unwrap_or_else(|| panic!("{start}: {rows:?}"));
     assert_eq!(at("New session") + 1, at("Earlier"), "in the order they show: {rows:?}");
     start_session_by(&mut program, &RowKey::NewSession);
@@ -2348,11 +2339,13 @@ fn every_control_has_a_name() {
 
 /// A chat's tab shows a ring that turns while Claude is at work and a hand that
 /// waves while Claude asks, in the place of Claude's icon. So does the tab of a
-/// chat that is a guest in another project. A chat at rest keeps no frames
-/// coming.
+/// chat that is a guest in another project, and the chat's row in "Working on",
+/// where a screen reader says what the icon shows. A chat at rest keeps no
+/// frames coming.
 ///
-/// Red when a person cannot tell from the tabs which chat waits for them, when
-/// the sign stands still, or when the window draws on with nothing that moves.
+/// Red when a person cannot tell from the tabs or the rows which chat waits for
+/// them, when the sign stands still, when a person who listens hears the name
+/// alone, or when the window draws on with nothing that moves.
 #[test]
 fn a_chats_tab_says_what_claude_does() {
     let place: Place = Place::new("chat_tab_sign", &["main.rs"]);
@@ -2361,17 +2354,25 @@ fn a_chats_tab_says_what_claude_does() {
     let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     let comes_to_rest = |program: &mut Program<AppState>| (0..600).any(|_| !program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0));
+    let row: RowKey = session_key(&program, 0);
+    let on_row = |program: &Program<AppState>, sign: &'static str, words: &[&str], heard: &str| {
+        assert_eq!(seen_on_row(program, &row), (sign, words.iter().map(|word| word.to_string()).collect()));
+        assert!(rows_as_heard(program).iter().any(|row| row == heard), "`{heard}` in {:?}", rows_as_heard(program));
+    };
     assert_eq!(sign_on_tab(&program, &session), "");
+    on_row(&program, "", &["New session"], "New session, idle");
     assert!(comes_to_rest(&mut program), "a chat at rest");
 
     say(&mut program, "Work");
     until(&mut program, |program| says_claude_thinks(program, &session));
     frame(&mut program);
     assert_eq!(sign_on_tab(&program, &session), "busy");
+    on_row(&program, "busy", &["New session"], "New session, busy");
     claude.say(json!({ "type": "control_request", "request_id": "r", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo run" } } }));
     until(&mut program, |program| is_there(program, &session, CHAT.allow));
     frame(&mut program);
     assert_eq!(sign_on_tab(&program, &session), "asks");
+    on_row(&program, "asks", &["New session", "asks"], "New session, asks");
     press(&mut program, &session, CHAT.allow);
     frame(&mut program);
     frame(&mut program);

@@ -686,10 +686,10 @@ pub fn is_shown_in_tree(program: &Program<AppState>, node: impl NodeName) -> boo
     tree_rect(program, node).h > Epx::ZERO
 }
 
-/// The rows over Todos as the page has them, two spaces a level, with their
-/// status.
+/// The rows over Todos as the page has them, two spaces a level, with what
+/// a screen reader says after the title: `[VS Code, busy]`.
 pub fn side_pane(program: &Program<AppState>) -> Vec<String> {
-    page(program).side_rows().iter().take_while(|row| row.key != RowKey::List(List::Todos)).map(|row| format!("{}{}{}", "  ".repeat(usize::from(row.level)), row.title, if row.status.is_empty() { String::new() } else { format!(" [{}]", row.status) })).collect()
+    page(program).side_rows().iter().take_while(|row| row.key != RowKey::List(List::Todos)).map(|row| format!("{}{}{}", "  ".repeat(usize::from(row.level)), row.title, if row.said().is_empty() { String::new() } else { format!(" [{}]", row.said()) })).collect()
 }
 
 /// The sessions, the terminals and what "Earlier" has: the rows under "+ New
@@ -751,6 +751,37 @@ pub fn row_rect(program: &Program<AppState>, key: &RowKey) -> RectEpx {
     let ui: &PageUi = tree_ui(program);
     let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}`: {:#?}", side_pane(program)));
     tree_rect(program, row)
+}
+
+/// What moves in the place of an icon under `row` of `ui`, the row of a session
+/// or its tab: "busy", "asks". "": the icon shows.
+///
+/// Red here when two of the three show, or the one that shows stands still.
+#[track_caller]
+pub fn sign_in(ui: &PageUi, row: NodeId) -> &'static str {
+    let shown: Vec<(NodeId, &str)> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && ui.layout().expect("laid out").rect(*node).w > Epx::ZERO).map(|node| (node, ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next().unwrap_or_default())).filter(|(_, name)| ["icon", "busy", "asks"].contains(name)).collect();
+    let &[(node, shown)] = &shown[..] else { panic!("one of the three: {shown:?}") };
+    assert_eq!(ui.runtime.is_picture_moving(node), shown != "icon", "{shown} moves");
+    match shown {
+        "busy" => "busy",
+        "asks" => "asks",
+        _ => "",
+    }
+}
+
+/// What a person sees of the row `key` of the side pane: what moves in the
+/// place of its icon (`sign_in`), and the words on it.
+#[track_caller]
+pub fn seen_on_row(program: &Program<AppState>, key: &RowKey) -> (&'static str, Vec<String>) {
+    let ui: &PageUi = tree_ui(program);
+    let row: NodeId = ui.rows(TREE.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).expect("the row shows");
+    let words = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.layout().expect("laid out").rect(*node).w > Epx::ZERO).filter_map(|node| ui.text_of(node)).filter(|text| !text.is_empty()).map(str::to_string).collect();
+    (sign_in(ui, row), words)
+}
+
+/// What a screen reader says for each row of the side pane that it can reach.
+pub fn rows_as_heard(program: &Program<AppState>) -> Vec<String> {
+    program.access_nodes().into_iter().filter(|(_, node)| node.role == turbodot::gogo::AccessRole::TreeRow).map(|(_, node)| node.name).collect()
 }
 
 pub fn tap(program: &mut Program<AppState>, key: &RowKey) {

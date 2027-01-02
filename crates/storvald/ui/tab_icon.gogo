@@ -1,7 +1,7 @@
-// The icon on a pane's tab. A chat's gives way to a picture that moves: a ring
-// that turns while Claude is at work, a hand that waves while Claude waits for
-// the person's answer. Code shows one of the three (`TabSign` in
-// `src/project_page.rs`).
+// The icon on a pane's tab, and on a session's row in the tree. That of a
+// session gives way to a picture that moves: a ring that turns while Claude is
+// at work, a hand that waves while Claude waits for the person's answer. Code
+// shows one of the three (`icon_or_sign` in `src/project_page.rs`).
 uses "look.gogo"
 
 widget TabIcon $icon="", $icon_shows=visible, $busy_shows=gone, $asks_shows=gone {

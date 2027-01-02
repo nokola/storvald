@@ -7,6 +7,7 @@
 uses "look.gogo"
 uses "file_menu.gogo"
 uses "needed_line.gogo"
+uses "tab_icon.gogo"
 
 View projectTree background=$back {
     // Ctrl and the wheel zooms all of it (`src/zoom_parts.rs`).
@@ -152,15 +153,16 @@ View projectTree background=$back {
             // opened. A chat that asks the person something stands
             // out, and a program with a mistake. 30: where a file's
             // icon starts.
-            template TreeItem for_type=session, $title="", $icon="", $status="", $warning="" {
+            template TreeItem for_type=session, $title="", $icon="", $icon_shows=visible, $busy_shows=gone, $asks_shows=gone, $status="", $warning="", $said="" {
                 Row width=fill, padding=4, padding_left=30, padding_right=14 {
-                    Image icon source=$icon, width=16, height=16, valign=center
+                    TabIcon icon=$icon, icon_shows=$icon_shows, busy_shows=$busy_shows, asks_shows=$asks_shows
                     gap 4
                     Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=baseline
                     // One of the two says something, 6 after the
-                    // title.
-                    Label status text=$status, padding_left=6, font_size=12, font_color=$dim, valign=baseline
-                    Label warning text=$warning, font_size=12, font_color=$warn, valign=baseline
+                    // title. A screen reader says what the icon shows
+                    // too: "VS Code, busy".
+                    Label status text=$status, accessibility_name=$said, padding_left=6, font_size=12, font_color=$dim, valign=baseline
+                    Label warning text=$warning, accessibility_name="", font_size=12, font_color=$warn, valign=baseline
                 }
                 when hovered background=$hover
                 when selected background=$pick
@@ -266,7 +268,7 @@ View projectTree background=$back {
             }
             empty { }
             repeat rows by $item.key {
-                TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count, status=$item.status, can_make=$item.can_make, can_change=$item.can_change, has_path=$item.has_path, typed=$item.typed, trouble=$item.trouble, trouble_shows=$item.trouble_shows
+                TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count, icon_shows=$item.icon_shows, busy_shows=$item.busy_shows, asks_shows=$item.asks_shows, status=$item.status, said=$item.said, can_make=$item.can_make, can_change=$item.can_change, has_path=$item.has_path, typed=$item.typed, trouble=$item.trouble, trouble_shows=$item.trouble_shows
             }
         }
     }

@@ -195,8 +195,9 @@ fn sessions_started_elsewhere_are_listed() {
     assert!(!is_shown_in_tree(&program, TREE.notice), "gone with the next press");
 }
 
-/// A session of VS Code says where it runs, and a press shows VS Code. When it
-/// has ended it is in "Earlier", and a press there opens it as a chat.
+/// A session of VS Code says where it runs, and its icon what it does. A press
+/// shows VS Code. When it has ended it is in "Earlier", and a press there opens
+/// it as a chat.
 #[test]
 fn a_session_of_another_editor_stays_when_it_ends() {
     let place: Place = Place::new("vs_code", &["main.rs"]);
@@ -227,6 +228,17 @@ fn a_session_of_another_editor_stays_when_it_ends() {
     // VS Code has it open again: its window shows, not the chat here.
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Boss fight [VS Code, busy]"]);
+    frame(&mut program);
+    let key: RowKey = RowKey::Session("a".to_string());
+    let words = |words: &[&str]| -> Vec<String> { words.iter().map(|word| word.to_string()).collect() };
+    assert_eq!(seen_on_row(&program, &key), ("busy", words(&["Boss fight", "VS Code"])), "a ring says what it does");
+    assert!(rows_as_heard(&program).contains(&"Boss fight, VS Code, busy".to_string()), "{:?}", rows_as_heard(&program));
+    // It waits for an answer, in Claude Code's own word.
+    place.programs.set_live(&[(7, "a", Some("Boss fight"), "waiting", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Boss fight [VS Code, asks]"]);
+    frame(&mut program);
+    assert_eq!(seen_on_row(&program, &key), ("asks", words(&["Boss fight", "VS Code, asks"])));
+    assert!(rows_as_heard(&program).contains(&"Boss fight, VS Code, asks".to_string()), "{:?}", rows_as_heard(&program));
     tap(&mut program, &RowKey::Session("a".to_string()));
     assert_eq!(*place.programs.shown.lock().unwrap(), [7, 7]);
 }
@@ -350,6 +362,7 @@ fn the_words_of_a_row_stand_on_one_line() {
         std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
         std::fs::write(path, text).expect("the file can be written");
     }
+    place.programs.in_vs_code.lock().unwrap().push(7);
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder)]);
     place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
@@ -388,7 +401,7 @@ fn the_words_of_a_row_stand_on_one_line() {
                 }
             }
         }
-        for expected in ["Boss fight | busy", "Todos | 50%", "todo-levels.md | 50%", "docs | 50%", "Rules | 1"] {
+        for expected in ["Boss fight | VS Code", "Todos | 50%", "todo-levels.md | 50%", "docs | 50%", "Rules | 1"] {
             assert!(beside.iter().any(|line| line == expected), "`{expected}` in {beside:?}");
         }
     }
@@ -400,7 +413,8 @@ fn the_words_of_a_row_stand_on_one_line() {
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn the_sessions_are_drawn() {
     let place: Place = Place::new("drawn", &["main.rs", "todo-levels.md"]);
-    place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder), (8, "b", Some("Save files in the cloud, and a menu for them"), "idle", &place.folder)]);
+    place.programs.in_vs_code.lock().unwrap().push(8);
+    place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder), (8, "b", Some("Save files in the cloud, and a menu for them"), "idle", &place.folder), (9, "c", Some("Third level"), "waiting", &place.folder)]);
     place.begin_in_terminal();
     let mut program: Program<AppState> = place.start_and_look();
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");

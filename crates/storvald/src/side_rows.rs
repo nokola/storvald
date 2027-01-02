@@ -176,6 +176,40 @@ impl From<&RowKey> for ItemKey {
     }
 }
 
+/// What a session does now. Its row in the side pane and its tab show that in
+/// the place of its icon (`ui/tab_icon.gogo`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionDoes {
+    /// Claude, or an agent of its, is at work.
+    Busy,
+    /// Claude waits for the person's answer.
+    Asks,
+    /// Claude waits for the next message.
+    Idle,
+}
+
+impl SessionDoes {
+    /// Returns what `word` stands for, a chat's (`Chat::status`) or Claude
+    /// Code's, or `None` for a word this version does not know.
+    pub fn of_word(word: &str) -> Option<SessionDoes> {
+        match word {
+            BUSY => Some(SessionDoes::Busy),
+            // Claude Code's own word for a session in a terminal.
+            ASKS | "waiting" => Some(SessionDoes::Asks),
+            IDLE => Some(SessionDoes::Idle),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            SessionDoes::Busy => BUSY,
+            SessionDoes::Asks => ASKS,
+            SessionDoes::Idle => IDLE,
+        }
+    }
+}
+
 /// One row of the side pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SideRow {
@@ -188,9 +222,12 @@ pub struct SideRow {
     pub title: String,
     /// How many files a group holds.
     pub count: Option<usize>,
-    /// What its program does (`busy`), or when it started. Empty for most
-    /// rows.
+    /// The words at its right: the editor a session runs in (`VS Code`), or
+    /// when a terminal was opened. Empty for most rows.
     pub status: String,
+    /// What its session does, which its icon shows. `None` for a row of no
+    /// session, and for a session that has not said yet.
+    pub does: Option<SessionDoes>,
     /// The status is something the person has to act on: it stands out.
     pub is_warning: bool,
 }
@@ -198,12 +235,12 @@ pub struct SideRow {
 impl SideRow {
     /// A row that holds others.
     fn holder(key: RowKey, level: u16, title: &str, count: Option<usize>) -> SideRow {
-        SideRow { key, level, is_leaf: false, title: title.to_string(), count, status: String::new(), is_warning: false }
+        SideRow { key, level, is_leaf: false, title: title.to_string(), count, status: String::new(), does: None, is_warning: false }
     }
 
     /// A row that holds none.
     pub fn leaf(key: RowKey, level: u16, title: &str) -> SideRow {
-        SideRow { key, level, is_leaf: true, title: title.to_string(), count: None, status: String::new(), is_warning: false }
+        SideRow { key, level, is_leaf: true, title: title.to_string(), count: None, status: String::new(), does: None, is_warning: false }
     }
 
     /// This row with `status` at its right.
@@ -211,10 +248,23 @@ impl SideRow {
         SideRow { status: status.to_string(), ..self }
     }
 
+    /// Returns what a screen reader says after the title: `VS Code, idle`.
+    ///
+    /// Needed because what a session does shows by its icon alone: a person who
+    /// listens would not know which session is at work.
+    pub fn said(&self) -> String {
+        words_in_line([&self.status, self.does.map(SessionDoes::word).unwrap_or_default()])
+    }
+
     /// Has the row "Run live" say what `line` says.
     pub fn show_live_line(&mut self, line: &LiveLine) {
         (self.status, self.is_warning) = (line.words.to_string(), line.is_warning);
     }
+}
+
+/// Returns those of `words` that are not empty, with commas between.
+fn words_in_line(words: [&str; 2]) -> String {
+    words.into_iter().filter(|word| !word.is_empty()).collect::<Vec<&str>>().join(", ")
 }
 
 /// What a session says from its start until Claude Code lists it.
@@ -225,6 +275,9 @@ pub const ASKS: &str = "asks";
 
 /// What a chat says while Claude, or an agent of its, is at work.
 pub const BUSY: &str = "busy";
+
+/// What a chat says while Claude waits for the next message.
+pub const IDLE: &str = "idle";
 
 /// What the line of the project's program is called, and its tab.
 pub const RUN_LIVE: &str = "Run live";
@@ -299,7 +352,7 @@ pub fn work_rows(sessions: Sessions<'_>, terminals: &[(u32, &str, &str)], live_r
     for session in &saved {
         if let (Some(status), Some(id)) = (status_of(session), session.conversation()) {
             let row: SideRow = SideRow::leaf(RowKey::Session(id.to_string()), 1, &session.title_while_it_runs());
-            out.push(SideRow { is_warning: status == ASKS, ..row.with_status(status) });
+            out.push(SideRow { does: SessionDoes::of_word(status), ..row });
         }
     }
     let live: Vec<&LiveSession> = live.iter().filter(|live| !saved.iter().any(|session| status_of(session).is_some() && session.conversations.contains(&live.id))).collect();
@@ -311,12 +364,12 @@ pub fn work_rows(sessions: Sessions<'_>, terminals: &[(u32, &str, &str)], live_r
     }
     for session in &live {
         let title: String = session.name.clone().or_else(|| saved_of(&session.id).map(|session| session.title_while_it_runs())).unwrap_or_else(|| "A session with no name yet".to_string());
-        let status: String = match &session.runs_in {
-            RunsIn::Editor(name) if session.status.is_empty() => name.clone(),
-            RunsIn::Editor(name) => format!("{name}, {}", session.status),
-            RunsIn::Storvald | RunsIn::Terminal => session.status.clone(),
-        };
-        out.push(SideRow::leaf(RowKey::Session(session.id.clone()), 1, &title).with_status(&status));
+        let editor: &str = if let RunsIn::Editor(name) = &session.runs_in { name } else { "" };
+        let does: Option<SessionDoes> = SessionDoes::of_word(&session.status);
+        // A word with no picture shows as Claude Code wrote it.
+        let word: &str = if does.is_none() { &session.status } else { "" };
+        let row: SideRow = SideRow::leaf(RowKey::Session(session.id.clone()), 1, &title).with_status(&words_in_line([editor, word]));
+        out.push(SideRow { does, ..row });
     }
     out.extend(terminals.iter().map(|(id, title, opened)| SideRow::leaf(RowKey::Terminal(*id), 1, title).with_status(opened)));
     let of_storvald = saved.iter().filter(|session| status_of(session).is_none() && !running.contains(&session.folder.as_str()) && !session.conversations.iter().any(|id| live.iter().any(|live| live.id == *id))).map(|session| {
@@ -438,7 +491,7 @@ pub fn project_file_rows(rows: &[FileRow], elsewhere: &[String], words: &str) ->
     if rows.is_empty() {
         out.push(SideRow::leaf(RowKey::Words(List::Files), 1, words));
     }
-    out.extend(rows.iter().map(|row| SideRow { key: RowKey::File(row.path.clone()), level: row.level + 1, is_leaf: row.is_file, title: row.name.clone(), count: None, status: String::new(), is_warning: false }));
+    out.extend(rows.iter().map(|row| SideRow { key: RowKey::File(row.path.clone()), level: row.level + 1, is_leaf: row.is_file, title: row.name.clone(), count: None, status: String::new(), does: None, is_warning: false }));
     out
 }
 
@@ -450,7 +503,7 @@ mod tests {
     /// Each row as a line, two spaces a level, with its count and its
     /// status.
     fn lines(rows: &[SideRow]) -> Vec<String> {
-        rows.iter().map(|row| format!("{}{}{}{}{}", "  ".repeat(usize::from(row.level)), if row.is_leaf { "" } else { "> " }, row.title, row.count.map(|count| format!(" {count}")).unwrap_or_default(), if row.status.is_empty() { String::new() } else { format!(" [{}]", row.status) })).collect()
+        rows.iter().map(|row| format!("{}{}{}{}{}", "  ".repeat(usize::from(row.level)), if row.is_leaf { "" } else { "> " }, row.title, row.count.map(|count| format!(" {count}")).unwrap_or_default(), if row.said().is_empty() { String::new() } else { format!(" [{}]", row.said()) })).collect()
     }
 
     #[test]

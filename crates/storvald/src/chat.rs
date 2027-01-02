@@ -31,7 +31,7 @@ use crate::remote_control;
 use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 use crate::settings::write_whole;
-use crate::side_rows::{ASKS, BUSY};
+use crate::side_rows::{ASKS, BUSY, IDLE};
 use crate::steps::{Step, StepGroup, line_of};
 
 /// The chat's file in its session's folder.
@@ -1105,7 +1105,7 @@ impl Chat {
             } else if state.is_working || state.background.agents() > 0 || (state.is_starting && !state.queued.is_empty()) {
                 BUSY
             } else {
-                "idle"
+                IDLE
             }
         })
     }

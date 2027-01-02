@@ -79,7 +79,7 @@ use crate::sessions::{Session, chat_path, make_session, session_of_chat, session
 use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
 use crate::shell_page::ShellPage;
-use crate::side_rows::{ASKS, BUSY, List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, todo_rows, work_rows};
+use crate::side_rows::{BUSY, List, RUN_LIVE, RowKey, SessionDoes, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
@@ -173,10 +173,13 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         RowKey::NewSession | RowKey::Create | RowKey::NewTerminal | RowKey::NewName => "action",
         RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) | RowKey::LiveRun => {
             fields.extend(icon_of_row(row, progress).map(|icon| ("icon".to_string(), ItemValue::Picture(icon))));
-            // What waits for the person stands out.
-            let (status, warning): (&str, &str) = if row.is_warning { ("", &row.status) } else { (&row.status, "") };
+            fields.extend(icon_or_sign(row.does));
+            let said: String = row.said();
+            // What waits for the person stands out, and says so in words too.
+            let (status, warning): (&str, &str) = if row.is_warning || row.does == Some(SessionDoes::Asks) { ("", &said) } else { (&row.status, "") };
             fields.push(("status".to_string(), ItemValue::Str(status.to_string())));
             fields.push(("warning".to_string(), ItemValue::Str(warning.to_string())));
+            fields.push(("said".to_string(), ItemValue::Str(said)));
             "session"
         }
         RowKey::PrivateNote => "note",
@@ -198,6 +201,13 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
     };
     fields.push(("type".to_string(), ItemValue::Str(row_type.to_string())));
     Item::Record(fields)
+}
+
+/// Which of the three pictures of `ui/tab_icon.gogo` shows, as the fields of an
+/// item: on the tab of a chat and on the row of a session.
+fn icon_or_sign(does: Option<SessionDoes>) -> [(String, ItemValue); 3] {
+    let (is_busy, asks): (bool, bool) = (does == Some(SessionDoes::Busy), does == Some(SessionDoes::Asks));
+    [("icon_shows".to_string(), shown(!is_busy && !asks)), ("busy_shows".to_string(), shown(is_busy)), ("asks_shows".to_string(), shown(asks))]
 }
 
 /// The icon of a row of the side pane; for a row that makes something
@@ -253,16 +263,6 @@ pub(crate) struct GivenPane {
     is_temporary: bool,
 }
 
-/// What moves on a chat's tab in the place of its icon
-/// (`ui/tab_icon.gogo`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TabSign {
-    /// Claude, or an agent of its, is at work.
-    Busy,
-    /// Claude waits for the person's answer.
-    Asks,
-}
-
 /// What the tab of a pane says. The project the pane is of knows it, also
 /// where the pane lies in another project's page.
 #[derive(Clone, Debug, PartialEq)]
@@ -270,8 +270,9 @@ pub(crate) struct PaneLook {
     /// The file's name, or what a chat, a terminal or a program is called.
     title: String,
     icon: ImageKey,
-    /// Shows in the place of the icon. `None`: the icon does.
-    sign: Option<TabSign>,
+    /// What the session of a chat does, which the icon shows. `None` for any
+    /// other pane, and for a chat that does not run.
+    does: Option<SessionDoes>,
     /// The name of the project the pane is of: small beside its title where
     /// panes of several projects lie in one page.
     project: String,
@@ -1709,7 +1710,6 @@ impl ProjectPage {
                 // The project the pane is of, and its path there.
                 let (of, own): (&Path, &str) = project_and_path(path, &self.folder);
                 let look: PaneLook = self.guests.get(path).cloned().unwrap_or_else(|| self.look_of(host, path));
-                let sign: Option<TabSign> = look.sign;
                 // The pane of a chat or of a terminal has no line for a
                 // path: nobody looks for that file.
                 let is_file: bool = PaneKind::of(own) == PaneKind::File;
@@ -1735,7 +1735,9 @@ impl ProjectPage {
                 let is_previewed: bool = !self.files_without_preview.contains(path);
                 // A dot, until what was typed is on the disk.
                 let (saved, not_saved): (&str, &str) = if self.unsaved_shown.contains(path) { ("gone", "visible") } else { ("visible", "gone") };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(look.title)), ("folder".to_string(), ItemValue::Str(folder)), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| own.to_string()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("preview_shows".to_string(), ItemValue::Str(preview_shows.to_string())), ("is_previewed".to_string(), ItemValue::Bool(is_previewed)), ("icon".to_string(), ItemValue::Picture(look.icon)), ("icon_shows".to_string(), shown(sign.is_none())), ("busy_shows".to_string(), shown(sign == Some(TabSign::Busy))), ("asks_shows".to_string(), shown(sign == Some(TabSign::Asks))), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(look.progress)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
+                let mut fields: Vec<(String, ItemValue)> = vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(look.title)), ("folder".to_string(), ItemValue::Str(folder)), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| own.to_string()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("preview_shows".to_string(), ItemValue::Str(preview_shows.to_string())), ("is_previewed".to_string(), ItemValue::Bool(is_previewed)), ("icon".to_string(), ItemValue::Picture(look.icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(look.progress)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))];
+                fields.extend(icon_or_sign(look.does));
+                Item::Record(fields)
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -1784,17 +1786,12 @@ impl ProjectPage {
     fn look_of(&self, host: &Host<AppState>, path: &str) -> PaneLook {
         let project: String = project_name(&self.folder);
         if path == TREE_PATH {
-            return PaneLook { title: "Project".to_string(), icon: icons::FOLDER, sign: None, project, progress: String::new() };
+            return PaneLook { title: "Project".to_string(), icon: icons::FOLDER, does: None, project, progress: String::new() };
         }
         let (title, icon): (Option<String>, ImageKey) = self.tab_of(host, path);
         let progress: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
-        let status: Option<&str> = session_of_chat(path).and_then(|session| self.chats.iter().find(|(chat, _)| chat == session)).map(|(_, status)| *status);
-        let sign: Option<TabSign> = match status {
-            Some(ASKS) => Some(TabSign::Asks),
-            Some(BUSY) => Some(TabSign::Busy),
-            _ => None,
-        };
-        PaneLook { title: title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string()), icon, sign, project, progress }
+        let does: Option<SessionDoes> = session_of_chat(path).and_then(|session| self.chats.iter().find(|(chat, _)| chat == session)).and_then(|(_, status)| SessionDoes::of_word(status));
+        PaneLook { title: title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string()), icon, does, project, progress }
     }
 
     /// What the tab of the guest at `path` says, as the page of its own

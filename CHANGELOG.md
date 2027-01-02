@@ -12,6 +12,8 @@ What changed in Storvald for the people who use it, newest first.
   tabs you are in. They stay in view when the tabs do not fit.
 - **A ring turns on a project's tab while Claude works in one of its tabs**, in the place of its
   letter: in a chat or a session in a terminal, also while you are in another project.
+- **In "Working on", a session's icon shows what it does**: a ring turns while Claude works, and a hand
+  waves while Claude waits for your answer. A screen reader says it in words.
 - **Terminals are in "Working on"**, beside the sessions, and "+ New terminal" stands under "+ New
   session". For a session in a terminal, type `claude` there: the terminal's row then shows the
   session's name and what it does. Closing Storvald no longer asks about a `claude` you typed that
