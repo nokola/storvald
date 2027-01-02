@@ -18,6 +18,7 @@ mod agent_copies;
 mod changelog;
 mod chat;
 mod chat_steps;
+mod claude_anims;
 mod command;
 mod create;
 mod debug_mode;
