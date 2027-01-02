@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 62575 in all.
+# `slider_drag_step` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 62586 in all.
 # A function's own code only: what it calls is counted at the called function.
 14619 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 4989 <gogo_ui::runtime::Resolved>::override_of_by_id
 4599 <gogo_ui::page::Page>::prop_by_id
 3946 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3337 __memcpy_avx_unaligned_erms
+3325 __memcpy_avx_unaligned_erms
 2455 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1104 <gogo_ui::layout::LookCopy>::diff
@@ -21,10 +21,10 @@
 313 <gogo_ui::runtime::Resolved>::follow
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-256 <gogo_ui::runtime::Runtime>::frame_retained
+257 <gogo_ui::runtime::Runtime>::frame_retained
 240 <gogo_ui::runtime::Resolved>::snap_slider
+237 __memcmp_avx2_movbe
 231 <gogo_ui::runtime::Resolved>::color_by_id
-223 __memcmp_avx2_movbe
 217 <gogo_ui::input::Input>::tick
 213 gogo_ui::runtime::resolve_into::{closure#47}
 205 <gogo_ui::layout::LayoutCache>::patch
@@ -45,8 +45,8 @@
 144 gogo_ui::draw::seen_in_depth
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+133 <gogo_ui::runtime::Runtime>::resolve_retained
 128 gogo_ui::layout::mark_differing
-125 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 119 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body

@@ -1,4 +1,4 @@
-# `mouse_move` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 119719 in all.
+# `mouse_move` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 119728 in all.
 # A function's own code only: what it calls is counted at the called function.
 17185 gogo_ui::runtime::resolve_into
 16283 gogo_ui::draw::walk'2
@@ -33,7 +33,7 @@
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::follow
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-256 <gogo_ui::runtime::Runtime>::frame_retained
+257 <gogo_ui::runtime::Runtime>::frame_retained
 246 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
@@ -58,7 +58,7 @@
 150 <gogo_ui::layout::LayoutCache>::run
 147 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 146 gogo_ui::input::scroll_range_grown
-125 <gogo_ui::runtime::Runtime>::resolve_retained
+133 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <gogo_ui::layout::LookCopy>::diff

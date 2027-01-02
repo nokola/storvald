@@ -1,6 +1,6 @@
-# `line_typed` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 529087 in all.
+# `line_typed` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 529066 in all.
 # A function's own code only: what it calls is counted at the called function.
-67788 __memcpy_avx_unaligned_erms
+67752 __memcpy_avx_unaligned_erms
 27482 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -52,7 +52,7 @@
 2268 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2182 <gogo_ui::document::DocumentView>::settle
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2164 __memcmp_avx2_movbe
+2170 __memcmp_avx2_movbe
 2162 gogo_text::parley_parts::rich_keys
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
@@ -87,7 +87,7 @@
 706 core::slice::sort::unstable::ipnsort::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 697 <harfrust::buffer::Buffer>::sync
 678 <gogo_ui::draw::DrawCache>::patch
-634 <gogo_ui::runtime::Runtime>::frame_retained
+635 <gogo_ui::runtime::Runtime>::frame_retained
 630 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 623 <harfrust::buffer::GlyphInfo>::init_unicode_props
 618 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
@@ -232,6 +232,7 @@
 137 <gogo_ui::input::Input>::key
 135 <gogo_ui::runtime::Resolved>::color_by_id
 134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+133 <gogo_ui::runtime::Runtime>::resolve_retained
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 132 fontique::matching::match_font
 130 <gogo_ui::document::DocumentView>::measure_block
@@ -242,7 +243,6 @@
 129 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
 128 gogo_edit::letters::line_end
 125 <gogo_edit::language::LineScan>::line
-125 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 123 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
 123 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#0}>

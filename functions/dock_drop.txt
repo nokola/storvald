@@ -1,11 +1,11 @@
-# `dock_drop` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 2119377 in all.
+# `dock_drop` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 2119332 in all.
 # A function's own code only: what it calls is counted at the called function.
 707130 <gogo_ui::runtime::Runtime>::play_action
 228814 <gogo_ui::page::Page>::kind_default::{closure#0}
 171974 <gogo_ui::runtime::Resolved>::override_of_by_id
 169341 gogo_ui::runtime::resolve_into
 157833 <gogo_ui::runtime::Resolved>::prop_as_written
-124959 __memcpy_avx_unaligned_erms
+124897 __memcpy_avx_unaligned_erms
 121813 <gogo_ui::page::Page>::prop_by_id
 48922 gogo_ui::draw::walk'2
 44029 <gogo_ui::tree::PlacedTree>::build
@@ -58,7 +58,7 @@
 1148 <gogo_ui::layout::Lay>::bare_image_in_column
 1049 gogo_ui::runtime::kind_visual_default
 986 gogo_ui::draw::own_opacity
-962 <gogo_ui::runtime::Runtime>::frame_retained
+971 <gogo_ui::runtime::Runtime>::frame_retained
 934 <gogo_ui::layout::Lay>::place_stack
 917 <gogo_ui::runtime::Resolved>::color_by_id
 871 <gogo_ui::layout::Lay>::pane_slot
@@ -136,9 +136,9 @@
 146 <gogo_ui::runtime::Runtime>::end_state_anims
 134 gogo_ui::placement::size_of
 133 <gogo_ui::dock::Dock>::give_nodes
+133 <gogo_ui::runtime::Runtime>::resolve_retained
 130 <gogo_ui::dock::Part>::is_folded'2
 126 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::dock::DockTab>, <gogo_ui::runtime::Runtime>::dock_tabs::{closure#1}>, <gogo_ui::runtime::Runtime>::dock_tabs::{closure#2}>>>::from_iter
-125 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 120 <alloc::raw_vec::RawVecInner>::finish_grow

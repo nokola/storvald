@@ -1,7 +1,7 @@
-# `open_list_page` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 1805437 in all.
+# `open_list_page` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 1805243 in all.
 # A function's own code only: what it calls is counted at the called function.
 245036 _int_malloc
-183792 __memcpy_avx_unaligned_erms
+183912 __memcpy_avx_unaligned_erms
 159010 <gogo_ui::runtime::Watchers>::extend
 119051 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -12,7 +12,7 @@
 41687 free
 41300 alloc::fmt::format::format_inner
 39985 <gogo_ui::runtime::Runtime>::grow
-34157 __memcmp_avx2_movbe
+33864 __memcmp_avx2_movbe
 33600 core::fmt::write
 32886 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
@@ -33,7 +33,7 @@
 12928 gogo_ui::runtime::static_nodes
 12818 _int_free_chunk
 12764 <alloc::vec::Vec<gogo_ui::runtime::Item> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::runtime::Item, core::iter::adapters::map::Map<core::ops::range::Range<usize>, storvald_perf::pages::rows::{closure#0}>>>::from_iter
-11738 __memset_avx2_unaligned_erms
+11710 __memset_avx2_unaligned_erms
 11084 realloc
 11016 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 10800 <alloc::vec::Vec<(alloc::string::String, gogo_ui::runtime::ItemValue)> as core::ops::drop::Drop>::drop
@@ -44,7 +44,7 @@
 6800 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::runtime::Runtime>::grow::{closure#2}>>
 6300 <core::fmt::Formatter>::pad_integral::write_prefix
 6186 _int_realloc
-5635 alloc_perturb
+5640 alloc_perturb
 5511 core::slice::sort::unstable::quicksort::quicksort::<u64, <[u64]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::take_items::{closure#5}>::{closure#0}>'2
 5223 __rustc::__rust_alloc
 5164 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
@@ -68,7 +68,7 @@
 2400 <alloc::vec::Vec<gogo_ui::page::PropTransition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::PropTransition, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::PropTransition>, <gogo_ui::page::Page>::clone_subtree::{closure#25}>, <gogo_ui::page::Page>::clone_subtree::{closure#26}>>>::from_iter
 2400 <alloc::vec::Vec<gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Transition, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, <gogo_ui::page::Page>::clone_subtree::{closure#23}>, <gogo_ui::page::Page>::clone_subtree::{closure#24}>>>::from_iter
 2400 <alloc::vec::Vec<gogo_ui::page::ValueFollow> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::ValueFollow, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::ValueFollow>, <gogo_ui::page::Page>::clone_subtree::{closure#21}>, <gogo_ui::page::Page>::clone_subtree::{closure#22}>>>::from_iter
-2377 <gogo_ui::runtime::Runtime>::new
+2379 <gogo_ui::runtime::Runtime>::new
 2349 __rustc::__rust_no_alloc_shim_is_unstable_v2
 2260 gogo_ui::input::event_action
 2236 <gogo_ui::runtime::Resolved>::override_of_by_id

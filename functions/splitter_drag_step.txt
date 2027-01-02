@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 7853287 in all.
+# `splitter_drag_step` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 7853263 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1210142 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -16,7 +16,7 @@
 83270 <gogo_ui::layout::LookCopy>::diff
 76935 <gogo_ui::layout::Lay>::inner_inset
 70987 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-69665 __memcpy_avx_unaligned_erms
+69621 __memcpy_avx_unaligned_erms
 69401 <gogo_ui::runtime::Resolved>::kind_default_of
 63460 <gogo_ui::layout::Lay>::content_min'2
 60046 gogo_ui::layout::star_split
@@ -96,14 +96,14 @@
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 370 <gogo_ui::runtime::Runtime>::tick
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-343 __memcmp_avx2_movbe
+347 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 302 gogo_ui::input::panes_of
 300 gogo_ui::splitter::limits_of
 296 <gogo_ui::input::Input>::drag_splitter
 280 parley::layout::alignment::align::<u16>
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-256 <gogo_ui::runtime::Runtime>::frame_retained
+264 <gogo_ui::runtime::Runtime>::frame_retained
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
 237 <gogo_text::TextEngine>::take_long
 210 <gogo_ui::input::Input>::tick
@@ -121,9 +121,9 @@
 142 <gogo_text::parley_parts::KeptParley>::breaks
 136 <gogo_ui::layout::Lay>::place_children
 134 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+133 <gogo_ui::runtime::Runtime>::resolve_retained
 132 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 128 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
-125 <gogo_ui::runtime::Runtime>::resolve_retained
 124 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <parley::layout::line_break::BreakerState>::reset_to

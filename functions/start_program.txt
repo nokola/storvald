@@ -1,7 +1,7 @@
-# `start_program` at commit 40462c710e942c6288a8c591ac9d609403347a8c: instructions by function, 814570 in all.
+# `start_program` at commit 516a130fc00d7cb88d30d73dcd04e8aa49616c9f: instructions by function, 814876 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-105346 __memcpy_avx_unaligned_erms
+105538 __memcpy_avx_unaligned_erms
 28696 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -57,7 +57,7 @@
 2091 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gpos::PairKern1>
 2047 <parley::layout::data::LayoutData<()>>::process_shaped_run
 2046 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2040 <gogo_ui::runtime::Runtime>::new
+2042 <gogo_ui::runtime::Runtime>::new
 1994 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 1972 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1902 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
@@ -76,7 +76,7 @@
 1269 <gogo_ui::layout::Lay>::place_stack
 1267 <harfrust::ot::lookup::context::ChainContext3>::new
 1176 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
-1163 __memset_avx2_unaligned_erms
+1170 __memset_avx2_unaligned_erms
 1161 <gogo_ui::runtime::Runtime>::set_screen
 1152 core::str::converts::from_utf8
 1152 turbodot::pictures::image_table
@@ -108,8 +108,8 @@
 742 <read_fonts::FontRef>::table_data
 734 gogo_ui::draw::walk
 721 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::context::ChainContext3>
-721 __memcmp_avx2_movbe
 720 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+719 __memcmp_avx2_movbe
 718 <gogo_text::TextEngine>::short_text
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
@@ -174,10 +174,10 @@
 404 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 400 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 400 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
+396 <gogo_ui::runtime::Runtime>::frame_retained
 396 <read_fonts::tables::gsub::Gsub>::lookup_list
 392 <parley::resolve::ResolveContext>::resolve_property::<()>
 389 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
-388 <gogo_ui::runtime::Runtime>::frame_retained
 384 gogo_ui::runtime::resolve_into::{closure#47}
 380 <fontique::family_name::FamilyNameMap>::get
 379 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
@@ -226,6 +226,7 @@
 232 <read_fonts::TableDirectory>::is_sorted
 228 <parley_engine::analysis::analyze_text::DenseLineBreaks as core::iter::traits::iterator::Iterator>::next
 226 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gpos
+224 <gogo_ui::runtime::Runtime>::resolve_retained
 224 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::lookahead_coverage_offsets_byte_range
 224 <smallvec::SmallVec<[u32; 8]>>::from_elem
 224 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -336,7 +337,6 @@
 127 <read_fonts::tables::gpos::PairPosFormat2>::coverage
 127 swash::internal::cmap::map
 126 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
-125 <gogo_ui::runtime::Runtime>::resolve_retained
 125 __rustc::__rust_realloc
 124 <gogo_ui::layout::Lay>::measure_plain
 124 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gsub::SingleSubst1>
