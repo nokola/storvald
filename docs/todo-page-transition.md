@@ -2332,6 +2332,12 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       `a_wrapped_label_and_a_link_of_a_family_keep_to_its_bold_file`,
       `a_bold_text_is_bold_in_the_face_a_host_names`
       (`crates/gogo-ui/tests/text_styles.rs`).
+      The format's new field made a letter typed in a megabyte of JSON on
+      one line cost 2.9 % more: each of 1.2 million runs compared its whole
+      format. Two texts compare their tables of formats once now, then each
+      run's number (`are_same_runs`, `crates/gogo-ui/src/blocks.rs`). A
+      letter in usual code still costs 0.6 % more (4,230 of 660,000
+      instructions).
   - PT51.4 <span style='color:red'>TODO</span>: a family a host adds
     from code (`TextEngine::add_family_face`), and
     `FontKey::styled` taking a `FontWeight` in place of `is_bold`.

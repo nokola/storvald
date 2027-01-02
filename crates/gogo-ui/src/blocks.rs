@@ -526,6 +526,23 @@ pub struct Blocks {
     names: String,
 }
 
+/// Whether the runs of `rich` and `other` are as long, each in an equal format.
+///
+/// Needed apart because a long line of code has a hundred thousand runs, and a
+/// format is long to compare: where both tables of formats are equal, a run's
+/// number says it. The tables are compared only when a text has more runs than
+/// formats, which a short block of a large file has not.
+fn are_same_runs(rich: RichStr<'_>, other: RichStr<'_>) -> bool {
+    let (runs, other_runs): (&[TextRun], &[TextRun]) = (rich.runs(), other.runs());
+    if runs.len() != other_runs.len() {
+        return false;
+    }
+    if runs.len() > rich.formats().len() && rich.formats() == other.formats() {
+        return runs == other_runs;
+    }
+    runs.iter().zip(other_runs).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other.format(other_run.format))
+}
+
 impl Blocks {
     pub fn new() -> Blocks {
         Blocks::default()
@@ -1028,8 +1045,7 @@ impl Blocks {
             && self.lists_around(index) == other.lists_around(other_index)
             && self.info_of(index) == other.info_of(other_index)
             && rich.text() == other_rich.text()
-            && rich.runs().len() == other_rich.runs().len()
-            && rich.runs().iter().zip(other_rich.runs()).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other_rich.format(other_run.format))
+            && are_same_runs(rich, other_rich)
             && self.are_same_pictures(index, other, other_index)
     }
 
@@ -1364,4 +1380,34 @@ pub(crate) fn number_text(mut number: u64, digits: &mut [u8; 24]) -> &str {
         }
     }
     std::str::from_utf8(&digits[at..]).expect("ASCII digits")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two texts of the same letters are the same only with the same words bold,
+    /// with many runs of two formats and with few.
+    ///
+    /// Red when a text whose other words turned bold keeps the height it had, and
+    /// its last line is cut.
+    #[test]
+    fn runs_are_the_same_in_equal_formats_alone() {
+        let bold: TextFormat = TextFormat { is_bold: true, ..TextFormat::PLAIN };
+        let underlined: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
+        let words = |formats: &[&TextFormat]| {
+            let mut text: RichText = RichText::new();
+            for format in formats {
+                text.push_with("word ", format);
+            }
+            text
+        };
+        let same = |one: &[&TextFormat], other: &[&TextFormat]| are_same_runs(words(one).as_rich_str(), words(other).as_rich_str());
+        let (b, u, p): (&TextFormat, &TextFormat, &TextFormat) = (&bold, &underlined, &TextFormat::PLAIN);
+        assert!(same(&[b, p, b, p], &[b, p, b, p]) && same(&[b, p], &[b, p]));
+        // The same table of formats, and runs as long.
+        assert!(!same(&[b, p, u, b, u], &[b, p, u, b, p]));
+        // Another table: its numbers say other formats.
+        assert!(!same(&[b, p, b, p], &[p, b, p, b]) && !same(&[b, p], &[p, b]));
+    }
 }
