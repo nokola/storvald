@@ -1,4 +1,4 @@
-# `dock_drop` at commit 9c982b9f00ceea5782066f6b60b05f845552dd63: instructions by function, 2120899 in all.
+# `dock_drop` at commit 637b82319766836eabb673ef78b794b88428763a: instructions by function, 2120899 in all.
 # A function's own code only: what it calls is counted at the called function.
 707130 <gogo_ui::runtime::Runtime>::play_action
 228814 <gogo_ui::page::Page>::kind_default::{closure#0}
