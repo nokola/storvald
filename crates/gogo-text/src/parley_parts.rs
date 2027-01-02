@@ -1046,7 +1046,7 @@ fn with_tab_rooms(gaps: &[RoomGap], rich: &RichInLabel<'_>, label_face: Option<&
     for (at, more) in tab_rooms(rich.rich.text()) {
         let id = rich.rich.format_at(at);
         let format: &gogo_ui::TextFormat = rich.rich.format(id);
-        let face: Option<&Face> = if format.font.is_some() { format_faces[id.index()] } else { label_face };
+        let face: Option<&Face> = if rich.has_own_font(format) { format_faces[id.index()] } else { label_face };
         let room: f32 = more as f32 * face.map_or(0.25, |face| face.space_ems) * rich.size_of(format).font_size.0;
         all.push(RoomGap { at, letter_bytes: 1, room });
     }
@@ -1759,8 +1759,8 @@ impl ParleyParts {
         let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
         let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
         let formats: &[gogo_ui::TextFormat] = rich.rich.formats();
-        let format_faces: Vec<Option<&Face>> = formats.iter().map(|format| format.font.as_ref().map(|font| face_in(faces, default, Some(font.as_str())))).map(Option::flatten).collect();
-        let format_families: Vec<Option<FontFamily<'_>>> = formats.iter().zip(&format_faces).map(|(format, face)| format.font.as_ref().map(|_| family_list(*face, default_family, fallback, device, device_families))).collect();
+        let format_faces: Vec<Option<&Face>> = formats.iter().map(|format| if rich.has_own_font(format) { face_in(faces, default, rich.face_of(format)) } else { None }).collect();
+        let format_families: Vec<Option<FontFamily<'_>>> = formats.iter().zip(&format_faces).map(|(format, face)| rich.has_own_font(format).then(|| family_list(*face, default_family, fallback, device, device_families))).collect();
         // Every field written out: `parley`'s default style is of
         // `'static` families, and the families here borrow the faces.
         let base: TextStyle<'static, 'static, RunFormat> = TextStyle::default();
@@ -1802,10 +1802,11 @@ impl ParleyParts {
         let root_style: u16 = builder.push_style(root, None);
         self.format_styles.clear();
         for (index, format) in formats.iter().enumerate() {
-            let face: Option<&Face> = if format.font.is_some() { format_faces[index] } else { label_face };
+            let has_own_font: bool = rich.has_own_font(format);
+            let face: Option<&Face> = if has_own_font { format_faces[index] } else { label_face };
             let size: TextPx = rich.size_of(format);
             let line_height: f32 = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size).0;
-            let is_laid_out: bool = format.is_laid_out();
+            let is_laid_out: bool = has_own_font || format.is_laid_out();
             // A bold or an italic the format's face has of its own is
             // asked of the file; a drawn one changes no style here.
             let (is_bold, is_italic): (bool, bool) = rich.style_of(format);
@@ -1814,7 +1815,7 @@ impl ParleyParts {
             let properties = [
                 Some(StyleProperty::Brush(index as RunFormat)),
                 format_families[index].clone().map(StyleProperty::FontFamily),
-                face.filter(|_| format.font.is_some() || is_own_bold != label.is_own_bold).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight_for(is_own_bold)))),
+                face.filter(|_| has_own_font || is_own_bold != label.is_own_bold).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight_for(is_own_bold)))),
                 (is_own_italic != label.is_own_italic).then_some(StyleProperty::FontStyle(if is_own_italic { FontStyle::Italic } else { FontStyle::Normal })),
                 is_laid_out.then_some(StyleProperty::FontSize(size.font_size.0)),
                 is_laid_out.then_some(StyleProperty::LineHeight(LineHeight::Absolute(line_height))),
@@ -1943,7 +1944,7 @@ impl ParleyParts {
             let format: &gogo_ui::TextFormat = rich.rich.format(format);
             let shown: (bool, bool) = rich.style_of(format);
             let Some(room_look) = format.room_look(shown) else { continue };
-            let face: Option<&Face> = if format.font.is_some() { face_in(faces, default, rich.face_of(format)) } else { label.face };
+            let face: Option<&Face> = if rich.has_own_font(format) { face_in(faces, default, rich.face_of(format)) } else { label.face };
             let (own, room_own): ((bool, bool), (bool, bool)) = face.map_or(((false, false), (false, false)), |face| (face.own_style(shown.0, shown.1), face.own_style(room_look.0, room_look.1)));
             // A look the file draws moves no letter.
             if own == room_own {
@@ -2055,7 +2056,9 @@ fn rich_faces(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &O
     let Some(label_face) = face_in(faces, default, face_of(rich.font)) else { return Vec::new() };
     let mut ids: Vec<FaceId> = vec![label_face.id];
     for format in rich.rich.formats() {
-        if let Some(face) = format.font.as_ref().and_then(|font| face_in(faces, default, Some(font.as_str()))) {
+        if rich.has_own_font(format)
+            && let Some(face) = face_in(faces, default, rich.face_of(format))
+        {
             ids.push(face.id);
         }
     }

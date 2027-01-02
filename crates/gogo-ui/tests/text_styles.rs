@@ -8,7 +8,7 @@
 use gogo_ui::draw::Draw;
 use gogo_ui::layout::{RectEpx, TextMeasure};
 use gogo_ui::runtime::{Runtime, SELECTED};
-use gogo_ui::{Epx, FontKey, Page, SizeEpx, compile, has_errors, prop};
+use gogo_ui::{Epx, FontKey, Page, RichText, SizeEpx, TextFormat, compile, has_errors, prop};
 
 /// A text engine whose every letter is half its font size wide, and a
 /// tenth wider in a font key that ends in bold, or in a family's bold
@@ -62,15 +62,15 @@ impl Shown {
     }
 
     /// The words of the rich text the Label `name` shows, each with the
-    /// font file its format names and the bold and italic left on the
-    /// format for the text engine to draw.
+    /// font file it is in when that is not the Label's own, and the bold and
+    /// italic left for the text engine to draw (`RichStr::font_look`).
     fn rich_words(&self, name: &str) -> Vec<(String, Option<String>, bool, bool)> {
         let label = self.page.find(name).expect("a node of that name");
         let rich = self.runtime.rich_of(&self.page, label).expect("the Label shows a rich text");
         rich.spans()
             .map(|(bytes, format)| {
-                let format = rich.format(format);
-                (rich.text()[bytes].to_string(), format.font.as_ref().map(|font| font.as_str().to_string()), format.is_bold, format.is_italic)
+                let (font, is_bold, is_italic) = rich.font_look(rich.format(format));
+                (rich.text()[bytes].to_string(), font.map(|font| font.as_str().to_string()), is_bold, is_italic)
             })
             .collect()
     }
@@ -80,9 +80,9 @@ impl Shown {
     fn document_word(&self, word: &str) -> (Option<String>, bool, bool) {
         let texts = self.draws.iter().filter_map(|draw| if let Draw::RichText { rich, .. } = draw { Some(self.page.rich(*rich)) } else { None });
         texts
-            .flat_map(|rich| rich.spans().map(move |(bytes, format)| (&rich.text()[bytes], rich.format(format))))
+            .flat_map(|rich| rich.spans().map(move |(bytes, format)| (&rich.text()[bytes], rich.font_look(rich.format(format)))))
             .find(|(text, _)| *text == word)
-            .map(|(_, format)| (format.font.as_ref().map(|font| font.as_str().to_string()), format.is_bold, format.is_italic))
+            .map(|(_, (font, is_bold, is_italic))| (font.map(|font| font.as_str().to_string()), is_bold, is_italic))
             .unwrap_or_else(|| panic!("no word `{word}` is drawn"))
     }
 }
@@ -593,4 +593,34 @@ fn a_document_read_on_a_thread_has_the_familys_bold_file() {
     shown.runtime.set_read_text(&mut shown.page, notes, read);
     shown.frame();
     assert_eq!(shown.document_word("big"), (Some("res://bold.ttf".to_string()), false, false));
+}
+
+/// A bold word code writes (`set_rich`) is in the family's bold file, as a
+/// file's `**bold**` is. Words added at its end are in the format of the last
+/// ones. Another weight of the Label gives it another file with no second
+/// write, and writing the same text again changes nothing.
+///
+/// Red when each writer of a text has to ask for the family itself, and code's
+/// does not: a name that code shows bold is the regular letters thickened.
+#[test]
+fn a_bold_word_code_writes_is_in_the_familys_bold_file() {
+    let mut shown: Shown = Shown::of(&format!("{FAMILY_WITH_BOLD}View v {{ Row halign=left, valign=top {{ Label code font_size=20 }} }}"));
+    let code = shown.page.find("code").expect("the Label");
+    let bold: TextFormat = TextFormat { is_bold: true, ..TextFormat::PLAIN };
+    let mut text: RichText = RichText::new();
+    text.push("Saved ");
+    text.push_with("notes", &bold);
+    let file = |name: &str| Some(format!("res://{name}.ttf"));
+    shown.runtime.set_rich(&mut shown.page, code, text.as_rich_str());
+    shown.frame();
+    assert_eq!(shown.rich_words("code"), [("Saved ".to_string(), None, false, false), ("notes".to_string(), file("bold"), false, false)]);
+    shown.runtime.append_rich(&mut shown.page, code, ".md");
+    shown.frame();
+    assert_eq!(shown.rich_words("code")[1], ("notes.md".to_string(), file("bold"), false, false));
+    shown.runtime.set_prop(code, prop::FONT_WEIGHT, gogo_ui::FontWeight::BLACK);
+    shown.frame();
+    assert_eq!(shown.rich_words("code")[1], ("notes.md".to_string(), file("black"), false, false), "the Label is heavier than bold now");
+    text.push_with(".md", &bold);
+    shown.runtime.set_rich(&mut shown.page, code, text.as_rich_str());
+    assert!(!shown.runtime.dirty, "the same text again");
 }

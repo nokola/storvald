@@ -12,8 +12,9 @@
 //! parts; `RichStr` borrows them, as `&str` beside `String`.
 
 use std::ops::Range;
+use std::sync::Arc;
 
-use crate::font_style::FontKey;
+use crate::font_style::{FontKey, StyledFiles};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, NO_IMAGE, NO_NODE, NodeId, NodeName, RichId, StrId};
 use crate::runtime::TextStyleName;
 use crate::units::{Epx, SizeEpx};
@@ -372,6 +373,9 @@ pub struct RichStr<'a> {
     links: &'a [LinkUrl],
     urls: &'a str,
     zoom: f32,
+    /// The files of its font family for bold and italic words; `None` for a
+    /// text whose font is one file.
+    styled_files: Option<&'a StyledFiles>,
 }
 
 impl<'a> RichStr<'a> {
@@ -395,7 +399,7 @@ impl<'a> RichStr<'a> {
                 return None;
             }
         }
-        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0 })
+        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0, styled_files: None })
     }
 
     /// This rich text in a box at `zoom` (`zoom=`): the sizes its formats and
@@ -431,7 +435,7 @@ impl<'a> RichStr<'a> {
     /// (`Blocks::block`): checked in a debug build alone.
     pub(crate) fn from_parts(text: &'a str, runs: &'a [TextRun], formats: &'a [TextFormat]) -> RichStr<'a> {
         debug_assert!(RichStr::new(text, runs, formats).is_some(), "runs that cover the text, each naming a format it has");
-        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0 }
+        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0, styled_files: None }
     }
 
     /// The letters, with no format: what a screen reader reads and a copy
@@ -466,6 +470,24 @@ impl<'a> RichStr<'a> {
     /// past this one's formats.
     pub fn format(self, id: FormatId) -> &'a TextFormat {
         &self.formats[id.index()]
+    }
+
+    /// The font the letters of `format` are in, and what a text engine still
+    /// draws of its look: (the font, bold, italic). A bold or italic format
+    /// that names no font is in its font family's file for that look, with
+    /// nothing left to draw where the family has one.
+    ///
+    /// Needed as the one way from a format to a font: a text engine that reads
+    /// `TextFormat::font` and `is_bold` itself draws a family's bold words in
+    /// its regular file, thicker.
+    ///
+    /// Returns no font for letters in the text's own font.
+    pub fn font_look(self, format: &'a TextFormat) -> (Option<&'a FontKey>, bool, bool) {
+        let own: (Option<&FontKey>, bool, bool) = (format.font.as_ref(), format.is_bold, format.is_italic);
+        match self.styled_files {
+            Some(files) if format.font.is_none() => files.font_look(format.is_bold, format.is_italic).unwrap_or(own),
+            _ => own,
+        }
     }
 
     /// The format of the letter at byte `at`; the first format past the
@@ -515,11 +537,32 @@ pub struct RichText {
     boxes: Vec<LineBox>,
     links: Vec<LinkUrl>,
     urls: String,
+    /// The files of bold and italic words in the font family of the box that
+    /// shows this text (`set_styled_files`). They are the box's, not the
+    /// words': `clear` and `copy_from` leave them.
+    styled_files: Option<Arc<StyledFiles>>,
 }
 
 impl RichText {
     pub fn new() -> RichText {
         RichText::default()
+    }
+
+    /// Shows its bold and italic words in `files`; in `None`, the text engine
+    /// draws them. Allocates nothing: the files are shared.
+    ///
+    /// Returns whether they are others than before: the text is then laid out
+    /// again.
+    pub(crate) fn set_styled_files(&mut self, files: Option<&Arc<StyledFiles>>) -> bool {
+        let is_same: bool = match (&self.styled_files, files) {
+            (None, None) => true,
+            (Some(kept), Some(files)) => Arc::ptr_eq(kept, files),
+            _ => false,
+        };
+        if !is_same {
+            self.styled_files = files.cloned();
+        }
+        !is_same
     }
 
     /// Gives each picture of the text's boxes another key: `map` writes it.
@@ -727,7 +770,7 @@ impl RichText {
     }
 
     pub fn as_rich_str(&self) -> RichStr<'_> {
-        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls, zoom: 1.0 }
+        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls, zoom: 1.0, styled_files: self.styled_files.as_deref() }
     }
 
     /// The letters, with no format.

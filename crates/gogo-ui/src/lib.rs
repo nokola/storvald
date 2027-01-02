@@ -90,7 +90,7 @@ pub use compile::{CompileOptions, Compiled, PlacingLine, WordLine, WordLines, co
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use drop_down::{DropDown, PickOne};
 pub use draw::{ClipText, Draw, DrawnBox, DrawnShift, Fit, GradientKind, MAX_PICTURE_PART_WORDS, Mark, PictureLook, Sampling, picture_parts, Side, TextAlign, boxes_at, cut_path, draw, drawn_box, drawn_shift, drawn_turn, hit, hit_under_splitters, input_boxes, shows_itself};
-pub use font_style::{FontKey, FontWeight, StyledFiles};
+pub use font_style::{FontKey, FontWeight};
 pub use frame::{Frame, KeptFrame};
 pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch, takes_every_button};
 pub use kept_numbers::NumbersFile;
@@ -189,9 +189,10 @@ pub struct BuildOptions<'a> {
     /// `res_root/x/y.png` (the scheme is gogo's, required on every asset
     /// path — G0071). A missing file fails the build.
     pub res_root: &'a Path,
-    /// The face text falls back to: the first named font whose key contains
-    /// this text goes first in `FONTS`. `None` = the first font in key
-    /// order.
+    /// The face of a text that names no font: the first named font whose key
+    /// contains this text goes first in `FONTS`. `None` = the font that most
+    /// pages have in their `theme { font = … }`, of a family its regular
+    /// file; with no such page, the first font in key order.
     pub default_font: Option<&'a str>,
     /// A marker file name: a folder holding one (or any folder above it,
     /// under `res_root`) is fenced off — a page naming an asset inside it
@@ -407,6 +408,8 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
     let mut errors = String::new();
     let mut modules: Vec<String> = Vec::new();
     let mut fonts: Vec<String> = Vec::new();
+    // The font of each page's theme, for the pages that have one.
+    let mut theme_fonts: Vec<String> = Vec::new();
     // Every compiled page, for the build-wide `<Widget>Names` structs.
     let mut compiled_pages: Vec<(String, Page)> = Vec::new();
     // Each page's module with the signals its `page` block declares.
@@ -463,6 +466,7 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
                 fonts.push(s.to_string());
             }
         }
+        theme_fonts.extend(compiled.page.theme_font_file().map(str::to_string));
         modules.push(module.clone());
         for unplayed in &compiled.unplayed_pictures {
             let in_file: std::path::PathBuf = if unplayed.file.is_empty() { path.to_path_buf() } else { dir.join(&unplayed.file) };
@@ -652,7 +656,10 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
     };
     // The font table: the key is the path as the file wrote it; the
     // default face first (the first entry is what text falls back to).
+    // By name alone a program with a bold file would show each text that
+    // names no font in it: "Body-Bold" comes before "Body-Regular".
     fonts.sort();
+    fonts.sort_by_key(|font| std::cmp::Reverse(theme_fonts.iter().filter(|theme_font| *theme_font == font).count()));
     if let Some(name) = options.default_font {
         fonts.sort_by_key(|f| !f.contains(name));
     }

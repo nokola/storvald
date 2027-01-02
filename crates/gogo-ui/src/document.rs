@@ -28,12 +28,14 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
 use crate::text_template::{BulletItem, CodeBlock, TemplateOf, TextPlace, TextTemplate};
 use crate::document::letter_widths::LetterWidths;
 use crate::document::tops::{BlockTops, FarEpx};
 use crate::draw::{Draw, Side, TextAlign};
+use crate::font_style::StyledFiles;
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{CodeLook, FoundPicture, Lay, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, RichId, StrId};
@@ -672,6 +674,9 @@ pub(crate) struct DocumentView {
     pub(crate) is_still: bool,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
+    /// The files of bold and italic words in the Document's font family; each
+    /// block's words are written with them.
+    styled_files: Option<Arc<StyledFiles>>,
     /// The Document's `template` lines; `None` until they are read from the
     /// page.
     templates: Option<Vec<ViewTemplate>>,
@@ -869,6 +874,7 @@ impl DocumentView {
             top_block: None,
             is_still: false,
             looks: BlockLooks::GOGO,
+            styled_files: None,
             templates: None,
             template_blocks: Vec::new(),
             #[cfg(feature = "markdown")]
@@ -1288,16 +1294,40 @@ impl DocumentView {
             self.is_read = true;
         }
         if looks.picture != self.looks.picture {
-            // Other sizes of pictures: every block is laid out again, each
-            // table in columns worked out again.
-            self.is_read = true;
-            self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
-            self.is_guess_owed = true;
-            self.columns.clear();
-            self.column_places.clear();
+            // Other sizes of pictures.
+            self.lay_out_all_again();
         }
         self.looks = looks;
         true
+    }
+
+    /// Shows its bold and italic words in `files`, its font family's
+    /// (`RichText::set_styled_files`).
+    ///
+    /// Returns whether they are others than before. Every block is then laid
+    /// out again: bold letters of another file are as wide as that file says.
+    pub(crate) fn set_styled_files(&mut self, files: Option<Arc<StyledFiles>>) -> bool {
+        let is_same: bool = match (&self.styled_files, &files) {
+            (None, None) => true,
+            (Some(kept), Some(files)) => Arc::ptr_eq(kept, files),
+            _ => false,
+        };
+        if is_same {
+            return false;
+        }
+        self.styled_files = files;
+        self.lay_out_all_again();
+        true
+    }
+
+    /// Has the next lay-out measure and write every block again, and work
+    /// out the columns of each table.
+    fn lay_out_all_again(&mut self) {
+        self.is_read = true;
+        self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
+        self.is_guess_owed = true;
+        self.columns.clear();
+        self.column_places.clear();
     }
 
     /// Whether a block written since the last `pictures_landed` had a
@@ -2100,6 +2130,7 @@ impl DocumentView {
     /// each picture whose size is known in its words' place; the colors a line
     /// says in their letters.
     fn write_words(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, out: &mut RichText) {
+        out.set_styled_files(self.styled_files.as_ref());
         if self.blocks.pictures_of(index).is_empty() {
             self.blocks.write_block(index, out);
         } else {
@@ -2246,6 +2277,7 @@ impl DocumentView {
             }
             self.looks.picture.picture_box(found)
         };
+        out.set_styled_files(self.styled_files.as_ref());
         self.blocks.write_cell_with(index, from, to, out, &pictures);
     }
 

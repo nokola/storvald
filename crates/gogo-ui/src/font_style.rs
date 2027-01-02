@@ -193,14 +193,14 @@ impl FontKey {
 /// words (`Page::font_look` picks them, for the weight and slant of the
 /// text around those words).
 ///
-/// Needed because a text engine knows one file a format: for a bold word
-/// that names no file it draws the text's own letters thicker, and the
-/// family's bold file is never used. Kept with a text's formats
-/// (`markdown::MarkdownFormats::styled_files`), so Markdown read on
-/// another thread, with no page at hand, has the same words in the same
-/// files.
+/// Needed because a format says "bold" and no file: a text engine alone
+/// would draw the text's own letters thicker, and the family's bold file
+/// would never be used. A rich text carries them beside its formats
+/// (`RichStr::font_look`), which stay as the text's writer made them: in
+/// another family, or another weight of the box, the same text needs no
+/// second read.
 #[derive(Clone, Debug, PartialEq)]
-pub struct StyledFiles {
+pub(crate) struct StyledFiles {
     pub(crate) bold: StyledFile,
     pub(crate) italic: StyledFile,
     pub(crate) bold_italic: StyledFile,
@@ -216,23 +216,19 @@ pub(crate) struct StyledFile {
 }
 
 impl StyledFiles {
-    /// Gives `format`, when it is bold or italic, the family's file for that
-    /// look.
+    /// The family's file for a look, and what is left for the text engine to
+    /// draw: (the file, bold, italic), as `Page::font_look` answers.
     ///
-    /// Does nothing for a format that names a font of its own, and for one
-    /// neither bold nor italic. Allocates nothing: a file's key is shared.
-    pub(crate) fn write_on(&self, format: &mut crate::rich::TextFormat) {
-        if format.font.is_some() {
-            return;
-        }
-        let look: &StyledFile = match (format.is_bold, format.is_italic) {
-            (false, false) => return,
+    /// Returns `None` for a word neither bold nor italic: it is in the
+    /// text's own font.
+    pub(crate) fn font_look(&self, is_bold: bool, is_italic: bool) -> Option<(Option<&FontKey>, bool, bool)> {
+        let look: &StyledFile = match (is_bold, is_italic) {
+            (false, false) => return None,
             (true, false) => &self.bold,
             (false, true) => &self.italic,
             (true, true) => &self.bold_italic,
         };
-        format.font = look.file.clone();
-        (format.is_bold, format.is_italic) = (look.is_bold, look.is_italic);
+        Some((look.file.as_ref(), look.is_bold, look.is_italic))
     }
 }
 

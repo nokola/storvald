@@ -27,8 +27,12 @@ What changed in Storvald for the people who use it, newest first.
   terminals, and "Project tabs" and "File tabs" have a light edge or one in the accent color.
 - **Bold words are Roboto's own bold letters**, in tabs, titles, chats and `.md` files. Before, they were
   the regular letters drawn thicker.
-- **Bold words of a `Document` are in your font family's bold file**, where the font is a `font_family`,
-  and a tab that turns bold when picked pushes no other tab there.
+- **Bold words inside a text are in your font family's bold file**, where the font is a `font_family`:
+  in a `Document`, and in text your code writes with `set_rich`. A tab that turns bold when picked
+  pushes no other tab there.
+- **Fixed: a preview of a page with no font, and most examples in the docs, showed in a code font.** They
+  show in Roboto. In an app of your own, a page with no font is in the font of your pages' `theme`,
+  no longer in the first one by name, which could be a bold one.
 - **Pick an accent color in Settings**: eight colors for buttons, links and what you pick. A press
   shows it in every window at once.
 - **An app of your own can change its accent color while it runs**: `host.nav.set_accent(color)`

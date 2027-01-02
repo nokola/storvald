@@ -1312,13 +1312,6 @@ impl Blocks {
         FormatId::new((self.formats.len() - 1) as u16)
     }
 
-    /// The formats of every block's words, to give each bold or italic one
-    /// its font family's file (`font_style::StyledFiles`).
-    #[cfg(feature = "markdown")]
-    pub(crate) fn formats_mut(&mut self) -> &mut [TextFormat] {
-        &mut self.formats
-    }
-
     /// Adds `text` in `format` to the last block: to its last run when
     /// that run is in `format` and `may_grow`, else as a run of its own.
     fn push_run(&mut self, text: &str, format: FormatId, may_grow: bool) {

@@ -4568,6 +4568,16 @@ impl Page {
         (Some(row.file), asked.is_heavy() && !row.weight.is_heavy(), is_italic && !row.is_italic)
     }
 
+    /// The font file the page's theme gives its text (`theme { font = … }`),
+    /// of a family its regular file, as the page shows with no variant.
+    ///
+    /// Returns `None` for a page whose theme names no font.
+    pub(crate) fn theme_font_file(&self) -> Option<&str> {
+        let font: Value = crate::runtime::shown_for_key(self, NO_STR, self.kind_default(Kind::Label, PropKey::Font, NO_STR)?, PropKey::Font);
+        let (Value::VText { text: font, .. } | Value::VIdent(font)) = font else { return None };
+        self.font_look(Some(font), None, false).0.map(|file| self.str(file))
+    }
+
     /// True when `font` is the key of a `font_family { … }` of the page.
     pub fn is_font_family(&self, font: StrId) -> bool {
         self.font_family_rows.iter().any(|row| row.family == font)

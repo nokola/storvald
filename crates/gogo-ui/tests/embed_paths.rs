@@ -34,6 +34,39 @@ fn from_crate_names_each_file_from_the_crate_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A text that names no font is in the program's first one, so that one is
+/// the font of the pages' themes, and of a family its regular file. Of two
+/// themes, the one more pages have. `default_font` picks another.
+///
+/// Red when the first by name is taken: with a bold file in the family, a
+/// page with no font of its own (a preview, an example in the docs) shows all
+/// its words bold.
+#[test]
+fn a_text_with_no_font_is_in_the_regular_file_of_the_pages_theme() {
+    let dir = crate_folder("default_font");
+    for font in ["Body-Bold.ttf", "Body-Regular.ttf", "Alone.ttf"] {
+        std::fs::write(dir.join("assets").join(font), b"font bytes stand-in").unwrap();
+    }
+    std::fs::write(dir.join("ui").join("look.gogo"), "$body = font_family {\n    bold = \"res://assets/Body-Bold.ttf\"\n    regular = \"res://assets/Body-Regular.ttf\"\n}\ntheme {\n    font = $body\n}\n").unwrap();
+    for page in ["first", "second"] {
+        std::fs::write(dir.join("ui").join(format!("{page}.gogo")), format!("uses \"look.gogo\"\nView {page} {{\n    Label one text=\"One\", font=\"res://assets/Alone.ttf\"\n}}\n")).unwrap();
+    }
+    let out = dir.join("pages.rs");
+    let first_font = |options: BuildOptions<'_>| -> String {
+        build_pages(&dir.join("ui"), &out, options).unwrap();
+        let built: String = std::fs::read_to_string(&out).unwrap();
+        let fonts: &str = built.split_once("pub static FONTS: &[(&str, &[u8])] = &[\n").expect("the list of fonts").1;
+        fonts.trim_start().strip_prefix("(\"res://assets/").and_then(|font| font.split_once('"')).expect("a font").0.to_string()
+    };
+    assert_eq!(first_font(BuildOptions::new(&dir)), "Body-Regular.ttf", "two pages have it, one has `face.ttf`");
+    assert_eq!(first_font(BuildOptions { default_font: Some("Alone"), ..BuildOptions::new(&dir) }), "Alone.ttf");
+    for page in ["first.gogo", "second.gogo", "look.gogo"] {
+        std::fs::remove_file(dir.join("ui").join(page)).unwrap();
+    }
+    assert_eq!(first_font(BuildOptions::new(&dir)), "face.ttf");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The default names each file by its full path, as a build script writes
 /// it at every build; a missing file still fails the build either way.
 #[test]

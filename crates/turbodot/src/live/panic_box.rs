@@ -8,7 +8,7 @@ use rinko_player::Panic;
 use crate::{FileOnlyPage, PageWithFiles};
 
 /// The box's page, compiled when the first panic comes. Its words are in the
-/// program's first font: the one font every program has.
+/// program's first font, the one of its pages' theme: every program has one.
 const PAGE: &str = r#"
 View codePanicked padding=safe {
     Column width=fill, valign=bottom, padding=12 {

@@ -520,21 +520,29 @@ impl RichInLabel<'_> {
     /// The face key `format`'s letters are in (`face_of`): its own, else
     /// the label's.
     pub(crate) fn face_of<'s>(&'s self, format: &'s TextFormat) -> Option<&'s str> {
-        match &format.font {
+        match self.rich.font_look(format).0 {
             Some(font) => Some(split_style(font.as_str()).0),
             None => face_of(self.font),
         }
+    }
+
+    /// Whether `format`'s letters are in a font of their own, not in the
+    /// label's: one the format names, or the file of the label's font family
+    /// for a bold or italic word (`RichStr::font_look`).
+    pub(crate) fn has_own_font(&self, format: &TextFormat) -> bool {
+        self.rich.font_look(format).0.is_some()
     }
 
     /// (bold, italic) `format` draws in: its own, its font key's style
     /// ending, or the label's.
     pub(crate) fn style_of(&self, format: &TextFormat) -> (bool, bool) {
         let (label_bold, label_italic): (bool, bool) = TextEngine::style(self.font);
-        let (font_bold, font_italic): (bool, bool) = format.font.as_ref().map_or((false, false), |font| {
+        let (font, is_bold, is_italic): (Option<&FontKey>, bool, bool) = self.rich.font_look(format);
+        let (font_bold, font_italic): (bool, bool) = font.map_or((false, false), |font| {
             let (_, is_bold, is_italic) = split_style(font.as_str());
             (is_bold, is_italic)
         });
-        (label_bold || font_bold || format.is_bold, label_italic || font_italic || format.is_italic)
+        (label_bold || font_bold || is_bold, label_italic || font_italic || is_italic)
     }
 }
 

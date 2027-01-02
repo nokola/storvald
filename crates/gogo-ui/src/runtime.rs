@@ -1721,6 +1721,10 @@ pub struct Runtime {
     /// The face key of each `font=` a `Run` writes, made once
     /// (`run_format`).
     run_fonts: Vec<(StrId, FontKey)>,
+    /// The files for bold and italic words of each font family a text was
+    /// shown in, at each weight and slant of its box, made once
+    /// (`styled_files_of`).
+    styled_files: Vec<(TextFamily, Arc<StyledFiles>)>,
     /// The places the text engine handed out for one Label
     /// (`place_taps`), kept so a frame allocates nothing.
     tap_scratch: Vec<(FormatId, RectEpx)>,
@@ -2012,6 +2016,7 @@ impl Runtime {
             styled_variant: NO_STR,
             styled_accent: None,
             run_fonts: Vec::new(),
+            styled_files: Vec::new(),
             tap_scratch: Vec::new(),
             tap_key: None,
             link_labels: Vec::new(),
@@ -2231,6 +2236,7 @@ impl Runtime {
             styled_accent: _,
             run_formats: _,
             run_fonts: _,
+            styled_files: _,
             tap_scratch: _,
             tap_key: _,
             link_labels: _,
@@ -7579,7 +7585,7 @@ impl Runtime {
                 }
                 kept.is_owed = true;
             }
-            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, family: None, is_loading: false }),
+            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, is_loading: false }),
         }
         self.owe_tasks(node);
         self.show_own_rich(page, node);
@@ -8865,11 +8871,11 @@ impl Runtime {
         // A text theme code picked since the last read, or another
         // family, weight or italic of the Label: the text is read again
         // in it.
-        if !page.text_themes.is_empty() || !page.font_family_rows.is_empty() {
+        if !page.text_themes.is_empty() {
             let mut sources: Vec<MarkdownSource> = std::mem::take(&mut self.markdown_sources);
             for kept in sources.iter_mut() {
                 let theme: StrId = self.text_theme_of(page, kept.label).map_or(NO_STR, |theme| theme.name);
-                kept.is_owed |= theme != kept.theme || self.text_family(page, kept.label) != kept.family;
+                kept.is_owed |= theme != kept.theme;
             }
             self.markdown_sources = sources;
         }
@@ -8896,7 +8902,6 @@ impl Runtime {
             };
             blocks.write_rich_with(&mut rich, self.bullet_of(page, theme.as_ref()), &pictures);
             kept.is_loading = is_loading.get();
-            kept.family = self.text_family(page, kept.label);
             self.set_rich_by_id(page, kept.label, rich.as_rich_str());
             self.attach_label_tasks(page, kept.label);
         }
@@ -9107,8 +9112,6 @@ impl Runtime {
                 None => crate::text_template::bullet_names(page, node),
             };
         }
-        let family: Option<TextFamily> = self.text_family(page, node);
-        formats.styled_files = family.map(|family| self.styled_files(page, family));
         let Some(theme) = theme else { return formats };
         for (level, part) in TextPart::HEADINGS.into_iter().enumerate() {
             self.write_text_words(page, theme.words(page, part), &mut formats.headings[level]);
@@ -10252,12 +10255,6 @@ impl Runtime {
             {
                 self.markdown_blocks = blocks;
             }
-            // Markdown's words have their files already: each such format
-            // names its font, and stays as it is.
-            if let Some(family) = self.text_family(page, sentence.label) {
-                let files: StyledFiles = self.styled_files(page, family);
-                rich.formats_mut().iter_mut().for_each(|format| files.write_on(format));
-            }
             page.rich_texts[sentence.rich.index()] = rich;
             self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, formats, is_translated };
             self.resolve_changes.rewritten.push(sentence.label);
@@ -10273,10 +10270,7 @@ impl Runtime {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         theme.hash(&mut hasher);
-        // Another family, weight or italic of the Label builds the
-        // sentence again: its bold and italic words are in another file.
         let label: Option<TextFamily> = self.text_family(page, sentence.label);
-        label.hash(&mut hasher);
         self.run_formats.clear();
         let (first, count): (u32, u32) = sentence.runs;
         for &(name, run) in &page.sentence_runs[first as usize..(first + count) as usize] {
@@ -10544,22 +10538,71 @@ impl Runtime {
         Some(TextFamily { family, weight: self.resolved.font_weight(page, node), is_italic: self.resolved.is_italic(page, node) })
     }
 
-    /// The files of `text`'s family for its bold and its italic words: a
-    /// `**bold**` word is in the family's bold file, an `*italic*` one in
-    /// its italic file.
+    /// Gives every rich text of the page the files its box's font family has
+    /// for bold and italic words: a text its file writes, one code writes
+    /// (`set_rich`, `set_markdown`), and a Document's. Each that gets others
+    /// than it had is laid out again.
     ///
-    /// A bold word asks for weight 700, or the text's own weight where that
-    /// is heavier. A look the family has no file for is left to the text
-    /// engine to draw (`Page::font_look`). Allocates only the first time a
-    /// file is named: it runs each frame for a Document.
-    fn styled_files(&mut self, page: &Page, text: TextFamily) -> StyledFiles {
+    /// Needed as one step, after every text is written and before the layout
+    /// measures it: whoever wrote a text says "bold" alone, so no writer can
+    /// forget the family, and a bold word is never the regular file drawn
+    /// thicker beside titles in the real bold.
+    ///
+    /// Does nothing on a page with no `font_family`. Allocates only the first
+    /// time a family shows at a weight: it runs each frame.
+    fn give_family_files(&mut self, page: &mut Page) {
+        if page.font_family_rows.is_empty() {
+            return;
+        }
+        for index in 0..page.sentences.len() {
+            let sentence: Sentence = page.sentences[index];
+            self.give_files(page, sentence.label, sentence.rich);
+        }
+        for index in 0..self.owned_rich.len() {
+            let rich: RichId = self.owned_rich[index];
+            if rich != NO_RICH {
+                self.give_files(page, NodeId::new(index as u32), rich);
+            }
+        }
+        for index in 0..page.documents.len() {
+            let node: NodeId = page.documents[index].node;
+            let files: Option<Arc<StyledFiles>> = self.styled_files_of(page, node);
+            if page.documents[index].set_styled_files(files) {
+                self.resolve_changes.rewritten.push(node);
+            }
+        }
+    }
+
+    /// Gives `rich`, a text of the Label `label`, the files of the Label's
+    /// font family (`give_family_files`).
+    fn give_files(&mut self, page: &mut Page, label: NodeId, rich: RichId) {
+        let files: Option<Arc<StyledFiles>> = self.styled_files_of(page, label);
+        if page.rich_texts[rich].set_styled_files(files.as_ref()) {
+            self.resolve_changes.rewritten.push(label);
+        }
+    }
+
+    /// The files of `node`'s font family for bold and italic words, `None`
+    /// for a text whose font is one file: a `**bold**` word is in the
+    /// family's bold file, an `*italic*` one in its italic file.
+    ///
+    /// A bold word asks for weight 700, or `node`'s own weight where that is
+    /// heavier. A look the family has no file for is left to the text engine
+    /// to draw (`Page::font_look`).
+    fn styled_files_of(&mut self, page: &Page, node: NodeId) -> Option<Arc<StyledFiles>> {
         use crate::font_style::StyledFile;
+        let text: TextFamily = self.text_family(page, node)?;
+        if let Some((_, files)) = self.styled_files.iter().find(|(family, _)| *family == text) {
+            return Some(files.clone());
+        }
         let bold: FontWeight = text.weight.map_or(FontWeight::BOLD, |weight| weight.max(FontWeight::BOLD));
         let mut file_for = |weight: Option<FontWeight>, is_italic: bool| {
             let (file, is_bold, is_italic): (Option<StrId>, bool, bool) = page.font_look(Some(text.family), weight, is_italic);
             StyledFile { file: file.map(|file| self.run_font(page, file)), is_bold, is_italic }
         };
-        StyledFiles { bold: file_for(Some(bold), text.is_italic), italic: file_for(text.weight, true), bold_italic: file_for(Some(bold), true) }
+        let files: Arc<StyledFiles> = Arc::new(StyledFiles { bold: file_for(Some(bold), text.is_italic), italic: file_for(text.weight, true), bold_italic: file_for(Some(bold), true) });
+        self.styled_files.push((text, files.clone()));
+        Some(files)
     }
 
     /// The face key of a `Run`'s `font=`, made on its first use and kept.
@@ -11019,6 +11062,7 @@ impl Runtime {
         if !self.document_sources.is_empty() {
             self.read_documents(page);
         }
+        self.give_family_files(page);
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
         let is_scrolled: bool = self.debug_layout_stats().moved > 0;
@@ -11125,6 +11169,7 @@ impl Runtime {
         if !self.markdown_sources.is_empty() {
             self.write_markdowns(page, text);
         }
+        self.give_family_files(page);
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
         self.retained_draw.forget();
@@ -12109,7 +12154,7 @@ pub struct TapPlace {
 /// box's own weight and italic (`Runtime::text_family`).
 ///
 /// Needed by a bold or italic word inside the text: such a word is drawn
-/// in the family's file for that look (`Runtime::styled_files`), not in
+/// in the family's file for that look (`Runtime::styled_files_of`), not in
 /// the box's own file drawn thicker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct TextFamily {
@@ -12125,10 +12170,6 @@ struct TextFamily {
 #[derive(Clone, Debug)]
 struct MarkdownSource {
     label: NodeId,
-    /// The family its Label drew in when it was last read, with the
-    /// Label's weight and italic (`Runtime::text_family`).
-    #[cfg(feature = "markdown")]
-    family: Option<TextFamily>,
     #[cfg(feature = "markdown")]
     source: String,
     /// The folder a picture's relative path is read against

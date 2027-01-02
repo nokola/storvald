@@ -4198,7 +4198,7 @@ View page {
 
 A family of files, one for each weight, has a name: `$body = font_family { regular = "res://fonts/Regular.ttf", … }`, a row under another. `font=$body` then draws each box in the file of its `font_weight=`.
 
-Written in the `theme`, it is the font of every page that `uses` the file. The build puts the font into the program. With none, gogo takes a plain one of its own.
+Written in the `theme`, it is the font of every page that `uses` the file. The build puts the font into the program. A text with no font is in the one that most pages of the program have in their `theme`, of a family its `regular` file. A program needs one font at least to start.
 
 <!-- property font_color, step font_color -->
 The color of a box's words. Without it, they take that of the box around them, else the theme's, else white.
@@ -4254,7 +4254,7 @@ The weights: `thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `b
 - **No file for it.** A weight from `semibold` up with no file that heavy is the heaviest file, drawn thicker. `italic=true` with no italic file is the upright file, leaned.
 - In a `when` they change nothing but the letters. The box keeps the room of its bold words, so a tab that turns bold moves no other.
 
-The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`. Where the font is a family they are in its bold file, in a Label and in a Document's Markdown.
+The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`. Where the font is a family they are in its bold file, whoever writes the text: the page's file, Markdown or code.
 
 <!-- property for, step for -->
 In a `style`: the kind of box the style is for, first on its line. The build then checks each word of the style against that kind, and the style can change a control's parts.

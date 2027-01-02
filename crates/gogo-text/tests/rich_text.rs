@@ -801,7 +801,7 @@ fn many_places_are_found_as_each_alone() {
         // Over several lines, a place is as wide as its letters.
         if let Some(range) = ranges.iter().max_by_key(|range| range.len()) {
             let wide = |rects: &[[i32; 4]]| -> i32 { rects.iter().map(|rect| rect[2]).sum() };
-            let letters: i32 = bounds.windows(2).filter(|letter| range.contains(&letter[0])).map(|letter| wide(&rects_of(&[letter[0]..letter[1]]))).sum();
+            let letters: i32 = bounds.windows(2).filter(|letter| range.contains(&letter[0])).map(|letter| wide(&rects_of(std::slice::from_ref(&(letter[0]..letter[1]))))).sum();
             let whole: i32 = wide(&rects_of(std::slice::from_ref(range)));
             assert!((whole - letters).abs() <= range.len() as i32, "{range:?} at {max_width}: {whole}, its letters {letters}");
         }
@@ -1020,4 +1020,62 @@ fn a_tab_in_a_rich_text_goes_to_the_next_stop() {
         assert!((tab.x.0 - space.x.0).abs() <= 1.0 && tab.y == space.y, "{tab:?} is where the spaces put {space:?}");
     }
     assert!(drawn[0].x.0 > 10.0 && drawn[1].x.0 > 40.0, "{drawn:?}");
+}
+
+/// A bold word is as wide as the family's bold file draws it, whoever wrote
+/// it: the page's file, code (`set_rich`), Markdown on a Label and in a
+/// Document. So it is the same word as a Label with `font_weight=bold` shows.
+///
+/// Red when the engine reads a format's own font and not
+/// `RichStr::font_look`: the word is laid out in the regular file's letters,
+/// which are narrower.
+#[test]
+fn a_bold_word_is_laid_out_in_the_familys_bold_file_whoever_wrote_it() {
+    const FILES: [&str; 2] = ["res://Roboto Regular.ttf", "res://Roboto Bold.ttf"];
+    let engine: RefCell<TextEngine> = RefCell::new(TextEngine::new(FILES.map(|file| {
+        let path: String = format!("{}/../../assets/Fonts/{}", env!("CARGO_MANIFEST_DIR"), file.trim_start_matches("res://"));
+        (file, std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
+    })));
+    let compiled = gogo_ui::compile(
+        r#"
+$roboto = font_family {
+    regular = "res://Roboto Regular.ttf"
+    bold = "res://Roboto Bold.ttf"
+}
+theme {
+    font = $roboto
+}
+View v {
+    Row halign=left, valign=top {
+        Label inFile text=rich"**Hamburgefonts**", font_size=20
+        Label inCode font_size=20
+        Label inMarkdown font_size=20
+        Label bold text="Hamburgefonts", font_size=20, font_weight=bold
+        Label regular text="Hamburgefonts", font_size=20
+        Document doc font_size=20, width=400, height=60
+    }
+}
+"#,
+        &|_| None,
+    );
+    assert!(!gogo_ui::has_errors(&compiled.diags), "{:#?}", compiled.diags);
+    let mut page: gogo_ui::Page = compiled.page;
+    let mut runtime: gogo_ui::runtime::Runtime = gogo_ui::runtime::Runtime::new(&page);
+    let node = |page: &gogo_ui::Page, name: &str| page.find(name).expect("a node of that name");
+    let mut written: RichText = RichText::new();
+    written.push_with("Hamburgefonts", &TextFormat { is_bold: true, ..TextFormat::PLAIN });
+    let (in_code, in_markdown, doc) = (node(&page, "inCode"), node(&page, "inMarkdown"), node(&page, "doc"));
+    runtime.set_rich(&mut page, in_code, written.as_rich_str());
+    runtime.set_markdown(&mut page, in_markdown, "**Hamburgefonts**");
+    runtime.set_markdown(&mut page, doc, "**Hamburgefonts**");
+    let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(1.5), font: None, images: &[] };
+    let (mut rects, mut draws): (Vec<gogo_ui::RectEpx>, Vec<gogo_ui::Draw>) = (Vec::new(), Vec::new());
+    runtime.frame_retained(&mut page, gogo_ui::RectEpx::new(0.0, 0.0, 1500.0, 400.0), &measure, &mut rects, &mut draws, None);
+    let width = |name: &str| -> Epx { rects[node(&page, name).index()].w };
+    assert!(width("bold") > width("regular"), "the bold file's letters are wider: {:?} and {:?}", width("bold"), width("regular"));
+    for name in ["inFile", "inCode", "inMarkdown"] {
+        assert_eq!(width(name), width("bold"), "{name}");
+    }
+    let drawn: Vec<Epx> = draws.iter().filter_map(|draw| if let gogo_ui::Draw::RichText { rich, font_size, font, .. } = draw { Some(measure.measure_rich(page.rich(*rich), *font_size, None, Some(page.str(*font))).w) } else { None }).collect();
+    assert_eq!(drawn, [width("bold"); 4], "as each text is drawn, the Document's among them");
 }
