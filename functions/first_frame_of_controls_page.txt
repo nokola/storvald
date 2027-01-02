@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit 9854683b8fc8fea3f5b60839e1db1bf2eb18dd1c: instructions by function, 4177407 in all.
+# `first_frame_of_controls_page` at commit 3a10874ddd220285fbfee20f406f8318b3c345ef: instructions by function, 4178103 in all.
 # A function's own code only: what it calls is counted at the called function.
 381481 <gogo_ui::page::Page>::kind_default::{closure#0}
 301269 <gogo_ui::page::Page>::prop_by_id
 260537 <gogo_ui::runtime::Resolved>::override_of_by_id
 226460 <gogo_ui::runtime::Resolved>::prop_as_written
 154638 parley::shape::shape_text::<()>
-135196 __memcpy_avx_unaligned_erms
+135892 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 94590 gogo_ui::draw::walk'2
 72529 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
