@@ -581,6 +581,12 @@ Two things a reader of a chat or of the docs gets:
 - a ```` ```chart ```` block shows bars in place of its text;
 - a ```` ```gogo ```` block has Preview beside Copy: the code runs under it.
 
+The user, 2027-01-01, on the four picks: "Explain 4. Chart text. Rest Looks good
+in general. For docs - either code only or side by side would be nice idk yet.
+Or a live editor? Not sure. Thoughts?" So A, B and C are as recommended; open:
+the docs (end of C) and the chart's text (D). Nothing is built before both are
+settled.
+
 Both need one thing of gogo: a `template CodeBlock` that says where the code's
 lines go. Today its boxes always lie over the lines: no template can leave the
 lines out (chart) or put a box under them (preview).
@@ -653,6 +659,26 @@ a second way to fill a copy.
 Docs: recommended the same press as everywhere, so a card stays short. The
 other way: examples of the docs drawn at once.
 
+Docs, second round (2027-01-01), recommended: side by side, drawn at once. The
+docs lie under a file's page, wide and low, so a page right of its code costs no
+height: half of the cards' 324 examples have 6 lines or fewer, and nine of ten
+have lines of 79 letters or fewer. In a narrow pane the page goes under the code.
+
+```text
+template CodeBlock for_type=gogo {
+    Row spacing=12 {
+        CodeLines width=fill
+        ChildPage page width=fill, height=fill
+    }
+}
+```
+
+Live editor, recommended as a step after it: an Edit button opens the example as
+a file of its own, with the editor, completion, mistakes and preview a `.gogo`
+file has. Not recommended: typing in the docs themselves. The docs follow the
+caret, so the next page would replace what was typed, and it would be a second
+editor to keep.
+
 ### D. The chart's text
 
 Recommended: lines of our own, a name and a number.
@@ -663,7 +689,8 @@ after 9
 ```
 
 - Readable where nobody draws it (GitHub shows the lines).
-- A line with no number at its end shows as words, with no bar.
+- A line is a name, a number and, if wanted, a unit: `OnePlus start 412 ms`.
+- A line with no number shows as words, with no bar: a title.
 - The other way, ```` ```mermaid ````: GitHub draws it and Claude knows it, but
   Storvald would draw a small part of a large language, and the rest would show
   as code.
