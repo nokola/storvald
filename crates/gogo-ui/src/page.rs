@@ -3596,6 +3596,19 @@ pub struct FontStyles {
     pub lines: [StrId; 5],
 }
 
+/// Two looks of a `font_family`, and the key a wrapped text is drawn in that
+/// shows in the one and ends its lines as the other does
+/// (`font_style::lines_key_in`). All are texts of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FamilyLines {
+    /// The font key the text shows in: a file of the family, with the style
+    /// the text engine draws (`Page::styled_font`).
+    pub shown: StrId,
+    /// The font key whose line ends it takes.
+    pub lines: StrId,
+    pub key: StrId,
+}
+
 /// One row of a `font_family { … }` block: a font file, and the weight
 /// and slant of its letters.
 ///
@@ -4162,6 +4175,9 @@ pub struct Page {
     /// The rows of each `font_family { … }` the file writes. Empty on a
     /// page with none: `font_look` then answers at once.
     pub font_family_rows: std::borrow::Cow<'static, [FontFamilyRow]>,
+    /// The keys of a wrapped text in a family that ends its lines as a bolder
+    /// look does; `None` until the page's first frame (`note_family_lines`).
+    pub family_lines: Option<Vec<FamilyLines>>,
     /// Whether the file writes a touch margin anywhere
     /// (`Node::has_touch_margin` on some box). Baked at compile.
     ///
@@ -4533,6 +4549,7 @@ impl Page {
             },
             font_styles: std::borrow::Cow::Borrowed(s.font_styles),
             font_family_rows: std::borrow::Cow::Borrowed(s.font_family_rows),
+            family_lines: None,
             has_touch_margin: s.has_touch_margin,
             title_bar: s.title_bar,
         }
@@ -4629,6 +4646,69 @@ impl Page {
     pub fn lines_font(&self, font: StrId, shown: (bool, bool), lines: (bool, bool)) -> Option<StrId> {
         let place: usize = LINES_LOOKS.iter().position(|pair| *pair == (shown, lines))?;
         self.font_styles.iter().find(|styles| styles.font == font).map(|styles| styles.lines[place])
+    }
+
+    /// The key of a text shown in the font key `shown` with its lines ended as
+    /// in `lines`, two looks of a `font_family` (`FamilyLines`).
+    ///
+    /// Returns `None` when they are one look: the text ends its own lines. And
+    /// for two looks the page has no key for.
+    pub(crate) fn family_lines_font(&self, shown: StrId, lines: StrId) -> Option<StrId> {
+        self.family_lines.as_deref()?.iter().find(|pair| (pair.shown, pair.lines) == (shown, lines)).map(|pair| pair.key)
+    }
+
+    /// Makes the keys `family_lines_font` answers with, once: for each family,
+    /// each of its looks with the line ends of each bolder one, upright or as
+    /// slanted as it is (`lines_look`).
+    ///
+    /// Needed before a frame draws, as the styled keys are: a draw names a font
+    /// by a text of the page, and cannot write the page. Not in the build: a
+    /// program that shows a page of another (`map_fonts`) names the files anew.
+    ///
+    /// A page where no `when` turns a text bold or italic gets none. Allocates
+    /// the first time alone.
+    pub(crate) fn note_family_lines(&mut self) {
+        use crate::font_style::FontWeight;
+        if self.family_lines.is_some() {
+            return;
+        }
+        self.family_lines = Some(Vec::new());
+        if !self.nodes.iter().any(|node| node.text_styles & (Node::BOLD_ROOM | Node::ITALIC_ROOM) != 0) {
+            return;
+        }
+        let rows: Vec<FontFamilyRow> = self.font_family_rows.to_vec();
+        for (at, FontFamilyRow { family, .. }) in rows.iter().enumerate() {
+            if rows[..at].iter().any(|row| row.family == *family) {
+                continue;
+            }
+            // Each row's own weight, and the lightest one drawn thicker where a
+            // family has no row as heavy: between them every look the family has.
+            let mut weights: Vec<FontWeight> = rows.iter().filter(|row| row.family == *family).map(|row| row.weight).chain([FontWeight::REGULAR, FontWeight::SEMIBOLD]).collect();
+            weights.sort();
+            weights.dedup();
+            for (is_italic, are_lines_italic) in [(false, false), (true, true), (true, false)] {
+                for (at, shown) in weights.iter().enumerate() {
+                    for lines in &weights[at..] {
+                        self.note_lines_of(self.font_look(Some(*family), Some(*shown), is_italic), self.font_look(Some(*family), Some(*lines), are_lines_italic));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Makes the key of a text in the look `shown` with the line ends of the
+    /// look `lines` (`note_family_lines`), unless the two are one look or the
+    /// page has it. Each look: (the file, bold, italic), as `font_look` says.
+    fn note_lines_of(&mut self, shown: (Option<StrId>, bool, bool), lines: (Option<StrId>, bool, bool)) {
+        let ((Some(file), is_bold, is_italic), (Some(lines_file), are_lines_bold, are_lines_italic)) = (shown, lines) else { return };
+        self.note_font(file);
+        self.note_font(lines_file);
+        let (Some(shown), Some(lines)) = (self.styled_font(file, is_bold, is_italic), self.styled_font(lines_file, are_lines_bold, are_lines_italic)) else { return };
+        if shown == lines || self.family_lines_font(shown, lines).is_some() {
+            return;
+        }
+        let key: StrId = self.intern(&crate::font_style::lines_key_in(self.str(file), (is_bold, is_italic), self.str(lines_file), (are_lines_bold, are_lines_italic)));
+        self.family_lines.get_or_insert_default().push(FamilyLines { shown, lines, key });
     }
 
     /// Makes `font` a font key the page knows: its three styled keys
@@ -5018,6 +5098,11 @@ impl Page {
                 }
             };
             self.font_family_rows.to_mut()[at].file = named;
+        }
+        // Their bold and italic keys too: with none, a bold text in such a font
+        // shows in its regular letters.
+        for (_, named) in renamed {
+            self.note_font(named);
         }
     }
 

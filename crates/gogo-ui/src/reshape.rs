@@ -797,6 +797,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         text_themes: _,
         font_styles: _,
         font_family_rows: _,
+        family_lines: _,
         has_touch_margin: _,
         title_bar,
     } = &mut page;

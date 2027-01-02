@@ -92,7 +92,7 @@ sub-line.
 | PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
 | PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
 | PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:lightgreen'>DONE</span> 2026-12-27: 7 when `exponent=` is not written |
-| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>PENDING - a weight other than bold on one variable file; a text theme's part or a style lighter than bold; the words of a wrapped text or of a `Run` that a `when` turns bold in a family; a family from code; the editor's words for the block</span> 2026-12-27: `$name = font_family { … }`, `font_weight=`, italic rows and `bold=` gone are built |
+| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>PENDING - a weight other than bold on one variable file; a text theme's part or a style lighter than bold; a family from code; the editor's words for the block</span> 2026-12-27: `$name = font_family { … }`, `font_weight=`, italic rows and `bold=` gone are built |
 | PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:lightgreen'>DONE</span> 2026-12-27: the code asks for the pass (`SurfaceTarget::pass`) |
 | PT53 | A held tile stands flat on a page that came in by a `page_transition` | <span style='color:lightgreen'>DONE</span> 2026-12-27: a lane a slot holds at rest no longer takes the lean |
 | PT54 | The lab: an effect click plays nothing, "replay" is off on the start page and shows the page under, no slow motion with Shift, a second replay button | <span style='color:lightgreen'>DONE</span> 2026-12-27: `Nav::replay_page_transition`, the lab's bar |
@@ -2297,7 +2297,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       - Remaining: a text theme part or a style lighter than bold with no
         font of its own (`h1 font_weight=light`) is the text's own file: a
         format says bold or not, no weight.
-  - PT51.3 <span style='color:red'>TODO</span>: a box a `when` turns
+  - PT51.3 <span style='color:lightgreen'>DONE</span>: a box a `when` turns
     to another weight keeps the room of its bold only within ONE
     file. With a family the box takes the room of the file it shows:
     a tab that turns from `regular` to `bold` grows.
@@ -2307,14 +2307,40 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       alike. Check: `a_tab_of_a_family_a_when_turns_bold_keeps_its_room`
       (`crates/gogo-ui/tests/text_styles.rs`), seen red two ways (the
       weights of the `when`s left out, the weight at rest left out).
-    - Remaining, in a family: a wrapped text keeps its box, but each
+    - Remained then, in a family: a wrapped text keeps its box, but each
       file ends its lines where its own letters do, so a word can change
       line; and a `Run` a `when` turns bold takes the bold file's room
       when it turns, so the words after it move.
       The user, 2027-01-02: "maybe acceptable? or fix? thoughts?"
+      GO. The user, 2027-01-02: "fix that too".
+    - SHIPPED (2027-01-02): one look decides, the heaviest its `when`s
+      turn it to (`Resolved::weight_of_lines_look`), and in a family it
+      is another file. A wrapped text's font key names that file as the
+      one whose line ends it takes (`font_style::lines_key_in`,
+      `Page::note_family_lines`); a `Run`'s format names it as the one
+      whose room its words keep (`TextFormat::room_font`); the bold and
+      italic words inside have that look's files too
+      (`RichStr::in_lines_look`). Found on the way and mended, all with
+      one font file too: a link in a text that Markdown reads (an item
+      of a list) kept no room; a wrapped Label with a bold or italic
+      word ended its lines as its regular look does; a font renamed by
+      `Page::map_fonts` had no bold key, so a preview of a page with its
+      own font showed bold text regular. Checks:
+      `words_a_when_turns_bold_move_no_word_in_one_file_and_in_a_family`
+      (`crates/gogo-text/tests/rich_text.rs`, 64 widths, Roboto's two
+      files and Sora), seen red four ways;
+      `a_wrapped_label_and_a_link_of_a_family_keep_to_its_bold_file`,
+      `a_bold_text_is_bold_in_the_face_a_host_names`
+      (`crates/gogo-ui/tests/text_styles.rs`).
   - PT51.4 <span style='color:red'>TODO</span>: a family a host adds
     from code (`TextEngine::add_family_face`), and
     `FontKey::styled` taking a `FontWeight` in place of `is_bold`.
+  - The user, 2027-01-02: "do we need to say "bold =" or just having a
+    list of files e.g. [...] is enough ?" ANSWERED: a file does say its
+    weight, but named rows stay (Claude's advice): they can be read, one
+    may choose `regular = "Medium.ttf"` on purpose, a file's own number can
+    be wrong (`Geologica Variable.ttf` says 100), and a page is checked
+    without its font files.
   - PT51.5 <span style='color:red'>TODO</span>: Storvald's editor
     offers no row words inside `font_family { }`.
 - <span style='color:lightgreen'>DONE</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**

@@ -998,6 +998,12 @@ fn overlay(format: &mut TextFormat, over: &TextFormat) {
     format.background = over.background.or(format.background);
     format.is_bold |= over.is_bold;
     format.is_italic |= over.is_italic;
+    // A link a `when` turns bold keeps its room here too.
+    format.can_turn_bold |= over.can_turn_bold;
+    format.can_turn_italic |= over.can_turn_italic;
+    if over.room_font.is_some() {
+        format.room_font = over.room_font.clone();
+    }
     format.is_underlined |= over.is_underlined;
     format.is_struck_through |= over.is_struck_through;
 }

@@ -51,6 +51,10 @@ pub struct TextFormat {
     /// As `can_turn_bold`, for `italic=`: each word keeps the room of
     /// its upright letters, the wider in most font files.
     pub can_turn_italic: bool,
+    /// The font whose room the words keep that may turn bold or italic, with
+    /// its style (`FontKey::styled`): in a `font_family`, the file of the
+    /// boldest look a `when` gives them. `None`: their own font's bold.
+    pub room_font: Option<FontKey>,
     pub color: Option<Color_Straight_Srgb_4xU8_RGBA>,
     pub is_underlined: bool,
     /// A line through the letters, in their color: Markdown's
@@ -86,7 +90,7 @@ pub struct TextFormat {
 
 impl TextFormat {
     /// The label's own format: nothing of its own.
-    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, can_turn_bold: false, can_turn_italic: false, color: None, is_underlined: false, is_struck_through: false, background: None, is_isolated: false, tap: None, style: None };
+    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, can_turn_bold: false, can_turn_italic: false, room_font: None, color: None, is_underlined: false, is_struck_through: false, background: None, is_isolated: false, tap: None, style: None };
 
     /// The format the style `style` of a page's file gives text, in the
     /// theme shown at each frame: `TextFormat::of_style(TextStyle::Link)`.
@@ -109,6 +113,9 @@ impl TextFormat {
     /// and for words no `when` turns (`can_turn_bold`,
     /// `can_turn_italic`). The rule a box's wrapped text takes its lines
     /// by (`Page::lines_look`).
+    ///
+    /// For words whose bold is in their own font: of others, `room_font` says
+    /// the look whole.
     pub fn room_look(&self, shown: (bool, bool)) -> Option<(bool, bool)> {
         let rooms: u8 = if self.can_turn_bold { crate::page::Node::BOLD_ROOM } else { 0 } | if self.can_turn_italic { crate::page::Node::ITALIC_ROOM } else { 0 };
         if rooms == 0 { None } else { crate::page::Page::lines_look(shown, rooms) }
@@ -376,6 +383,9 @@ pub struct RichStr<'a> {
     /// The files of its font family for bold and italic words; `None` for a
     /// text whose font is one file.
     styled_files: Option<&'a StyledFiles>,
+    /// Those files in the look whose line ends the text takes; `None` when
+    /// they are the same (`in_lines_look`).
+    lines_files: Option<&'a StyledFiles>,
 }
 
 impl<'a> RichStr<'a> {
@@ -399,7 +409,7 @@ impl<'a> RichStr<'a> {
                 return None;
             }
         }
-        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0, styled_files: None })
+        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0, styled_files: None, lines_files: None })
     }
 
     /// This rich text in a box at `zoom` (`zoom=`): the sizes its formats and
@@ -435,7 +445,7 @@ impl<'a> RichStr<'a> {
     /// (`Blocks::block`): checked in a debug build alone.
     pub(crate) fn from_parts(text: &'a str, runs: &'a [TextRun], formats: &'a [TextFormat]) -> RichStr<'a> {
         debug_assert!(RichStr::new(text, runs, formats).is_some(), "runs that cover the text, each naming a format it has");
-        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0, styled_files: None }
+        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0, styled_files: None, lines_files: None }
     }
 
     /// The letters, with no format: what a screen reader reads and a copy
@@ -490,6 +500,17 @@ impl<'a> RichStr<'a> {
         }
     }
 
+    /// This text as its box shows it in the look whose line ends it takes: the
+    /// boldest a `when` turns the box to. Its bold and italic words are in that
+    /// look's files.
+    ///
+    /// Needed where a text engine or the layout measures that look while
+    /// another shows: in a `font_family` the italic word of a bold Label is in
+    /// another file than that of a regular one.
+    pub fn in_lines_look(self) -> RichStr<'a> {
+        RichStr { styled_files: self.lines_files.or(self.styled_files), ..self }
+    }
+
     /// The format of the letter at byte `at`; the first format past the
     /// text's end.
     ///
@@ -541,6 +562,9 @@ pub struct RichText {
     /// shows this text (`set_styled_files`). They are the box's, not the
     /// words': `clear` and `copy_from` leave them.
     styled_files: Option<Arc<StyledFiles>>,
+    /// Those files in the look whose line ends the text takes
+    /// (`RichStr::in_lines_look`); `None` when they are the same.
+    lines_files: Option<Arc<StyledFiles>>,
 }
 
 impl RichText {
@@ -549,18 +573,15 @@ impl RichText {
     }
 
     /// Shows its bold and italic words in `files`; in `None`, the text engine
-    /// draws them. Allocates nothing: the files are shared.
+    /// draws them. `lines`: the files in the look whose line ends the text
+    /// takes, when they are others. Allocates nothing: the files are shared.
     ///
     /// Returns whether they are others than before: the text is then laid out
     /// again.
-    pub(crate) fn set_styled_files(&mut self, files: Option<&Arc<StyledFiles>>) -> bool {
-        let is_same: bool = match (&self.styled_files, files) {
-            (None, None) => true,
-            (Some(kept), Some(files)) => Arc::ptr_eq(kept, files),
-            _ => false,
-        };
+    pub(crate) fn set_styled_files(&mut self, files: Option<&Arc<StyledFiles>>, lines: Option<&Arc<StyledFiles>>) -> bool {
+        let is_same: bool = StyledFiles::are_same(self.styled_files.as_ref(), files) && StyledFiles::are_same(self.lines_files.as_ref(), lines);
         if !is_same {
-            self.styled_files = files.cloned();
+            (self.styled_files, self.lines_files) = (files.cloned(), lines.cloned());
         }
         !is_same
     }
@@ -770,7 +791,7 @@ impl RichText {
     }
 
     pub fn as_rich_str(&self) -> RichStr<'_> {
-        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls, zoom: 1.0, styled_files: self.styled_files.as_deref() }
+        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls, zoom: 1.0, styled_files: self.styled_files.as_deref(), lines_files: self.lines_files.as_deref() }
     }
 
     /// The letters, with no format.

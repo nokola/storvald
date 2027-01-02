@@ -5685,12 +5685,10 @@ The picked tab's words turn bold, and no tab moves.
   `font_weight=` or `italic=` is always as wide as its words in bold, picked
   or not, in a family of fonts too. You write no word for it.
 - **No word changes line, and a link pushes no word.** The same rule
-  holds inside a text whose font is one file. A wrapped Label that turns
-  bold ends each line where its bold words end it, in both looks. A link
-  in a sentence (`Run docs { when hovered { font_weight=bold } }`) keeps
-  each word the room of its bold letters, so the words after it stay put
-  under the mouse. In a family the text's box stays as it is, but a word
-  can change line.
+  holds inside a text. A wrapped Label that turns bold ends each line
+  where its bold words end it, in both looks. A link in a sentence
+  (`Run docs { when hovered { font_weight=bold } }`) keeps each word the room
+  of its bold letters, so the words after it stay put under the mouse.
 - **Where the bold comes from.** A family
   (`$body = font_family { regular = "…", bold = "…" }`, `font=$body`)
   has a file for it: the letters a type designer drew. With one file

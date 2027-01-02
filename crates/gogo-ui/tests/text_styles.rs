@@ -288,6 +288,53 @@ View v {
     assert_eq!((shown.rect("folded"), shown.rect("line")), at_rest, "no box moved or grew");
 }
 
+/// The same Label in a family: its regular words end their lines as the
+/// family's bold FILE does, and once picked it is in that file. A link in a
+/// sentence, which a `when` turns bold, names that file as the one whose room
+/// its words keep, turned or not.
+///
+/// Red when another file's line ends have no key: a word changes line as the
+/// Label turns bold, and a link under the mouse pushes the words after it.
+#[test]
+fn a_wrapped_label_and_a_link_of_a_family_keep_to_its_bold_file() {
+    let mut shown: Shown = Shown::of(&format!(
+        r#"{FAMILY_WITH_BOLD}
+style Note {{
+    when selected font_weight=bold
+}}
+View v {{
+    Column c width=95, valign=top, halign=left {{
+        Label folded .Note text="aaaa bbbb cccc", font_size=20, wrap=true, width=fill
+        Label line .Note text="aaaa bbbb", font_size=20
+        Label sentence text=rich"See [docs](link) now", font_size=20, wrap=true, width=fill {{
+            Run link .Note
+        }}
+    }}
+}}
+"#
+    ));
+    let link_formats = |shown: &Shown| -> (Option<String>, Option<String>) {
+        let rich = shown.runtime.rich_of(&shown.page, shown.page.find("sentence").unwrap()).expect("a rich text");
+        let format = rich.spans().map(|(bytes, format)| (&rich.text()[bytes], rich.format(format))).find(|(text, _)| *text == "docs").expect("the link").1;
+        let name = |font: Option<&FontKey>| font.map(|font| font.as_str().to_string());
+        (name(rich.font_look(format).0), name(format.room_font.as_ref()))
+    };
+    let bold = || Some("res://bold.ttf".to_string());
+    assert_eq!(shown.font_of("aaaa bbbb cccc"), "res://regular.ttf#lines-in:res://bold.ttf#lines-unstyled", "regular letters, the bold file's lines");
+    assert_eq!(shown.font_of("aaaa bbbb"), "res://regular.ttf", "one line: nothing to take");
+    assert_eq!(link_formats(&shown), (None, bold()), "the Label's own font, the bold file's room");
+    let at_rest: [RectEpx; 3] = ["folded", "line", "sentence"].map(|name| shown.rect(name));
+    for name in ["folded", "line", "link"] {
+        let node = shown.page.find(name).unwrap();
+        shown.runtime.set_state(node, SELECTED, true);
+    }
+    shown.frame();
+    assert_eq!(shown.font_of("aaaa bbbb cccc"), "res://bold.ttf", "the look its lines are taken from: its own lines");
+    assert_eq!(shown.font_of("aaaa bbbb"), "res://bold.ttf");
+    assert_eq!(link_formats(&shown), (bold(), bold()));
+    assert_eq!(["folded", "line", "sentence"].map(|name| shown.rect(name)), at_rest, "no box moved or grew");
+}
+
 /// `letter_spacing=` on a Label gives each of its letters that much room
 /// more: the Label is wider by it for each letter, and the text is sent
 /// to the renderer with the room, right before the text itself. A Label
@@ -440,6 +487,24 @@ fn a_host_is_told_of_each_file_of_a_family() {
         shown
     };
     assert_eq!(shown.font_of("a"), "face:light.ttf");
+}
+
+/// A host that shows a page it was not built with gives each font file a name
+/// of its own (`map_fonts`): a bold text is bold in the named face, in one
+/// file and in a family.
+///
+/// Red when the new name gets no bold key: in a preview of a page with a font
+/// of its own, its bold titles show in regular letters.
+#[test]
+fn a_bold_text_is_bold_in_the_face_a_host_names() {
+    let compiled = compile(&format!("{FAMILY}View v {{ Column {{\n    Label text=\"one\", font=\"res://one.ttf\", font_weight=bold\n    Label text=\"family\", font_weight=bold\n}} }}"), &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:#?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    page.map_fonts(|file| Some(file.replace("res://", "face:")));
+    let runtime: Runtime = Runtime::new(&page);
+    let mut shown: Shown = Shown { page, runtime, rects: Vec::new(), draws: Vec::new() };
+    shown.frame();
+    assert_eq!((shown.font_of("one"), shown.font_of("family")), ("face:one.ttf#bold".to_string(), "face:medium.ttf#bold".to_string()));
 }
 
 /// A `font_family` block's rows are checked: a row names a weight, its

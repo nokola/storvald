@@ -533,6 +533,22 @@ impl RichInLabel<'_> {
         self.rich.font_look(format).0.is_some()
     }
 
+    /// The look whose room `format`'s words keep, for words a `when` can turn
+    /// bold or italic: (the face key, bold, italic). In a font family it is
+    /// another file (`TextFormat::room_font`).
+    ///
+    /// Returns `None` for words that show in that look, and for words no `when`
+    /// turns.
+    pub(crate) fn room_look_of<'s>(&'s self, format: &'s TextFormat) -> Option<(Option<&'s str>, bool, bool)> {
+        let shown: (bool, bool) = self.style_of(format);
+        if let Some(font) = &format.room_font {
+            let (face, is_bold, is_italic) = split_style(font.as_str());
+            return ((Some(face), (is_bold, is_italic)) != (self.face_of(format), shown)).then_some((Some(face), is_bold, is_italic));
+        }
+        let (is_bold, is_italic): (bool, bool) = format.room_look(shown)?;
+        Some((self.face_of(format), is_bold, is_italic))
+    }
+
     /// (bold, italic) `format` draws in: its own, its font key's style
     /// ending, or the label's.
     pub(crate) fn style_of(&self, format: &TextFormat) -> (bool, bool) {

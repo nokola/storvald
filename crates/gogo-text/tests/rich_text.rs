@@ -1079,3 +1079,90 @@ View v {
     let drawn: Vec<Epx> = draws.iter().filter_map(|draw| if let gogo_ui::Draw::RichText { rich, font_size, font, .. } = draw { Some(measure.measure_rich(page.rich(*rich), *font_size, None, Some(page.str(*font))).w) } else { None }).collect();
     assert_eq!(drawn, [width("bold"); 4], "as each text is drawn, the Document's among them");
 }
+
+/// A `when` that turns words bold moves no word, at any width: a wrapped
+/// Label, one with a word in italic, and a link in a sentence, in a sentence
+/// that Markdown reads too. Each line holds the same letters in both looks,
+/// and the words after the link stand at the same places. In one variable font
+/// file, whose bold is its own, and in a `font_family`, whose bold is another
+/// file.
+///
+/// Red when a look is looked for in the font shown alone: in a family, a word
+/// goes to the next line as its Label is picked, and a link that turns bold
+/// under the mouse pushes the rest of its sentence.
+#[test]
+fn words_a_when_turns_bold_move_no_word_in_one_file_and_in_a_family() {
+    const FILES: [&str; 3] = ["res://Roboto Regular.ttf", "res://Roboto Bold.ttf", "res://Sora Variable.ttf"];
+    const TAIL: &str = ", then come back here for more of it.";
+    // The comma stays against the link's last word, which grows into its room.
+    let tail_glyphs: usize = TAIL.chars().filter(|letter| !letter.is_whitespace()).count() - 1;
+    let engine: RefCell<TextEngine> = RefCell::new(TextEngine::new(FILES.map(|file| {
+        let path: String = format!("{}/../../assets/Fonts/{}", env!("CARGO_MANIFEST_DIR"), file.trim_start_matches("res://"));
+        (file, std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
+    })));
+    let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    for font in ["font_family {\n    regular = \"res://Roboto Regular.ttf\"\n    bold = \"res://Roboto Bold.ttf\"\n}", "\"res://Sora Variable.ttf\""] {
+        let compiled = gogo_ui::compile(
+            &format!(
+                r#"
+$body = {font}
+theme {{
+    font = $body
+}}
+style Words font_size=20, wrap=true, width=fill
+style Bolder {{
+    when selected font_weight=bold
+}}
+View v {{
+    Column width=fill, valign=top {{
+        Label plain .Words .Bolder text="The quick brown fox jumps over the lazy dog and runs on, far past the hill"
+        Label leaning .Words .Bolder text=rich"The quick *brown* fox jumps over the lazy dog and runs on, far past the hill"
+        Label sentence .Words text=rich"Read the [user guide](docs){TAIL}" {{
+            Run docs .Bolder
+        }}
+        Label item .Words text=rich"- Read the [user guide](docsToo){TAIL}" {{
+            Run docsToo .Bolder
+        }}
+    }}
+}}
+"#
+            ),
+            &|_| None,
+        );
+        assert!(!gogo_ui::has_errors(&compiled.diags), "{:#?}", compiled.diags);
+        let mut page: gogo_ui::Page = compiled.page;
+        let mut runtime: gogo_ui::runtime::Runtime = gogo_ui::runtime::Runtime::new(&page);
+        let (mut rects, mut draws): (Vec<RectEpx>, Vec<gogo_ui::Draw>) = (Vec::new(), Vec::new());
+        // The glyphs of each text, in the order of the file, and the boxes.
+        let mut shown = |is_picked: bool, width: f32| -> (Vec<Vec<GlyphQuad>>, Vec<RectEpx>) {
+            for name in ["plain", "leaning", "docs", "docsToo"] {
+                let node = page.find(name).expect("a node of that name");
+                runtime.set_state(node, gogo_ui::runtime::SELECTED, is_picked);
+            }
+            runtime.frame_retained(&mut page, RectEpx::new(0.0, 0.0, width, 2000.0), &measure, &mut rects, &mut draws, None);
+            let mut engine = engine.borrow_mut();
+            let texts = draws.iter().filter_map(|draw| match draw {
+                gogo_ui::Draw::Text { rect, text, font_size, font, .. } => Some(engine.shape(page.str(*text), TextPx::from_epx(*font_size, PxPerEpx(1.0)), Some(Px(rect.w.0)), Some(page.str(*font)), Px(0.0), Px(0.0), Px(rect.w.0), 0)),
+                gogo_ui::Draw::RichText { rect, rich, font_size, font, .. } => Some(draw_rich(&mut engine, RichInLabel { rich: page.rich(*rich), size: TextPx::from_epx(*font_size, PxPerEpx(1.0)), font: Some(page.str(*font)), px_per_epx: PxPerEpx(1.0), scale: 1.0 }, Some(Px(rect.w.0)), Px(rect.w.0)).0),
+                _ => None,
+            });
+            (texts.collect(), rects.clone())
+        };
+        let ink = |quads: &[GlyphQuad]| quads.iter().map(|quad| quad.w.0).sum::<f32>();
+        for width in (140..520).step_by(6) {
+            let width: f32 = width as f32;
+            let ((rest, rest_boxes), (picked, picked_boxes)) = (shown(false, width), shown(true, width));
+            assert_eq!((rest.len(), picked.len()), (4, 4));
+            assert_eq!(rest_boxes, picked_boxes, "no box moves or grows, at {width} in {font}");
+            for (at, (rest, picked)) in rest.iter().zip(&picked).enumerate() {
+                assert_eq!(glyphs_a_line(rest), glyphs_a_line(picked), "text {at} at {width} in {font}");
+                assert!(ink(picked) > ink(rest), "text {at} is drawn in bold letters once picked");
+            }
+            for at in [2, 3] {
+                let tail = |quads: &[GlyphQuad]| quads[quads.len() - tail_glyphs..].iter().map(|quad| quad.x.0).collect::<Vec<f32>>();
+                let moved: f32 = tail(&rest[at]).iter().zip(tail(&picked[at])).map(|(rest, picked)| (rest - picked).abs()).fold(0.0, f32::max);
+                assert!(moved <= 1.0, "after the link of text {at}, at {width} in {font}: a word moved {moved} px");
+            }
+        }
+    }
+}

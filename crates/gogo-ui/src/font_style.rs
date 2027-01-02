@@ -128,15 +128,41 @@ pub fn lines_key(key: &str, shown: (bool, bool), lines: (bool, bool)) -> String 
     styled_key(&format!("{key}{ending}"), shown.0, shown.1)
 }
 
+/// Stands between a face and the one whose line ends its text takes, in a key
+/// of two faces (`lines_key_in`).
+const LINES_IN: &str = "#lines-in:";
+
+/// `lines_key` for lines ended as they end in another face, `lines_face`, with
+/// the style `lines`:
+/// `"res://Regular.ttf#lines-in:res://Bold.ttf#lines-unstyled"`.
+///
+/// Needed for a `font_family`: its bold is another file, and a wrapped text
+/// that a `when` turns bold keeps every word on its line only when the regular
+/// letters end their lines where that file's do.
+pub fn lines_key_in(key: &str, shown: (bool, bool), lines_face: &str, lines: (bool, bool)) -> String {
+    lines_key(&format!("{key}{LINES_IN}{lines_face}"), shown, lines)
+}
+
+/// The look whose line ends a text takes, as its font key says
+/// (`split_lines`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinesOf<'k> {
+    /// The face key: the text's own, or another file of its family.
+    pub face: &'k str,
+    pub is_bold: bool,
+    pub is_italic: bool,
+}
+
 /// The face key `key`, which `split_style` took the style off, without
-/// its lines ending (`lines_key`), and the (bold, italic) look whose
+/// its lines ending (`lines_key`, `lines_key_in`), and the look whose
 /// line ends the text takes; `None` for a key with no such ending.
 #[cold]
 #[inline(never)]
-pub fn split_lines(key: &str) -> (&str, Option<(bool, bool)>) {
+pub fn split_lines(key: &str) -> (&str, Option<LinesOf<'_>>) {
     for (ending, is_bold, is_italic) in LINES_SUFFIXES {
-        if let Some(face) = key.strip_suffix(ending) {
-            return (face, Some((is_bold, is_italic)));
+        if let Some(key) = key.strip_suffix(ending) {
+            let (own, face): (&str, &str) = key.split_once(LINES_IN).unwrap_or((key, key));
+            return (own, Some(LinesOf { face, is_bold, is_italic }));
         }
     }
     (key, None)
@@ -216,6 +242,16 @@ pub(crate) struct StyledFile {
 }
 
 impl StyledFiles {
+    /// Whether two texts' files are one: compared by where they are kept, as
+    /// each is made once (`Runtime::styled_files_of`).
+    pub(crate) fn are_same(one: Option<&Arc<StyledFiles>>, other: Option<&Arc<StyledFiles>>) -> bool {
+        match (one, other) {
+            (None, None) => true,
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            _ => false,
+        }
+    }
+
     /// The family's file for a look, and what is left for the text engine to
     /// draw: (the file, bold, italic), as `Page::font_look` answers.
     ///
@@ -268,8 +304,18 @@ mod tests {
         assert_eq!(split_style("res://x.ttf#lines-bold"), ("res://x.ttf#lines-bold", false, false));
         assert_eq!(split_style("res://x.ttf#lines-bold-italic#italic"), ("res://x.ttf#lines-bold-italic", false, true));
         assert_eq!(split_style("A#lines-bold#bold-italic"), ("A#lines-bold", true, true));
-        assert_eq!(split_lines("res://x.ttf#lines-bold"), ("res://x.ttf", Some((true, false))));
-        assert_eq!(split_lines("A#lines-unstyled"), ("A", Some((false, false))));
+        assert_eq!(split_lines("res://x.ttf#lines-bold"), ("res://x.ttf", Some(LinesOf { face: "res://x.ttf", is_bold: true, is_italic: false })));
+        assert_eq!(split_lines("A#lines-unstyled"), ("A", Some(LinesOf { face: "A", is_bold: false, is_italic: false })));
         assert_eq!(split_lines("A"), ("A", None));
+    }
+
+    #[test]
+    fn a_key_says_the_other_face_its_lines_end_in() {
+        for (shown, lines) in [((false, false), (false, false)), ((false, true), (true, false)), ((true, true), (true, true))] {
+            let key: String = lines_key_in("res://a.ttf", shown, "res://b.ttf", lines);
+            let (face_key, is_bold, is_italic) = split_style(&key);
+            assert_eq!((is_bold, is_italic), shown, "{key}");
+            assert_eq!(split_lines(face_key), ("res://a.ttf", Some(LinesOf { face: "res://b.ttf", is_bold: lines.0, is_italic: lines.1 })), "{key}");
+        }
     }
 }

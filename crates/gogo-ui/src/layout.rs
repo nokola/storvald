@@ -1747,17 +1747,18 @@ impl<'a> Lay<'a> {
     /// A wrapped text is measured in each font with its lines ended as
     /// one look ends them (`Page::lines_look`), as a draw gets it: no
     /// word changes line when the look does.
-    ///
-    /// Gotcha: that holds within one file. A wrapped text in a
-    /// `font_family` keeps its box, and ends its lines as each file's own
-    /// letters do: a word can change line
-    /// (docs/todo-page-transition.md/PT51.3).
     #[cold]
     #[inline(never)]
     fn style_room(&self, id: NodeId, text: ShownText<'_>, bound: Option<Epx>, is_folded_to_a_word: bool, now: (Epx, Epx)) -> (Epx, Epx) {
         let shown_now: Option<StrId> = self.res.font(self.page, id);
         let font_size: Epx = self.font_size(id);
         let (mut w, mut h): (Epx, Epx) = now;
+        // Its bold and italic words as the widest look has them: in a family
+        // they are in another file there.
+        let text: ShownText<'_> = match text {
+            ShownText::Rich(rich) => ShownText::Rich(rich.in_lines_look()),
+            plain => plain,
+        };
         for look in self.res.fonts_of_looks(self.page, id).filter(|look| *look != shown_now) {
             let font: Option<&str> = look.map(|font| self.page.str(font));
             let size: SizeEpx = match text {

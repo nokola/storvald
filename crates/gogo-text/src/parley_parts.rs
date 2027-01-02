@@ -217,16 +217,30 @@ pub(crate) struct LaidFace<'f> {
     face: Option<&'f Face>,
     is_own_bold: bool,
     is_own_italic: bool,
-    /// The look whose line ends the text takes (`lines_key`), as the
-    /// file's own (bold, italic); `None` for a text that ends its own
-    /// lines, and for a look the file lays out as it does this one.
-    lines: Option<(bool, bool)>,
+    /// The look whose line ends the text takes (`lines_key`); `None` for a
+    /// text that ends its own lines, and for a look that is laid out as this
+    /// one is.
+    lines: Option<LinesLook<'f>>,
     /// The room added after each letter, in device pixels
     /// (`TextPx::letter_spacing`). Zero: the font's own.
     letter_spacing: f32,
 }
 
+/// The look whose line ends a text takes: a face, the text's own or another
+/// file of its font family, and which styles of it are the file's own.
+#[derive(Clone, Copy, Debug)]
+struct LinesLook<'f> {
+    face: &'f Face,
+    is_own_bold: bool,
+    is_own_italic: bool,
+}
+
 impl<'f> LaidFace<'f> {
+    /// The same text in the look `lines`, which ends its own lines.
+    fn in_lines_look(self, lines: LinesLook<'f>) -> LaidFace<'f> {
+        LaidFace { face: Some(lines.face), is_own_bold: lines.is_own_bold, is_own_italic: lines.is_own_italic, lines: None, ..self }
+    }
+
     /// `face` with no style asked of it.
     #[cfg(test)]
     fn plain(face: Option<&'f Face>) -> LaidFace<'f> {
@@ -240,13 +254,14 @@ impl<'f> LaidFace<'f> {
             let (face_key, is_bold, is_italic) = split_style(key);
             (Some(face_key), is_bold, is_italic)
         });
-        let (face, lines): (Option<&Face>, Option<(bool, bool)>) = face_and_lines(faces, default, face_key);
+        let (face, lines): (Option<&Face>, Option<KeyLines<'f>>) = face_and_lines(faces, default, face_key);
         let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
         // The look as the file lays it out; none when that is how it
         // lays this one out (a drawn bold moves no letter).
-        let lines: Option<(bool, bool)> = lines.and_then(|(is_bold, is_italic)| {
-            let lines: (bool, bool) = face?.own_style(is_bold, is_italic);
-            (lines != (is_own_bold, is_own_italic)).then_some(lines)
+        let lines: Option<LinesLook<'f>> = lines.and_then(|lines| {
+            let (own, lines_face): (&Face, &Face) = (face?, lines.face?);
+            let look: (bool, bool) = lines_face.own_style(lines.is_bold, lines.is_italic);
+            ((lines_face.id, look) != (own.id, (is_own_bold, is_own_italic))).then_some(LinesLook { face: lines_face, is_own_bold: look.0, is_own_italic: look.1 })
         });
         LaidFace { face, is_own_bold, is_own_italic, lines, letter_spacing: 0.0 }
     }
@@ -285,6 +300,15 @@ pub(crate) struct RoomGap {
 /// shorter than it has none, and is not searched for one.
 const LINES_ENDING_BYTES_AT_LEAST: usize = 11;
 
+/// The look whose line ends a text takes, as its key says: the face, and the
+/// style asked of it.
+#[derive(Clone, Copy, Debug)]
+struct KeyLines<'f> {
+    face: Option<&'f Face>,
+    is_bold: bool,
+    is_italic: bool,
+}
+
 /// The face `face_key` names in `faces`, else `default`, and the look
 /// whose line ends a text in it takes (`lines_key`), as the key spells
 /// it. `face_key`: a font key with its style off (`split_style`).
@@ -292,7 +316,7 @@ const LINES_ENDING_BYTES_AT_LEAST: usize = 11;
 /// Needed as the one place a face is looked up by key: a key with a
 /// lines ending names no face until the ending is off. A key that names
 /// a face is looked up once, as before.
-fn face_and_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> (Option<&'f Face>, Option<(bool, bool)>) {
+fn face_and_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> (Option<&'f Face>, Option<KeyLines<'f>>) {
     let Some(key) = face_key else { return (default.as_ref(), None) };
     match faces.get(key) {
         Some(face) => (Some(face), None),
@@ -305,9 +329,10 @@ fn face_and_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face
 /// names with its lines ending off.
 #[cold]
 #[inline(never)]
-fn face_past_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, key: &str) -> (Option<&'f Face>, Option<(bool, bool)>) {
-    let (face_key, lines): (&str, Option<(bool, bool)>) = gogo_ui::font_style::split_lines(key);
-    (faces.get(face_key).or(default.as_ref()), lines)
+fn face_past_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, key: &str) -> (Option<&'f Face>, Option<KeyLines<'f>>) {
+    let (face_key, lines): (&str, Option<gogo_ui::font_style::LinesOf<'_>>) = gogo_ui::font_style::split_lines(key);
+    let face = |key: &str| -> Option<&'f Face> { faces.get(key).or(default.as_ref()) };
+    (face(face_key), lines.map(|lines| KeyLines { face: face(lines.face), is_bold: lines.is_bold, is_italic: lines.is_italic }))
 }
 
 /// How the letters of a text, or of one format of a rich text, get
@@ -952,6 +977,7 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, d
         let face_key: Option<&str> = rich.face_of(format);
         face_key.unwrap_or("").hash(&mut laid);
         rich.size_of(format).font_size.0.to_bits().hash(&mut laid);
+        format.room_font.hash(&mut laid);
         // One byte, as before: the rooms the format keeps ride with it.
         (u8::from(format.is_isolated) | u8::from(format.can_turn_bold) << 1 | u8::from(format.can_turn_italic) << 2).hash(&mut laid);
         let style: (bool, bool) = rich.style_of(format);
@@ -1041,13 +1067,12 @@ fn ends_group(paragraph: &[u8]) -> bool {
 /// size.
 ///
 /// A word's room may come after a tab: the two are one gap then.
-fn with_tab_rooms(gaps: &[RoomGap], rich: &RichInLabel<'_>, label_face: Option<&Face>, format_faces: &[Option<&Face>]) -> Vec<RoomGap> {
+fn with_tab_rooms(gaps: &[RoomGap], rich: &RichInLabel<'_>, looks: &[FormatLook<'_>]) -> Vec<RoomGap> {
     let mut all: Vec<RoomGap> = gaps.to_vec();
     for (at, more) in tab_rooms(rich.rich.text()) {
         let id = rich.rich.format_at(at);
         let format: &gogo_ui::TextFormat = rich.rich.format(id);
-        let face: Option<&Face> = if rich.has_own_font(format) { format_faces[id.index()] } else { label_face };
-        let room: f32 = more as f32 * face.map_or(0.25, |face| face.space_ems) * rich.size_of(format).font_size.0;
+        let room: f32 = more as f32 * looks[id.index()].face.map_or(0.25, |face| face.space_ems) * rich.size_of(format).font_size.0;
         all.push(RoomGap { at, letter_bytes: 1, room });
     }
     all.sort_by_key(|gap| gap.at);
@@ -1636,8 +1661,8 @@ impl ParleyParts {
         self.layout.break_all_lines(max_width);
     }
 
-    /// `build` for a text whose lines end where another look of its face
-    /// ends them: `lines`, the file's own (bold, italic) of that look.
+    /// `build` for a text whose lines end where another look ends them:
+    /// `lines`, its face's own bold or another file of its family.
     /// Lays the text out in that look at `max_width`, counts each line's
     /// letters, lays it out in `face` and ends each line at the same
     /// count.
@@ -1652,9 +1677,8 @@ impl ParleyParts {
     #[cold]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn build_with_lines_of(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: LaidFace<'_>, lines: (bool, bool), breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
-        let lines_face: LaidFace<'_> = LaidFace { is_own_bold: lines.0, is_own_italic: lines.1, lines: None, ..face };
-        self.build(text, font_size, line_height, max_width, lines_face, breaks_inside_words, direction, device_families);
+    fn build_with_lines_of(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: LaidFace<'_>, lines: LinesLook<'_>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+        self.build(text, font_size, line_height, max_width, face.in_lines_look(lines), breaks_inside_words, direction, device_families);
         let widest: f32 = line_letters_of(&self.layout, text, &mut self.line_letters);
         self.build(text, font_size, line_height, None, LaidFace { lines: None, ..face }, breaks_inside_words, direction, device_families);
         break_at_letters(&mut self.layout, &self.line_letters);
@@ -1737,6 +1761,9 @@ impl ParleyParts {
     #[allow(clippy::too_many_arguments)]
     fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32], rooms: RichRooms<'_>) {
         self.asked = None;
+        // A bold or italic word is in that look's file too, in a font family.
+        let in_lines_look: RichInLabel<'_> = RichInLabel { rich: rich.rich.in_lines_look(), ..*rich };
+        let rich: &RichInLabel<'_> = if matches!(rooms, RichRooms::LinesLook) { &in_lines_look } else { rich };
         let mut label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
         let is_lines_look: bool = match rooms {
             RichRooms::Ask => {
@@ -1746,8 +1773,8 @@ impl ParleyParts {
                 false
             }
             RichRooms::LinesLook => {
-                if let Some((is_own_bold, is_own_italic)) = label.lines {
-                    label = LaidFace { is_own_bold, is_own_italic, ..label };
+                if let Some(lines) = label.lines {
+                    label = label.in_lines_look(lines);
                 }
                 true
             }
@@ -1759,8 +1786,10 @@ impl ParleyParts {
         let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
         let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
         let formats: &[gogo_ui::TextFormat] = rich.rich.formats();
-        let format_faces: Vec<Option<&Face>> = formats.iter().map(|format| if rich.has_own_font(format) { face_in(faces, default, rich.face_of(format)) } else { None }).collect();
-        let format_families: Vec<Option<FontFamily<'_>>> = formats.iter().zip(&format_faces).map(|(format, face)| rich.has_own_font(format).then(|| family_list(*face, default_family, fallback, device, device_families))).collect();
+        // What each format's words are laid out in: where the text's lines
+        // are taken from, the look whose room they keep.
+        let looks: Vec<FormatLook<'_>> = formats.iter().map(|format| FormatLook::of(rich, format, faces, default, &label, is_lines_look)).collect();
+        let format_families: Vec<Option<FontFamily<'_>>> = looks.iter().map(|look| look.has_own_font.then(|| family_list(look.face, default_family, fallback, device, device_families))).collect();
         // Every field written out: `parley`'s default style is of
         // `'static` families, and the families here borrow the faces.
         let base: TextStyle<'static, 'static, RunFormat> = TextStyle::default();
@@ -1802,16 +1831,10 @@ impl ParleyParts {
         let root_style: u16 = builder.push_style(root, None);
         self.format_styles.clear();
         for (index, format) in formats.iter().enumerate() {
-            let has_own_font: bool = rich.has_own_font(format);
-            let face: Option<&Face> = if has_own_font { format_faces[index] } else { label_face };
+            let FormatLook { face, has_own_font, is_own_bold, is_own_italic } = looks[index];
             let size: TextPx = rich.size_of(format);
             let line_height: f32 = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size).0;
             let is_laid_out: bool = has_own_font || format.is_laid_out();
-            // A bold or an italic the format's face has of its own is
-            // asked of the file; a drawn one changes no style here.
-            let (is_bold, is_italic): (bool, bool) = rich.style_of(format);
-            let (is_bold, is_italic): (bool, bool) = if is_lines_look { format.room_look((is_bold, is_italic)).unwrap_or((is_bold, is_italic)) } else { (is_bold, is_italic) };
-            let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
             let properties = [
                 Some(StyleProperty::Brush(index as RunFormat)),
                 format_families[index].clone().map(StyleProperty::FontFamily),
@@ -1827,7 +1850,7 @@ impl ParleyParts {
         let gaps: &[RoomGap] = if let RichRooms::Gaps(gaps) = rooms { gaps } else { &[] };
         let with_tabs: Vec<RoomGap>;
         let gaps: &[RoomGap] = if rich.rich.text().contains('\t') {
-            with_tabs = with_tab_rooms(gaps, rich, label_face, &format_faces);
+            with_tabs = with_tab_rooms(gaps, rich, &looks);
             &with_tabs
         } else {
             gaps
@@ -1942,14 +1965,16 @@ impl ParleyParts {
         let label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
         for (bytes, format) in rich.rich.spans() {
             let format: &gogo_ui::TextFormat = rich.rich.format(format);
-            let shown: (bool, bool) = rich.style_of(format);
-            let Some(room_look) = format.room_look(shown) else { continue };
-            let face: Option<&Face> = if rich.has_own_font(format) { face_in(faces, default, rich.face_of(format)) } else { label.face };
-            let (own, room_own): ((bool, bool), (bool, bool)) = face.map_or(((false, false), (false, false)), |face| (face.own_style(shown.0, shown.1), face.own_style(room_look.0, room_look.1)));
+            let Some((room_key, is_bold, is_italic)) = rich.room_look_of(format) else { continue };
+            let shown: FormatLook<'_> = FormatLook::of(rich, format, faces, default, &label, false);
+            let room_face: Option<&Face> = face_in(faces, default, room_key);
+            let room_own: (bool, bool) = room_face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
             // A look the file draws moves no letter.
-            if own == room_own {
+            if (room_face.map(|face| face.id), room_own) == (shown.face.map(|face| face.id), (shown.is_own_bold, shown.is_own_italic)) {
                 continue;
             }
+            let in_face = |face, (is_own_bold, is_own_italic): (bool, bool)| LaidFace { face, is_own_bold, is_own_italic, lines: None, letter_spacing: 0.0 };
+            let (room_face, shown_face): (LaidFace<'_>, LaidFace<'_>) = (in_face(room_face, room_own), in_face(shown.face, (shown.is_own_bold, shown.is_own_italic)));
             let font_size: f32 = rich.size_of(format).font_size.0;
             let mut at: usize = bytes.start;
             for word in text[bytes.clone()].split(char::is_whitespace) {
@@ -1964,7 +1989,7 @@ impl ParleyParts {
                     continue;
                 }
                 let word: &str = &text[word_start..word_end];
-                let room: f32 = self.word_width(word, font_size, LaidFace { face, is_own_bold: room_own.0, is_own_italic: room_own.1, lines: None, letter_spacing: 0.0 }) - self.word_width(word, font_size, LaidFace { face, is_own_bold: own.0, is_own_italic: own.1, lines: None, letter_spacing: 0.0 });
+                let room: f32 = self.word_width(word, font_size, room_face) - self.word_width(word, font_size, shown_face);
                 match gaps.last_mut() {
                     Some(gap) if gap.at == space_at => gap.room += room,
                     _ => gaps.push(RoomGap { at: space_at, letter_bytes: space.len_utf8(), room }),
@@ -2046,6 +2071,40 @@ fn family_list<'f>(face: Option<&'f Face>, default_family: Option<&'f str>, fall
             let names: Vec<FontFamilyName<'f>> = face.map(|face| face.family.as_str()).into_iter().chain(default).chain(fallback.iter().map(String::as_str)).chain(device).map(FontFamilyName::named).collect();
             FontFamily::List(Cow::Owned(names))
         }
+    }
+}
+
+/// What the words of one format of a rich text are laid out in.
+#[derive(Clone, Copy)]
+struct FormatLook<'f> {
+    face: Option<&'f Face>,
+    /// The face is the format's, not the label's (`RichInLabel::has_own_font`).
+    has_own_font: bool,
+    /// A bold or an italic the face's file has of its own: it is asked of the
+    /// file. A drawn one moves no letter.
+    is_own_bold: bool,
+    is_own_italic: bool,
+}
+
+impl<'f> FormatLook<'f> {
+    /// The look of `format` in `rich`, whose label is laid out in `label`:
+    /// the one it shows in, or, where `is_lines_look`, the one whose room its
+    /// words keep (`RichInLabel::room_look_of`).
+    fn of(rich: &RichInLabel<'_>, format: &gogo_ui::TextFormat, faces: &'f HashMap<String, Face>, default: &'f Option<Face>, label: &LaidFace<'f>, is_lines_look: bool) -> FormatLook<'f> {
+        if is_lines_look && let Some((key, is_bold, is_italic)) = rich.room_look_of(format) {
+            let has_own_font: bool = format.room_font.is_some() || rich.has_own_font(format);
+            let face: Option<&Face> = if has_own_font { face_in(faces, default, key) } else { label.face };
+            let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
+            return FormatLook { face, has_own_font, is_own_bold, is_own_italic };
+        }
+        let has_own_font: bool = rich.has_own_font(format);
+        let face: Option<&Face> = if has_own_font { face_in(faces, default, rich.face_of(format)) } else { label.face };
+        // Words in the label's font, laid out for its line ends, are in the look
+        // `label` has there, and the label's key says the one it shows in.
+        let is_in_label_look: bool = is_lines_look && !has_own_font;
+        let (is_bold, is_italic): (bool, bool) = if is_in_label_look { (format.is_bold, format.is_italic) } else { rich.style_of(format) };
+        let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
+        FormatLook { face, has_own_font, is_own_bold: is_own_bold || (is_in_label_look && label.is_own_bold), is_own_italic: is_own_italic || (is_in_label_look && label.is_own_italic) }
     }
 }
 

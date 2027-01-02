@@ -1307,12 +1307,7 @@ impl DocumentView {
     /// Returns whether they are others than before. Every block is then laid
     /// out again: bold letters of another file are as wide as that file says.
     pub(crate) fn set_styled_files(&mut self, files: Option<Arc<StyledFiles>>) -> bool {
-        let is_same: bool = match (&self.styled_files, &files) {
-            (None, None) => true,
-            (Some(kept), Some(files)) => Arc::ptr_eq(kept, files),
-            _ => false,
-        };
-        if is_same {
+        if StyledFiles::are_same(self.styled_files.as_ref(), files.as_ref()) {
             return false;
         }
         self.styled_files = files;
@@ -2130,7 +2125,7 @@ impl DocumentView {
     /// each picture whose size is known in its words' place; the colors a line
     /// says in their letters.
     fn write_words(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, out: &mut RichText) {
-        out.set_styled_files(self.styled_files.as_ref());
+        out.set_styled_files(self.styled_files.as_ref(), None);
         if self.blocks.pictures_of(index).is_empty() {
             self.blocks.write_block(index, out);
         } else {
@@ -2277,7 +2272,7 @@ impl DocumentView {
             }
             self.looks.picture.picture_box(found)
         };
-        out.set_styled_files(self.styled_files.as_ref());
+        out.set_styled_files(self.styled_files.as_ref(), None);
         self.blocks.write_cell_with(index, from, to, out, &pictures);
     }
 

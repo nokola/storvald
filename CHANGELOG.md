@@ -28,8 +28,11 @@ What changed in Storvald for the people who use it, newest first.
 - **Bold words are Roboto's own bold letters**, in tabs, titles, chats and `.md` files. Before, they were
   the regular letters drawn thicker.
 - **Bold words inside a text are in your font family's bold file**, where the font is a `font_family`:
-  in a `Document`, and in text your code writes with `set_rich`. A tab that turns bold when picked
-  pushes no other tab there.
+  in a `Document`, and in text your code writes with `set_rich`. Words that a `when` turns bold push
+  nothing there either: no other tab, no word to the next line, no word after a link.
+- **Fixed: a link that turns bold pushed the words after it in an item of a list**, and a wrapped text
+  with a bold or italic word in it could break its lines elsewhere as it turned bold.
+- **Fixed: in a preview of a page with a font of its own, bold text showed in regular letters.**
 - **Fixed: a preview of a page with no font, and most examples in the docs, showed in a code font.** They
   show in Roboto. In an app of your own, a page with no font is in the font of your pages' `theme`,
   no longer in the first one by name, which could be a bold one.
