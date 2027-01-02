@@ -2449,15 +2449,15 @@ fn gogo_code_in_a_markdown_file_shows_what_it_draws() {
     let mut open: Open = Open::with("typing_markdown_preview", &[(PATH, TEXT), ("app/ui/look.gogo", "widget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n")]);
     tap(&mut open.program, &RowKey::File(PATH.to_string()));
     let started: std::time::Instant = std::time::Instant::now();
-    // The first frame that shows the code: its page is not drawn yet.
+    // The first frame that shows the code: a thread draws its page, and on a quick
+    // computer the page is there by now.
     while open.in_file(PATH, |_, host| host.ui.runtime.code_block_row(&host.ui.page, FILE.markdown, 0).is_none()) {
         assert!(started.elapsed() < std::time::Duration::from_secs(20), "the file shows");
         frame(&mut open.program);
     }
     let rows: Vec<file_page::MarkdownGogoCodeSlot> = (0..4).map(|index| code_in_markdown(&mut open, PATH, index)).collect();
     let copy: RectEpx = open.rect(PATH, rows[0].copy_code);
-    assert_eq!(previewed(&mut open, PATH, rows[0].preview), "");
-    assert!(open.rect(PATH, rows[0].preview.root).w > Epx(200.0), "its place is there before its page is");
+    assert!(open.rect(PATH, rows[0].preview.root).w > Epx(200.0), "its place is there, with its page or before it");
     drawn_when(&mut open, PATH, rows[0].preview, "Ready");
     drawn_when(&mut open, PATH, rows[3].preview, "**Line 1, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?");
     assert_eq!([rows[1], rows[2]].map(|row| open.rect(PATH, row.preview.root).h), [Epx::ZERO; 2], "no empty plate");
