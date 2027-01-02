@@ -86,7 +86,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Each example in gogo's docs shows what it draws**, beside its code, or under it in a narrow
   pane. You can press and hover it, and its animations play. Press Copy to copy the code. What an
   error means, under the preview of a `.gogo` file, shows the same way: each wrong example has the
-  compiler's words beside it.
+  compiler's words beside it. Every color and style an example names is in it, so a copy works in
+  your own project. Its `accent` is the accent color you picked in Settings.
 - **gogo code in a Markdown file shows what it draws**, as the docs do. In a chat, press Preview
   beside the code; Hide takes it away. Both find your project's files and pictures, its colors and
   styles too where the code does not say `uses`, and say what is wrong with its line.

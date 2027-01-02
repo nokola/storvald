@@ -201,7 +201,7 @@ Four answers cover ~every layout:
 its biggest child and lets each child place itself (`halign`/`valign`,
 `width`/`height`, `margin`). A child with no placement keys takes the whole
 space its parent gives it, so a backdrop is just the first layer with a
-color — `Rectangle bg color=$chrome` (the explicit `width=fill,
+color — `Rectangle bg color=surface` (the explicit `width=fill,
 height=fill` spelling means the same). These four are the vocabulary the
 rest of this cookbook speaks.
 (A file's ROOT is `View` — see "How do I start a view file?".)
@@ -214,8 +214,6 @@ The root type is `View`: it is the screen, and it comes with the defaults
 every view wants (no background, the whole space the host program gives it):
 
 ```gogo
-uses "styles/theme.gogo"
-
 View myPageRoot {
     Column menu halign=center, valign=center, spacing=12 {
         Button startButton text="Start"
@@ -238,8 +236,8 @@ input is down on the control; put the pressed-down look in a
 `when held` response:
 
 ```gogo
-style ActionButton min_height=36, background=$chrome {
-    when held background=$accent
+style ActionButton min_height=36, background=charcoal {
+    when held background=accent
 }
 
 Button okButton .ActionButton text="OK"
@@ -253,10 +251,10 @@ To time the press and the release (press fast, release relaxed), add
 *is*:
 
 ```gogo
-style ActionButton min_height=36, background=$chrome {
+style ActionButton min_height=36, background=charcoal {
     transition any -> held duration=0.05, easing=cubic_out   // finger down
     transition held -> any duration=0.2,  easing=elastic_out // finger up
-    when held background=$accent
+    when held background=accent
 }
 
 Button okButton .ActionButton text="OK"
@@ -418,10 +416,10 @@ that points you to `font_color=`/`background=`/`opacity=`.
 inherit the press choreography:
 
 ```gogo
-style GalleryItem background=$chrome {
+style GalleryItem background=charcoal {
     transition any -> selected duration=0.1, easing=cubic_out
-    when held background=#FFFFFF22          // momentary flash while the press is held
-    when selected background=$accent        // persists while toggled on
+    when held background=#FFFFFF22         // momentary flash while the press is held
+    when selected background=accent        // persists while toggled on
 }
 
 Button paintRow .GalleryItem toggle=true, text="paint"
@@ -434,8 +432,13 @@ Button paintRow .GalleryItem toggle=true, text="paint"
 `when` responses work directly on a node, same form as in a style:
 
 ```gogo
+style GalleryItem background=charcoal {
+    when held background=accent
+}
+
+Button shareRow .GalleryItem text="Share"
 Button dangerRow .GalleryItem text="Delete" {
-    when held background=#B00020
+    when held background=danger
 }
 ```
 
@@ -450,17 +453,26 @@ a property on the node never switches a style's response off.
 Define a style once, apply it with `.StyleName`:
 
 ```gogo
-style ToolButton min_height=36, tap_pulse=true, background=$chrome
+$plate = #34495E
+
+style ToolButton min_height=36, tap_pulse=true, background=$plate
 
 Button paintButton  .ToolButton text="Paint"
 Button smudgeButton .ToolButton text="Smudge"
 Button undoButton   .ToolButton text="Undo"
 ```
 
+`$plate` is a value with a name: give it another color at the top, and every
+line that says `$plate` follows (see "How do I define theme colors and use
+them?").
+
 Local properties override the style, so exceptions stay one-liners:
 
 ```gogo
-Button bigButton .ToolButton text="Huge", min_height=72
+style ToolButton min_height=36, background=charcoal
+
+Button undoButton .ToolButton text="Undo"
+Button bigButton  .ToolButton text="Huge", min_height=72
 ```
 
 Styles usually live in a shared file, pulled in with `uses`:
@@ -484,7 +496,7 @@ are and what they show. For "one button per item my code has", that is a
 `repeat` (see "How do I show a list of items"):
 
 ```gogo
-style ToolButton min_height=36, tap_pulse=true, background=$chrome
+style ToolButton min_height=36, tap_pulse=true, background=charcoal
 
 Row tools spacing=8 {
     repeat toolButtons by $item.id {
@@ -506,13 +518,12 @@ the style gets the same behavior:
 
 ```gogo
 // styles/theme.gogo
-$accent = #E51400
-$chrome = #1F1F1F
+$plate = #34495E
 
-style ToolButton min_height=36, background=$chrome {
+style ToolButton min_height=36, background=$plate {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=elastic_out
-    when held     background=$accent
+    when held     background=accent
     when disabled opacity=0.4
 }
 ```
@@ -534,29 +545,34 @@ Edit the style's timing, save, and every button updates live.
 
 ## How do I define theme colors and use them?
 
-Declare values with `$name = value` (usually in a shared file); reference them
-anywhere a value goes:
+Give a value a name at the top of the file, `$name = value`, and write the
+name wherever the value goes. A color can have one, and so can a size or a
+text:
 
 ```gogo
-// styles/theme.gogo
-$accent        = #E51400      // #RRGGBB — opaque
-$foreground    = #FFFFFF
-$swatchDefault = #EB6428
-$scrim         = #000000AA    // #RRGGBBAA — alpha last
+$brand = #E51400        // #RRGGBB
+$shade = #000000AA      // #RRGGBBAA: the last two digits say how solid it is
+$gap = 12
+$greeting = "Hello"
+
+Column width=fill, spacing=$gap, padding=$gap, background=$shade {
+    Label title text=$greeting, font_color=$brand, font_size=20
+    Rectangle line width=fill, height=2, color=$brand
+}
 ```
 
-```gogo
-Rectangle swatch color=$swatchDefault
-Label title text="Hello", font_color=$foreground
-```
-
-A typo like `$swatchDefalt` is a build error with a suggestion.
+- **Change it once**: each line that says `$brand` follows.
+- **A dark look**: `theme dark { $brand = #FF8A70 }` gives it another color
+  while the page is dark.
+- **For several pages**, write the values in a file of their own, and
+  `uses "styles/theme.gogo"` at the top of each page.
+- A typo like `$brnad` is a build error with a suggestion.
 
 Code that draws with a theme color (a GPU outline, a chart) reads it by
 name, following the dark/light variant:
 
 ```rust
-let accent: Option<Color_Straight_Srgb_4xU8_RGBA> = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
+let brand: Option<Color_Straight_Srgb_4xU8_RGBA> = rt.theme_color(&page, Theme::Brand); // the page's generated `enum Theme`
 ```
 
 (You don't have to start from hex: named colors — `red`, `accent`,
@@ -1271,8 +1287,8 @@ widget Fader $value=0, $min=0, $max=100, $step=0 {
     // The behavior's events are the root's: they raise the signals.
     Layers on:change=emit(value_changed), on:press=emit(drag_started),
         on:release=emit(drag_ended) {
-        slot track width=fill, height=24, background=$chrome {
-            slot progress automatic=length by $value in $min..$max { Rectangle color=$accent }
+        slot track width=fill, height=24, background=charcoal {
+            slot progress automatic=length by $value in $min..$max { Rectangle color=accent }
         }
         slot label { Label text=$value }  // updates as it drags
         slot thumb automatic=position by $value in $min..$max { Circle width=20, height=fill, color=white }
@@ -1371,7 +1387,7 @@ widget Vol $value=5, $min=0, $max=10, $step=0 {
     behavior vfader by $value in $min..$max, key_unit=10%
     state_builtin focused, held
     keys home_end                     // the behavior leaves Home/End: yours to claim
-    Layers width=40, height=200 { slot track width=fill, height=fill { Rectangle color=$chrome } }
+    Layers width=40, height=200 { slot track width=fill, height=fill { Rectangle color=charcoal } }
 }
 ```
 
@@ -1397,7 +1413,7 @@ paths and state names are then checked as you type:
 ```gogo partial
 style ThinFader for=Fader, slot.track.height=4, slot.thumb.size=8 {
     when held    slot.thumb.scale=1.2
-    when focused slot.track.background=$accent
+    when focused slot.track.background=accent
 }
 
 Fader vol .ThinFader value=50
@@ -1425,11 +1441,13 @@ on the instance line) can restyle three things today: the track's color,
 the track's corners, and the fill's color.
 
 ```gogo
-style ThinSlider for=Slider, slot.track.corner_radius=0, slot.track.background=$chrome,
-    slot.fill.background=$accent
+$track = #34495E
+
+style ThinSlider for=Slider, slot.track.corner_radius=0, slot.track.background=$track,
+    slot.fill.background=accent
 
 Slider volume .ThinSlider value=50, min=0, max=100, step=5
-Slider gain slot.track.corner_radius=3, value=25   // one-off: no style needed
+Slider gain slot.track.background=$track, value=25   // one-off: no style needed
 ```
 
 Any other slot word on a built-in Slider is a build error that lists those
@@ -1602,10 +1620,10 @@ anim pressBounce {
     }
 }
 
-style ToolButton background=$chrome {
+style ToolButton background=charcoal {
     transition any -> held duration=0.1,  easing=cubic_out, anim=pressBounce
     transition held -> any duration=0.15, easing=cubic_out
-    when held background=$accent
+    when held background=accent
 }
 ```
 
@@ -1646,10 +1664,10 @@ widget FxButton $icon="", $text="" {
         }
     }
 
-    style Root background=$chrome {
+    style Root background=charcoal {
         transition any -> held anim=pressFx
         transition held -> any duration=0.15, easing=cubic_out
-        when held background=$accent
+        when held background=accent
     }
 
     Button .Root on:activate=emit(pressed) {
@@ -2373,7 +2391,7 @@ Write `disabled=true` in the file, or flip it from code with
 the look in the shared style:
 
 ```gogo
-style ToolButton background=$chrome {
+style ToolButton background=charcoal {
     when disabled opacity=0.4
 }
 
@@ -3935,9 +3953,9 @@ in a `Column`, `halign` in a `Row`) they do nothing:
 
 ```gogo
 Layers page {
-    Panel dialog halign=center, valign=center, background=$chrome,
+    Panel dialog halign=center, valign=center, background=panel,
             corner_radius=8, padding=16 {
-        Label text="Centered both ways", font_size=15
+        Label text="Centered both ways", font_size=15, font_color=text
     }
 }
 ```
@@ -4118,12 +4136,14 @@ top — and each child places itself with the usual `halign`/`valign`/`width`/
 `margin` words:
 
 ```gogo
+$shade = #000000B0      // black, and see-through by its last two digits
+
 Layers screen {
     Image photo source="res://photo.png", width=fill, height=fill
-    Rectangle scrim color=#000000B0, width=fill, height=fill   // darkens below
+    Rectangle scrim color=$shade, width=fill, height=fill   // darkens below
     Panel toast halign=center, valign=top, margin_top=20,
-            background=$chrome, corner_radius=6, padding=10 {
-        Label text="Saved!", font_size=15
+            background=panel, corner_radius=6, padding=10 {
+        Label text="Saved!", font_size=15, font_color=text
     }
 }
 ```
@@ -6621,7 +6641,7 @@ View page {
         Panel commandBar overlay=true, halign=left, valign=top, width=108, height=57,
                 visibility=gone { … }
     }
-    Rectangle underline halign=left, valign=bottom, width=53, height=3, color=$accent
+    Rectangle underline halign=left, valign=bottom, width=53, height=3, color=accent
 }
 ```
 
@@ -7160,14 +7180,16 @@ For a page shell, place by NAME instead — the areas form (one string per
 row, `.` for holes, a REQUIRED `: height` riding each row):
 
 ```gogo
+$bar = #34495E
+
 Grid cols=[hug, fill],
      areas=["header header : 60",
             "nav    body   : fill",
             "footer footer : 40"] {
-    Panel header background=panel { ... }    // binds to the area named "header"
+    Panel header background=$bar { ... }    // binds to the area named "header"
     Column nav { ... }
     Label body text="The page"
-    Rectangle footer color=$chrome
+    Rectangle footer color=$bar
 }
 ```
 
@@ -7428,9 +7450,9 @@ Gradient flash 120x40, fill=radial,
 side. A ring is a transparent fill with a stroked rim:
 
 ```gogo
-Circle dot 24x24, color=$accent                     // a filled disc
-Circle ring width=50, height=50,                    // the classic icon ring
-    border_color=$accent, border_thickness=1.5
+Circle dot 24x24, color=accent                     // a filled disc
+Circle ring width=50, height=50,                   // the classic icon ring
+    border_color=accent, border_thickness=1.5
 ```
 
 Like every gogo panel, a bare `Circle` draws nothing until `color=` or a
@@ -7550,7 +7572,7 @@ choice paintMode value=color {
             source="res://assets/icons/color.png"
         Label text="color", font_size=11, valign=top, margin_top=36,
             width=fill, horizontal_alignment=center
-        when selected colorRing.color=$accent
+        when selected colorRing.color=accent
     }
     Radio rainbow 52x50 { ... }
 }
@@ -7579,7 +7601,7 @@ beside the body root, not inside it — responds on the hosting Radio:
 ```gogo
 widget OptionLook for=Radio, $label="" {
     Row width=fill {
-        Circle dot 10x10, color=$accent, opacity=0
+        Circle dot 10x10, color=accent, opacity=0
         Label text=$label
     }
     when selected dot.opacity=1     // the HOSTING Radio's selected
@@ -7598,7 +7620,7 @@ choice saveLocation {
   (`Radio` here; `Check` and `Button` work the same way).
 - The host can add its own `when selected`, inline or in a style: both show.
   `Radio btnDefault .Plate { ... }`, where `Plate` has
-  `when selected background=$accent`, colors its plate and fills the dot.
+  `when selected background=accent`, colors its plate and fills the dot.
   Where both write one property, the host's stands (nearer scope wins).
 
 ---

@@ -1075,10 +1075,10 @@ respelled in the D181 input-vocabulary round, see Input vocabulary).
 form.
 
 ```gogo
-style GalleryItem background=$chrome {
+style GalleryItem background=charcoal {
     transition any -> selected duration=0.1, easing=cubic_out
     when held background=#FFFFFF22          // momentary, while the press is held
-    when selected background=$accent        // persists while toggled on
+    when selected background=accent         // persists while toggled on
     when disabled opacity=0.4
 }
 Button dangerRow .GalleryItem { when held background=#B00020 }  // node override

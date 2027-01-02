@@ -15,7 +15,7 @@ use storvald::text_file::Encoding;
 use storvald::zoom_parts;
 use storvald::ui::{CodePreviewNames, file_page, preview_page, project_page};
 use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx, SourceByte, Tap};
+use turbodot::gogo::{Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, SourceByte, Tap, Value};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{ClipboardAct, FileOnlyPage, PlatformAsk, Program};
 
@@ -2400,24 +2400,48 @@ fn previewed(open: &mut Open, path: &str, preview: CodePreviewNames) -> String {
     })
 }
 
+/// The color `key` of the first Label in what a preview shows.
+fn color_in_preview(open: &mut Open, path: &str, preview: CodePreviewNames, key: PropKey) -> Color_Straight_Srgb_4xU8_RGBA {
+    open.in_file(path, |_, host| {
+        let mut color: Option<Value> = None;
+        host.with_child_page(preview.page, |_: &mut FileOnlyPage, host| {
+            let ui: &PageUi = host.ui;
+            let label: NodeId = (0..ui.page.nodes.len()).map(NodeId::from_index).find(|node| ui.page.nodes[node.index()].kind == Kind::Label).expect("a Label");
+            color = ui.runtime.resolved().prop(&ui.page, label, key);
+        });
+        match color {
+            Some(Value::VColor(color)) => color,
+            other => panic!("a color, not {other:?}"),
+        }
+    })
+}
+
 /// An example in the docs has what it draws beside it, and under it where the
 /// pane is narrow, in the frame it shows in: as tall as what it holds. One with a
 /// mistake shows the mistake, with the line of the example. A part of a page, and
 /// one with nothing to see, show their code alone.
 ///
 /// Red when an example shows nothing or another one's page, when a mistake names
-/// a line that the reader does not see, or when an empty plate shows, also after a
-/// press elsewhere.
+/// a line that the reader does not see, when an empty plate shows, also after a
+/// press elsewhere, or when `accent` is another color than the one picked in
+/// Settings.
 #[test]
 fn an_example_in_the_docs_shows_what_it_draws() {
     const PATH: &str = "menu.gogo";
-    const PAGE: &str = "```gogo\nLabel one text=\"Saved\", font_size=40, font_color=$accent\nButton two text=\"Undo\"\n```\n\n```gogo error=G2001\n$size = 20\nLabel one text=\"Saved\"\nLabel two txt=\"Gone\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nPanel empty width=40, height=40\n```\n\n```gogo\nDocument notes width=fill, height=fill\n```";
+    const PAGE: &str = "```gogo\nLabel one text=\"Saved\", font_size=40, font_color=accent\nButton two text=\"Undo\"\n```\n\n```gogo error=G2001\n$size = 20\nLabel one text=\"Saved\"\nLabel two txt=\"Gone\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nPanel empty width=40, height=40\n```\n\n```gogo\nDocument notes width=fill, height=fill\n```";
     let mut open: Open = Open::with("typing_examples", &[(PATH, "View menu { }\n")]);
     open.show(PATH);
     show_as_docs(&mut open, PATH, PAGE, 2000.0);
     let rows: Vec<file_page::DocsGogoCodeSlot> = (0..6).map(|index| example(&mut open, PATH, index)).collect();
     let shown: Vec<String> = rows.iter().map(|row| previewed(&mut open, PATH, row.example)).collect();
-    assert_eq!(shown, ["Saved, Undo", "**Line 3, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?", "", "", "", ""], "with the docs' own `$accent`");
+    assert_eq!(shown, ["Saved, Undo", "**Line 3, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?", "", "", "", ""]);
+    let blue: Color_Straight_Srgb_4xU8_RGBA = open.program.accent().expect("Storvald's own, also before one is picked");
+    assert_eq!(color_in_preview(&mut open, PATH, rows[0].example, PropKey::FontColor), blue, "an example's `accent` is Storvald's");
+    let green: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x20, 0xC0, 0x60, 0xFF]);
+    open.program.set_accent(green);
+    open.program.frame(SizeEpx { w: Epx(2000.0), h: Epx(900.0) }, 1.0 / 60.0);
+    assert_eq!(color_in_preview(&mut open, PATH, rows[0].example, PropKey::FontColor), green, "as it is picked");
+    open.program.set_accent(blue);
     for row in &rows[2..] {
         assert_eq!(open.rect(PATH, row.example.root).h, Epx::ZERO, "no empty plate");
     }
@@ -2446,7 +2470,7 @@ fn an_example_in_the_docs_shows_what_it_draws() {
 fn gogo_code_in_a_markdown_file_shows_what_it_draws() {
     const PATH: &str = "look.md";
     const TEXT: &str = "```gogo\nuses \"look.gogo\"\nPill one label=\"Ready\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nLabel two txt=\"Gone\"\n```\n\nWords.\n";
-    let mut open: Open = Open::with("typing_markdown_preview", &[(PATH, TEXT), ("app/ui/look.gogo", "widget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n")]);
+    let mut open: Open = Open::with("typing_markdown_preview", &[(PATH, TEXT), ("app/ui/look.gogo", "widget Pill $label=\"\" {\n    Label text=$label, padding=8, background=accent\n}\n")]);
     tap(&mut open.program, &RowKey::File(PATH.to_string()));
     let started: std::time::Instant = std::time::Instant::now();
     // The first frame that shows the code: a thread draws its page, and on a quick
@@ -2459,6 +2483,7 @@ fn gogo_code_in_a_markdown_file_shows_what_it_draws() {
     let copy: RectEpx = open.rect(PATH, rows[0].copy_code);
     assert!(open.rect(PATH, rows[0].preview.root).w > Epx(200.0), "its place is there, with its page or before it");
     drawn_when(&mut open, PATH, rows[0].preview, "Ready");
+    assert_eq!(color_in_preview(&mut open, PATH, rows[0].preview, PropKey::Background), Color_Straight_Srgb_4xU8_RGBA([0x64, 0x95, 0xED, 0xFF]), "`accent` is the app's, gogo's own here, and not Storvald's");
     drawn_when(&mut open, PATH, rows[3].preview, "**Line 1, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?");
     assert_eq!([rows[1], rows[2]].map(|row| open.rect(PATH, row.preview.root).h), [Epx::ZERO; 2], "no empty plate");
     assert_eq!(open.rect(PATH, rows[0].copy_code), copy, "the code kept its room as the page came");

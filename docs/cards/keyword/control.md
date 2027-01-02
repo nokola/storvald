@@ -10,7 +10,7 @@ widget Fader $value=0, $min=0, $max=100, $step=0 {
     Layers on:change=emit(value_changed), on:press=emit(drag_started),
         on:release=emit(drag_ended) {
         slot track width=fill, height=24 {
-            slot progress automatic=length by $value in $min..$max { Rectangle color=$accent }
+            slot progress automatic=length by $value in $min..$max { Rectangle color=accent }
             slot thumb automatic=position by $value in $min..$max { Circle 12x12 }
         }
         slot label { Label text=$value }

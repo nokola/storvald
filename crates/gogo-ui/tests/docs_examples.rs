@@ -17,9 +17,9 @@
 //! A second word after the tag says how a gogo example is held to account:
 //!
 //! - no second word: it compiles with no error. A snippet with no `View`
-//!   or `Panel` root is put inside a `View` first, and it may use the
-//!   names of the docs' shared theme (`docs/examples/styles/theme.gogo`)
-//!   as if it began with `uses "styles/theme.gogo"`.
+//!   or `Panel` root is put inside a `View` first. Each `$value` and
+//!   `.Style` it names is its own, or from a file that it says it `uses`:
+//!   a reader who copies it gets all of it.
 //! - `partial`: it leans on something outside itself (a node from an
 //!   earlier snippet, a control or a picture only a host has), so only
 //!   its grammar is checked.
@@ -129,35 +129,11 @@ fn warnings_of(source: &str) -> Vec<Diagnostic> {
     compile(source, &load_example_file).diags.into_iter().filter(|d| matches!(d.severity, Severity::Warning)).collect()
 }
 
-/// The `$name = value` lines of the docs' shared theme.
-fn theme_values() -> String {
-    let theme: String = load_example_file("styles/theme.gogo").expect("docs/examples/styles/theme.gogo");
-    theme.lines().filter(|l| l.starts_with('$')).map(|l| format!("{l}\n")).collect()
-}
-
-/// The errors of an example checked as a whole file.
-///
-/// A snippet that does not compile alone gets up to two more tries with
-/// the docs' shared theme in scope: first with the theme's values only
-/// (a snippet may define a style the theme also has), then with the whole
-/// theme, as `uses "styles/theme.gogo"` would bring it. The first try
-/// with no error is the answer; failing all, the try with the fewest.
+/// An example as a whole file, and its errors.
 fn check_whole(example: &str) -> (String, Vec<Diagnostic>) {
-    let file: ExampleFile = ExampleFile::of(example);
-    let mut best: (String, Vec<Diagnostic>) = (file.text.clone(), errors_of(&file.text));
-    if best.1.is_empty() || file.uses_files() {
-        return best;
-    }
-    for with_theme in [theme_values(), "uses \"styles/theme.gogo\"\n".to_string()].map(|first| file.clone().with_first_lines(&first).text) {
-        let errors: Vec<Diagnostic> = errors_of(&with_theme);
-        if errors.len() < best.1.len() {
-            best = (with_theme, errors);
-        }
-        if best.1.is_empty() {
-            break;
-        }
-    }
-    best
+    let file: String = ExampleFile::of(example).text;
+    let errors: Vec<Diagnostic> = errors_of(&file);
+    (file, errors)
 }
 
 /// The grammar errors of an example: what the lexer and the parser say,

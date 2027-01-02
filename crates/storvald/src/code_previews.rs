@@ -210,6 +210,11 @@ impl CodePreviews {
         shown.scrolls = has_box_that_scrolls(page.page());
         shown.is_new = true;
         let mut page: FileOnlyPage = example::shown(page).explaining(ROOT);
+        // The docs' examples follow the accent picked in Settings. In a project's
+        // code `accent` is its app's.
+        if matches!(self.of, CodeOf::Project { .. }) {
+            page = page.with_accent(None);
+        }
         // No entrance again at each word.
         if is_same_code {
             page = page.keeping_state().without_entrances();

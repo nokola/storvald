@@ -18,29 +18,16 @@ View photoRoot background=#202020 {
 }
 
 <!-- styles/theme.gogo -->
-// The shared theme of the docs' examples: the colors that the snippets in
-// COOKBOOK.md and REFERENCE.md use by name. A page gets them with
+// The look that pages of the docs' examples share. A page gets it with
 //   uses "styles/theme.gogo"
 
-$accent        = #E51400      // #RRGGBB — opaque
-$foreground    = #FFFFFF
-$chrome        = #1F1F1F
-$swatchDefault = #EB6428
-$scrim         = #000000AA    // #RRGGBBAA — alpha last
-$fontMediumLarge = 20
+$plate = #34495E
 
-// The looks the cookbook builds and then shares from this file.
-style ToolButton min_height=36, background=$chrome {
+style ToolButton min_height=36, background=$plate {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=elastic_out
-    when held     background=$accent
+    when held     background=accent
     when disabled opacity=0.4
-}
-
-style GalleryItem background=$chrome {
-    transition any -> selected duration=0.1, easing=cubic_out
-    when held background=#FFFFFF22          // momentary flash while the press is held
-    when selected background=$accent        // persists while toggled on
 }
 
 <!-- tutorial.gogo -->

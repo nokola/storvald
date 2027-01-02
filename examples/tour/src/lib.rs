@@ -2414,8 +2414,8 @@ pub mod built_names {
     pub fn chart_line_color(page: &Page, rt: &Runtime) -> Color_Straight_Srgb_4xU8_RGBA {
         use ui::chart_page::Theme;
 
-        let accent: Option<Color_Straight_Srgb_4xU8_RGBA> = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
-        accent.expect("chart_page.gogo writes `$accent` as a color")
+        let brand: Option<Color_Straight_Srgb_4xU8_RGBA> = rt.theme_color(&page, Theme::Brand); // the page's generated `enum Theme`
+        brand.expect("chart_page.gogo writes `$brand` as a color")
     }
 
     /// The reference's "Arrangements inside a widget": code moves each

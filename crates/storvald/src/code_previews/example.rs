@@ -31,11 +31,6 @@ pub(super) struct Drawn {
 
 /// What `code`, an example of gogo's docs, draws.
 ///
-/// One that does not build by itself is tried with the values of the docs' theme
-/// (`docs/examples/styles/theme.gogo`), then with all of that theme: its page
-/// says `$ink` and `.Title` with no word on where they are from. The docs' tests
-/// try the same.
-///
 /// `info` is what the docs say after the `gogo` over it: `error=G7003` for an
 /// example that is wrong on purpose. One that is so only as a file, with no page
 /// made for it, shows that.
@@ -44,19 +39,6 @@ pub(super) struct Drawn {
 pub(super) fn of_docs(code: &str, info: &str) -> Drawn {
     let example: ExampleFile = ExampleFile::of(code);
     let (mut file, mut compiled): (ExampleFile, Compiled) = compile_shown(&example);
-    if has_errors(&compiled.diags) && !example.uses_files() {
-        let theme: &str = file_of_docs(THEME).unwrap_or_default();
-        let values: String = theme.lines().filter(|line| line.starts_with('$')).map(|line| format!("{line}\n")).collect();
-        for first in [values, format!("uses \"{THEME}\"\n")] {
-            let (with_theme, tried): (ExampleFile, Compiled) = compile_shown(&example.clone().with_first_lines(&first));
-            if errors_of(&tried).count() < errors_of(&compiled).count() {
-                (file, compiled) = (with_theme, tried);
-            }
-            if !has_errors(&compiled.diags) {
-                break;
-            }
-        }
-    }
     if let Some(wrong) = info.strip_prefix("error=")
         && !errors_of(&compiled).any(|error| error.code == wrong)
     {
@@ -109,7 +91,7 @@ const SAMPLE_ROWS: usize = 3;
 /// `panel` is white in the light, and words with no color are white in both.
 pub(super) fn shown(page: PageWithFiles) -> FileOnlyPage {
     let marks: Vec<(NodeId, MarkLook)> = [Kind::Surface, Kind::ChildPage].into_iter().flat_map(|kind| nodes_of(page.page(), kind)).map(|node| (node, FILLED_BY_CODE)).collect();
-    FileOnlyPage::with_files(page).with_accent(None).with_sample_rows(SAMPLE_ROWS).with_marks(marks).with_theme_variant("dark")
+    FileOnlyPage::with_files(page).with_sample_rows(SAMPLE_ROWS).with_marks(marks).with_theme_variant("dark")
 }
 
 /// Whether the page in `ui` has anything to see where it is laid out.
@@ -139,9 +121,6 @@ fn is_plain(kind: Kind) -> bool {
 fn nodes_of(page: &Page, kind: Kind) -> impl Iterator<Item = NodeId> {
     (0..page.nodes.len()).map(NodeId::from_index).filter(move |node| page.nodes[node.index()].kind == kind)
 }
-
-/// The theme of gogo's docs, among `file_of_docs`.
-const THEME: &str = "styles/theme.gogo";
 
 fn errors_of(compiled: &Compiled) -> impl Iterator<Item = &Diagnostic> {
     compiled.diags.iter().filter(|said| said.severity == Severity::Error)
@@ -324,8 +303,8 @@ mod tests {
     /// the docs say of it: a page, or, for one written wrong on purpose, that
     /// mistake.
     ///
-    /// Red when an example that builds shows a mistake, as one that names a color
-    /// of the docs' theme, and when a wrong one shows none or another one.
+    /// Red when an example that builds shows a mistake, and when a wrong one shows
+    /// none or another one.
     #[test]
     fn each_example_of_the_docs_draws_or_says_its_mistake() {
         let (mut pages, mut mistakes): (usize, usize) = (0, 0);

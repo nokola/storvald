@@ -328,7 +328,7 @@ its CONTRACT, its slots and states, and turns on write-time checking
 ```gogo partial
 style ThinFader for=Fader, slot.track.height=4, slot.thumb.size=8 {
     when held    slot.thumb.scale=1.2       // contract state — checked as you type
-    when focused slot.track.background=$accent
+    when focused slot.track.background=accent
 }
 Fader vol .ThinFader value=50
 ```
@@ -611,7 +611,7 @@ answer the HOST's states at widget scope:
 ```gogo
 widget RadioLook for=Radio, $label="" {
     Row width=fill {
-        Circle dot 10x10, color=$accent, opacity=0
+        Circle dot 10x10, color=accent, opacity=0
         Label text=$label
     }
     when selected dot.opacity=1     // the HOSTING Radio's selected
@@ -851,7 +851,7 @@ widget Fader $value=0, $min=0, $max=100, $step=0 {
     Layers on:change=emit(value_changed), on:press=emit(drag_started),
         on:release=emit(drag_ended) {
         slot track width=fill, height=24 {
-            slot progress automatic=length by $value in $min..$max { Rectangle color=$accent }
+            slot progress automatic=length by $value in $min..$max { Rectangle color=accent }
         }
         slot label { Label text=$value }  // follows the widget's value
         slot thumb automatic=position by $value in $min..$max { Circle width=20, height=fill, color=white }
@@ -1611,9 +1611,11 @@ under a `View` root; `padding` and the border inset them the same way in
 both:
 
 ```gogo
+$tip_size = 20
+
 Panel tipPanel background=#000000FF, padding=12, valign=top, width=fill,
         visibility=gone, margin_left=12, margin_right=12, margin_top=180 {
-    Label tipText text="", font_size=$fontMediumLarge
+    Label tipText text="", font_size=$tip_size
 }
 ```
 
@@ -1667,7 +1669,7 @@ arranges them for you:
 
 ```gogo
 Layers screen {
-    Rectangle bg color=$chrome, width=fill, height=fill   // backdrop = a layer
+    Rectangle bg color=surface, width=fill, height=fill   // backdrop = a layer
     Image photo width=fill, height=fill
     Panel toast halign=center, valign=top, margin_top=20 { ... }
 }
@@ -1741,7 +1743,7 @@ Grid cols=[hug, fill],
             "footer footer : 40"] {
     Panel header { ... }                    // children bind by node name
     Column nav { ... }
-    Rectangle footer color=$chrome
+    Rectangle footer color=charcoal
 }
 ```
 
@@ -3091,9 +3093,9 @@ COOKBOOK has both recipes: "How do I draw custom visuals from code" and
 radius self-derives: `min(width, height) / 2`. Size the box, get the circle.
 
 ```gogo
-Circle dot 24x24, color=$accent                       // a filled disc
+Circle dot 24x24, color=accent                        // a filled disc
 Circle ring width=50, height=50,                      // a ring: clear fill +
-    border_color=$accent, border_thickness=1.5        // a stroked rim
+    border_color=accent, border_thickness=1.5         // a stroked rim
 ```
 
 - Like every gogo panel, a bare Circle draws NOTHING (the blank slate):
@@ -3194,7 +3196,7 @@ choice size value=medium {
       Radio color 52x50 {
           Circle colorRing 35x35, border_color=#FFFFFFFF, border_thickness=1.5
           Label text="color", font_size=11, valign=top, margin_top=36
-          when selected colorRing.color=$accent
+          when selected colorRing.color=accent
       }
       Radio rainbow 52x50 { ... }
   }
@@ -4642,10 +4644,10 @@ Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.
 
 ```gogo
-style GalleryItem background=$chrome {
+style GalleryItem background=charcoal {
     transition any -> selected duration=0.1, easing=cubic_out
     when held background=#FFFFFF22          // momentary, while the press is held
-    when selected background=$accent        // persists while toggled on
+    when selected background=accent         // persists while toggled on
     when disabled opacity=0.4
 }
 Button dangerRow .GalleryItem { when held background=#B00020 }  // node-level override

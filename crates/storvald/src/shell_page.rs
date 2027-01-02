@@ -218,17 +218,19 @@ impl ShellPage {
     /// (`ProjectPage::show_tab_style`).
     pub fn show_look(host: &mut Host<AppState>) {
         host.nav.set_theme_variant(host.app.settings.background.theme_variant());
-        let accent: Option<Theme> = match host.app.settings.accent {
-            Accent::Blue => None,
-            Accent::Purple => Some(Theme::AccentPurple),
-            Accent::Pink => Some(Theme::AccentPink),
-            Accent::Red => Some(Theme::AccentRed),
-            Accent::Orange => Some(Theme::AccentOrange),
-            Accent::Green => Some(Theme::AccentGreen),
-            Accent::Teal => Some(Theme::AccentTeal),
-            Accent::Gray => Some(Theme::AccentGray),
+        // Blue too, which `ui/look.gogo` says already: an example in gogo's docs is
+        // a page with no file of Storvald's to say it.
+        let accent: Theme = match host.app.settings.accent {
+            Accent::Blue => Theme::AccentBlue,
+            Accent::Purple => Theme::AccentPurple,
+            Accent::Pink => Theme::AccentPink,
+            Accent::Red => Theme::AccentRed,
+            Accent::Orange => Theme::AccentOrange,
+            Accent::Green => Theme::AccentGreen,
+            Accent::Teal => Theme::AccentTeal,
+            Accent::Gray => Theme::AccentGray,
         };
-        host.nav.set_accent(accent.and_then(|accent| host.ui.runtime.theme_color(&host.ui.page, accent)));
+        host.nav.set_accent(host.ui.runtime.theme_color(&host.ui.page, accent));
         host.ui.runtime.go(if host.app.settings.project_tabs == TabStyle::Accent { Arrangement::AccentTabs } else { Arrangement::Base });
     }
 
