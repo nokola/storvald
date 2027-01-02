@@ -140,7 +140,7 @@ impl FindBar {
     /// Shows the bar, with the words selected in `doc` in its field when they
     /// are on one line, and looks for its words.
     pub fn open<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) {
-        if let Some(words) = host.ui.selected_words(doc).filter(|words| !words.is_empty() && !words.contains('\n')) {
+        if let Some(words) = selected_on_one_line(host, doc) {
             host.ui.set_text(self.names.text, &words);
         }
         host.ui.set_visible(self.names.root, true);
@@ -255,6 +255,23 @@ impl FindBar {
         self.search.as_ref().map_or("", |search| &search.words)
     }
 
+    /// Whether the person is in the bar: its field or one of its buttons has the
+    /// keyboard, or the field gets it after the next layout.
+    ///
+    /// Needed by a page where Ctrl+F, pressed again, looks in more than the bar's
+    /// text: from that text, the same key leads back into the bar.
+    pub fn has_keyboard<A: 'static>(&self, host: &Host<'_, A>) -> bool {
+        self.search.as_ref().is_some_and(|search| search.is_focus_due || host.ui.input.focused().is_some_and(|node| host.ui.page.is_under(node, self.names.root)))
+    }
+
+    /// The words to go on with in another search: those in the bar while it has
+    /// the keyboard, else those selected in `doc`, when they are on one line.
+    ///
+    /// Returns "" when there are none.
+    pub fn words_in_use<A: 'static>(&self, host: &Host<'_, A>, doc: NodeId) -> String {
+        if self.has_keyboard(host) { self.words().to_string() } else { selected_on_one_line(host, doc).unwrap_or_default() }
+    }
+
     /// Shows the button that says where else the words are; hides it for "".
     pub fn say_more<A: 'static>(&self, host: &mut Host<'_, A>, words: &str) {
         if !words.is_empty() {
@@ -328,6 +345,12 @@ fn count_in_english(count: FindCount) -> String {
         (None, 1) => "1 result".to_string(),
         (None, places) => format!("{places} results"),
     }
+}
+
+/// The words selected in `doc`. `None`: none are, or they go over a line's end,
+/// which a field of one line cannot hold.
+fn selected_on_one_line<A: 'static>(host: &Host<'_, A>, doc: NodeId) -> Option<String> {
+    host.ui.selected_words(doc).filter(|words| !words.is_empty() && !words.contains('\n'))
 }
 
 /// Where the person is in the text of `doc`: where the selection starts, else

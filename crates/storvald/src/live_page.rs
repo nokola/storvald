@@ -24,6 +24,7 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
+use crate::find_key::{FindKey, find_in_all_files};
 use crate::go_to_page::is_go_to_key;
 use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_program::{LiveProgram, LivePrograms};
@@ -678,6 +679,8 @@ impl Page<AppState> for LivePage {
                 EventKind::Key { key, mods } if is_go_to_key(key, mods) => {
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to(host));
                 }
+                // Ctrl+F is the program's own: it may have a find bar.
+                EventKind::Key { key, mods } if FindKey::of(key, mods) == Some(FindKey::InAllFiles) => _ = find_in_all_files(host, ""),
                 kind => {
                     // A key typed in the program with the mouse lying over it:
                     // the next Ctrl may be held for a key of the program.

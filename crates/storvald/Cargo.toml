@@ -32,6 +32,9 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-sys
 # `examples/start_lines.rs` prints TurboDot's start lines through it, for
 # `scripts/start-times.ps1`. Version: the one TurboDot uses.
 log = "0.4.35"
+# Finds words in every file of a project (`find_in_files`). Version: the one
+# `ignore` builds with, so no second copy is compiled.
+memchr = "2.8.4"
 # Starts a program on a console of its own, for a terminal (`programs`):
 # ConPTY on Windows, a pseudo-terminal elsewhere.
 portable-pty = "0.9.0"

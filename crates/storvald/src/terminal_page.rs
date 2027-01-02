@@ -12,6 +12,7 @@ use turbodot::gogo::{Buttons, Color_Straight_Srgb_4xU8_RGBA, HoverPhase, Key, Mo
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::find_key::{FindKey, find_in_all_files};
 use crate::go_to_page::is_go_to_key;
 use crate::project_page::ProjectPage;
 use crate::terminal::{Run, Terminal};
@@ -162,6 +163,14 @@ impl TerminalPage {
             (_, Some('v')) if is_ctrl => host.platform.paste_text(),
             // Storvald's everywhere: it goes to a file of any open project.
             _ if is_go_to_key(key, mods) => _ = host.with_parent_page(|project: &mut ProjectPage, host| project.open_go_to(host)),
+            // A shell needs no Ctrl+F; an editor turns a page with it.
+            _ if FindKey::of(key, mods) == Some(FindKey::Here) && !self.terminal.does_program_fill_screen() => {
+                host.with_parent_page(|project: &mut ProjectPage, host| project.find_from_pane(host));
+            }
+            _ if FindKey::of(key, mods) == Some(FindKey::InAllFiles) => {
+                let words: String = self.terminal.selected().filter(|words| !words.contains('\n')).unwrap_or_default();
+                find_in_all_files(host, &words);
+            }
             (Key::Insert, _) if mods.shift => host.platform.paste_text(),
             (Key::PageUp | Key::PageDown, _) if mods.shift && self.terminal.scroll_a_view(key == Key::PageUp) => {}
             _ => self.terminal.key(key, mods),

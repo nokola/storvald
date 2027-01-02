@@ -136,6 +136,12 @@ What changed in Storvald for the people who use it, newest first.
   `- [worked]`. In code the name is a type: `Bullet::Worked`.
 - **Ctrl+F in a chat finds words in what was said**, as in a file: Up and Down, or Enter and
   Shift+Enter, go from one place to the next.
+- **Ctrl+F pressed twice finds words in all files of your project.** The box for it is over the
+  project's tree at all times. Lines show in the tree's place as you type, but none of files that Git
+  ignores. Click one to open its file there; Down and Enter do it without the mouse. Esc brings the tree
+  back, and the next Esc leads back to where you were. Ctrl+Shift+F goes to the box at once. Where
+  nothing finds, as in a terminal, the first Ctrl+F says where the second one leads; an editor that
+  fills the terminal and an app that runs live keep Ctrl+F.
 - **A chat has empty room under its last line**, and the animation beside what Claude does starts
   further right than Claude's words, so you see it at once.
 - **A tab no longer lights up in a rectangle as you press it**: it opens at once. The same for a

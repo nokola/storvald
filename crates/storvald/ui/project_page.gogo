@@ -148,7 +148,15 @@ View projectPage background=$back {
                                 // of them.
                                 Label fileItems text=$item.items, font_size=11, font_color=$dim, valign=baseline
                             }
-                            ChildPage content width=fill, height=fill
+                            Layers width=fill, height=fill {
+                                ChildPage content width=fill, height=fill
+                                // Ctrl+F over what has no words to find in, such
+                                // as a terminal or a picture, for a moment: where
+                                // a find bar would be.
+                                Label findHint text="Ctrl+F again to search all files", halign=left, valign=top, margin=6, margin_left=16,
+                                    padding=6, padding_left=10, padding_right=10, background=$side, border_color=$rule, border_thickness=1, corner_radius=4,
+                                    font_size=12, font_color=$ink, visibility=gone
+                            }
                         }
                     }
                 }

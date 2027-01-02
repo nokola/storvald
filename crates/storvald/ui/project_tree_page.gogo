@@ -51,6 +51,56 @@ View projectTree background=$back {
             // Why the last press did nothing. Gone with the next.
             Label notice text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
         }
+        // Finds words in every file of the project (`src/project_page/find_all.rs`).
+        // Always there: Ctrl+F leads here at its second press. Up, Down and the
+        // page keys pick a line found, and Enter goes there.
+        Layers width=fill, padding_left=10, padding_right=14, padding_bottom=8 {
+            Input findWords width=fill, height=30, padding=6, padding_left=8, padding_right=70, placeholder_text="Find in all files", font_size=13,
+                unused_keys_to=found, on:edit=FindTyped, on:key=FindKey
+            // The keys that lead here, until something is typed.
+            Label findKeys text="Ctrl+F, F", halign=right, valign=center, margin_right=8, font_size=11, font_color=$dim
+            Button findClear .TabClose halign=right, valign=center, margin_right=4, visibility=gone, accessibility_name="Clear", on:activate=FindCleared {
+                Image source="res://assets/icons/close.svg", width=16, height=16
+            }
+        }
+        // While there are words in it: the lines that have them, in the place of
+        // the tree, under a row for each file.
+        Column foundSide width=fill, height=fill, visibility=gone {
+            Label foundCount text="", width=fill, clip_text=end, padding_left=10, padding_right=14, padding_bottom=6, font_size=12, font_color=$dim
+            Tree found width=fill, height=fill, row_height=23, indent=0, select=one, on:activate=FoundPressed, on:double_click=FoundKept {
+                template TreeItem for_type=found_file, $title="", $icon="", $folder="", $count="" {
+                    Row width=fill, spacing=4, padding_left=10, padding_right=14, valign=center {
+                        Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
+                        Image icon source=$icon, width=16, height=16, valign=center
+                        Label title text=$title, font_size=13, font_color=$ink, valign=baseline
+                        // Two files may have one name.
+                        Label folder text=$folder, width=fill, padding_left=2, clip_text=path, font_size=11, font_color=$dim, valign=baseline
+                        Label count text=$count, font_size=12, font_color=$dim, valign=baseline
+                    }
+                    when opened arrow.source="res://assets/icons/arrow-open.svg"
+                    when hovered background=$hover
+                    when selected background=$pick
+                    when held background=$pick
+                }
+                // A line of the file over it, with the words lit. 30: where a
+                // file's icon starts.
+                template TreeItem for_type=found_line, $number="", $before="", $words="", $after="" {
+                    Row width=fill, padding_left=30, padding_right=14, valign=center {
+                        Label number text=$number, padding_right=8, font_size=11, font_color=$dim, valign=baseline
+                        Label before text=$before, font_size=12, font_color=$ink, valign=baseline
+                        Label words text=$words, background=$pick, corner_radius=2, font_size=12, font_color=$ink, valign=baseline
+                        Label after text=$after, width=fill, clip_text=end, font_size=12, font_color=$ink, valign=baseline
+                    }
+                    when hovered background=$hover
+                    when selected background=$pick
+                    when held background=$pick
+                }
+                empty { }
+                repeat foundRows by $item.key {
+                    TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, folder=$item.folder, count=$item.count, number=$item.number, before=$item.before, words=$item.words, after=$item.after
+                }
+            }
+        }
         // Every list of the side pane in one tree: one scroll bar, one
         // picked row. A list is a row that opens like a folder.
         //

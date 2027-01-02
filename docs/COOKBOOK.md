@@ -2690,6 +2690,9 @@ It is made with `FindBar::new(NAMES.find)`.
   `findUp`, `findDown` and `findClose`.
 - **Words that are elsewhere too**: `find.say_more(host, "3 other pages")` shows
   a button, and `handle` returns `FindBarEvent::MorePressed`.
+- **Ctrl+F again looks further**: in `shortcut`, ask `self.find.has_keyboard(host)`
+  before you hand the bar the key. When it says yes, the person pressed Ctrl+F in
+  the bar: go to your wider search with `self.find.words_in_use(host, NAMES.notes)`.
 - **A bar of your own** asks `host.ui.find_words(NAMES.notes, words)` for the
   places, hands them to `highlight_places`, and one of them to
   `select_places`, which scrolls to it. In a Markdown text it finds only what

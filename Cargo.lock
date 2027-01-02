@@ -4905,6 +4905,7 @@ dependencies = [
  "ignore",
  "jiff",
  "log",
+ "memchr",
  "portable-pty",
  "rinko",
  "rinko-talk",

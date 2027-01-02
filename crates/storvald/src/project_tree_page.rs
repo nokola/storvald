@@ -11,10 +11,11 @@
 //! once, the project's page could not write the rows back.
 
 use turbodot::ChildPageBoxId;
-use turbodot::gogo::ImageKey;
+use turbodot::gogo::{ImageKey, Key, Mods};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::find_key::FindKey;
 use crate::project_page::ProjectPage;
 use crate::side_rows::RowKey;
 use crate::ui::project_tree_page::{Handler, NAMES, PAGE, Theme};
@@ -46,6 +47,10 @@ pub(crate) enum TreeNoted {
     Made,
     /// What the person did, as the page's file names it.
     Heard(Handler, EventKind),
+    /// A key asked for the box that finds in all files.
+    FindAsked,
+    /// Esc in that box with nothing in it.
+    FindLeft,
 }
 
 /// The field of a name that takes the keyboard after the layout that shows
@@ -83,6 +88,8 @@ pub struct ProjectTreePage {
     name_focus_due: Option<NameFocus>,
     /// The question before a delete, while it shows.
     question: Option<Question>,
+    /// The box that finds in all files takes the keyboard after the first layout.
+    is_find_focus_due: bool,
 }
 
 /// The place of the left top corner of a box over the page, such as the
@@ -117,7 +124,7 @@ impl ProjectTreePage {
     }
 
     pub(crate) fn new(home: ChildPageBoxId, start: TreeStart) -> ProjectTreePage {
-        ProjectTreePage { home, start: Some(start), zoom: PageZoom::new(zoom_parts::PROJECT_TREE), row_focus_due: None, name_focus_due: None, question: None }
+        ProjectTreePage { home, start: Some(start), zoom: PageZoom::new(zoom_parts::PROJECT_TREE), row_focus_due: None, name_focus_due: None, question: None, is_find_focus_due: false }
     }
 
     /// The row with the key `row` takes the keyboard after the next layout;
@@ -152,6 +159,57 @@ impl ProjectTreePage {
         if let Some((name, icon)) = dragged {
             host.drag_as_pane(key, DragLabel { name: &name, icon, hint: HOW_TO_CANCEL_DRAG });
         }
+    }
+
+    /// The box that finds in all files takes the keyboard, with `words` in it,
+    /// selected; with "", those it has.
+    ///
+    /// Gotcha: in a tree that never showed it does so after its first layout: a
+    /// box with no place takes no keyboard.
+    pub(crate) fn start_finding(&mut self, host: &mut Host<AppState>, words: &str) {
+        if !words.is_empty() {
+            host.ui.set_text(NAMES.find_words, words);
+        }
+        self.is_find_focus_due = !ProjectTreePage::focus_words_to_find(host);
+    }
+
+    /// Gives the keyboard to the box that finds in all files, its words selected.
+    ///
+    /// Returns false when it has no place yet.
+    fn focus_words_to_find(host: &mut Host<AppState>) -> bool {
+        host.focus(NAMES.find_words);
+        host.ui.input.focused() == Some(NAMES.find_words) && {
+            host.ui.select_all();
+            true
+        }
+    }
+
+    /// The words in the box that finds in all files. What lies at the box's
+    /// right end follows them: the keys that lead there, or the cross.
+    pub(crate) fn show_words_to_find(host: &mut Host<AppState>) -> String {
+        let words: String = host.ui.text_of(NAMES.find_words).unwrap_or_default().to_string();
+        host.ui.set_visible(NAMES.find_keys, words.is_empty());
+        host.ui.set_visible(NAMES.find_clear, !words.is_empty());
+        words
+    }
+
+    /// Shows the lines found in the place of the tree, or the tree again.
+    pub(crate) fn show_found(host: &mut Host<AppState>, shows: bool) {
+        host.ui.set_visible(NAMES.found_side, shows);
+        host.ui.set_visible(NAMES.lists, !shows);
+    }
+
+    /// Empties the box that finds in all files, which has the keyboard then: the
+    /// tree shows again.
+    fn clear_words_to_find(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_text(NAMES.find_words, "");
+        host.focus(NAMES.find_words);
+        self.note(host, TreeNoted::Heard(Handler::FindTyped, EventKind::Activate));
+    }
+
+    /// Tells the project's page `what`, at the start of the next frame.
+    fn note(&self, host: &mut Host<AppState>, what: TreeNoted) {
+        host.app.tree_notes.push(TreeNote { home: self.home, what });
     }
 
     /// Whether a field for a name still waits for the layout that shows it.
@@ -216,6 +274,9 @@ impl ProjectTreePage {
     /// Gives the keyboard to the row that waits for it, and to the field of
     /// a name whose row just showed.
     fn focus_due(&mut self, host: &mut Host<AppState>) {
+        if std::mem::take(&mut self.is_find_focus_due) {
+            ProjectTreePage::focus_words_to_find(host);
+        }
         if let Some(row) = self.row_focus_due.take().and_then(|key| host.ui.row_for_key(NAMES.lists, &key)) {
             host.focus(row);
         }
@@ -239,7 +300,7 @@ impl Page<AppState> for ProjectTreePage {
             host.ui.set_text(NAMES.project_path, &start.path);
             host.ui.set_opened_keys(NAMES.lists, &start.open);
         }
-        host.app.tree_notes.push(TreeNote { home: self.home, what: TreeNoted::Made });
+        self.note(host, TreeNoted::Made);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
@@ -257,13 +318,36 @@ impl Page<AppState> for ProjectTreePage {
         self.focus_due(host);
     }
 
+    /// Ctrl+F in the tree, and Ctrl+Shift+F: the box over it has the keyboard.
+    fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        let is_for_find: bool = FindKey::of(key, mods).is_some();
+        if is_for_find {
+            self.note(host, TreeNoted::FindAsked);
+        }
+        is_for_find
+    }
+
+    /// Back (Esc) empties the box that finds in all files, and the tree is as it
+    /// was. In the empty box it leads back to where the keys to it were pressed.
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if !host.ui.text_of(NAMES.find_words).unwrap_or_default().is_empty() {
+            self.clear_words_to_find(host);
+        } else if host.ui.input.focused() == Some(NAMES.find_words) {
+            self.note(host, TreeNoted::FindLeft);
+        } else {
+            return Back::Leave;
+        }
+        Back::Stay
+    }
+
     /// Notes what the person did for the project's page. The zoom is the
     /// tree's own, and a row's drag starts now, while the mouse is down.
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             Handler::TreeZoomed => host.app.take_zoom(zoom_parts::PROJECT_TREE, event.kind),
             Handler::RowDraggedOut(key, _) => self.drag_row(host, key),
-            heard => host.app.tree_notes.push(TreeNote { home: self.home, what: TreeNoted::Heard(heard, event.kind) }),
+            Handler::FindCleared => self.clear_words_to_find(host),
+            heard => self.note(host, TreeNoted::Heard(heard, event.kind)),
         }
     }
 }

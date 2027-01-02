@@ -33,6 +33,7 @@ use crate::code_previews::{CodeOf, CodePreviews, CopyButton};
 use crate::cut_text;
 use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
+use crate::find_key::{find_in_all_files, go_on_in_all_files, offer_all_files};
 use crate::project_page::ProjectPage;
 use crate::seconds_ticker::SecondsTicker;
 use crate::sessions::chat_path;
@@ -866,13 +867,18 @@ impl Page<AppState> for ChatPage {
     }
 
     /// Ctrl+F finds words in what was said, F3 goes to the next place of them: a
-    /// sheet over that closes. Any key after the first Esc takes away what that
-    /// one asked, and does what it does otherwise.
+    /// sheet over that closes. Ctrl+F in the bar goes on in all files of the
+    /// project. Any key after the first Esc takes away what that one asked,
+    /// and does what it does otherwise.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         self.ask_to_stop(host, false);
+        if go_on_in_all_files(host, &self.find, NAMES.talk, key, mods) {
+            return true;
+        }
         let is_for_find: bool = self.find.shortcut(host, NAMES.talk, key, mods);
         if is_for_find {
             self.sheet.hide(host);
+            offer_all_files(host, &self.find, NAMES.talk);
         }
         is_for_find
     }
@@ -934,6 +940,7 @@ impl Page<AppState> for ChatPage {
             host.focus(NAMES.prompt);
         }
         self.find.after_layout(host, NAMES.talk);
+        offer_all_files(host, &self.find, NAMES.talk);
         if self.previews.after_layout(host) {
             self.end.let_go();
         }
@@ -1122,8 +1129,10 @@ impl Page<AppState> for ChatPage {
                 }
             }
             Handler::Find => {
-                if self.find.handle(host, NAMES.talk, &event) == FindBarEvent::Closed {
-                    host.focus(NAMES.prompt);
+                match self.find.handle(host, NAMES.talk, &event) {
+                    FindBarEvent::Closed => host.focus(NAMES.prompt),
+                    FindBarEvent::MorePressed => _ = find_in_all_files(host, self.find.words()),
+                    FindBarEvent::Typed | FindBarEvent::Moved => {}
                 }
             }
             Handler::CopyCode(code) => self.copy.pressed(host, event.node, &code.text),

@@ -592,6 +592,12 @@ impl Terminal {
         state.grid.letter_at(at, state.size)
     }
 
+    /// Whether the program fills the screen, as an editor does: keys that mean
+    /// something to Storvald elsewhere are its own.
+    pub fn does_program_fill_screen(&self) -> bool {
+        self.state().lines.fills_the_screen()
+    }
+
     /// Whether the program asked to hear what the mouse does.
     pub fn hears_the_mouse(&self) -> bool {
         self.state().mode().intersects(TermMode::MOUSE_MODE)

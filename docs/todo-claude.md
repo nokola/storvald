@@ -169,7 +169,7 @@ sub-line.
 | CL114 | NEW **A command that Claude sent to the background shows as done in the list of steps while it runs.** Claude Code answers such a call at once, so its row gets a green dot. Proposed by Claude: a ring and "in the background" until it ends. The user, 2027-01-02: "explain, I don't understand. try to explain with UI to see if I get it without reading text explanation first" | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-02. The row says "in the background · 2m 10s" beside its ring; once the command ended, its dot is green or red, and dim where Storvald did not hear how (after a restart, or when Claude Code told Claude within a turn). A press on it shows what CL113 shows. The line in the talk stays as it was: "Ran 2 commands", with a dot. Check: `a_command_in_the_background_turns_until_it_ends`, seen red two ways. Explained with two drawings 2027-01-02. The user: "2nd suggestion - sounds good" |
 | CL115 | NEW **A background task says how long it has run.** The user, 2027-01-02: "in addition to "since x:yy" also show elapsed time e.g. "since 6:45 1h 2m 3s" or something liek that" | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-02: "Since 06:45 · 1h 2m 3s" in the list and over an open task, each second anew; once it ended, "Ended after 2m 10s". All times in a chat have hours now, `1h 2m 3s` in place of `62m 3s` |
 | CL116 | NEW **Storvald hung and crashed as the person clicked around tasks.** The user, 2027-01-02: "storvald was hung as I was clicking around tasks and crashed just now 7:05 AM. investigate" | <span style='color:lightgreen'>DONE</span> 2027-01-02: no fault of Storvald's. It stopped in Rust's `rust_oom`: it asked for memory and got none. At that minute Claude ran two builds at once, which take 20 and 25 GB beside the 36 GB in use, and the PC can give 68. The compiler crashed in the same minute for the same reason. 400 presses at random around steps and tasks, while they came, wrote and ended, hung nothing (`clicking_around_steps_and_tasks_never_hangs`). Claude's rule is now one such build at a time (`.claude/rules/ai/test-runs-short.md`) |
-| CL117 | NEW **Ctrl+F goes on to all files of the project.** The user, 2027-01-02: "For Ctrl+F - I'd like it to "escalate" from "find in <.current doc/session/etc..>" to "find in All <Project> files"; later maybe to"Find in any project" / first press - opens either the "find in" - in it we say in the placeholder e.g. "Find in session [Ctrl+F to find in All files in Storvald]". Clicking it again goes to storvald's Project tree which has a new Find box on top, always visible. That box has "Ctrl-F,F to find". When typing in it, we use some very fast search to find in files respecting .gitignore to limit search. when there is text typed, the tree below disappears and shows search results similar to VS code instead, with similar click to open UI. / a third Ctrl+F,F,F is fro later, keep in tracker as LATER. thoughts on approach, ui, pros/cons etc? perf, ergonomics, rust-y ease of use/modify/maintain etc are goals" | <span style='color:red'>TODO</span> - waits for the user's go on the design ("Find in all files" below). "Find in any project" with a third F: <span style='color:orange'>LATER</span> |
+| CL117 | NEW **Ctrl+F goes on to all files of the project.** The user, 2027-01-02: "For Ctrl+F - I'd like it to "escalate" from "find in <.current doc/session/etc..>" to "find in All <Project> files"; later maybe to"Find in any project" / first press - opens either the "find in" - in it we say in the placeholder e.g. "Find in session [Ctrl+F to find in All files in Storvald]". Clicking it again goes to storvald's Project tree which has a new Find box on top, always visible. That box has "Ctrl-F,F to find". When typing in it, we use some very fast search to find in files respecting .gitignore to limit search. when there is text typed, the tree below disappears and shows search results similar to VS code instead, with similar click to open UI. / a third Ctrl+F,F,F is fro later, keep in tracker as LATER. thoughts on approach, ui, pros/cons etc? perf, ergonomics, rust-y ease of use/modify/maintain etc are goals" | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2027-01-02. The user, 2027-01-02, to the design ("Find in all files" below): "yes, also when pressing Ctrl+F anywhere that doesn't popup a "find", show instead a small text where the find would be "Ctrl+F again to search all files"". "Find in any project" with a third F: <span style='color:orange'>LATER</span> |
 
 ## How Storvald runs Claude Code
 
@@ -1963,7 +1963,7 @@ steps, is read in 2 ms (debug build).
 Lost by it: Ctrl+F no longer finds a command's words, which are not in the
 talk.
 
-## Find in all files (CL117, design of 2027-01-02, waits for the user's go)
+## Find in all files (CL117, design of 2027-01-02)
 
 The user's idea: one key that looks wider with each press. Ctrl+F finds where
 the person is, Ctrl+F again in all files of the project, a third time in any
@@ -2005,6 +2005,31 @@ Against it:
 - The box takes about 36 of the tree's height.
 - Chats are not among the files: `.gitignore` leaves `.storvald/sessions` out.
   A part "Sessions" under the files could come later.
+
+Built 2027-01-02. The user's addition: where no find bar opens, a small text
+says "Ctrl+F again to search all files", for 4 seconds, where the bar would be.
+Other than in the design above:
+
+- Ctrl+F on one of the find bar's buttons goes on too, not in its field alone:
+  who pressed "Down" is in the bar.
+- From the first letter on, not from two: a search ends after 2,000 lines, so
+  one letter takes no longer.
+- The bar has its button only in a pane at least 580 wide. In a narrower one it
+  would push the cross out of view; Ctrl+F works there all the same.
+- Words selected in a file, a chat or a terminal go along with Ctrl+Shift+F.
+- In a terminal Storvald takes Ctrl+F from the shell, but not from a program that
+  fills the screen (an editor turns a page with it; Claude Code in its full-screen
+  mode). An app that runs live keeps Ctrl+F too: it may have a find bar of its
+  own. Ctrl+Shift+F is Storvald's in both.
+- On Home and in Settings Ctrl+F does nothing: no project is there to look in.
+- A file's first place on a line is lit and selected; a line with two has one
+  row.
+- In another project's page, a file's second Ctrl+F looks in the project whose
+  tree is beside it, not in the one the file is of.
+
+Files: `src/find_in_files.rs` looks, `src/project_page/find_all.rs` shows,
+`src/find_key.rs` says which key asks what. TurboDot's `FindBar` got
+`has_keyboard` and `words_in_use`.
 
 ## Questions for the user
 

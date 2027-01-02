@@ -2873,8 +2873,9 @@ fn claudes_line_starts_under_the_words_of_a_command() {
 
 /// Ctrl+F in a chat shows "Find in session", over what was said: it goes to a
 /// place of the words typed, and up and down from there. The places are counted
-/// again as Claude goes on, and the view stays. Esc closes the bar, and the box to
-/// write in has the keyboard again.
+/// again as Claude goes on, and the view stays. Ctrl+F in the bar goes on in all
+/// files of the project. Esc closes the bar, and the box to write in has the
+/// keyboard again.
 ///
 /// Red when Ctrl+F does nothing, when the letters land in the message, when a
 /// reply that grows takes the person away from what they found, or when that Esc
@@ -2919,6 +2920,18 @@ fn ctrl_f_finds_words_in_a_chat() {
     claude.say(reply("And one more boss.")[0].clone());
     until(&mut program, |program| count(program).ends_with(" of 4"));
     assert_eq!((scrolled(&program), found(&program).as_str()), (before, "Boss"), "the view stays");
+
+    // Pressed in the bar, it goes on in all files of the project; Esc, twice,
+    // leads back to the chat.
+    program.key(Key::Char('f'), CTRL);
+    frames(&mut program);
+    let in_box = |program: &Program<AppState>| (tree_ui(program).text_of(TREE.find_words).unwrap_or_default().to_string(), tree_ui(program).input.focused() == Some(TREE.find_words));
+    assert_eq!(in_box(&program), ("boss".to_string(), true), "with the words");
+    for _ in 0..2 {
+        assert!(program.back());
+        frames(&mut program);
+    }
+    assert!(!in_box(&program).1 && is_there(&program, &session, CHAT.find.root));
 
     assert!(program.back());
     frames(&mut program);

@@ -32,6 +32,7 @@ use turbodot::prelude::*;
 use crate::cannot::{cannot, name_at};
 use crate::code_previews::{CodeOf, CodePreviews, CopyButton};
 use crate::{AppState, UnsavedFile};
+use crate::find_key::{find_in_all_files, go_on_in_all_files, offer_all_files};
 use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
 use crate::preview_page::{PreviewPage, is_gogo};
@@ -68,7 +69,7 @@ const COLORED_FIRST: usize = 64 * 1024;
 
 /// The largest text that shows. All of it is read into blocks, on the
 /// file's thread, and its words are laid out near the view only.
-const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The largest picture file that is read.
 const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
@@ -400,6 +401,8 @@ pub enum PlaceToShow {
     Line(u32),
     /// A name on a line, selected.
     Name { line: u32, name: String },
+    /// Words on a line, selected: where they are in it, in bytes.
+    Words { line: u32, at: std::ops::Range<usize> },
     /// The caret, with nothing selected.
     Caret(SourceByte),
 }
@@ -427,6 +430,12 @@ impl PlaceToShow {
                 let std::ops::Range { start: SourceByte(start), end } = line_at(*line);
                 let name = turbodot::gogo::name_in_line(&text[start..end.0], name);
                 name.map_or_else(|| caret_at(*line), |name| SourceByte(start + name.start)..SourceByte(start + name.end))
+            }
+            PlaceToShow::Words { line, at } => {
+                let std::ops::Range { start: SourceByte(start), end: SourceByte(end) } = line_at(*line);
+                // The line may be another one since the words were found.
+                let place = |at: usize| SourceByte(text.floor_char_boundary((start + at).min(end)));
+                place(at.start)..place(at.end)
             }
             PlaceToShow::Caret(at) => {
                 let at: SourceByte = SourceByte(text.floor_char_boundary(at.0));
@@ -689,7 +698,8 @@ impl FilePage {
     }
 
     /// Puts the caret at a place in the file's text and scrolls it into view: now
-    /// when the text shows, else once it does.
+    /// when the text shows, else once it does. In a Markdown file that shows as it
+    /// reads, the words there are selected.
     ///
     /// Needed so a box picked in a `.gogo` file's page lands on the line
     /// that wrote it, in this file or in the widget's file it `uses`, and a
@@ -700,9 +710,10 @@ impl FilePage {
             self.shown_due = Some(place);
             return;
         }
-        let Some(text) = host.ui.runtime.source_of(NAMES.code) else { return };
+        let shown: NodeId = self.searched();
+        let Some(text) = host.ui.runtime.source_of(shown) else { return };
         let places: std::ops::Range<SourceByte> = place.places(text);
-        host.ui.runtime.select_places(NAMES.code, places);
+        host.ui.runtime.select_places(shown, places);
     }
 
     /// Where the caret is in the text. `None`: nobody put it there yet, or no
@@ -850,6 +861,8 @@ impl FilePage {
         bar.open(host, doc);
         if is_in_docs {
             self.count_docs_elsewhere(host);
+        } else {
+            offer_all_files(host, &self.find, self.searched());
         }
     }
 
@@ -1104,9 +1117,6 @@ impl FilePage {
                     self.show_colors(host);
                 }
                 self.is_text_focus_due |= std::mem::take(&mut self.is_typing_due);
-                if let Some(place) = self.shown_due.take() {
-                    self.show_at(host, place);
-                }
             }
             FileContent::Picture(size, rgba, settings, moving) => {
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
@@ -1122,6 +1132,9 @@ impl FilePage {
                 host.ui.set_text(NAMES.note, &words);
                 self.show_import_settings(host, settings);
             }
+        }
+        if let Some(place) = self.shown_due.take().filter(|_| self.shows_text) {
+            self.show_at(host, place);
         }
         self.show_place(host);
         // The file changed: the words are looked for in the text as it is now.
@@ -1271,6 +1284,7 @@ impl Page<AppState> for FilePage {
     /// name at the caret is written, F1 shows what the word there does, and
     /// Ctrl+Space what fits there; the list that shows hears its keys here.
     /// While the keyboard is in the docs under its page, Ctrl+F finds in them.
+    /// Ctrl+F in a find bar goes on in all files of the project.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         if mods == Mods::NONE && self.key_in_words(host, key) {
             return true;
@@ -1288,6 +1302,11 @@ impl Page<AppState> for FilePage {
             bar.step(host, doc, mods.shift);
             return bar.is_open();
         }
+        let is_in_docs: bool = FilePage::is_in_docs(host);
+        let (bar, doc) = self.find_bar(is_in_docs);
+        if go_on_in_all_files(host, bar, doc, key, mods) {
+            return true;
+        }
         let Key::Char(letter) = key else { return false };
         // On a Mac, Option with Z is the letter Ω.
         if mods == Mods::ALT && matches!(letter, 'z' | 'Z' | 'Ω') && self.shows_lines() {
@@ -1298,7 +1317,7 @@ impl Page<AppState> for FilePage {
             return false;
         }
         match (letter.to_ascii_lowercase(), mods.shift) {
-            ('f', false) => self.open_find(host, FilePage::is_in_docs(host)),
+            ('f', false) => self.open_find(host, is_in_docs),
             ('h', false) => self.open_replace(host),
             ('g', false) => self.open_go_to_line(host),
             ('s', false) => {
@@ -1344,6 +1363,7 @@ impl Page<AppState> for FilePage {
             host.focus(NAMES.line_text);
         }
         self.find.after_layout(host, self.searched());
+        offer_all_files(host, &self.find, self.searched());
         self.docs_find.after_layout(host, NAMES.docs);
         self.examples.after_layout(host);
         self.previews.after_layout(host);
@@ -1371,7 +1391,8 @@ impl Page<AppState> for FilePage {
                 let (bar, doc) = self.find_bar(is_in_docs);
                 match bar.handle(host, doc, &event) {
                     FindBarEvent::Typed if is_in_docs => self.count_docs_elsewhere(host),
-                    FindBarEvent::MorePressed => self.list_docs_found(host),
+                    FindBarEvent::MorePressed if is_in_docs => self.list_docs_found(host),
+                    FindBarEvent::MorePressed => _ = find_in_all_files(host, self.find.words()),
                     FindBarEvent::Closed if !is_in_docs => host.ui.set_visible(NAMES.replace_bar, false),
                     _ => {}
                 }

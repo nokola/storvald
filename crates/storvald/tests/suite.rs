@@ -26,6 +26,7 @@ mod error_catalog_copy;
 mod examples;
 mod file_menu;
 mod gogo_docs_copy;
+mod find_in_files;
 mod go_to;
 mod guests;
 mod home;

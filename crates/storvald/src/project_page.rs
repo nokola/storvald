@@ -31,6 +31,7 @@
 mod create;
 mod dragged_rows;
 mod file_menu;
+mod find_all;
 pub mod jumps;
 mod new_tab_buttons;
 mod tree_button;
@@ -58,6 +59,7 @@ use crate::file_names::Made;
 use crate::file_page::{FilePage, PlaceLeft, PlaceToShow};
 use crate::home_page::project_name;
 use crate::kept_terminals::OpenTerminal;
+use crate::find_key::FindKey;
 use crate::live_line::LiveLine;
 use crate::live_page::LivePage;
 use crate::live_pick::Line;
@@ -88,6 +90,7 @@ use crate::ui::project_tree_page::{Handler as TreeHandler, NAMES as TREE};
 use crate::zoom_parts;
 use crate::{AppState, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming, shown};
+use find_all::FindAll;
 use jumps::Jumps;
 use new_tab_buttons::NewTab;
 use tree_button::TreeButton;
@@ -446,6 +449,8 @@ pub struct ProjectPage {
     file_in_use: Option<String>,
     /// Where Alt+Left and Alt+Right go.
     jumps: Jumps,
+    /// The box over the tree that finds words in all files.
+    find: FindAll,
     /// What the tab "Create" says, or said when it closed (`create`).
     create: CreateLeft,
     /// A file whose page is to be made with this line of its text selected
@@ -548,6 +553,7 @@ impl ProjectPage {
             typing_due: None,
             file_in_use: None,
             jumps: Jumps::default(),
+            find: FindAll::default(),
             line_due: None,
             keyboard_due: None,
             guests: HashMap::new(),
@@ -568,6 +574,12 @@ impl ProjectPage {
     /// until the project was looked through.
     pub(crate) fn every_file(&self) -> Option<&HashSet<String>> {
         self.todo_files.as_ref().map(|found| &found.every_file)
+    }
+
+    /// Whether the file at `path` is one of the project's that git does not
+    /// ignore, as far as the project was looked through.
+    fn is_listed(&self, path: &str) -> bool {
+        self.every_file().is_some_and(|files| files.contains(path))
     }
 
     /// Shows the Ctrl+P box over the window the person is in: this page's own,
@@ -3135,6 +3147,7 @@ impl ProjectPage {
         self.live_line = self.live_line_now(host);
         if let Some(todo_files) = read.todo_files {
             self.todo_files = Some(todo_files);
+            self.note_changed_for_find(true);
             self.sum_folders();
             self.is_asked_for_files = false;
         }
@@ -3360,6 +3373,7 @@ impl ProjectPage {
             self.saved_since.clear();
             self.reading = Some((Reading::everything(self.ai_folders.clone(), ProjectPage::open_folders(host)), self.reads_of_rows));
         }
+        self.follow_find(host);
         if !self.to_count.is_empty() {
             let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
             self.show_counts(host, &counted);
@@ -3516,8 +3530,9 @@ impl Page<AppState> for ProjectPage {
     /// Gotcha: called at a start for a project behind another tab too, until the
     /// first layout says that its box is not drawn. Such a project reads
     /// nothing yet.
-    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         self.follow_project_in_use(host);
+        self.follow_find_hint(host, dt_sec);
         if self.is_in_view {
             self.had_frame = true;
             self.work_on(host);
@@ -3525,23 +3540,30 @@ impl Page<AppState> for ProjectPage {
     }
 
     fn needs_frames(&self, app: &AppState) -> bool {
-        self.is_reading() || self.are_dots_stale(app) || self.is_wrap_lit != app.settings.wraps_lines
+        self.is_reading() || self.is_find_hint_shown() || self.are_dots_stale(app) || self.is_wrap_lit != app.settings.wraps_lines
     }
 
     /// Ctrl+P: a file of any open project by letters of its name. Alt+Left goes back
-    /// to where the person was before a jump, Alt+Right forward again.
+    /// to where the person was before a jump, Alt+Right forward again. Ctrl+F in a
+    /// pane with nothing to find in says where the next one leads, and
+    /// Ctrl+Shift+F finds in all files of the project.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         if mods == Mods::ALT && matches!(key, Key::Left | Key::Right) {
             self.walk_jumps(host, key == Key::Left);
             return true;
         }
-        // Two projects show and the person is in none of them yet: the window's
-        // own page lists the files of both alike.
-        let is_go_to: bool = is_go_to_key(key, mods) && (host.has_keyboard() || host.app.tabs.shown.len() < 2);
-        if is_go_to {
-            self.open_go_to(host);
+        // Two projects show and the person is in none of them yet: for Ctrl+P the
+        // window's own page lists the files of both alike.
+        if !host.has_keyboard() && host.app.tabs.shown.len() > 1 {
+            return false;
         }
-        is_go_to
+        match FindKey::of(key, mods) {
+            Some(FindKey::Here) => self.find_from_pane(host),
+            Some(FindKey::InAllFiles) => self.find_in_all_files(host, ""),
+            None if is_go_to_key(key, mods) => self.open_go_to(host),
+            None => return false,
+        }
+        true
     }
 
     fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
@@ -3605,6 +3627,7 @@ impl Page<AppState> for ProjectPage {
             host.app.note_saved(&self.folder, &key);
             let folder: &str = folder_of(&key);
             let is_looked_into: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.folders.contains(folder));
+            let was_listed: bool = self.is_listed(&key);
             let is_shown: bool = folder.is_empty() || ProjectPage::is_open(host, &RowKey::File(folder.to_string()));
             if !is_looked_into && !is_shown {
                 // The project was not looked through yet: the look that runs
@@ -3652,6 +3675,10 @@ impl Page<AppState> for ProjectPage {
             } else if is_folder && is_looked_into && self.todo_files.as_ref().is_some_and(|todo_files| !todo_files.folders.contains(&key)) {
                 // A folder that came, with files in it the OS need not name.
                 self.is_look_due |= self.passed.insert(key.clone());
+            }
+            let is_listed: bool = self.is_listed(&key);
+            if was_listed || is_listed {
+                self.note_changed_for_find(was_listed != is_listed);
             }
             if is_shown {
                 is_tree_changed |= match self.rows.iter().find(|row| row.path == key) {
@@ -3769,6 +3796,7 @@ impl Page<AppState> for ProjectPage {
             // press in the pane or on its picked tab in another group. The
             // tree shows its file when that is another file.
             Handler::PanePicked(Pane::File(ItemKey::Str(path))) => {
+                self.forget_where_find_began();
                 if self.file_in_use.as_ref() != Some(&path) {
                     self.show_in_tree(host, &path);
                 }
@@ -3808,6 +3836,8 @@ impl ProjectPage {
                 }
             }
             TreeNoted::Heard(heard, kind) => self.handle_tree(host, heard, kind),
+            TreeNoted::FindAsked => self.find_in_all_files(host, ""),
+            TreeNoted::FindLeft => self.leave_find(host),
         }
     }
 
@@ -3887,8 +3917,15 @@ impl ProjectPage {
                     self.keep_file(host, &path);
                 }
             }
-            // The tree's page takes its own zoom, and starts a row's drag.
-            TreeHandler::TreeZoomed | TreeHandler::RowDraggedOut(..) => {}
+            TreeHandler::FindTyped => self.take_words_to_find(host),
+            TreeHandler::FindKey => self.find_key(host, kind),
+            TreeHandler::FoundPressed(key) => self.open_found(host, &key, false),
+            TreeHandler::FoundKept(key) => self.keep_found(host, &key),
+            // The field's `change`: its words were taken as they were typed.
+            TreeHandler::FindWords => {}
+            // The tree's page takes its own zoom, clears the box that finds, and
+            // starts a row's drag.
+            TreeHandler::TreeZoomed | TreeHandler::FindCleared | TreeHandler::RowDraggedOut(..) => {}
         }
     }
 }

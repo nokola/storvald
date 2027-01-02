@@ -150,6 +150,12 @@ impl FilePage {
         UnsavedFile { project: self.folder.clone(), path: self.path.clone() }
     }
 
+    /// What was typed in the file and is not saved, with which file it is.
+    /// `None`: the disk has all of it.
+    pub(crate) fn typed_text(&self, host: &Host<AppState>) -> Option<(UnsavedFile, String)> {
+        self.is_listed_unsaved.then(|| (self.unsaved_file(), self.text(host).to_string()))
+    }
+
     /// Keeps the typing once its time has come (`KEEP_AFTER_SECS`).
     pub(super) fn keep_in_time(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         if let Some(secs) = &mut self.keep_in_secs {

@@ -39,10 +39,11 @@ fn press(program: &mut Program<AppState>, name: &str) {
     frames(program);
 }
 
-/// Presses the middle of `pane`, as a person does who works in it.
+/// Presses `pane` near its foot, as a person does who works in it: under the
+/// tree's rows, where a press opens nothing.
 fn press_in(program: &mut Program<AppState>, pane: NodeId) {
     let at: RectEpx = rect(program, pane);
-    tap_at(program, at.center());
+    tap_at(program, PointEpx { x: at.center().x, y: at.bottom() - Epx(20.0) });
     frames(program);
 }
 

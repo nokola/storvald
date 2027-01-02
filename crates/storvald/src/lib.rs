@@ -110,6 +110,8 @@ pub mod file_names;
 pub mod file_page;
 pub mod docs_search;
 mod end_in_view;
+pub mod find_in_files;
+mod find_key;
 pub mod go_to_page;
 pub mod gogo_docs;
 pub mod gogo_names;
