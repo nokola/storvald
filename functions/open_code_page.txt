@@ -1,4 +1,4 @@
-# `open_code_page` at commit 42c4a2e7e1d925440055d3ba3651dbdb2b4062a4: instructions by function, 128012721 in all.
+# `open_code_page` at commit 03847b1e6e748dd10ea59d44e338d95d9d9a551e: instructions by function, 128012721 in all.
 # A function's own code only: what it calls is counted at the called function.
 54762630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
