@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit ca4b355361e9416509be355654bca5c4f50f2299: instructions by function, 7256057 in all.
+# `field_letter_typed` at commit 6b381599b2a53afc57e1c7d33d764ba9f9f52040: instructions by function, 7256019 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -99,7 +99,7 @@
 3595 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
-3426 <gogo_ui::runtime::Resolved>::override_of_by_id
+3388 <gogo_ui::runtime::Resolved>::override_of_by_id
 3307 free
 3276 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 3276 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
