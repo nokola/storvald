@@ -2278,6 +2278,11 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
         file given.
       - Remaining: a rich text code writes with `set_rich`, and a text
         theme part or style lighter than bold with no font of its own.
+      - The user, 2027-01-02: "curious - why? don't we have single
+        codepath for bolding". Proposed: one step right before the layout
+        gives the files to each text that changed, whoever wrote it (a
+        file, Markdown, code), in place of a call in each reader. Waits
+        for the user's go.
   - PT51.3 <span style='color:red'>TODO</span>: a box a `when` turns
     to another weight keeps the room of its bold only within ONE
     file. With a family the box takes the room of the file it shows:
@@ -2292,6 +2297,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       file ends its lines where its own letters do, so a word can change
       line; and a `Run` a `when` turns bold takes the bold file's room
       when it turns, so the words after it move.
+      The user, 2027-01-02: "maybe acceptable? or fix? thoughts?"
   - PT51.4 <span style='color:red'>TODO</span>: a family a host adds
     from code (`TextEngine::add_family_face`), and
     `FontKey::styled` taking a `FontWeight` in place of `is_bold`.
