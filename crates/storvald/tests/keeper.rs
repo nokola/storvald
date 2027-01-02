@@ -333,7 +333,11 @@ fn one_program_runs_under_a_key() {
     _to_first.send("1".to_string()).expect("it takes lines");
     assert_eq!(next(&hears_first), FromProgram::Line("first 1".to_string()));
     let (to_program, hears): (Sender<String>, Receiver<FromProgram>) = start_chat(&window, echo("second "));
-    assert_eq!((next(&hears), next(&hears)), (FromProgram::Again("first 1".to_string()), FromProgram::CaughtUp));
+    // The line once more: as new when the keeper has not read yet that it was
+    // taken in, which the window says after it handed the line on.
+    let again: [FromProgram; 2] = [next(&hears), next(&hears)];
+    let line = || "first 1".to_string();
+    assert!(again == [FromProgram::Again(line()), FromProgram::CaughtUp] || again == [FromProgram::CaughtUp, FromProgram::Line(line())], "{again:?}");
     to_program.send("2".to_string()).expect("it takes lines");
     assert_eq!(next(&hears), FromProgram::Line("first 2".to_string()));
 

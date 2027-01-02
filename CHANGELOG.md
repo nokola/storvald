@@ -33,6 +33,8 @@ What changed in Storvald for the people who use it, newest first.
   widget `surface`, `panel`, `border`, `text` or `text_muted`.
 - **Type a zoom level in Settings**: click its percent and type any other. "Reset" beside it brings
   100 % back.
+- **Fixed: after an update, chats and terminals could show nothing more of what runs on in them**,
+  when the new window was there before the old one had quite left.
 - **Fixed: a terminal's cursor stood a line lower each time you came back to its tab**, and the
   shell answered Enter with an empty line.
 - **Fixed: "Folder names in tabs" shows the names as you turn it on**, not after you picked another

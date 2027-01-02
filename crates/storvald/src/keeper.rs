@@ -266,6 +266,11 @@ struct Keeper {
 }
 
 impl Keeper {
+    /// A keeper with no program and no window. `end` is told to end it.
+    fn new(end: Sender<()>) -> Keeper {
+        Keeper { programs: Mutex::new(HashMap::new()), window: Mutex::new(None), alone_since: Mutex::new(Some(Instant::now())), started: AtomicU64::new(0), os: OsPrograms::default(), end: Mutex::new(end) }
+    }
+
     fn programs(&self) -> MutexGuard<'_, HashMap<String, KeptProgram>> {
         self.programs.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -334,8 +339,8 @@ impl Keeper {
         }
     }
 
-    /// Carries out what the window asked.
-    fn carry_out(self: &Arc<Keeper>, ask: ToKeeper, body: Vec<u8>) {
+    /// Carries out what the window with the number `window` asked.
+    fn carry_out(self: &Arc<Keeper>, window: u64, ask: ToKeeper, body: Vec<u8>) {
         match ask {
             ToKeeper::Hello { .. } => {}
             ToKeeper::StartConsole { key, start, columns, lines } => self.start_console(key, &start, ConsoleSize { columns, lines }),
@@ -383,7 +388,7 @@ impl Keeper {
                 self.send(&FromKeeper::Kept { programs }, &[]);
             }
             ToKeeper::Goodbye { ends_all: true } => self.end(),
-            ToKeeper::Goodbye { ends_all: false } => self.window_left(None),
+            ToKeeper::Goodbye { ends_all: false } => self.window_left(window),
         }
     }
 
@@ -479,11 +484,16 @@ impl Keeper {
         }
     }
 
-    /// The window with the number `window` left; `None`: the one connected
-    /// now. What its programs write waits for the next.
-    fn window_left(&self, window: Option<u64>) {
+    /// The window with the number `window` left. What its programs write waits
+    /// for the next.
+    ///
+    /// Does nothing when another window took its place: each has a thread of its
+    /// own, so the next one can be here before the last word of this one is read.
+    /// Needed so that one hears its programs: after an update its chats and
+    /// terminals would show nothing more.
+    fn window_left(&self, window: u64) {
         let mut connected = self.window.lock().unwrap_or_else(PoisonError::into_inner);
-        if window.is_some() && connected.as_ref().map(|(number, _)| *number) != window {
+        if connected.as_ref().is_none_or(|(number, _)| *number != window) {
             return;
         }
         *connected = None;
@@ -525,7 +535,7 @@ pub fn run(data: &Path) -> Result<(), String> {
     let token: String = new_token();
     let file: KeeperFile = KeeperFile { port, token: token.clone(), pid: std::process::id(), protocol: PROTOCOL };
     let (end, ends): (Sender<()>, Receiver<()>) = mpsc::channel();
-    let keeper: Arc<Keeper> = Arc::new(Keeper { programs: Mutex::new(HashMap::new()), window: Mutex::new(None), alone_since: Mutex::new(Some(Instant::now())), started: AtomicU64::new(0), os: OsPrograms::default(), end: Mutex::new(end) });
+    let keeper: Arc<Keeper> = Arc::new(Keeper::new(end));
     let watch: Arc<Keeper> = keeper.clone();
     std::thread::Builder::new().name("storvald-keeper-alone".to_string()).spawn(move || {
         while !watch.is_done() {
@@ -583,9 +593,9 @@ fn serve(keeper: &Arc<Keeper>, stream: TcpStream, token: &str, window: u64) {
     }
     keeper.send(&FromKeeper::Welcome { protocol: PROTOCOL, pid: std::process::id() }, &[]);
     while let Ok((ask, body)) = read_frame::<ToKeeper>(&mut &*stream) {
-        keeper.carry_out(ask, body);
+        keeper.carry_out(window, ask, body);
     }
-    keeper.window_left(Some(window));
+    keeper.window_left(window);
 }
 
 #[cfg(test)]
@@ -612,6 +622,24 @@ mod tests {
     fn an_older_window_can_attach() {
         let asked: ToKeeper = serde_json::from_str(r#"{"ask":"attach","key":"chat:1"}"#).expect("it is heard");
         assert_eq!(asked, ToKeeper::Attach { key: "chat:1".to_string(), heard: None });
+    }
+
+    /// The next window is connected as the keeper reads the last word of the one
+    /// before it: it stays the one that hears the programs.
+    ///
+    /// Red when chats and terminals show nothing more after an update.
+    #[test]
+    fn a_window_that_leaves_late_takes_no_other_with_it() {
+        let listener: TcpListener = TcpListener::bind(("127.0.0.1", 0)).expect("a place to listen");
+        let next: TcpStream = TcpStream::connect(listener.local_addr().expect("it has one")).expect("it listens");
+        let keeper: Arc<Keeper> = Arc::new(Keeper::new(std::sync::mpsc::channel().0));
+        *keeper.window.lock().expect("no panic") = Some((2, Arc::new(next)));
+        *keeper.alone_since.lock().expect("no panic") = None;
+        let is_heard = || keeper.window.lock().expect("no panic").is_some() && keeper.alone_since.lock().expect("no panic").is_none();
+        keeper.carry_out(1, ToKeeper::Goodbye { ends_all: false }, Vec::new());
+        assert!(is_heard(), "window 1 is gone already");
+        keeper.carry_out(2, ToKeeper::Goodbye { ends_all: false }, Vec::new());
+        assert!(!is_heard(), "window 2 left");
     }
 
     #[test]
