@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit a4274a15f614accbb2a7a49a55b9c0ee00386776: instructions by function, 7257015 in all.
+# `field_letter_typed` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 7256829 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 150544 harfrust::shape::shape_with_font
-127808 __memcpy_avx_unaligned_erms
+127680 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -199,7 +199,7 @@
 630 <read_fonts::model::font::Font>::normalized_coords
 606 <gogo_ui::layout::LookCopy>::diff
 588 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
-554 <gogo_ui::layout::LayoutCache>::patch
+533 <gogo_ui::layout::LayoutCache>::patch
 533 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 528 <gogo_text::TextEngine>::take_long
 489 <gogo_ui::runtime::Resolved>::written_from
@@ -338,8 +338,8 @@
 49 <turbodot::pages::PageStack>::key
 48 gogo_ui::draw::seen_in_depth
 46 <gogo_ui::runtime::Runtime>::set_screen
+46 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 45 <gogo_ui::input::Input>::publish
-45 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 43 <turbodot::pages::PageStack>::next_document_events
 41 <gogo_edit::changes::Changes>::add
@@ -347,7 +347,6 @@
 40 alloc_perturb
 39 <gogo_ui::runtime::Resolved>::color_by_id
 38 <gogo_ui::runtime::Runtime>::compose_motion
-38 core::ptr::drop_glue::<gogo_ui::layout::CodeWords>
 36 <gogo_edit::edit::Editing>::finish
 35 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>

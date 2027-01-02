@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit a4274a15f614accbb2a7a49a55b9c0ee00386776: instructions by function, 8786077 in all.
+# `dock_bar_step` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 8785868 in all.
 # A function's own code only: what it calls is counted at the called function.
 1489366 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403958 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -15,7 +15,7 @@
 89176 <gogo_ui::layout::LookCopy>::diff
 79962 <gogo_ui::layout::Lay>::stack_min'2
 78936 <gogo_ui::layout::Lay>::inner_inset
-76471 __memcpy_avx_unaligned_erms
+76327 __memcpy_avx_unaligned_erms
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 64050 <gogo_ui::layout::Lay>::content_min'2
@@ -43,8 +43,8 @@
 15738 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 15514 <gogo_ui::layout::Lay>::narrow_panes
 15059 gogo_text::parley_parts::laid_key
-14907 <gogo_ui::layout::LayoutCache>::patch
 14892 gogo_ui::draw::own_opacity
+14886 <gogo_ui::layout::LayoutCache>::patch
 14718 <gogo_ui::runtime::Resolved>::follow
 14256 <gogo_ui::runtime::Resolved>::push_override
 14025 <gogo_ui::layout::Lay>::put_fitted
@@ -98,7 +98,7 @@
 824 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#26}>
 702 gogo_ui::layout::written_rows_kind
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-462 __memcmp_avx2_movbe
+455 __memcmp_avx2_movbe
 429 <gogo_ui::page::Placement>::write
 414 gogo_ui::layout::list_is_row
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -186,7 +186,7 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 46 <gogo_ui::dock::Dock>::find_mut::<<gogo_ui::runtime::Runtime>::note_dock_size::{closure#0}>
 46 <gogo_ui::runtime::Runtime>::set_screen
-45 core::ptr::drop_glue::<gogo_ui::layout::Tables>
+46 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 44 <turbodot::pages::PageStack>::get
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 43 <gogo_ui::splitter::Panes>::write
@@ -199,7 +199,6 @@
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
 38 <gogo_ui::runtime::Runtime>::compose_motion
-38 core::ptr::drop_glue::<gogo_ui::layout::CodeWords>
 38 gogo_ui::splitter::is_sideways
 36 <std::sys::pal::unix::time::Timespec>::sub_timespec
 34 <std::time::Instant>::now

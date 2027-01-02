@@ -1,13 +1,13 @@
-# `scroll_step` at commit a4274a15f614accbb2a7a49a55b9c0ee00386776: instructions by function, 3421242 in all.
+# `scroll_step` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 3420989 in all.
 # A function's own code only: what it calls is counted at the called function.
-723683 gogo_ui::draw::walk'2
+723684 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
 529727 <gogo_ui::runtime::Resolved>::override_of_by_id
 416009 <gogo_ui::page::Page>::prop_by_id
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 82592 <gogo_ui::layout::LookCopy>::diff
-69024 __memcpy_avx_unaligned_erms
+68828 __memcpy_avx_unaligned_erms
 43727 gogo_ui::runtime::resolve_into
 33453 <gogo_ui::layout::Lay>::show_under
 28542 gogo_ui::runtime::resolve_into::{closure#47}
@@ -49,7 +49,7 @@
 1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#26}>
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
-482 <gogo_ui::layout::LayoutCache>::patch
+461 <gogo_ui::layout::LayoutCache>::patch
 370 <gogo_ui::runtime::Runtime>::tick
 359 <gogo_ui::input::Input>::tell_kept
 323 <gogo_ui::input::Input>::touch_press
@@ -102,15 +102,14 @@
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 46 <gogo_ui::runtime::Runtime>::set_screen
+46 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 46 gogo_ui::layout::lanes_of_both_ways
-45 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_document_events
 41 storvald_perf::counts::counted::<storvald_perf::scenarios::scroll_step::{closure#1}>::{closure#0}
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
-38 core::ptr::drop_glue::<gogo_ui::layout::CodeWords>
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 34 gogo_ui::zoom::settle
 28 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>

@@ -1,7 +1,7 @@
-# `open_controls_page` at commit a4274a15f614accbb2a7a49a55b9c0ee00386776: instructions by function, 149146 in all.
+# `open_controls_page` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 148286 in all.
 # A function's own code only: what it calls is counted at the called function.
-73978 __memcpy_avx_unaligned_erms
-7749 <gogo_ui::runtime::Runtime>::new
+73103 __memcpy_avx_unaligned_erms
+7853 <gogo_ui::runtime::Runtime>::new
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 5673 _int_malloc
 5206 <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>> as alloc::vec::spec_extend::SpecExtend<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}>>>::spec_extend
@@ -26,7 +26,7 @@
 600 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
 576 gogo_ui::draw::is_drawn_at
-549 __memcmp_avx2_movbe
+550 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
 503 gogo_ui::anim::add_motion_tracks
 492 gogo_ui::draw::clips
@@ -68,7 +68,6 @@
 98 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::AnimTrack>, <gogo_ui::runtime::Runtime>::start_player::{closure#0}>, <gogo_ui::runtime::Runtime>::start_player::{closure#1}>>>::from_iter
 98 <turbodot::program::Program<storvald_perf::AppState>>::page_covers_screen
 94 <gogo_ui::anim::Channel>::parse
-90 <gogo_ui::layout::LayoutCache as core::default::Default>::default
 89 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>

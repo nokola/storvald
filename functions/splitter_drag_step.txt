@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit a4274a15f614accbb2a7a49a55b9c0ee00386776: instructions by function, 7861077 in all.
+# `splitter_drag_step` at commit 6216b14cb52647cbe6a33c3211adf7c7555b35ae: instructions by function, 7860777 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -16,7 +16,7 @@
 83270 <gogo_ui::layout::LookCopy>::diff
 76935 <gogo_ui::layout::Lay>::inner_inset
 70987 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-69847 __memcpy_avx_unaligned_erms
+69605 __memcpy_avx_unaligned_erms
 69401 <gogo_ui::runtime::Resolved>::kind_default_of
 63460 <gogo_ui::layout::Lay>::content_min'2
 60046 gogo_ui::layout::star_split
@@ -42,7 +42,7 @@
 16443 <gogo_ui::layout::Lay>::across_row
 14911 gogo_text::parley_parts::laid_key
 14773 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-14485 <gogo_ui::layout::LayoutCache>::patch
+14464 <gogo_ui::layout::LayoutCache>::patch
 14186 <gogo_ui::layout::Lay>::narrow_panes
 13974 gogo_ui::draw::own_opacity
 13780 <gogo_ui::runtime::Resolved>::follow
@@ -175,7 +175,7 @@
 49 gogo_ui::draw::walk::{closure#2}
 47 <gogo_ui::layout::Lay>::place_alone
 46 <gogo_ui::runtime::Runtime>::set_screen
-45 core::ptr::drop_glue::<gogo_ui::layout::Tables>
+46 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 44 <turbodot::pages::PageStack>::get
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 43 <gogo_ui::splitter::Panes>::write
@@ -189,7 +189,6 @@
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
 39 <gogo_ui::page::Placement>::write
 38 <gogo_ui::runtime::Runtime>::compose_motion
-38 core::ptr::drop_glue::<gogo_ui::layout::CodeWords>
 36 <std::sys::pal::unix::time::Timespec>::sub_timespec
 34 <std::time::Instant>::now
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
