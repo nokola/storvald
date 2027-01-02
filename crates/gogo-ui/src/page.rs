@@ -651,8 +651,8 @@ pub enum Kind {
     /// nothing of its own. Last of the kinds, so the numbers of the kinds
     /// before it stay as they were: a `match` on them compiles as before.
     Run,
-    /// `Document`: a long text code writes (`Runtime::set_markdown`,
-    /// `Runtime::set_text`), laid out a few blocks at a time and scrolled
+    /// `Document`: a long text, its line's (`text=`) or one code writes
+    /// (`Runtime::set_markdown`, `Runtime::set_text`), laid out a few blocks at a time and scrolled
     /// by itself, as a List is (`crate::document`). Its children stack
     /// above the text and scroll with it; the looks of its text's parts
     /// are its text theme's (`TextThemeDef`).
@@ -929,6 +929,7 @@ pub struct ValueFollow {
     pub step: f32,
 }
 
+pub use crate::document_text::DocumentText;
 pub use crate::text_template::{TemplateOf, TextTemplate};
 pub use crate::dock::{DockBarWord, DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
@@ -2125,7 +2126,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::SelectionColor, PropKey::TextTheme, PropKey::Wrap, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor, PropKey::CaretLineColor]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::Text, PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::SelectionColor, PropKey::TextTheme, PropKey::Wrap, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor, PropKey::CaretLineColor]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Layout]],
@@ -3893,6 +3894,8 @@ pub struct StaticPage {
     pub splitters: &'static [SplitBar],
     /// See `Page::text_templates`.
     pub text_templates: &'static [TextTemplate],
+    /// See `Page::document_texts`.
+    pub document_texts: &'static [DocumentText],
     /// See `Page::docks`.
     pub docks: &'static [DockPlan],
     pub dock_parts: &'static [DockPart],
@@ -4041,6 +4044,9 @@ pub struct Page {
     /// shows over each of a text's blocks of code, and in place of its bullets
     /// (`crate::text_template`).
     pub text_templates: Vec<TextTemplate>,
+    /// The text of each Document whose line has one (`text=`), by the
+    /// Documents' numbers.
+    pub document_texts: Vec<DocumentText>,
     /// Every `Dock`, in the file's order: the layout its file writes, and
     /// the pools of boxes it makes the person's from (`crate::dock`).
     pub docks: Vec<DockPlan>,
@@ -4487,6 +4493,7 @@ impl Page {
             box_labels: s.box_labels.to_vec(),
             splitters: s.splitters.to_vec(),
             text_templates: s.text_templates.to_vec(),
+            document_texts: s.document_texts.to_vec(),
             docks: s.docks.to_vec(),
             dock_parts: s.dock_parts.to_vec(),
             dock_panes: s.dock_panes.to_vec(),

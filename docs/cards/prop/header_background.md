@@ -6,6 +6,11 @@ text_theme Reader {
 }
 
 View page {
-    Document notes width=fill, height=fill, text_theme=Reader
+    Document notes width=fill, height=fill, text_theme=Reader, text=rich"""
+            | Day      | Weather |
+            |----------|---------|
+            | Saturday | Sun     |
+            | Sunday   | Rain    |
+        """
 }
 ```

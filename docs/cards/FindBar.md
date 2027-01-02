@@ -3,7 +3,10 @@ A find bar over a `Document`: a field for the words, how many places have them, 
 ```gogo
 Column width=fill, height=fill {
     FindBar find visibility=gone, on:asked=Find
-    Document notes width=fill, height=fill
+    Document notes width=fill, height=fill, text=rich"""
+            # The moon
+            The moon is 384,400 km away. By car, that takes five months.
+        """
 }
 ```
 

@@ -186,7 +186,7 @@ fn shaders() {
 
 #[test]
 fn markdown_as_it_is_written() {
-    let text: &str = "# Plan *a*\n\n> - [ ] **strong** and *slanted* `co`de` snake_case_word\n1. a [link](https://a.b) <!-- c -->\n2 * 3 * 4 \\*\n```rust\nfn go() { /* a\n```\nafter\n~~~~ python title\ndef go(): pass\n\"\"\"on\nand on\"\"\"\n~~~\n~~~~\n```\nif plain\n```\nend";
+    let text: &str = "# Plan *a*\n\n> - [ ] **strong** and *slanted* `co`de` snake_case_word\n1. a [link](https://a.b) <!-- c -->\n2 * 3 * 4 \\*\n```rust\nfn go() { /* a\n```\nafter\n~~~~ python title\ndef go(): pass\n\"\"\"on\nand on\"\"\"\n~~~\n~~~~\n```\nif plain\n```\nend\n```rust\n    ```\nlet\n```\n    ```rust\n    use\n      ```\nif";
     has_words(
         &languages::MARKDOWN,
         text,
@@ -214,6 +214,13 @@ fn markdown_as_it_is_written() {
             ("~~~~", Symbol),
             ("```", Symbol),
             ("```", Symbol),
+            // Further in than 3 spaces they end no block, but one that starts there.
+            ("```rust", Symbol),
+            ("let", Keyword),
+            ("```", Symbol),
+            ("    ```rust", Symbol),
+            ("use", Keyword),
+            ("      ```", Symbol),
         ],
     );
     has_none_of(&languages::MARKDOWN, text, &["after", "end", "if", "* 3 *", "_case_"]);

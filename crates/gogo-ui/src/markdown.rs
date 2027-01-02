@@ -163,6 +163,12 @@ pub(crate) trait FileNames {
     /// Needed by the build, which puts the picture into the program; the
     /// running program finds it by its address.
     fn picture(&mut self, address: &str);
+    /// Whether a mark letter that marks nothing (`2 * 3`, a lone `[`) is a
+    /// mistake, as in a Label's sentence. A Document's text is Markdown as a
+    /// `.md` file has it, where that is a letter.
+    fn refuses_lone_marks(&self) -> bool {
+        true
+    }
 }
 
 /// Reads `source`, a text a `.gogo` file writes, as `read_markdown` does,
@@ -767,6 +773,7 @@ impl<'a> Reader<'a> {
     fn file_words(&mut self, text: &'a str, start: usize) {
         let bytes: &[u8] = text.as_bytes();
         let mut from: usize = 0;
+        let refuses_lone_marks: bool = self.names.as_ref().is_some_and(|names| names.refuses_lone_marks());
         let mut at: usize = 0;
         while at < bytes.len() {
             let byte: u8 = bytes[at];
@@ -802,6 +809,11 @@ impl<'a> Reader<'a> {
                     }
                 },
                 b'\\' => match bytes.get(at + 1) {
+                    Some(b'n' | b't') if !refuses_lone_marks => {
+                        self.fail(start + at, format!("`{}` shows as it is in a Document's text — write the text over several lines, between three quotes", &text[at..at + 2]));
+                        at += 2;
+                        None
+                    }
                     Some(b'n') => {
                         self.words("\n");
                         at += 2;
@@ -821,6 +833,10 @@ impl<'a> Reader<'a> {
                 _ => Some(format!("a `{}` that marks nothing — `[words](name)` gives words a `Run`'s format, `[words](https://…)` links them; write `\\{}` for a bracket", byte as char, byte as char)),
             };
             if let Some(message) = problem {
+                if !refuses_lone_marks {
+                    (from, at) = (at, at + 1);
+                    continue;
+                }
                 self.fail(start + at, message);
                 self.words(&text[at..]);
                 return;

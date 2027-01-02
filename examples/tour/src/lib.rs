@@ -572,7 +572,6 @@ pub mod find {
     use turbodot::{Back, FindBar, Layout};
 
     use crate::AppState;
-    use crate::text::SAMPLE;
     use crate::ui::find_page::{Handler, NAMES, PAGE};
 
     pub struct FindPage {
@@ -588,10 +587,6 @@ pub mod find {
     impl Page<AppState> for FindPage {
         const PAGE: &'static BuiltPage = &PAGE;
         type Handler = Handler;
-
-        fn loaded(&mut self, host: &mut Host<AppState>) {
-            host.ui.set_markdown(NAMES.notes, SAMPLE);
-        }
 
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
@@ -4208,6 +4203,7 @@ mod tests {
             frame(program, 0.016);
             program.ui().text_of(FIND.find.count).unwrap_or_default().to_string()
         };
+        assert!(program.ui().source_of(FIND.notes).is_some_and(|text| text.starts_with("# The moon\n")), "the text of its line");
         assert_eq!(program.ui().layout().expect("laid out").rect(FIND.find.root).h, Epx::ZERO);
         program.key(Key::Char('f'), Mods::CTRL);
         assert_eq!(count(&mut program), "");

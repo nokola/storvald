@@ -1,7 +1,13 @@
 Where the lines of a block of code go. A line in a Document's `template CodeBlock`.
 
 ```gogo
-Document talk width=fill, height=fill {
+Document talk width=fill, height=fill, text=rich"""
+        Run the tests:
+
+        ```sh
+        cargo test
+        ```
+    """ {
     template CodeBlock for_type=sh {
         Row spacing=6 {
             CodeLines

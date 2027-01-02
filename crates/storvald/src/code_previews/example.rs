@@ -6,8 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use turbodot::gogo::compile::WidgetInfo;
 use turbodot::gogo::example::ExampleFile;
-use turbodot::gogo::text_template::TemplateOf;
-use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, Kind, NO_STR, NodeId, Page, PropKey, RectEpx, Severity, compile_with, has_errors};
+use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, Kind, NodeId, Page, PropKey, RectEpx, Severity, compile_with, has_errors};
 use turbodot::pages::PageUi;
 use turbodot::{FileOnlyPage, MarkLook, PageWithFiles};
 
@@ -116,7 +115,7 @@ pub(super) fn shown(page: PageWithFiles) -> FileOnlyPage {
 /// Whether the page in `ui` has anything to see where it is laid out.
 ///
 /// Needed for an example whose code shows its boxes later, or that leaves out
-/// what is in them: an empty plate beside it says nothing.
+/// what is in them, a Document's text too: an empty plate beside it says nothing.
 ///
 /// Gotcha: a box that is see-through, as one that an animation fades in, counts.
 pub(super) fn shows_something(ui: &PageUi) -> bool {
@@ -126,7 +125,9 @@ pub(super) fn shows_something(ui: &PageUi) -> bool {
         let rect: RectEpx = layout.rect(node).intersect(&page);
         let is_seen = || rect.w > Epx::ZERO && rect.h > Epx::ZERO && !look.hidden(&ui.page, node);
         let has_plate = || [PropKey::Background, PropKey::BorderThickness, PropKey::OutlineThickness].into_iter().any(|key| look.prop(&ui.page, node, key).is_some());
-        is_seen() && (!is_plain(ui.page.nodes[node.index()].kind) || has_plate())
+        let kind: Kind = ui.page.nodes[node.index()].kind;
+        let has_own = || if kind == Kind::Document { ui.source_of(node).is_some_and(|text| !text.is_empty()) } else { !is_plain(kind) };
+        is_seen() && (has_own() || has_plate())
     })
 }
 
@@ -137,34 +138,6 @@ fn is_plain(kind: Kind) -> bool {
 
 fn nodes_of(page: &Page, kind: Kind) -> impl Iterator<Item = NodeId> {
     (0..page.nodes.len()).map(NodeId::from_index).filter(move |node| page.nodes[node.index()].kind == kind)
-}
-
-/// Writes a made-up text into each Document of a page that shows with no code of
-/// its own (`shown`): one with no text, whose text code gives it.
-pub(super) fn write_samples(ui: &mut PageUi) {
-    for document in nodes_of(&ui.page, Kind::Document).collect::<Vec<NodeId>>() {
-        if ui.source_of(document).is_none_or(str::is_empty) && ui.text_of(document).is_none_or(str::is_empty) {
-            ui.set_markdown(document, &sample_text(&ui.page, document));
-        }
-    }
-}
-
-/// A text with something for each `template` of `document`, and a little of all
-/// else for one with none.
-fn sample_text(page: &Page, document: NodeId) -> String {
-    let templates: Vec<(TemplateOf, &str)> = page.text_templates.iter().filter(|template| template.document == document).map(|template| (template.of, if template.for_type == NO_STR { "" } else { page.str(template.for_type) })).collect();
-    if templates.is_empty() {
-        return "# A title\n\nWords, **bold** ones, `code` and [a link](https://example.com).\n\n- [x] Done\n- [ ] To do".to_string();
-    }
-    let texts: Vec<String> = templates
-        .iter()
-        .map(|(of, name)| match of {
-            TemplateOf::CodeBlock => format!("```{name}\n{}\n```", if *name == "gogo" { "Label hello text=\"Hello\"" } else { "cargo test" }),
-            TemplateOf::Bullet if name.is_empty() => "- An item".to_string(),
-            TemplateOf::Bullet => format!("- [{name}] An item, `{name}`"),
-        })
-        .collect();
-    texts.join("\n\n")
 }
 
 /// The theme of gogo's docs, among `file_of_docs`.
@@ -331,6 +304,7 @@ fn as_markdown<'a>(said: impl Iterator<Item = &'a Diagnostic>, file: &ExampleFil
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gogo_docs::is_fence;
 
     /// The examples of `book`, Markdown: the words after `gogo` on the line that
     /// starts each, and its code.
@@ -339,9 +313,9 @@ mod tests {
         let mut rest: &str = book;
         while let Some(at) = rest.find("```gogo") {
             let (info, code): (&str, &str) = rest[at + "```gogo".len()..].split_once('\n').expect("its code");
-            let end: usize = code.find("```").expect("its end");
+            let end: usize = code.split_inclusive('\n').take_while(|line| !is_fence(line)).map(str::len).sum();
             examples.push((info.trim(), &code[..end]));
-            rest = &code[end + 3..];
+            rest = code[end..].split_once('\n').expect("its end").1;
         }
         examples
     }

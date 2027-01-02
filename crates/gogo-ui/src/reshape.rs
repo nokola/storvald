@@ -745,6 +745,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         box_labels,
         splitters,
         text_templates,
+        document_texts,
         docks,
         dock_parts,
         dock_panes,
@@ -823,6 +824,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
     box_labels.iter_mut().for_each(put);
     splitters.iter_mut().for_each(|split| [&mut split.bar, &mut split.before, &mut split.after, &mut split.stack].into_iter().for_each(put));
     text_templates.iter_mut().for_each(|template| [&mut template.document, &mut template.repeat].into_iter().for_each(put));
+    document_texts.iter_mut().for_each(|text| put(&mut text.document));
     docks.iter_mut().for_each(|dock| [&mut dock.dock, &mut dock.groups, &mut dock.rows, &mut dock.columns, &mut dock.bars, &mut dock.windows].into_iter().for_each(put));
     dock_parts.iter_mut().for_each(|part| put(&mut part.empty));
     dock_panes.iter_mut().for_each(|pane| put(&mut pane.node));

@@ -167,7 +167,7 @@ painting) is in REFERENCE.md, "Host API".
 | Kind   | Syntax                  | Notes |
 |--------|-------------------------|-------|
 | string | `"Paint"`, `"new stroke"/newStroke`, `"""Say "hi" now"""` | Opened with one quote, or with three or more, and ended at as many; `""` is the empty string. Three or more may go over several lines: a line end with the next line's indent is one space, an empty line is a line break, the line ends after the opening and before the closing quotes are dropped. Escapes: `\"` `\\` `\n` `\t` `\{` `\}` `\*` `\[` `\]`. No interpolation in a plain string. Optional `/key` suffix = translation term (see below). |
-| rich text | `rich"Saved to **{$file}** in [docs](docs)."/savedTo` | A Label's own `text=` only (G2025): a sentence whose marks, Markdown's, give words formats — `**bold**`, `*italic*`, `[words](https://…)` (a link to an address, opened when pressed after the Label's `on:run_activate=`), `[words](run)` (the format of the Label's `Run` named `run`; a `Run` with `on:activate=` or `url=` is pressed on its words; with both, the handler runs, then the address opens unless it calls `event.prevent_default()`), `{$value}` (a page value's or a widget parameter's text, kept apart from the words around it in its reading direction), `{name}` (the Label's child `name` laid into the line, on the baseline or with `valign=center` in the middle of the letters; G2029, G2033 to G2036). Every mark letter is a mark (`\*` for a star, G2026). A rich string of three or more quotes keeps its lines and may hold Markdown's blocks: headings, lists, quotes, code, paragraphs (read with the `markdown` feature, G2038); its headings, code, links, quotes and lists take their looks from the Label's text theme (`text_theme=`, below), and a `Run` named for a part that the text does not mark is refused (G2028). The key's English is the sentence as written; a translation keeps its names in any order (`check_translation`). Built by the frame road in the shown language. |
+| rich text | `rich"Saved to **{$file}** in [docs](docs)."/savedTo` | The own `text=` of a Label or a Document only (G2025). A Document's is a page of Markdown that names nothing of the file (G2041). A Label's is a sentence whose marks, Markdown's, give words formats — `**bold**`, `*italic*`, `[words](https://…)` (a link to an address, opened when pressed after the Label's `on:run_activate=`), `[words](run)` (the format of the Label's `Run` named `run`; a `Run` with `on:activate=` or `url=` is pressed on its words; with both, the handler runs, then the address opens unless it calls `event.prevent_default()`), `{$value}` (a page value's or a widget parameter's text, kept apart from the words around it in its reading direction), `{name}` (the Label's child `name` laid into the line, on the baseline or with `valign=center` in the middle of the letters; G2029, G2033 to G2036). Every mark letter is a mark (`\*` for a star, G2026). A rich string of three or more quotes keeps its lines and may hold Markdown's blocks: headings, lists, quotes, code, paragraphs (read with the `markdown` feature, G2038); its headings, code, links, quotes and lists take their looks from the Label's text theme (`text_theme=`, below), and a `Run` named for a part that the text does not mark is refused (G2028). The key's English is the sentence as written; a translation keeps its names in any order (`check_translation`). Built by the frame road in the shown language. |
 | path   | `"res://icons/undo.png"` | A string on a resource property (`source=`, `font=`), scheme always written (G0071 — a bare word could be a label or a path). `res://` is an asset under the build's resource root, checked and embedded at build time. An `Image`'s `source=` names such a file and nothing else (G2023): a picture the program's code makes goes in a `Surface draw=picture`. `""` = no picture. Never translated — `/key` on a path is an error. |
 | slice  | `animals[12]`, `toolbar.play`, `bubble` | An **atlas slice** on `source=` (and in a theme value or widget param that feeds one): a grid cell by number, a named slice, or a whole-picture atlas — see Atlases. A bare word on `source=` always names an atlas (a path is quoted); `[n]` touches the name, no space. |
 | number | `36`, `0.5`, `-4`       | A number on a *length* property is **epx** (effective pixels, density-independent); the suffix `epx` may be written. There is no device-pixel unit: `px` is refused (G0038). `%` is legal only where a rule names it (an anim's `from=`/`to=`, `key_unit=`). On a scalar property (e.g. `Slider.value`) `px` and `%` are refused the same way; `epx` there is accepted and means nothing. |
@@ -2342,8 +2342,9 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   `choice` there; the same holds for a `Tabs`.
   `Runtime::save_layout` gives the layout a person made with the sizes of the page's Splitters. A line that does not fit
   this is G7028.
-- **`Document`** — a long text code writes (`set_markdown`, `set_text`,
-  `append_markdown`), laid out a few blocks at a time (design:
+- **`Document`** — a long text, its line's (`text=rich"…"` Markdown,
+  `text="…"` plain) or one that code writes in its place (`set_markdown`,
+  `set_text`, `append_markdown`), laid out a few blocks at a time (design:
   docs/todo-richtext.md, RT7). It scrolls itself, as a List does, and
   takes the room its parent gives. Only the blocks in its view, and half
   a view around it, are laid out; the others have a height guessed from
@@ -2351,7 +2352,9 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   offset by as much, so what shows stays still. Its `Run`s format the
   parts of its Markdown (`h1` to `h6`, `code`, `link`, `quote`; any other
   name is G2028); its other children are statics, stacked above the text
-  and scrolled with it. It takes no `text=` (G2002). A link in it is
+  and scrolled with it. Its `text=` names nothing of the page, and stands on
+  its own line, in no `when` and no `repeat`'s row (G2041; design:
+  docs/todo-gogo-tools.md, GT121). A link in it is
   pressed as on a Label (`on:run_activate=`). Its words are selected
   and copied: the mouse's press and drag (a double click a word, a
   triple click a block, a shift click moves the end), a finger's long

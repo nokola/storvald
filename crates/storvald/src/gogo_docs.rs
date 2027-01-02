@@ -169,6 +169,12 @@ fn example_and_rest(card: &str) -> (&str, String) {
     (&card[start..end], format!("\n{}\n\n{after}", card[..start].trim_end()))
 }
 
+/// Whether `line` of a page of the docs starts or ends a block of code. Further in
+/// than 3 spaces it is a line of an example: a Document's text has such blocks too.
+pub(crate) fn is_fence(line: &str) -> bool {
+    line.trim_start_matches(' ').starts_with("```") && !line.starts_with("    ")
+}
+
 /// `text`, a page, with each word of gogo's in it that stands as code
 /// (`` `padding=` ``) a link to that word's page, once: `word:property/padding`.
 /// `own`: the word the page is of, no link.
@@ -177,7 +183,7 @@ fn with_links(text: &str, own: Option<GogoWord>) -> String {
     let mut out: String = String::with_capacity(text.len() + 512);
     let mut is_in_block: bool = false;
     for line in text.split_inclusive('\n') {
-        let is_fence: bool = line.trim_start().starts_with("```");
+        let is_fence: bool = is_fence(line);
         is_in_block ^= is_fence;
         if is_in_block || is_fence {
             out.push_str(line);
@@ -316,9 +322,9 @@ mod tests {
     #[test]
     fn a_page_leads_to_the_words_in_it() {
         let own: GogoWord = word(WordSort::Property, "clip_text");
-        let text: &str = "Not `clip_text=`. A `Label` with `wrap=true` or `wrap=`, on `on:change=`, `hovered`, a `Label`, `none`.\n```gogo\n`Label`\n```\nA lone ` stays.";
+        let text: &str = "Not `clip_text=`. A `Label` with `wrap=true` or `wrap=`, on `on:change=`, `hovered`, a `Label`, `none`.\n```gogo\n`Label`\n    ```\n    `Row`\n```\nA lone ` stays.";
         let linked: String = with_links(text, Some(own));
-        assert_eq!(linked, "Not `clip_text=`. A [`Label`](word:line/Label) with [`wrap=true`](word:property/wrap) or `wrap=`, on [`on:change=`](word:event/change), [`hovered`](word:state/hovered), a `Label`, `none`.\n```gogo\n`Label`\n```\nA lone ` stays.");
+        assert_eq!(linked, "Not `clip_text=`. A [`Label`](word:line/Label) with [`wrap=true`](word:property/wrap) or `wrap=`, on [`on:change=`](word:event/change), [`hovered`](word:state/hovered), a `Label`, `none`.\n```gogo\n`Label`\n    ```\n    `Row`\n```\nA lone ` stays.");
         for word in GogoWord::every() {
             assert_eq!(word_of_address(&address_of(word)), Some(word));
         }

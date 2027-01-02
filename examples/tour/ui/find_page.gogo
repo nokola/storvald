@@ -4,6 +4,17 @@ uses "look.gogo"
 View findPage background=surface {
     Column width=fill, height=fill {
         FindBar find visibility=gone, on:asked=Find
-        Document notes width=fill, height=fill, padding=16, font_color=text
+        Document notes width=fill, height=fill, padding=16, font_color=text, text=rich"""
+                # The moon
+
+                The moon is 384,400 km away. By car, that takes five months.
+
+                - **The light** of the moon is here after 1.3 seconds.
+                - The far side was first seen [in 1959](https://en.wikipedia.org/wiki/Luna_3).
+
+                ```rust
+                let to_the_moon_km: u32 = 384_400;
+                ```
+            """
     }
 }

@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use turbodot::gogo::GogoWord;
 use turbodot::gogo::find_any_case;
 
-use crate::gogo_docs::{DocsPage, address, pages, sort_in_words};
+use crate::gogo_docs::{DocsPage, address, is_fence, pages, sort_in_words};
 
 /// How much of a line the list shows, in letters: the rest is cut, on both sides
 /// of the words.
@@ -129,7 +129,7 @@ fn plain_lines(text: &str) -> Vec<String> {
     let mut goes_on: bool = false;
     for line in text.lines() {
         let own: &str = line.trim();
-        if own.starts_with("```") {
+        if is_fence(line) {
             (is_in_block, goes_on) = (!is_in_block, false);
             continue;
         }
@@ -191,8 +191,8 @@ mod tests {
 
     #[test]
     fn a_page_is_read_as_a_person_does() {
-        let text: &str = "# Title\nOne `code` line\nthat **goes** on, [here](docs:home).\n\n- An item\n  with more\n- `[a]` too\n\n```gogo\nLabel a {\n\n    text=\"b\"\n```\n| Word | Does |\n|---|---|\n| `x` | sits **there** |\n1. First";
-        assert_eq!(plain_lines(text), ["Title", "One code line that goes on, here.", "An item with more", "[a] too", "Label a {", "text=\"b\"", "Word, Does", "x, sits there", "First"]);
+        let text: &str = "# Title\nOne `code` line\nthat **goes** on, [here](docs:home).\n\n- An item\n  with more\n- `[a]` too\n\n```gogo\nLabel a {\n\n    text=rich\"\"\"\n        - b\n        ```\n        - c\n        ```\"\"\"\n```\n| Word | Does |\n|---|---|\n| `x` | sits **there** |\n1. First";
+        assert_eq!(plain_lines(text), ["Title", "One code line that goes on, here.", "An item with more", "[a] too", "Label a {", "text=rich\"\"\"", "- b", "```", "- c", "```\"\"\"", "Word, Does", "x, sits there", "First"]);
     }
 
     /// Red when a page is not found by a word of its text, of its name or of the

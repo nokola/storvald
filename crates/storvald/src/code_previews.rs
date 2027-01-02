@@ -233,7 +233,6 @@ impl CodePreviews {
             host.with_child_page(shown.boxes.page, |_: &mut FileOnlyPage, host| {
                 holds = host.ui.size_story().map(|story| story.height.holds);
                 if holds.is_some() && std::mem::take(&mut shown.is_new) {
-                    example::write_samples(host.ui);
                     has_nothing_to_see = !example::shows_something(host.ui);
                 }
             });

@@ -2420,6 +2420,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     // (`PropKey::Bullet`), which this code has by its short name.
     let text_templates: Vec<String> = page.text_templates.iter().map(|TextTemplate { document, repeat, of, for_type }| format!("TextTemplate {{ document: {document:?}, repeat: {repeat:?}, of: TemplateOf::{of:?}, for_type: {for_type:?} }}")).collect();
     out.push_str(&format!("            text_templates: &[{}],\n", text_templates.join(", ")));
+    out.push_str(&format!("            document_texts: {},\n", slice(&page.document_texts)));
     out.push_str(&format!("            docks: {},\n", slice(&page.docks)));
     out.push_str(&format!("            dock_parts: {},\n", slice(&page.dock_parts)));
     out.push_str(&format!("            dock_panes: {},\n", slice(&page.dock_panes)));

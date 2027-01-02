@@ -6062,7 +6062,10 @@ View help {
   puts the file into the program, and the Label shows the picture in
   place of its words. A file's or the web's picture does not build
   (`G2026`): code shows it, with `set_markdown_in` (see Markdown).
-- Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
+- **A Document takes `text=rich"…"` too**, a whole page of Markdown with no
+  names in it: see A long text.
+- Errors: `G2025` (`rich"…"` anywhere but the own `text=` of a Label or a
+  Document),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
   outside a Label, or naming no words: a `Run h2` the text does not mark
   points to a text theme), `G2029` (a `{name}` that names no child),
@@ -6410,8 +6413,9 @@ with the folder its pictures sit in: `set_markdown_in(&mut page, notes,
 
 ## A long text: `Document`
 
-A **Document** shows a long text that code writes: a Markdown file, a log,
-an AI's reply that grows a few words at a time. It is made of:
+A **Document** shows a long text, which stands on its line or comes from
+code: a help page, a Markdown file, a log, an AI's reply that grows a few
+words at a time. It is made of:
 
 - its **text**, cut into **blocks**: a heading, a paragraph, an item of a
   list, a quote, a block of code, a rule, a row of a table; plain text is
@@ -6438,14 +6442,38 @@ text_theme Reader {
 }
 
 View readerPage {
-    Document readme width=fill, height=fill, padding=12, text_theme=Reader {
-        Label title text="Changes", font_size=24
+    Document readme width=fill, height=fill, padding=12, text_theme=Reader, text=rich"""
+            # Changes
+
+            A large file opens at once. [Read more](https://example.com).
+
+            ```sh
+            cargo run --release
+            ```
+        """ {
+        Label title text="Version 2", font_size=12
     }
 }
 ```
 
-Code writes its text (in TurboDot, `host.ui.set_markdown(NAMES.readme,
-&text)`):
+- **`text=rich"""…"""` is Markdown**, read as `set_markdown` reads it. The
+  indent the lines share is taken off, so a line that starts a block of code
+  with three backticks may stand under the words. A key after the quotes
+  (`"""/help`) translates it. `text="…"` is plain text, as `set_text`
+  shows it, and `text=$help` shows a page value's.
+- **It is Markdown as a `.md` file has it**: a star or a bracket that marks
+  nothing is a letter (`2 * 3`), where a Label's sentence does not build. It
+  names nothing of the page: `{$name}`, `{name}` and `[words](name)` are a
+  Label's, and in a Document they are build error `G2041`. A link has its
+  whole address, `https://…` or one of your own that `on:run_activate=`
+  knows (`app:settings`).
+- **A Label or a Document?** A Label for a text of some lines, a Document for
+  one that scrolls, has blocks of code, or is to be selected. A text of many
+  pages is easier to edit in a `.md` file, which code shows.
+
+Code writes another text in its place (in TurboDot,
+`host.ui.set_markdown(NAMES.readme, &text)`), which then stays in every
+language:
 
 ```rust
 let readme: NodeId = host.page.find("readme").expect("readme");
@@ -6468,8 +6496,8 @@ host.frame(0.0);
   The text is read before the next frame's layout, and read again when a
   part's look changes (a theme turned dark, another text theme picked).
   `rt.source_of(readme)` (in TurboDot, `host.ui.source_of(NAMES.readme)`)
-  gives back the text code wrote, as written: `text_of` does not see a
-  Document's text.
+  gives back its text, as written: `text_of` does not see a Document's
+  text.
 - **A long file is read on another thread.** Reading a text into blocks
   takes about 9 ms a megabyte on a desktop PC, and the three calls read
   it on the window's thread. `rt.text_reader(&page, readme)` gives what
@@ -6563,7 +6591,19 @@ host.frame(0.0);
   button that copies them. gogo makes a copy for each block:
 
   ```gogo
-  Document talk width=fill, height=fill {
+  Document talk width=fill, height=fill, text=rich"""
+          Run the tests:
+
+          ```sh
+          cargo test
+          ```
+
+          Then change the speed:
+
+          ```rust
+          let speed = 12.5;
+          ```
+      """ {
       template CodeBlock for_type=sh {
           Row spacing=6 {
               CodeLines
@@ -6619,7 +6659,10 @@ host.frame(0.0);
   dot in a color, a picture that plays, or a button:
 
   ```gogo
-  Document talk width=fill, height=fill {
+  Document talk width=fill, height=fill, text=rich"""
+          - [worked] Build it
+          - [running] Run the tests
+      """ {
       template Bullet for_type=running {
           Image 12x12, source="res://ring.svg", is_playing=true, halign=right, valign=center
       }
@@ -6799,12 +6842,11 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   page was (`set_scroll` is held to the length of the text before). In
   TurboDot:
   `host.ui.place_at_top(NAMES.readme)`.
-- **Errors**: a `Run` is G2028 (its parts' looks are its text theme's); `text=` is G2002
-  (code writes a Document's text; a short text a file writes is a
-  Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a
-  Scroll.
-- **Not built yet**: a text its file writes, and a file of gigabytes
-  (docs/todo-richtext.md, RT7).
+- **Errors**: a `Run` is G2028 (its parts' looks are its text theme's);
+  `text=` that names something of the page, in a `when` or in a row of a
+  `repeat` is G2041; `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as
+  on a Scroll.
+- **Not built yet**: a file of gigabytes (docs/todo-richtext.md, RT7).
 
 ### A text to type in (`editable=true`)
 
@@ -6814,7 +6856,7 @@ in its text, and the keys are VS Code's on Windows.
 ```gogo
 View filePage {
     Document file width=fill, height=fill, padding=12, line_numbers=true,
-        editable=true, on:edit=edited
+        editable=true, on:edit=edited, text="lives = 3\nspeed = 12"
 }
 ```
 

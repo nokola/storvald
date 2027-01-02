@@ -89,6 +89,9 @@ const HERE_TEXT: u16 = 1 << 15;
 /// six bits further the state of its code, then its fence.
 const FENCED: u16 = 1 << 15;
 const FENCE_IS_TILDES: u16 = 1 << 14;
+/// The block starts further in than `FENCE_INDENT`, as one in a list does: any
+/// line of its marks ends it.
+const FENCE_IS_DEEP: u16 = 1 << 13;
 const FENCE_LENGTH_AT: u16 = 11;
 const FENCE_LANGUAGE_AT: u16 = 6;
 
@@ -719,6 +722,11 @@ fn page_words(line: &str, state: &mut u16, each: &mut impl FnMut(usize, usize, C
     }
 }
 
+/// How many spaces may stand before the marks that end a block of code, as
+/// Markdown has it. With more they are a line of the code: a Markdown text in a
+/// `.gogo` file, with a block of code of its own.
+const FENCE_INDENT: usize = 3;
+
 /// How many `mark`s the block of code that `line` starts or ends is fenced
 /// with, at its start: three or more of "`" or `~`. Then the byte after them.
 fn fence_of(line: &str) -> Option<(u8, usize, usize)> {
@@ -749,8 +757,8 @@ pub struct OtherLanguage {
 fn markdown_words(line: &str, state: &mut u16, others: &[OtherLanguage], each: &mut impl FnMut(usize, usize, CodeWord)) {
     let bytes: &[u8] = line.as_bytes();
     if *state & FENCED != 0 {
-        let (mark, least): (u8, usize) = (if *state & FENCE_IS_TILDES != 0 { b'~' } else { b'`' }, usize::from(*state >> FENCE_LENGTH_AT & 0b111) + 3);
-        if fence_of(line).is_some_and(|(found, length, end)| found == mark && length >= least && line[end..].trim().is_empty()) {
+        let (mark, least): (u8, usize) = (if *state & FENCE_IS_TILDES != 0 { b'~' } else { b'`' }, usize::from(*state >> FENCE_LENGTH_AT & 0b11) + 3);
+        if fence_of(line).is_some_and(|(found, length, end)| found == mark && length >= least && (end - length <= FENCE_INDENT || *state & FENCE_IS_DEEP != 0) && line[end..].trim().is_empty()) {
             *state = CODE;
             each(0, bytes.len(), CodeWord::Symbol);
             return;
@@ -774,7 +782,7 @@ fn markdown_words(line: &str, state: &mut u16, others: &[OtherLanguage], each: &
         // has no colors here: a page, a Markdown text in a Markdown text.
         let own = languages::ALL.iter().map(|language| language.has_tag(tag) && !matches!(language.scan, Scan::Page | Scan::Markdown));
         let place: usize = own.chain(others.iter().map(|other| other.tags.contains(&tag))).take(0b11111).position(|is_it| is_it).map_or(0, |place| place + 1);
-        *state = FENCED | if mark == b'~' { FENCE_IS_TILDES } else { 0 } | ((length - 3).min(7) as u16) << FENCE_LENGTH_AT | (place as u16) << FENCE_LANGUAGE_AT;
+        *state = FENCED | if mark == b'~' { FENCE_IS_TILDES } else { 0 } | if end - length > FENCE_INDENT { FENCE_IS_DEEP } else { 0 } | ((length - 3).min(3) as u16) << FENCE_LENGTH_AT | (place as u16) << FENCE_LANGUAGE_AT;
         each(0, bytes.len(), CodeWord::Symbol);
         return;
     }

@@ -86,13 +86,15 @@ struct Fence {
 ///
 /// A fence may sit inside a list item; the indent of its opening line is
 /// taken off every body line, so the example reads as it would in a file.
+/// Three backticks more than 3 spaces further in are a line of the example: a
+/// Document's own text has blocks of code too.
 fn fences(markdown: &str) -> Vec<Fence> {
     let mut out: Vec<Fence> = Vec::new();
     let mut open: Option<(Fence, usize)> = None;
     for (i, raw) in markdown.lines().enumerate() {
         let trimmed: &str = raw.trim_start();
         let indent: usize = raw.len() - trimmed.len();
-        if let Some(info) = trimmed.strip_prefix("```") {
+        if let Some(info) = trimmed.strip_prefix("```").filter(|_| open.as_ref().is_none_or(|(_, fence_indent)| indent <= fence_indent + 3)) {
             match open.take() {
                 Some((fence, _)) => out.push(fence),
                 None => open = Some((Fence { line: i + 1, words: info.split_whitespace().map(str::to_string).collect(), body: String::new() }, indent)),
@@ -411,11 +413,11 @@ fn every_page_zooms() {
 /// quietly read nothing or wrapped nothing.
 #[test]
 fn the_example_helpers_do_what_they_say() {
-    let md: &str = "text\n```gogo\nButton ok text=\"OK\"\n```\n- item\n  ```gogo partial\n  Label a\n  ```\n```rust\nlet x = 1;\n```\n";
+    let md: &str = "text\n```gogo\nButton ok text=\"OK\"\n```\n- item\n  ```gogo partial\n  Label a\n          ```sh\n          ls\n          ```\n  ```\n```rust\nlet x = 1;\n```\n";
     let found: Vec<Fence> = fences(md);
     assert_eq!(found.len(), 3);
     assert_eq!((found[0].line, found[0].words.join(" "), found[0].body.as_str()), (2, "gogo".to_string(), "Button ok text=\"OK\"\n"));
-    assert_eq!((found[1].words.join(" "), found[1].body.as_str()), ("gogo partial".to_string(), "Label a\n"));
+    assert_eq!((found[1].words.join(" "), found[1].body.as_str()), ("gogo partial".to_string(), "Label a\n        ```sh\n        ls\n        ```\n"), "a text in it has a block of its own");
     assert_eq!(found[2].words, ["rust"]);
 
     assert_eq!(as_written("Row {\n    ...\n    ...recents...\n}\nColumn { ... }\n"), "Row {\n}\nColumn { }\n");

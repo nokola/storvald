@@ -473,6 +473,43 @@ fn a_page_with_boxes_over_code_takes_a_save() {
     assert!(why.contains(&ShapeChange::TemplateBox { name: "copy".to_string() }.to_string()), "{why}");
 }
 
+/// A Document's own text (`text=`) after saves: new words show at once, from the
+/// place the reader was at, and a text that code or the person wrote stays.
+///
+/// Red when a saved help page still shows its old words, jumps to its top, or
+/// writes over the file that the person has open.
+#[cfg(feature = "markdown")]
+#[test]
+fn a_documents_own_text_takes_a_save() {
+    let lines: String = (0..60).map(|at| format!("            Line {at}\n\n")).collect();
+    let mut shown = Shown::new(&format!("View root {{\n    Column col {{\n        Document help width=300, height=200, text=rich\"\"\"\n            # Help\n\n{lines}        \"\"\"/_\n        Document file width=300, height=100, text=\"Its own\"/_\n        Document bare width=300, height=100\n    }}\n}}\n"));
+    let (help, file, bare) = (shown.code("help"), shown.code("file"), shown.code("bare"));
+    let said = |shown: &Shown| -> Vec<String> { shown.draws.iter().filter_map(|draw| if let Draw::RichText { rich, .. } = draw { Some(shown.page.rich(*rich).text().to_string()) } else { None }).collect() };
+    assert_eq!(said(&shown)[0], "Help");
+    shown.rt.set_markdown(&mut shown.page, file, "Code's");
+    shown.rt.set_scroll(help, PointEpx { x: Epx(0.0), y: Epx(600.0) });
+    shown.frame();
+    let first: String = said(&shown).into_iter().next().expect("a line shows");
+    assert!(first.starts_with("Line "), "{first}");
+    for (old, new) in [
+        ("# Help", "# Help for all\n\n            And more"),
+        ("Its own", "Its new own"),
+        ("height=100\n    }", "height=100, text=\"Now it has one\"/_\n    }"),
+        ("        Document help", "        Label head text=\"Talk\"/_\n        Document help"),
+    ] {
+        assert_eq!(shown.edit(old, new), Ok(true), "{new}");
+    }
+    shown.frame();
+    let now: Vec<String> = said(&shown);
+    assert_eq!(now[0], first, "the reader's place");
+    assert!(now.contains(&"Code's".to_string()) && now.contains(&"Now it has one".to_string()), "{now:?}");
+    let [help, file, bare] = [("help", help), ("file", file), ("bare", bare)].map(|(name, was)| shown.page.find(name).unwrap_or(was));
+    assert!(shown.rt.source_of(help).is_some_and(|text| text.starts_with("# Help for all\n\nAnd more\n")), "{:?}", shown.rt.source_of(help));
+    assert_eq!(shown.rt.source_of(file), Some("Code's"));
+    assert_eq!(shown.edit(", text=\"Now it has one\"/_", ""), Ok(true));
+    assert_eq!(shown.rt.source_of(bare).unwrap_or_default(), "", "a text taken out of the file is gone");
+}
+
 /// The bullets of a text after saves that name one anew, add one and take one
 /// away: the text is read again by the names the file has.
 ///

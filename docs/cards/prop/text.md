@@ -9,5 +9,5 @@ Column spacing=6 {
 
 - `/newStroke` after the words is their name in the files of other languages: `text="new stroke"/newStroke`.
 - `\n` starts a line, `\t` is a tab, `\"` and `\\` are the signs themselves.
-- `text=rich"…"` reads Markdown's marks: see `Label`.
+- `text=rich"…"` reads Markdown's marks: see `Label`, and `Document` for a whole page of Markdown.
 - Where they are in the box, `horizontal_alignment=` and `vertical_alignment=` say.

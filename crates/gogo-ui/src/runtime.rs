@@ -1691,7 +1691,10 @@ pub struct Runtime {
     theme_writes: u64,
     /// Counts what changes a sentence's words: the language, the theme
     /// variant, a page value written (`build_sentences`).
-    sentence_words: u64,
+    pub(crate) sentence_words: u64,
+    /// `sentence_words` when the file's texts of its Documents were last taken
+    /// (`take_file_texts`); `u64::MAX`: not since the language was set.
+    pub(crate) file_texts_words: u64,
     /// Per sentence of the page (`Page::sentences`): what it was last
     /// built for. Empty until the first frame road.
     sentences_built: Vec<SentenceBuilt>,
@@ -1994,6 +1997,7 @@ impl Runtime {
             theme_texts: Vec::new(),
             theme_writes: 0,
             sentence_words: 0,
+            file_texts_words: u64::MAX,
             sentences_built: Vec::new(),
             sentences_checked: u64::MAX,
             run_formats: Vec::new(),
@@ -2104,6 +2108,10 @@ impl Runtime {
         if !page.toolbar_mores.is_empty() {
             rt.seat_toolbars(page);
         }
+        if !page.document_texts.is_empty() {
+            rt.take_file_texts(page);
+            rt.file_texts_words = u64::MAX;
+        }
         rt
     }
 
@@ -2206,6 +2214,8 @@ impl Runtime {
             theme_texts: _,
             theme_writes: _,
             sentence_words: _,
+            // Reset: the file's texts are taken again, in the carried language.
+            file_texts_words: _,
             // Reset — derived again by the next resolve, layout and draw.
             sentences_built: _,
             sentences_checked: _,
@@ -2541,12 +2551,26 @@ impl Runtime {
         for mut kept in std::mem::take(&mut old.document_sources) {
             let view: Option<crate::document::DocumentView> = views.iter().position(|view| view.node == kept.node).map(|at| views.swap_remove(at));
             let Some(node) = place_of(page, kept.node, Kind::Document) else { continue };
-            if let Some(at) = self.document_sources.iter().position(|of_item| of_item.node == node) {
-                let of_item: &DocumentSource = &self.document_sources[at];
-                if !kept.is_same(of_item.text(), of_item.is_markdown, of_item.syntax, of_item.folder.as_deref()) {
-                    continue;
+            let is_from_file: bool = kept.is_from_file && kept.edit.is_none();
+            match self.document_sources.iter().position(|new| new.node == node) {
+                Some(at) => {
+                    let new: DocumentSource = self.document_sources.swap_remove(at);
+                    if is_from_file {
+                        // The file's own words, as it has them now: what is at the
+                        // top of the view stays there.
+                        if !kept.is_same(new.text(), new.is_markdown, new.syntax, None) {
+                            kept.source = new.source;
+                            kept.wrote(new.is_markdown, new.syntax, None, None);
+                            kept.is_from_file = true;
+                        }
+                    } else if !new.is_from_file && !kept.is_same(new.text(), new.is_markdown, new.syntax, new.folder.as_deref()) {
+                        self.document_sources.push(new);
+                        continue;
+                    }
                 }
-                self.document_sources.swap_remove(at);
+                // The file has no text for it any more.
+                None if is_from_file => continue,
+                None => {}
             }
             kept.node = node;
             match view {
@@ -7659,6 +7683,7 @@ impl Runtime {
             // The colors of the rest of it (`TextReader::read_code_start`): what
             // was selected and typed in it stays.
             Some(kept) if kept.is_same(&text, is_markdown, syntax, folder) => {
+                kept.is_from_file = false;
                 if !kept.is_start || read.is_start {
                     return;
                 }
@@ -7760,6 +7785,7 @@ impl Runtime {
             kept.replace_end(bytes, more);
             kept.is_markdown = true;
             kept.is_owed = true;
+            kept.is_from_file = false;
             // Blocks read on another thread are of the text before.
             kept.read = None;
         } else {
@@ -7772,9 +7798,10 @@ impl Runtime {
         self.dirty = true;
     }
 
-    /// The text code wrote on the Document `node` (`set_markdown`,
-    /// `set_text`, `append_markdown`), or the Markdown code wrote on the
-    /// Label `node` (`set_markdown`), as written: marks and all.
+    /// The text of the Document `node`, its line's (`text=`) or the one code
+    /// wrote (`set_markdown`, `set_text`, `append_markdown`), or the Markdown
+    /// code wrote on the Label `node` (`set_markdown`), as written: marks and
+    /// all.
     ///
     /// Needed to read back what a Document shows: its text is kept apart
     /// from the page's texts, so `text_of` does not see it.
@@ -7782,8 +7809,9 @@ impl Runtime {
     /// What was typed into a Document that is typed in (`editable=true`) is
     /// in it, from the key that typed it.
     ///
-    /// Returns `None` when code wrote neither, and for a Label whose
-    /// Markdown a later `set_text` or `set_rich` replaced.
+    /// Returns `None` for a Document with no text, and for a Label with no
+    /// Markdown from code, or whose Markdown a later `set_text` or `set_rich`
+    /// replaced.
     pub fn source_of(&self, node: impl NodeName) -> Option<&str> {
         let node: NodeId = node.node();
         if let Some(kept) = self.document_sources.iter().find(|kept| kept.node == node) {
@@ -8327,7 +8355,7 @@ impl Runtime {
     fn set_document_source(&mut self, node: NodeId, source: &str, is_markdown: bool, folder: Option<&Path>) {
         let syntax: crate::syntax::Syntax = crate::syntax::Syntax::None;
         match self.document_sources.iter_mut().find(|kept| kept.node == node) {
-            Some(kept) if kept.is_same(source, is_markdown, syntax, folder) => return,
+            Some(kept) if kept.is_same(source, is_markdown, syntax, folder) => return kept.is_from_file = false,
             Some(kept) => {
                 kept.source.clear();
                 kept.source.push_str(source);
@@ -8338,6 +8366,21 @@ impl Runtime {
         #[cfg(feature = "markdown")]
         self.owe_tasks(node);
         self.dirty = true;
+    }
+
+    /// Whether the Document `node` shows the text its file gives it, as the file
+    /// has it: code wrote no other, and nobody typed in it. `None`: it has no text
+    /// yet.
+    pub(crate) fn is_document_text_from_file(&self, node: NodeId) -> Option<bool> {
+        self.document_sources.iter().find(|kept| kept.node == node).map(|kept| kept.is_from_file && kept.edit.is_none())
+    }
+
+    /// Writes the text a file gives the Document `node` (`take_file_texts`).
+    pub(crate) fn write_file_text(&mut self, node: NodeId, text: &str, is_markdown: bool) {
+        self.set_document_source(node, text, is_markdown, None);
+        if let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) {
+            kept.is_from_file = true;
+        }
     }
 
     /// Reads the text code wrote on each Document since the last frame
@@ -10927,6 +10970,7 @@ impl Runtime {
         if self.styled_variant != self.variant || self.styled_accent != page.accent {
             self.read_styles_again(page);
         }
+        self.follow_file_texts(page);
         #[cfg(feature = "markdown")]
         if !self.tasks_owed.is_empty() {
             self.prepare_task_checks(page);
@@ -12166,6 +12210,9 @@ struct DocumentSource {
     is_start: bool,
     /// Written since the last frame: the frame reads it.
     is_owed: bool,
+    /// The file's own (`text=`), which follows the language until code writes
+    /// another.
+    is_from_file: bool,
     /// The formats of its parts it was last read in: others read it again.
     #[cfg(feature = "markdown")]
     formats: Option<crate::markdown::MarkdownFormats>,
@@ -12269,6 +12316,7 @@ impl DocumentSource {
             is_start: read.as_ref().is_some_and(|read| read.is_start),
             syntax,
             is_owed: true,
+            is_from_file: false,
             #[cfg(feature = "markdown")]
             formats: None,
             selection: None,
@@ -12304,6 +12352,7 @@ impl DocumentSource {
             self.folder = folder.map(Path::to_path_buf);
         }
         self.is_owed = true;
+        self.is_from_file = false;
         self.is_start = read.as_ref().is_some_and(|read| read.is_start);
         self.read = read;
         // Its places were places of the text before, and so was its undo.

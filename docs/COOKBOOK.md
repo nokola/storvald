@@ -2630,7 +2630,10 @@ They press Ctrl+F, and gogo's own `FindBar` opens over your `Document`:
 ```gogo
 Column width=fill, height=fill {
     FindBar find visibility=gone, on:asked=Find
-    Document notes width=fill, height=fill, padding=16
+    Document notes width=fill, height=fill, padding=16, text=rich"""
+            # The moon
+            The moon is 384,400 km away. By car, that takes five months.
+        """
 }
 ```
 
@@ -5153,7 +5156,8 @@ View page {
             Radio normal text="Normal letters"
             Radio large text="Large letters"
         }
-        Document sample width=fill, height=fill
+        Document sample width=fill, height=fill,
+            text=rich"Pick a size: **these words** follow."
     }
 }
 ```
@@ -5806,7 +5810,17 @@ theme dark {
 View textPage background=surface {
     Column width=fill, height=fill {
         Toggle darkLook on:change=darkChanged
-        Document sample width=fill, height=fill, font_color=text
+        Document sample width=fill, height=fill, font_color=text, text=rich"""
+                # A day at the lake
+                > Bring a warm coat.
+
+                - [The map](https://example.com/map)
+                - The boat leaves at `9:15`
+
+                | Day      | Weather |
+                |----------|---------|
+                | Saturday | Sun     |
+            """
     }
 }
 ```
@@ -5905,17 +5919,27 @@ host.nav.set_accent(ACCENTS[at].1);
 
 ## How do I show a long text or a file?
 
-A **Document** shows a long text your code writes: a Markdown file, a
-log, a help text of many pages. It lays out only the blocks near its
-view, so a file of megabytes shows its first lines at the next frame.
+A **Document** shows a long text: a help page, a Markdown file, a log. It
+lays out only the blocks near its view, so a file of megabytes shows its
+first lines at the next frame. A help page stands on the Document's own
+line, as Markdown:
 
 ```gogo
-View textPage {
-    Document sample width=fill, height=fill, padding=12
+View helpPage {
+    Document help width=fill, height=fill, padding=12, text=rich"""
+            # Saving
+
+            Your notes are saved as you type.
+
+            - **Ctrl+S** saves a copy.
+            - [The guide](https://example.com/guide) has the rest.
+        """
 }
 ```
 
-The tour's text page shows a Markdown file it builds in:
+A file, and a text that the program makes, come from code, which writes
+over the text of the line. The tour's text page shows a Markdown file that
+is built into the program:
 
 ```rust
 /// A Markdown file with every part a text shows (`ui/text_sample.md`).
@@ -5931,6 +5955,8 @@ fn loaded(&mut self, host: &mut Host<AppState>) {
 
 - **It scrolls itself**, with the wheel, a finger and its bar. Never put
   it in a `Scroll`.
+- **A text of many pages** belongs in a `.md` file, as the tour's: an
+  editor shows it as Markdown, and a translator gets one file a language.
 - `set_text` shows plain text, a block a line: a log, a file of code. A long
   line goes on past the edge; `wrap=true` on the Document folds it.
 - **A file with pictures beside it**: `set_markdown_in(NAMES.sample,
@@ -6042,7 +6068,7 @@ Write `editable=true` on the `Document` that shows it:
 View filePage {
     Document file width=fill, height=fill, padding=12, line_numbers=true,
         editable=true, scroll_past_end=true, on:edit=fileChanged,
-        on:change=saveFile
+        on:change=saveFile, text="lives = 3\nspeed = 12"
 }
 ```
 
@@ -6120,7 +6146,8 @@ address of your own, `[settings](tour:settings)`, and the Document's
 
 ```gogo
 View textPage {
-    Document sample width=fill, height=fill, on:run_activate=linkPressed
+    Document sample width=fill, height=fill, on:run_activate=linkPressed,
+        text=rich"Pick a language in the [settings](tour:settings)."
 }
 ```
 
@@ -6160,7 +6187,19 @@ handler in it gets the block:
 
 ```gogo
 View chatPage {
-    Document reply width=fill, height=fill, padding=12 {
+    Document reply width=fill, height=fill, padding=12, text=rich"""
+            Run the tests:
+
+            ```sh
+            cargo test
+            ```
+
+            Then change the speed:
+
+            ```rust
+            let speed = 12.5;
+            ```
+        """ {
         template CodeBlock for_type=sh {
             Row spacing=6 {
                 CodeLines
@@ -6208,7 +6247,14 @@ again when its text grows:
 
 ```gogo
 View chatPage {
-    Document reply width=fill, height=fill, padding=12 {
+    Document reply width=fill, height=fill, padding=12, text=rich"""
+            Seconds a build takes:
+
+            ```chart
+            before 21
+            after 9
+            ```
+        """ {
         template CodeBlock for_type=chart, on:change=ChartChanged {
             Surface bars draw=commands, width=fill, height=120
         }
@@ -6237,7 +6283,11 @@ the text, with any boxes in it:
 
 ```gogo
 View chatPage {
-    Document steps width=fill, height=fill, padding=12 {
+    Document steps width=fill, height=fill, padding=12, text=rich"""
+            - [worked] Build it
+            - [failed] Run the tests
+            - [running] Publish it
+        """ {
         template Bullet for_type=running {
             Image 12x12, source="res://ring.svg", is_playing=true, halign=right, valign=center
         }
@@ -6279,7 +6329,10 @@ on the Check or on the task's words ticks the task:
 
 ```gogo
 View textPage {
-    Document sample width=fill, height=fill, on:task_toggle=taskTicked
+    Document sample width=fill, height=fill, on:task_toggle=taskTicked, text=rich"""
+            - [ ] Buy milk
+            - [x] Call Anna
+        """
 }
 ```
 

@@ -250,7 +250,7 @@ impl NameUse<'_> {
 fn names_of(sentence: &str, is_markdown: bool) -> Result<Vec<NameUse<'_>>, SentenceError> {
     if is_markdown {
         let mut names: FileNamesFound<'_> = FileNamesFound::default();
-        read_file_markdown(sentence, &mut names)?;
+        read_file_markdown(sentence, true, &mut names)?;
         let mut used: Vec<NameUse<'_>> = Vec::new();
         used.extend(names.runs.iter().copied().map(NameUse::Run));
         used.extend(names.values.iter().copied().map(NameUse::Value));
@@ -288,7 +288,13 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
     // A translation is read the way its English text is: a text of
     // headings and lists in each language.
     let is_markdown: bool = is_markdown_text(english);
-    let theirs: Vec<NameUse<'_>> = names_of(english, is_markdown).map_err(|e| format!("the English sentence does not read: {e}"))?;
+    let theirs: Vec<NameUse<'_>> = match names_of(english, is_markdown) {
+        Ok(theirs) => theirs,
+        // A lone star or bracket builds in a Document's text alone, which names
+        // nothing.
+        Err(_) if markdown_names(english, false).is_ok() => return Ok(()),
+        Err(e) => return Err(format!("the English sentence does not read: {e}")),
+    };
     let ours: Vec<NameUse<'_>> = names_of(translated, is_markdown).map_err(|e| format!("the translation does not read: {e}"))?;
     if let Some(lost) = theirs.iter().find(|name| !ours.contains(name)) {
         return Err(format!("the translation lost {}", lost.spelled()));
@@ -309,7 +315,7 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 fn boxes_of(sentence: &str, is_markdown: bool) -> Vec<&str> {
     if is_markdown {
         let mut names: FileNamesFound<'_> = FileNamesFound::default();
-        return match read_file_markdown(sentence, &mut names) {
+        return match read_file_markdown(sentence, true, &mut names) {
             Ok(()) => names.children,
             Err(_) => Vec::new(),
         };
@@ -407,21 +413,22 @@ pub(crate) struct FileNamesFound<'a> {
 }
 
 /// The names a text Markdown's reader reads uses, for the build to check
-/// them.
+/// them. `refuses_lone_marks`: see `markdown::FileNames`.
 ///
 /// Returns the first thing that does not read.
-pub(crate) fn markdown_names(text: &str) -> Result<FileNamesFound<'_>, SentenceError> {
+pub(crate) fn markdown_names(text: &str, refuses_lone_marks: bool) -> Result<FileNamesFound<'_>, SentenceError> {
     let mut found: FileNamesFound<'_> = FileNamesFound::default();
-    read_file_markdown(text, &mut found)?;
+    read_file_markdown(text, refuses_lone_marks, &mut found)?;
     Ok(found)
 }
 
 /// Reads `text` as Markdown with a file's names, for the names alone.
 #[cfg(feature = "markdown")]
-fn read_file_markdown<'a>(text: &'a str, found: &mut FileNamesFound<'a>) -> Result<(), SentenceError> {
+fn read_file_markdown<'a>(text: &'a str, refuses_lone_marks: bool, found: &mut FileNamesFound<'a>) -> Result<(), SentenceError> {
     struct Collect<'f, 'a> {
         found: &'f mut FileNamesFound<'a>,
         text: &'a str,
+        refuses_lone_marks: bool,
     }
     impl Collect<'_, '_> {
         /// `name` as a slice of the text, so it lives as long as the
@@ -450,15 +457,18 @@ fn read_file_markdown<'a>(text: &'a str, found: &mut FileNamesFound<'a>) -> Resu
         fn picture(&mut self, address: &str) {
             self.found.pictures.push(Collect::in_text(self.text, address));
         }
+        fn refuses_lone_marks(&self) -> bool {
+            self.refuses_lone_marks
+        }
     }
     let formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(crate::units::Epx(16.0), crate::page::Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255]));
     let mut blocks: crate::blocks::Blocks = crate::blocks::Blocks::new();
-    crate::markdown::read_markdown_in_file(text, &formats, &mut Collect { found, text }, &mut blocks)
+    crate::markdown::read_markdown_in_file(text, &formats, &mut Collect { found, text, refuses_lone_marks }, &mut blocks)
 }
 
 /// With no Markdown reader, a text that needs one does not read.
 #[cfg(not(feature = "markdown"))]
-fn read_file_markdown<'a>(_: &'a str, _: &mut FileNamesFound<'a>) -> Result<(), SentenceError> {
+fn read_file_markdown<'a>(_: &'a str, _: bool, _: &mut FileNamesFound<'a>) -> Result<(), SentenceError> {
     error(0, "a text with Markdown's blocks needs gogo's `markdown` feature")
 }
 
@@ -772,6 +782,11 @@ mod tests {
         assert_eq!(check_translation(english, "**{$file}** gespeichert {draft}."), Err("the translation lost `[…](docs)`".to_string()));
         assert_eq!(check_translation(english, "[{$file}](docs) {draft} {$where}"), Err("the translation has `{$where}`, which the English sentence does not".to_string()));
         assert!(check_translation(english, "**{$file} [x](docs) {draft}").expect_err("no end").starts_with("the translation does not read"));
+        // A Document's text, which no Label's sentence could be.
+        #[cfg(feature = "markdown")]
+        for (english, translated) in [("2 * 3", "3 * 2"), ("- [worked] Built\n- 2 * 3", "- [worked] Gebaut\n- 2 * 3")] {
+            assert_eq!(check_translation(english, translated), Ok(()));
+        }
     }
 
     #[test]

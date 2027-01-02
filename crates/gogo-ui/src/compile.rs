@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 mod dock;
+mod document_text;
 mod drop_down;
 mod menu;
 mod text_template;
@@ -1205,9 +1206,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     let is_press = matches!(kind, Kind::Button | Kind::WindowButton | Kind::Check | Kind::Radio | Kind::Toggle | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem);
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
-        // Its text is code's, as long as a file: `text=` would be a
-        // Label's text, laid out whole.
-        PropKey::Text | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — code writes a Document's text (`set_markdown`, `set_text`), its lines start at its left edge, and they fold at its width with `wrap=true`; a short text a file writes is a Label's"),
+        PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — its lines start at its left edge and go down from its top, and they fold at its width with `wrap=true`; a text placed in its box is a Label's"),
         PropKey::Text if kind == Kind::DropDown => "`text=` on a DropDown — it shows the words of the row that is picked (`Radio small text=\"Small\"`), so it has none of its own".to_string(),
         PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::DropDown => format!("`{word}=` on a DropDown — it shows the row picked on one line, from its left edge, cut where the box ends"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
@@ -1519,6 +1518,9 @@ pub struct Compiler<'a> {
     /// file's order: sentence `n` is the Label whose `text=` holds rich
     /// text `n`. Its `Run`s are found when the arena's ids exist.
     pending_sentences: Vec<PendingSentence>,
+    /// Every Document's `text=rich"…"` read at its line, with its key
+    /// (`document_markdown`).
+    markdown_texts: Vec<(StrId, KeyId)>,
     fills: Vec<Fills>,
     /// Per widget instance being expanded, the innermost last: what its
     /// placement's `on:<signal>=` words wire (`Wiring`). Set aside with
@@ -2076,6 +2078,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         pending_behaviors: Vec::new(),
         pending_follows: Vec::new(),
         pending_sentences: Vec::new(),
+        markdown_texts: Vec::new(),
         choice_depth: 0,
         fills: Vec::new(),
         wirings: Vec::new(),
@@ -7076,7 +7079,7 @@ impl Compiler<'_> {
                 self.stop_value(c, *pos, key, line)
             }
             AstValue::Rich { .. } => {
-                self.error("G2025", line, "`rich\"…\"` is a Label's `text=`, written on the Label's own line — a theme value, a widget's parameter or a list takes a plain string");
+                self.error("G2025", line, "`rich\"…\"` is the `text=` of a Label or a Document, written on its own line — a theme value, a widget's parameter or a list takes a plain string");
                 Value::VText { text: self.intern(""), key: NO_KEY }
             }
             AstValue::Str { text, key: term, .. } => {
@@ -7441,7 +7444,7 @@ impl Compiler<'_> {
         if is_markdown && !cfg!(feature = "markdown") {
             self.error("G2038", line, "this text has more of Markdown than a sentence (a heading, a list, two paragraphs, `` `code` ``) — gogo reads it with its `markdown` feature, which this program turned off; turn the feature on, or write a sentence");
         } else if is_markdown {
-            match crate::sentence::markdown_names(english) {
+            match crate::sentence::markdown_names(english, true) {
                 Ok(found) => {
                     runs = found.runs.iter().map(|name| name.to_string()).collect();
                     values = found.values.iter().map(|name| name.to_string()).collect();
@@ -8057,15 +8060,18 @@ impl Compiler<'_> {
         if matches!(key, PropKey::Keys) {
             return self.keys_prop(p);
         }
-        // `rich"…"`: a Label's sentence, written on the Label's line.
+        if self.refuses_document_text_in_when(kind, key, p.line) {
+            return None;
+        }
+        // `rich"…"`: a Label's sentence or a Document's text, on its own line.
         // Needed apart: a `when` or a style that swapped it would swap
         // the sentence's names and formats under it.
         if let AstValue::Rich { text, key: term, line } = &p.value {
-            if key != PropKey::Text || kind != Some(Kind::Label) || self.in_when > 0 {
-                self.error_in(p.origin, "G2025", p.line, format!("`rich\"…\"` is a Label's `text=`, written on the Label's own line — `{}=` here takes a plain string", p.key));
+            if key != PropKey::Text || !matches!(kind, Some(Kind::Label | Kind::Document)) || self.in_when > 0 {
+                self.error_in(p.origin, "G2025", p.line, format!("`rich\"…\"` is the `text=` of a Label or a Document, written on its own line — `{}=` here takes a plain string", p.key));
                 return None;
             }
-            let value: Value = self.sentence(text, term.as_deref(), *line);
+            let value: Value = if kind == Some(Kind::Document) { self.document_markdown(text, term.as_deref(), *line) } else { self.sentence(text, term.as_deref(), *line) };
             return Some(Prop { key, value });
         }
         // A Button's autorepeat is read when the finger lands, once: a
@@ -13408,6 +13414,7 @@ impl Compiler<'_> {
                 self.page.drivers.push(AutoDriver { node, root, ..driver });
             }
         }
+        self.place_document_texts();
         self.place_sentences();
         self.check_boxes_for_code();
         self.place_style_formats();

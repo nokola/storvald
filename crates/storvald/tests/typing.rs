@@ -2411,13 +2411,13 @@ fn previewed(open: &mut Open, path: &str, preview: CodePreviewNames) -> String {
 #[test]
 fn an_example_in_the_docs_shows_what_it_draws() {
     const PATH: &str = "menu.gogo";
-    const PAGE: &str = "```gogo\nLabel one text=\"Saved\", font_size=40, font_color=$accent\nButton two text=\"Undo\"\n```\n\n```gogo error=G2001\n$size = 20\nLabel one text=\"Saved\"\nLabel two txt=\"Gone\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nPanel empty width=40, height=40\n```";
+    const PAGE: &str = "```gogo\nLabel one text=\"Saved\", font_size=40, font_color=$accent\nButton two text=\"Undo\"\n```\n\n```gogo error=G2001\n$size = 20\nLabel one text=\"Saved\"\nLabel two txt=\"Gone\"\n```\n\n```gogo partial\nwhen hovered background=red\n```\n\n```gogo\nstyle Big font_size=20\n```\n\n```gogo\nPanel empty width=40, height=40\n```\n\n```gogo\nDocument notes width=fill, height=fill\n```";
     let mut open: Open = Open::with("typing_examples", &[(PATH, "View menu { }\n")]);
     open.show(PATH);
     show_as_docs(&mut open, PATH, PAGE, 2000.0);
-    let rows: Vec<file_page::DocsGogoCodeSlot> = (0..5).map(|index| example(&mut open, PATH, index)).collect();
+    let rows: Vec<file_page::DocsGogoCodeSlot> = (0..6).map(|index| example(&mut open, PATH, index)).collect();
     let shown: Vec<String> = rows.iter().map(|row| previewed(&mut open, PATH, row.example)).collect();
-    assert_eq!(shown, ["Saved, Undo", "**Line 3, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?", "", "", ""], "with the docs' own `$accent`");
+    assert_eq!(shown, ["Saved, Undo", "**Line 3, G2001:** `txt=` is not a property \u{2014} did you mean `text=`?", "", "", "", ""], "with the docs' own `$accent`");
     for row in &rows[2..] {
         assert_eq!(open.rect(PATH, row.example.root).h, Epx::ZERO, "no empty plate");
     }
@@ -2510,7 +2510,7 @@ fn examples_are_drawn() {
         gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
     };
     open.show("menu.gogo");
-    for (name, link) in [("padding", "word:property/padding"), ("repeat", "word:line/repeat"), ("question", "docs:question/3")] {
+    for (name, link) in [("padding", "word:property/padding"), ("repeat", "word:line/repeat"), ("question", "docs:question/3"), ("document", "word:line/Document")] {
         let page: String = storvald::gogo_docs::DocsPage::at(link).and_then(|page| page.text()).expect("a page");
         show_as_docs(&mut open, "menu.gogo", &page, 1500.0);
         draw(&mut open, name);

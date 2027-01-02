@@ -142,7 +142,13 @@ Circle ring border_color=accent, border_thickness=1.5, width=50, height=50
 Where the lines of a block of code go. A line in a Document's `template CodeBlock`.
 
 ```gogo
-Document talk width=fill, height=fill {
+Document talk width=fill, height=fill, text=rich"""
+        Run the tests:
+
+        ```sh
+        cargo test
+        ```
+    """ {
     template CodeBlock for_type=sh {
         Row spacing=6 {
             CodeLines
@@ -269,16 +275,24 @@ View page {
   `host.ui.reset_layout()` goes back to the file's.
 
 <!-- line Document -->
-Shows a long text: a Markdown file, a log, an AI's reply that grows. Only what is in view is laid out, so a file of megabytes shows at once.
+Shows a long text: a help page, a Markdown file, a log, an AI's reply that grows. Only what is in view is laid out, so a file of megabytes shows at once.
 
 ```gogo
-Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed {
-    Label title text="Changes", font_size=24
-}
+Document notes width=fill, height=fill, padding=12, text=rich"""
+        # Changes
+
+        - **Faster**: a large file opens at once.
+        - Words can be [a link](https://example.com).
+
+        ```sh
+        cargo run --release
+        ```
+    """
 ```
 
-- **It scrolls itself**: never put it in a `Scroll`. With `height=hug` and `max_height=` it is as high as its words up to there, then scrolls. Boxes written in it stand above its text and scroll with it.
-- **Its text** comes from code: `set_markdown`, `set_text` for plain text, `append_markdown` for words at the end. `text_reader` and `set_read_text` read a long file on another thread.
+- **It scrolls itself**: never put it in a `Scroll`. With `height=hug` and `max_height=` it is as high as its words up to there, then scrolls. Boxes written in its `{ }` stand above its text and scroll with it.
+- **Its text** stands on its line: `text=rich"""…"""` is Markdown, `text="…"` plain text. A text of many pages is easier to edit in a `.md` file.
+- **Text from code** takes its place: `set_markdown`, `set_text` for plain text, `append_markdown` for words at the end. `text_reader` and `set_read_text` read a long file on another thread.
 - **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link of its own text goes to `on:run_activate=`, then a web address opens in the browser. A link on the line that opens a block of code, after its language, makes the whole block that link. A link in a Label that stands in it is the Label's: its `Run` hears the press, `on:activate=`. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **A long line** of plain text or code goes on past the edge, and the text scrolls sideways. `wrap=true` folds it. Markdown always folds.
@@ -331,7 +345,10 @@ A find bar over a `Document`: a field for the words, how many places have them, 
 ```gogo
 Column width=fill, height=fill {
     FindBar find visibility=gone, on:asked=Find
-    Document notes width=fill, height=fill
+    Document notes width=fill, height=fill, text=rich"""
+            # The moon
+            The moon is 384,400 km away. By car, that takes five months.
+        """
 }
 ```
 
@@ -1883,7 +1900,8 @@ A press on another tab raises `change`. On a `Dock` it is the tab of the pane in
 When a link in a text is pressed that the code put there: a Markdown link, on a Label or a `Document`. The handler carries which link: `Handler::LinkPressed(link)`.
 
 ```gogo
-Document notes width=fill, height=fill, on:run_activate=LinkPressed
+Document notes width=fill, height=fill, on:run_activate=LinkPressed,
+    text=rich"Read [what is new](https://example.com)."
 ```
 
 After it, TurboDot opens an address that starts with `https://`, `http://` or `mailto:`, unless the handler says not to (`event.prevent_default()`). `link_url` has the address of any other.
@@ -1894,7 +1912,8 @@ Tab goes from link to link, and Enter presses the one it is on. A link that the 
 When other words of a `Document` are selected, or its caret is somewhere else.
 
 ```gogo
-Document code width=fill, height=fill, on:select=CodeSelected
+Document code width=fill, height=fill, on:select=CodeSelected,
+    text="Drag over these words.\nA double click takes one word."
 ```
 
 The code asks where: `selection_start`, `selected_places`, `selected_words`.
@@ -1916,7 +1935,10 @@ Panel card padding=12, background=panel, on:show=play(comeIn) {
 When a task in a Markdown text is ticked: `- [ ] buy milk`. With this line the tasks of the text take a press, on the box or on the words.
 
 ```gogo
-Document todo width=fill, height=fill, on:task_toggle=Ticked
+Document todo width=fill, height=fill, on:task_toggle=Ticked, text=rich"""
+        - [ ] Buy milk
+        - [x] Call Anna
+    """
 ```
 
 The handler carries the task: its place, whether it is done, and `write_into`, which writes that into the Markdown.
@@ -3045,7 +3067,14 @@ theme dark {
 }
 
 View notesPage {
-    Document notes width=fill, height=fill
+    Document notes width=fill, height=fill, text=rich"""
+            # Changes
+            Read [what is new](https://example.com).
+
+            ```sh
+            cargo run
+            ```
+        """
 }
 ```
 
@@ -3717,7 +3746,10 @@ text_theme Reader {
 }
 
 View page {
-    Document notes width=fill, height=fill, text_theme=Reader
+    Document notes width=fill, height=fill, text_theme=Reader, text=rich"""
+            - Milk
+            - Eggs
+        """
 }
 ```
 
@@ -3793,7 +3825,7 @@ The color behind the line the caret is on, in a `Document` with `editable=true`.
 
 ```gogo
 Document code width=fill, height=fill, editable=true, line_numbers=true,
-    caret_line_color=#FFFFFF0D
+    caret_line_color=#FFFFFF0D, text="lives = 3\nspeed = 12"
 ```
 
 With words selected, it is the line where the selection ends.
@@ -4059,7 +4091,7 @@ With `editable=true` a `Document`'s text can be typed in, with the keys of a cod
 
 ```gogo
 Document code width=fill, height=fill, editable=true, line_numbers=true,
-    on:edit=TextTyped, on:change=TextLeft
+    on:edit=TextTyped, on:change=TextLeft, text="lives = 3\nspeed = 12"
 ```
 
 `on:edit=` hears each change, `on:change=` that the keyboard left a text that changed. The code reads the text with `source_of`. For a name or a message, take an `Input`.
@@ -4296,7 +4328,12 @@ text_theme Reader {
 }
 
 View page {
-    Document notes width=fill, height=fill, text_theme=Reader
+    Document notes width=fill, height=fill, text_theme=Reader, text=rich"""
+            | Day      | Weather |
+            |----------|---------|
+            | Saturday | Sun     |
+            | Sunday   | Rain    |
+        """
 }
 ```
 
@@ -4322,7 +4359,8 @@ For "at least" and "at most" take `min_height=` and `max_height=`. A `Scroll` wi
 The color behind the places of a `Document` that the code marks, such as every word a search found. Not written: `selection_color=` at half its strength, so that the place that is selected stands out.
 
 ```gogo
-Document notes width=fill, height=fill, highlight_color=#FFE08055
+Document notes width=fill, height=fill, highlight_color=#FFE08055,
+    text="The moon is 384,400 km away."
 ```
 
 The code marks them with `highlight_places`.
@@ -4496,7 +4534,8 @@ A row from the code takes it from its item: `level=$item.level`.
 With `line_numbers=true` each line of a `Document`'s plain text has its number at its left, dimmed: the margin of a code editor. A Markdown text shows none.
 
 ```gogo
-Document code width=fill, height=fill, line_numbers=true
+Document code width=fill, height=fill, line_numbers=true,
+    text="lives = 3\nspeed = 12\nname = \"Moon\""
 ```
 
 <!-- property loading, step loading -->
@@ -5171,7 +5210,8 @@ Button okButton .Pressy text="OK"
 With `scroll_past_end=true` a `Document` scrolls on until its last line is at the top of the view, as a code editor's text does: the last lines can stand where they are easy to read.
 
 ```gogo
-Document code width=fill, height=fill, scroll_past_end=true
+Document code width=fill, height=fill, scroll_past_end=true,
+    text="The first line\nThe last line can go up to the top."
 ```
 
 <!-- property scrollbar_side, step scrollbar_side -->
@@ -5464,7 +5504,7 @@ Column spacing=6 {
 
 - `/newStroke` after the words is their name in the files of other languages: `text="new stroke"/newStroke`.
 - `\n` starts a line, `\t` is a tab, `\"` and `\\` are the signs themselves.
-- `text=rich"…"` reads Markdown's marks: see `Label`.
+- `text=rich"…"` reads Markdown's marks: see `Label`, and `Document` for a whole page of Markdown.
 - Where they are in the box, `horizontal_alignment=` and `vertical_alignment=` say.
 
 <!-- property text_fit, step text_fit, property text_flip -->
@@ -8222,7 +8262,10 @@ They press Ctrl+F, and gogo's own `FindBar` opens over your `Document`:
 ```gogo
 Column width=fill, height=fill {
     FindBar find visibility=gone, on:asked=Find
-    Document notes width=fill, height=fill, padding=16
+    Document notes width=fill, height=fill, padding=16, text=rich"""
+            # The moon
+            The moon is 384,400 km away. By car, that takes five months.
+        """
 }
 ```
 
@@ -10610,7 +10653,8 @@ View page {
             Radio normal text="Normal letters"
             Radio large text="Large letters"
         }
-        Document sample width=fill, height=fill
+        Document sample width=fill, height=fill,
+            text=rich"Pick a size: **these words** follow."
     }
 }
 ```
@@ -11243,7 +11287,17 @@ theme dark {
 View textPage background=surface {
     Column width=fill, height=fill {
         Toggle darkLook on:change=darkChanged
-        Document sample width=fill, height=fill, font_color=text
+        Document sample width=fill, height=fill, font_color=text, text=rich"""
+                # A day at the lake
+                > Bring a warm coat.
+
+                - [The map](https://example.com/map)
+                - The boat leaves at `9:15`
+
+                | Day      | Weather |
+                |----------|---------|
+                | Saturday | Sun     |
+            """
     }
 }
 ```
@@ -11336,17 +11390,27 @@ host.nav.set_accent(ACCENTS[at].1);
   keeps it when the program's changes.
 
 <!-- question How do I show a long text or a file? -->
-A **Document** shows a long text your code writes: a Markdown file, a
-log, a help text of many pages. It lays out only the blocks near its
-view, so a file of megabytes shows its first lines at the next frame.
+A **Document** shows a long text: a help page, a Markdown file, a log. It
+lays out only the blocks near its view, so a file of megabytes shows its
+first lines at the next frame. A help page stands on the Document's own
+line, as Markdown:
 
 ```gogo
-View textPage {
-    Document sample width=fill, height=fill, padding=12
+View helpPage {
+    Document help width=fill, height=fill, padding=12, text=rich"""
+            # Saving
+
+            Your notes are saved as you type.
+
+            - **Ctrl+S** saves a copy.
+            - [The guide](https://example.com/guide) has the rest.
+        """
 }
 ```
 
-The tour's text page shows a Markdown file it builds in:
+A file, and a text that the program makes, come from code, which writes
+over the text of the line. The tour's text page shows a Markdown file that
+is built into the program:
 
 ```rust
 /// A Markdown file with every part a text shows (`ui/text_sample.md`).
@@ -11362,6 +11426,8 @@ fn loaded(&mut self, host: &mut Host<AppState>) {
 
 - **It scrolls itself**, with the wheel, a finger and its bar. Never put
   it in a `Scroll`.
+- **A text of many pages** belongs in a `.md` file, as the tour's: an
+  editor shows it as Markdown, and a translator gets one file a language.
 - `set_text` shows plain text, a block a line: a log, a file of code. A long
   line goes on past the edge; `wrap=true` on the Document folds it.
 - **A file with pictures beside it**: `set_markdown_in(NAMES.sample,
@@ -11464,7 +11530,7 @@ Write `editable=true` on the `Document` that shows it:
 View filePage {
     Document file width=fill, height=fill, padding=12, line_numbers=true,
         editable=true, scroll_past_end=true, on:edit=fileChanged,
-        on:change=saveFile
+        on:change=saveFile, text="lives = 3\nspeed = 12"
 }
 ```
 
@@ -11538,7 +11604,8 @@ address of your own, `[settings](tour:settings)`, and the Document's
 
 ```gogo
 View textPage {
-    Document sample width=fill, height=fill, on:run_activate=linkPressed
+    Document sample width=fill, height=fill, on:run_activate=linkPressed,
+        text=rich"Pick a language in the [settings](tour:settings)."
 }
 ```
 
@@ -11575,7 +11642,19 @@ handler in it gets the block:
 
 ```gogo
 View chatPage {
-    Document reply width=fill, height=fill, padding=12 {
+    Document reply width=fill, height=fill, padding=12, text=rich"""
+            Run the tests:
+
+            ```sh
+            cargo test
+            ```
+
+            Then change the speed:
+
+            ```rust
+            let speed = 12.5;
+            ```
+        """ {
         template CodeBlock for_type=sh {
             Row spacing=6 {
                 CodeLines
@@ -11620,7 +11699,14 @@ again when its text grows:
 
 ```gogo
 View chatPage {
-    Document reply width=fill, height=fill, padding=12 {
+    Document reply width=fill, height=fill, padding=12, text=rich"""
+            Seconds a build takes:
+
+            ```chart
+            before 21
+            after 9
+            ```
+        """ {
         template CodeBlock for_type=chart, on:change=ChartChanged {
             Surface bars draw=commands, width=fill, height=120
         }
@@ -11646,7 +11732,11 @@ the text, with any boxes in it:
 
 ```gogo
 View chatPage {
-    Document steps width=fill, height=fill, padding=12 {
+    Document steps width=fill, height=fill, padding=12, text=rich"""
+            - [worked] Build it
+            - [failed] Run the tests
+            - [running] Publish it
+        """ {
         template Bullet for_type=running {
             Image 12x12, source="res://ring.svg", is_playing=true, halign=right, valign=center
         }
@@ -11685,7 +11775,10 @@ on the Check or on the task's words ticks the task:
 
 ```gogo
 View textPage {
-    Document sample width=fill, height=fill, on:task_toggle=taskTicked
+    Document sample width=fill, height=fill, on:task_toggle=taskTicked, text=rich"""
+            - [ ] Buy milk
+            - [x] Call Anna
+        """
 }
 ```
 

@@ -46,6 +46,13 @@ impl Page {
             let longer: StrId = self.longer_of(text, &mut made);
             self.theme[at].value = Value::VText { text: longer, key };
         }
+        for at in 0..self.document_texts.len() {
+            let Value::VText { text, key } = self.document_texts[at].text else { continue };
+            // Markdown's marks would be made longer too.
+            if !self.document_texts[at].is_markdown {
+                self.document_texts[at].text = Value::VText { text: self.longer_of(text, &mut made), key };
+            }
+        }
         for at in 0..self.sentences.len() {
             let sentence: Sentence = self.sentences[at];
             if sentence.is_markdown {

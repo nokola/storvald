@@ -36,11 +36,12 @@ fn cards(folder: &Path, under: &str, out: &mut Vec<(String, String)>) {
 /// The questions of the cookbook with their answers.
 fn answers(cookbook: &str) -> Vec<(String, String)> {
     let mut answers: Vec<(String, String)> = Vec::new();
-    // A heading in a block of code is a comment of that code.
+    // A heading in a block of code is a comment of that code. Further in than 3
+    // spaces the marks are of a text in an example.
     let mut is_in_block: bool = false;
     let mut is_in_answer: bool = false;
     for line in cookbook.lines() {
-        is_in_block ^= line.trim_start().starts_with("```");
+        is_in_block ^= line.trim_start().starts_with("```") && !line.starts_with("    ");
         if let Some(question) = line.strip_prefix("## ").filter(|_| !is_in_block) {
             answers.push((question.to_string(), String::new()));
             is_in_answer = true;

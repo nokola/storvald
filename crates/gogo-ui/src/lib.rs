@@ -23,6 +23,7 @@ mod build_files;
 pub(crate) mod document;
 pub mod syntax;
 pub mod choice;
+pub mod document_text;
 pub mod text_template;
 pub mod color;
 pub mod compile;

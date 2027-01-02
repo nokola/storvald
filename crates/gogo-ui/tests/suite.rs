@@ -44,6 +44,7 @@ mod completion;
 mod diag_file;
 mod divider;
 mod document_edit;
+mod document_text;
 mod documents;
 mod double_clicks;
 mod draw_run;

@@ -207,7 +207,7 @@ impl Page {
     /// program's language table is read by those numbers, so a keyed text
     /// would show the translation of another of the program's keys.
     pub fn drop_translation_keys(&mut self) {
-        let values = self.props.iter_mut().map(|prop| &mut prop.value).chain(self.theme.iter_mut().map(|entry| &mut entry.value)).chain(self.values.iter_mut());
+        let values = self.props.iter_mut().map(|prop| &mut prop.value).chain(self.theme.iter_mut().map(|entry| &mut entry.value)).chain(self.values.iter_mut()).chain(self.document_texts.iter_mut().map(|of| &mut of.text));
         for value in values {
             if let Value::VText { key, .. } = value {
                 *key = NO_KEY;

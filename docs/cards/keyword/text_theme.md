@@ -21,7 +21,14 @@ theme dark {
 }
 
 View notesPage {
-    Document notes width=fill, height=fill
+    Document notes width=fill, height=fill, text=rich"""
+            # Changes
+            Read [what is new](https://example.com).
+
+            ```sh
+            cargo run
+            ```
+        """
 }
 ```
 

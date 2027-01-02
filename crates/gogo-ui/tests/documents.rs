@@ -686,10 +686,10 @@ fn codes(src: &str) -> Vec<String> {
     compile(src, &|_| None).diags.iter().filter(|diag| diag.code.starts_with('G')).map(|diag| diag.code.to_string()).collect()
 }
 
-/// A Document takes statics, a text theme and `on:run_activate=`; it
+/// A Document takes statics, a text theme, a text and `on:run_activate=`; it
 /// refuses a `Run` (G2028: its parts' looks are its text theme's),
 /// `on:hover=` (G0072: it scrolls under the mouse, as a Scroll does) and
-/// `text=` (code writes its text, G2002); it warns when its text has no
+/// `clip_text=` (G2002: it folds or scrolls); it warns when its text has no
 /// room (G9015).
 ///
 /// Red when a Document refuses what it takes, or builds what it refuses.
@@ -700,7 +700,8 @@ fn a_document_builds_with_its_words_and_refuses_the_rest() {
     assert_eq!(codes("View v { Document d { Run h2 font_size=20 } }"), vec!["G2028"]);
     // As a Scroll's: and with no `interactive=true`, a dead wire (G0073).
     assert_eq!(codes("View v { Document d on:hover=x }"), vec!["G0072", "G0073"]);
-    assert_eq!(codes("View v { Document d text=\"words\" }"), vec!["G2002"]);
+    assert_eq!(codes("View v { Document d text=\"words\" }"), Vec::<String>::new());
+    assert_eq!(codes("View v { Document d clip_text=end }"), vec!["G2002"]);
     // Its text with no room: a centered stack, a Scroll, its own hug.
     assert_eq!(codes("View v { Column c valign=center { Document d } }"), vec!["G9015"]);
     assert_eq!(codes("View v { Scroll s { Document d } }"), vec!["G9015"]);

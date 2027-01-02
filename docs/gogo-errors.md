@@ -1037,7 +1037,8 @@ Fix:
 
 ```gogo
 View page {
-    Document note width=fill, height=hug, max_height=200
+    Document note width=fill, height=hug, max_height=200,
+        text=rich"As tall as **its words**, and no taller than 200."
 }
 ```
 
@@ -1478,13 +1479,14 @@ View page {
 One `autorepeat_per_sec=` number keeps the pace even and takes no
 `autorepeat_speed_up_sec=`.
 
-## G2025 — `rich"…"` anywhere but a Label's own `text=`
+## G2025 — `rich"…"` anywhere but the own `text=` of a Label or a Document
 
-`rich` before a string makes it a sentence with marks: `**bold**`,
+`rich` before a string makes it a text with marks: `**bold**`,
 `*italic*`, `[words](name)` and `{$value}`. A Label shows one, from the
-`text=` on its own line. A Button's text, a page value, a style or a
-`when` takes a plain string: a style or a `when` that swapped a sentence
-would swap its names and looks under it.
+`text=` on its own line, and a Document a whole page of Markdown. A
+Button's text, a page value, a style or a `when` takes a plain string: a
+style or a `when` that swapped a sentence would swap its names and looks
+under it.
 
 Wrong:
 
@@ -1511,7 +1513,9 @@ blocks `` ` `` holds code. A mark with no end, or a letter that marks
 nothing (a star beside a space, in "2 * 3"), does not read: Markdown
 opens a mark right before a word and ends it right after one. A letter
 meant as itself is escaped: `\*`, `\[`, `\]`, `\{`, `\}`, or any other
-punctuation, as in Markdown.
+punctuation, as in Markdown. A Document's text is Markdown as a `.md` file
+has it: a star that marks nothing is a star there, and a new line is one in
+the text, between three quotes, not `\n`.
 
 Wrong:
 
@@ -1908,6 +1912,38 @@ View page {
     Column {
         Input prompt multiline=true, commit_on_enter=true
     }
+}
+```
+
+## G2041 — a Document's `text=` with what only a Label's takes
+
+A Document's `text=rich"…"` is Markdown as a `.md` file has it: a link has
+its whole address, and nothing in it names a part of the page. `{$value}`,
+`{name}` and `[words](name)` are a Label's. A brace meant as itself is
+written `\{`.
+
+A `when` cannot change the text. Code writes another with `set_markdown`, and
+so it does for a Document in a `repeat`'s row, which takes no `text=`.
+
+Wrong:
+
+```gogo error=G2041
+View page {
+    Document help width=fill, height=fill, text=rich"""
+            # Saving
+            Pick another folder in the [settings](settings).
+        """
+}
+```
+
+Fix (an address of your own, which the handler knows):
+
+```gogo
+View page {
+    Document help width=fill, height=fill, on:run_activate=linkPressed, text=rich"""
+            # Saving
+            Pick another folder in the [settings](app:settings).
+        """
 }
 ```
 
@@ -4010,7 +4046,7 @@ Fix:
 
 ```gogo
 Column reader valign=center {
-    Document readme height=400
+    Document readme height=400, text=rich"# Read me"
 }
 ```
 
@@ -4153,7 +4189,11 @@ Document talk width=fill, height=fill {
 Right: the room around the boxes is a box's.
 
 ```gogo
-Document talk width=fill, height=fill {
+Document talk width=fill, height=fill, text=rich"""
+        ```sh
+        cargo test
+        ```
+    """ {
     template CodeBlock for_type=sh {
         Row padding=4 {
             CodeLines

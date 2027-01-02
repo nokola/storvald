@@ -94,6 +94,11 @@ What changed in Storvald for the people who use it, newest first.
   `template CodeBlock for_type=sh { Row { … } }` holds a `CodeLines`, where the code goes, and your
   buttons beside it or a picture under it. The code of a press gets the block's text, and
   `on:change=` on the template's line hears each block that comes into view.
+- **In a gogo page of your own, a `Document` has its text on its line**: `text=rich"""…"""` is
+  Markdown, with headings, lists and blocks of code, and `text="…"` is plain text. A text that your
+  code writes takes its place. Each `Document` in gogo's docs now shows the text of its example.
+- **Fixed: the colors of a Markdown file turned wrong after gogo code with a Markdown text in it**,
+  where that text had a block of code of its own.
 - **Fixed, in a gogo page of your own: words that fold ran over what is under them** in a box with a
   written width in a wider one (`Column width=200`), and in a box with `width=fill` in a `Flow`.
 - **A command in a chat shows from its start, with a ring that turns while it runs**, then a green
