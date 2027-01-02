@@ -9,15 +9,15 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2027-01-02T09:08:29Z, commit [5b7d1b3](https://github.com/nokola/storvald/commit/5b7d1b3dfbc5e1b9cb6fed73a6b7bd85387f5cd7), rustc 1.101.0, machine `github-ubuntu26`. 791 runs so far.
+2027-01-02T12:18:55Z, commit [5b7d1b3](https://github.com/nokola/storvald/commit/5b7d1b3dfbc5e1b9cb6fed73a6b7bd85387f5cd7), rustc 1.101.0, machine `github-ubuntu26`. 792 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,359,980 | -0.0 % | 3,190 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 814,483 | +0.0 % | 249 | 6 | 8 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,360,026 | +0.0 % | 3,190 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 814,506 | +0.0 % | 249 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 148,333 | +0.0 % | 48 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,180,348 | +0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,803,616 | +0.0 % | 2,545 | 0 | 0 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,179,604 | -0.0 % | 386 | 115 | 192 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,803,532 | -0.0 % | 2,545 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 17,299,342 | +0.0 % | 1,009 | 413 | 710 |
 | `open_list_page_again` | same tap, at page's second open | 1,790,617 | +0.0 % | 2,539 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,498,264 | +0.0 % | 599 | 413 | 710 |
@@ -27,11 +27,11 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `scroll_step` | finger pans the list one step, and the frame after | 3,420,780 | +0.0 % | 0 | 0 | 0 |
 | `slider_drag_step` | finger drags a slider one step, and the frame after | 62,587 | +0.0 % | 0 | 0 | 0 |
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,860,707 | +0.0 % | 2 | 413 | 708 |
-| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,786,910 | +0.0 % | 2 | 436 | 718 |
+| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,786,898 | -0.0 % | 2 | 436 | 718 |
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 562,655 | +0.0 % | 0 | 0 | 0 |
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,120,899 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 68,476 | +0.0 % | 3 | 0 | 2 |
-| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 127,257,526 | +0.0 % | 884 | 2 | 4 |
+| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 127,257,559 | +0.0 % | 884 | 2 | 4 |
 | `letter_typed` | letter is typed into the middle of that code, and the frame after | 656,039 | +0.0 % | 53 | 0 | 2 |
 | `line_typed` | Enter is pressed there, and the frame after | 524,462 | +0.0 % | 52 | 0 | 2 |
 | `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 198,409,570 | +0.0 % | 100 | 0 | 2 |
