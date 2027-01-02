@@ -31,7 +31,7 @@ View homePage background=$space {
                     Image mark source="res://icon/storvald.svg", width=44, height=44, valign=center
                     Column {
                         Label title text="Storvald", font_size=40, font_color=$ink, valign=center
-                        Label text="Early Alpha Build", padding_left=90, font_color=yellow
+                        Label text="There is no spoon", padding_left=90, font_color=yellow
                     }
                 }
                 gap 18
