@@ -101,7 +101,7 @@ fn a_new_chat_and_a_new_terminal_open_in_the_group_of_their_button() {
     let at_the_end = |program: &Program<AppState>, pane: NodeId| {
         let ([chat], [terminal]) = (&buttons(content(program), NEW_CHAT)[..], &buttons(content(program), NEW_TERMINAL)[..]) else { panic!("one of each shows") };
         let (tab, strip): (RectEpx, RectEpx) = (tab_of(program, pane), rect(program, content(program).strip_of_pane(pane).expect("its strip")));
-        assert!(chat.x >= tab.right() && terminal.x >= chat.right() && terminal.right() == strip.right() - Epx(5.0), "{tab:?} {chat:?} {terminal:?} {strip:?}");
+        assert!(chat.x >= tab.right() && terminal.x >= chat.right() && terminal.right() == strip.right() - Epx(4.0), "{tab:?} {chat:?} {terminal:?} {strip:?}");
         assert!(chat.y >= strip.y && chat.bottom() <= strip.bottom(), "in the strip: {strip:?} {chat:?}");
     };
     at_the_end(&program, PROJECT.side_pane);

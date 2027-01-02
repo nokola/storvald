@@ -19,7 +19,7 @@ use crate::draw::{Draw, DrawCache, DrawStats};
 use crate::layout::{LayoutCache, LayoutStats, RectEpx, ShownRich, TextMeasure};
 use crate::locale::{KeyName, Locale};
 use crate::new_numbers::NewNumbers;
-use crate::font_style::FontKey;
+use crate::font_style::{FontKey, FontWeight, StyledFiles};
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
@@ -900,6 +900,14 @@ fn level_of(value: Option<Value>) -> u16 {
     match value {
         Some(Value::VNum(v)) => v.max(0.0).round() as u16,
         _ => 0,
+    }
+}
+
+/// The weight a `font_weight=` holds; `None` for a value that is no weight.
+fn weight_of(value: Value) -> Option<FontWeight> {
+    match value {
+        Value::VNum(number) => FontWeight::from_number(number),
+        _ => None,
     }
 }
 
@@ -8861,7 +8869,7 @@ impl Runtime {
             let mut sources: Vec<MarkdownSource> = std::mem::take(&mut self.markdown_sources);
             for kept in sources.iter_mut() {
                 let theme: StrId = self.text_theme_of(page, kept.label).map_or(NO_STR, |theme| theme.name);
-                kept.is_owed |= theme != kept.theme || self.label_family(page, kept.label) != kept.family;
+                kept.is_owed |= theme != kept.theme || self.text_family(page, kept.label) != kept.family;
             }
             self.markdown_sources = sources;
         }
@@ -8888,8 +8896,7 @@ impl Runtime {
             };
             blocks.write_rich_with(&mut rich, self.bullet_of(page, theme.as_ref()), &pictures);
             kept.is_loading = is_loading.get();
-            kept.family = self.label_family(page, kept.label);
-            self.write_family_files(page, kept.family, rich.formats_mut());
+            kept.family = self.text_family(page, kept.label);
             self.set_rich_by_id(page, kept.label, rich.as_rich_str());
             self.attach_label_tasks(page, kept.label);
         }
@@ -9100,6 +9107,8 @@ impl Runtime {
                 None => crate::text_template::bullet_names(page, node),
             };
         }
+        let family: Option<TextFamily> = self.text_family(page, node);
+        formats.styled_files = family.map(|family| self.styled_files(page, family));
         let Some(theme) = theme else { return formats };
         for (level, part) in TextPart::HEADINGS.into_iter().enumerate() {
             self.write_text_words(page, theme.words(page, part), &mut formats.headings[level]);
@@ -9134,7 +9143,6 @@ impl Runtime {
     /// Needed by a style's format (`style_format`) and by a text theme's
     /// parts alike: both keep their words as written, `$tokens` and all.
     fn write_text_words(&mut self, page: &Page, words: &[(PropKey, Value)], format: &mut TextFormat) {
-        use crate::font_style::FontWeight;
         // The words' own `font=` and `font_weight=`: a family among
         // them is one of its files, picked once every word is read.
         let (mut written_font, mut weight): (Option<StrId>, Option<FontWeight>) = (None, None);
@@ -10244,8 +10252,12 @@ impl Runtime {
             {
                 self.markdown_blocks = blocks;
             }
-            let family: Option<LabelFamily> = self.label_family(page, sentence.label);
-            self.write_family_files(page, family, rich.formats_mut());
+            // Markdown's words have their files already: each such format
+            // names its font, and stays as it is.
+            if let Some(family) = self.text_family(page, sentence.label) {
+                let files: StyledFiles = self.styled_files(page, family);
+                rich.formats_mut().iter_mut().for_each(|format| files.write_on(format));
+            }
             page.rich_texts[sentence.rich.index()] = rich;
             self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, formats, is_translated };
             self.resolve_changes.rewritten.push(sentence.label);
@@ -10263,7 +10275,7 @@ impl Runtime {
         theme.hash(&mut hasher);
         // Another family, weight or italic of the Label builds the
         // sentence again: its bold and italic words are in another file.
-        let label: Option<LabelFamily> = self.label_family(page, sentence.label);
+        let label: Option<TextFamily> = self.text_family(page, sentence.label);
         label.hash(&mut hasher);
         self.run_formats.clear();
         let (first, count): (u32, u32) = sentence.runs;
@@ -10278,8 +10290,8 @@ impl Runtime {
                 Some(Value::VColor(color)) => Some(color),
                 _ => None,
             };
-            let weight: Option<crate::font_style::FontWeight> = match self.resolved.prop(page, run, PropKey::FontWeight) {
-                Some(Value::VNum(number)) => crate::font_style::FontWeight::from_number(number),
+            let weight: Option<FontWeight> = match self.resolved.prop(page, run, PropKey::FontWeight) {
+                Some(Value::VNum(number)) => FontWeight::from_number(number),
                 _ => None,
             };
             // A `Run` whose own `font=` is a family: the family's file
@@ -10290,7 +10302,7 @@ impl Runtime {
             let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = match (font.filter(|font| page.is_font_family(*font)), label) {
                 (Some(family), _) => page.font_look(Some(family), weight, is_on(PropKey::Italic)),
                 (None, Some(label)) if font.is_none() && (weight.is_some() || is_on(PropKey::Italic)) => page.font_look(Some(label.family), weight.or(label.weight), is_on(PropKey::Italic) || label.is_italic),
-                _ => (font, weight.is_some_and(crate::font_style::FontWeight::is_heavy), is_on(PropKey::Italic)),
+                _ => (font, weight.is_some_and(FontWeight::is_heavy), is_on(PropKey::Italic)),
             };
             let is_underlined: bool = is_on(PropKey::Underline);
             let (color, background) = (color_of(PropKey::FontColor), color_of(PropKey::Background));
@@ -10520,38 +10532,34 @@ impl Runtime {
         self.tap_shown(page, label, owned, rects)
     }
 
-    /// The family `label`'s `font=` names, its own or the nearest above
-    /// it, with the Label's weight and italic. `None` for a Label whose
-    /// font is one file, and on a page with no `font_family`.
-    fn label_family(&self, page: &Page, label: NodeId) -> Option<LabelFamily> {
+    /// The family that the `font=` of `node`, a Label or a Document, names,
+    /// its own or the nearest above it, with the node's weight and italic.
+    /// `None` for a text whose font is one file, and on a page with no
+    /// `font_family`.
+    fn text_family(&self, page: &Page, node: NodeId) -> Option<TextFamily> {
         if page.font_family_rows.is_empty() {
             return None;
         }
-        let family: StrId = self.resolved.plain_font(page, label).filter(|font| page.is_font_family(*font))?;
-        Some(LabelFamily { family, weight: self.resolved.font_weight(page, label), is_italic: self.resolved.bool_by_id(page, label, PropKey::Italic) == Some(true) })
+        let family: StrId = self.resolved.plain_font(page, node).filter(|font| page.is_font_family(*font))?;
+        Some(TextFamily { family, weight: self.resolved.font_weight(page, node), is_italic: self.resolved.is_italic(page, node) })
     }
 
-    /// Gives each bold or italic format of `formats` that names no font
-    /// the file of `family` for that look: a `**bold**` word is in the
-    /// family's bold file, an `*italic*` one in its italic file.
+    /// The files of `text`'s family for its bold and its italic words: a
+    /// `**bold**` word is in the family's bold file, an `*italic*` one in
+    /// its italic file.
     ///
-    /// Needed because the text engine knows one file a format: with no
-    /// file named, it draws the Label's own file thicker or leaned, and
-    /// the family's real bold file is never used.
-    ///
-    /// A bold word asks for weight 700, or the Label's own weight where
-    /// that is heavier. A look the family has no file for stays on the
-    /// format, for the engine to draw (`Page::font_look`). Does nothing
-    /// for `None`. Allocates only the first time a file is named.
-    fn write_family_files(&mut self, page: &Page, family: Option<LabelFamily>, formats: &mut [TextFormat]) {
-        use crate::font_style::FontWeight;
-        let Some(label) = family else { return };
-        for format in formats.iter_mut().filter(|format| format.font.is_none() && (format.is_bold || format.is_italic)) {
-            let weight: Option<FontWeight> = if format.is_bold { Some(label.weight.map_or(FontWeight::BOLD, |weight| weight.max(FontWeight::BOLD))) } else { label.weight };
-            let (file, is_bold, is_italic): (Option<StrId>, bool, bool) = page.font_look(Some(label.family), weight, format.is_italic || label.is_italic);
-            format.font = file.map(|file| self.run_font(page, file));
-            (format.is_bold, format.is_italic) = (is_bold, is_italic);
-        }
+    /// A bold word asks for weight 700, or the text's own weight where that
+    /// is heavier. A look the family has no file for is left to the text
+    /// engine to draw (`Page::font_look`). Allocates only the first time a
+    /// file is named: it runs each frame for a Document.
+    fn styled_files(&mut self, page: &Page, text: TextFamily) -> StyledFiles {
+        use crate::font_style::StyledFile;
+        let bold: FontWeight = text.weight.map_or(FontWeight::BOLD, |weight| weight.max(FontWeight::BOLD));
+        let mut file_for = |weight: Option<FontWeight>, is_italic: bool| {
+            let (file, is_bold, is_italic): (Option<StrId>, bool, bool) = page.font_look(Some(text.family), weight, is_italic);
+            StyledFile { file: file.map(|file| self.run_font(page, file)), is_bold, is_italic }
+        };
+        StyledFiles { bold: file_for(Some(bold), text.is_italic), italic: file_for(text.weight, true), bold_italic: file_for(Some(bold), true) }
     }
 
     /// The face key of a `Run`'s `font=`, made on its first use and kept.
@@ -12097,19 +12105,19 @@ pub struct TapPlace {
     pub rect: RectEpx,
 }
 
-/// The font family a Label's text is in, with the Label's own weight
-/// and italic (`Runtime::label_family`).
+/// The font family the text of a Label or a Document is in, with that
+/// box's own weight and italic (`Runtime::text_family`).
 ///
-/// Needed by a bold or italic word inside the Label's text: such a word
-/// is drawn in the family's file for that look, not in the Label's own
-/// file drawn thicker.
+/// Needed by a bold or italic word inside the text: such a word is drawn
+/// in the family's file for that look (`Runtime::styled_files`), not in
+/// the box's own file drawn thicker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct LabelFamily {
+struct TextFamily {
     /// The family's key (`Page::is_font_family`).
     family: StrId,
-    /// The Label's `font_weight=`, its own or the nearest above it.
-    weight: Option<crate::font_style::FontWeight>,
-    /// The Label's own `italic=true`.
+    /// The box's `font_weight=`, its own or the nearest above it.
+    weight: Option<FontWeight>,
+    /// The box's own `italic=true`.
     is_italic: bool,
 }
 
@@ -12118,9 +12126,9 @@ struct LabelFamily {
 struct MarkdownSource {
     label: NodeId,
     /// The family its Label drew in when it was last read, with the
-    /// Label's weight and italic (`Runtime::label_family`).
+    /// Label's weight and italic (`Runtime::text_family`).
     #[cfg(feature = "markdown")]
-    family: Option<LabelFamily>,
+    family: Option<TextFamily>,
     #[cfg(feature = "markdown")]
     source: String,
     /// The folder a picture's relative path is read against
@@ -13002,7 +13010,18 @@ impl Resolved {
         if page.nodes[node].text_styles == 0 && !self.is_text_styled_by_code && page.font_family_rows.is_empty() {
             return font;
         }
-        let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = self.styled_font(page, node, font);
+        self.font_in_look(page, node, font, self.font_weight(page, node), self.is_italic(page, node))
+    }
+
+    /// The font key `node`'s text is drawn in while its `font_weight=` is
+    /// `weight` and its `italic=` is `is_italic`. `font`: what its `font=`
+    /// holds, a file or a family (`plain_font`).
+    ///
+    /// Needed as the one way from a look to a key: the layout measures the
+    /// looks a `when` can turn a text to (`fonts_of_looks`), and each has to
+    /// be the key that look is drawn in.
+    fn font_in_look(&self, page: &Page, node: NodeId, font: Option<StrId>, weight: Option<FontWeight>, is_italic: bool) -> Option<StrId> {
+        let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = page.font_look(font, weight, is_italic);
         let rooms: u8 = page.nodes[node].text_styles & (Node::BOLD_ROOM | Node::ITALIC_ROOM);
         if rooms != 0
             && let Some(lines) = self.lines_font(page, node, font, (is_bold, is_italic), rooms)
@@ -13043,32 +13062,48 @@ impl Resolved {
         }
     }
 
-    /// The font file `node`'s text is drawn in, with what its
-    /// `font_weight=` and `italic=` say now: (the file, bold, italic),
-    /// as `Page::font_look` picks them. `font`: what the node's `font=`
-    /// holds, a file or a family.
-    #[inline(never)]
-    fn styled_font(&self, page: &Page, node: NodeId, font: Option<StrId>) -> (Option<StrId>, bool, bool) {
-        page.font_look(font, self.font_weight(page, node), self.bool_by_id(page, node, PropKey::Italic) == Some(true))
+    /// True while `node`'s own `italic=` is on: the word is not taken from a
+    /// box above it.
+    fn is_italic(&self, page: &Page, node: NodeId) -> bool {
+        self.bool_by_id(page, node, PropKey::Italic) == Some(true)
     }
 
     /// `font_weight=` of `node`, its own or the nearest above it
     /// (`inherited`); `None` when none is written.
-    fn font_weight(&self, page: &Page, node: NodeId) -> Option<crate::font_style::FontWeight> {
-        match self.inherited(page, node, PropKey::FontWeight) {
-            Some(Value::VNum(number)) => crate::font_style::FontWeight::from_number(number),
-            _ => None,
-        }
+    fn font_weight(&self, page: &Page, node: NodeId) -> Option<FontWeight> {
+        self.inherited(page, node, PropKey::FontWeight).and_then(weight_of)
     }
 
-    /// The font key of `node` with no style from its own words
-    /// (`plain_font`), and what its `bold=` and `italic=` say now.
+    /// The font key of each look `node`'s text has: the one with no `when`
+    /// on, and each that a `when` of its file turns it to (`font_weight=`,
+    /// `italic=`), in every pairing of the two words.
     ///
-    /// Needed by the layout, which measures a box that a `when` can
-    /// turn bold in each of the fonts it can show
-    /// (`Node::BOLD_ROOM`).
-    pub(crate) fn font_and_style(&self, page: &Page, node: NodeId) -> (Option<StrId>, bool, bool) {
-        self.styled_font(page, node, self.plain_font(page, node))
+    /// Needed by the layout, which gives a text that a `when` can turn bold
+    /// the room of its widest look (`Node::BOLD_ROOM`): a picked tab then
+    /// pushes no tab. In a `font_family` a bolder look is another file, with
+    /// other letters.
+    ///
+    /// Gotcha: a look comes more than once when two `when`s write the same
+    /// weight, and the look shown now is among them. A weight that code
+    /// wrote is not.
+    pub(crate) fn fonts_of_looks<'a>(&'a self, page: &'a Page, node: NodeId) -> impl Iterator<Item = Option<StrId>> + 'a {
+        let font: Option<StrId> = self.plain_font(page, node);
+        let shown = |key: PropKey, value: Value| shown_for_key(page, self.variant, value, key);
+        let weight: Option<Value> = page.prop(node, PropKey::FontWeight).map(|value| shown(PropKey::FontWeight, value)).or_else(|| self.inherited_above(page, node, PropKey::FontWeight));
+        let italic: Option<Value> = page.prop(node, PropKey::Italic).or_else(|| page.kind_default(page.nodes[node].themed_kind(), PropKey::Italic, self.variant)).map(|value| shown(PropKey::Italic, value));
+        std::iter::once(weight).chain(self.words_of_whens(page, node, PropKey::FontWeight).map(Some)).flat_map(move |weight| {
+            let italics = std::iter::once(italic).chain(self.words_of_whens(page, node, PropKey::Italic).map(Some));
+            italics.map(move |italic| self.font_in_look(page, node, font, weight.and_then(weight_of), italic == Some(Value::VBool(true))))
+        })
+    }
+
+    /// What each `when` of `node` writes for `key`, in the shown variant,
+    /// whether the `when` is on or not.
+    fn words_of_whens<'a>(&'a self, page: &'a Page, node: NodeId, key: PropKey) -> impl Iterator<Item = Value> + 'a {
+        let (first, count): (u32, u32) = page.nodes[node].whens;
+        let whens: &[When] = &page.whens[first as usize..(first + count) as usize];
+        let words = whens.iter().flat_map(|when| &page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize]);
+        words.filter(move |word| word.key == key).map(move |word| shown_for_key(page, self.variant, word.value, key))
     }
 
     /// A text default that flows down the tree: the node's own value,

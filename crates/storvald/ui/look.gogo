@@ -1,6 +1,14 @@
 // What every page of Storvald shares: its font and its colors.
+
+// A file for each weight: `font_weight=bold`, and a bold word in a chat or a
+// `.md` file, take letters drawn bold, in place of the regular ones thickened.
+$roboto = font_family {
+    regular = "res://assets/Roboto Regular.ttf"
+    bold = "res://assets/Roboto Bold.ttf"
+}
+
 theme {
-    font = "res://assets/Roboto Regular.ttf"
+    font = $roboto
     // gogo's own colors, which its widgets are in too: a `ProgressBar`, a
     // `FindBar`, the mark of a picked Radio.
     accent = #4D8DFF

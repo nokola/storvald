@@ -5683,21 +5683,21 @@ The picked tab's words turn bold, and no tab moves.
   letters. A tab sized by the words it shows now would grow when
   picked and push the tabs after it. So a box whose `when` writes
   `font_weight=` or `italic=` is always as wide as its words in bold, picked
-  or not. You write no word for it.
+  or not, in a family of fonts too. You write no word for it.
 - **No word changes line, and a link pushes no word.** The same rule
-  holds inside a text. A wrapped Label that turns bold ends each line
-  where its bold words end it, in both looks. A link in a sentence
-  (`Run docs { when hovered { font_weight=bold } }`) keeps each word the room
-  of its bold letters, so the words after it stay put under the mouse.
+  holds inside a text whose font is one file. A wrapped Label that turns
+  bold ends each line where its bold words end it, in both looks. A link
+  in a sentence (`Run docs { when hovered { font_weight=bold } }`) keeps
+  each word the room of its bold letters, so the words after it stay put
+  under the mouse. In a family the text's box stays as it is, but a word
+  can change line.
 - **Where the bold comes from.** A family
   (`$body = font_family { regular = "…", bold = "…" }`, `font=$body`)
   has a file for it: the letters a type designer drew. With one file
   in `font=`: a variable font file (Sora, Inter, Roboto Flex) holds
   every weight, so its bold is its own too. Any other file has one
   weight, and gogo draws its bold: the regular letters, thicker. Drawn
-  bold takes the room of the regular words, so nothing is kept. The
-  room a tab keeps is its own file's bold: a tab that turns to another
-  file of a family takes that file's room when it turns.
+  bold takes the room of the regular words, so nothing is kept.
 - **Any box that shows text takes `font_weight=` and `italic=`**: a Label, a
   Button, an Input, a Check, a Radio, a Toggle. The words are the box's
   own: a Label inside a bold Button writes its own.

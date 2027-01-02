@@ -55,6 +55,11 @@ pub struct MarkdownFormats {
     /// for_type=worked`): an item that starts `[worked]` shows those boxes as
     /// its bullet. `None`: none, and such an item shows its text as it is.
     pub bullets: Option<std::sync::Arc<[Box<str>]>>,
+    /// The files of bold and italic words, for a text whose font is a
+    /// `font_family`. `None` for a text in one file: the text engine draws
+    /// its bold and its italic. Words with a font of their own (`code
+    /// font=`) keep it.
+    pub styled_files: Option<crate::font_style::StyledFiles>,
 }
 
 impl MarkdownFormats {
@@ -79,6 +84,7 @@ impl MarkdownFormats {
             task: TaskLook::new(font_size),
             code_colors: CodeColors::new(color),
             bullets: None,
+            styled_files: None,
         }
     }
 }
@@ -232,10 +238,13 @@ fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut
     for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
-    match reader.error {
-        Some(error) => Err(error),
-        None => Ok(()),
+    // Once every word has its whole format: bold code keeps its bold, which
+    // a file written earlier would take with it when code's own font
+    // replaces that file.
+    if let Some(files) = &formats.styled_files {
+        reader.out.formats_mut().iter_mut().for_each(|format| files.write_on(format));
     }
+    reader.error.map_or(Ok(()), Err)
 }
 
 /// The format a block gives its words before a word's own (bold, a

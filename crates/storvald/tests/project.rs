@@ -1042,9 +1042,10 @@ fn a_row_is_lit_from_edge_to_edge() {
     program.mouse_moved(at, 3.0, Mods::NONE);
     check(&mut program, "hovered", [0x31, 0x34, 0x3C, 0xFF]);
     program.mouse_button(Buttons::PRIMARY, true, at, 4.0, Mods::NONE);
-    check(&mut program, "pressed", [0x2F, 0x4C, 0x7A, 0xFF]);
+    // `$pick`: 36 % of the accent over the page's color.
+    check(&mut program, "pressed", [0x34, 0x4D, 0x79, 0xFF]);
     program.mouse_button(Buttons::PRIMARY, false, at, 5.0, Mods::NONE);
-    check(&mut program, "picked", [0x2F, 0x4C, 0x7A, 0xFF]);
+    check(&mut program, "picked", [0x34, 0x4D, 0x79, 0xFF]);
 }
 
 /// What an open file's pane shows is what the file holds: Markdown as it

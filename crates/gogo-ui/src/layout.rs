@@ -1726,46 +1726,40 @@ impl<'a> Lay<'a> {
         };
         let rooms: u8 = self.page.nodes[id].text_styles & (Node::BOLD_ROOM | Node::ITALIC_ROOM);
         if rooms != 0 {
-            return self.style_room(id, text, bound, is_folded_to_a_word, rooms, (w, h));
+            return self.style_room(id, text, bound, is_folded_to_a_word, (w, h));
         }
         (w, h)
     }
 
     /// `now`, the room of `id`'s text in the font it shows in, made as
     /// wide and as tall as the text is in each font a `when` of the
-    /// box can turn it to: bold or not for `Node::BOLD_ROOM`, italic or
-    /// not for `Node::ITALIC_ROOM`. `bound` and `is_folded_to_a_word`:
-    /// as `text_extent` measured `now`.
+    /// box can turn it to (`Resolved::fonts_of_looks`): a font file's own
+    /// bold, a family's bold file. `bound` and `is_folded_to_a_word`: as
+    /// `text_extent` measured `now`.
     ///
-    /// Needed so a `when` that turns a box's words bold moves no box: a
-    /// font file's own bold is wider than its regular letters, and a
-    /// picked tab that grew would push the tabs after it.
+    /// Needed so a `when` that turns a box's words bold moves no box:
+    /// bold letters are wider than regular ones, and a picked tab that
+    /// grew would push the tabs after it.
     ///
     /// A text in a font with no bold of its own is as wide in bold: the
     /// second measure answers from what the text engine kept.
     ///
     /// A wrapped text is measured in each font with its lines ended as
-    /// one look ends them (`Page::lines_look`), as `Resolved::font`
-    /// hands it to a draw: no word changes line when the look does.
+    /// one look ends them (`Page::lines_look`), as a draw gets it: no
+    /// word changes line when the look does.
+    ///
+    /// Gotcha: that holds within one file. A wrapped text in a
+    /// `font_family` keeps its box, and ends its lines as each file's own
+    /// letters do: a word can change line
+    /// (docs/todo-page-transition.md/PT51.3).
     #[cold]
     #[inline(never)]
-    fn style_room(&self, id: NodeId, text: ShownText<'_>, bound: Option<Epx>, is_folded_to_a_word: bool, rooms: u8, now: (Epx, Epx)) -> (Epx, Epx) {
-        let (plain, is_bold, is_italic): (Option<StrId>, bool, bool) = self.res.font_and_style(self.page, id);
+    fn style_room(&self, id: NodeId, text: ShownText<'_>, bound: Option<Epx>, is_folded_to_a_word: bool, now: (Epx, Epx)) -> (Epx, Epx) {
+        let shown_now: Option<StrId> = self.res.font(self.page, id);
         let font_size: Epx = self.font_size(id);
-        let is_wrapped: bool = self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false);
         let (mut w, mut h): (Epx, Epx) = now;
-        for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
-            let is_shown_now: bool = (bold, italic) == (is_bold, is_italic);
-            let is_reached: bool = (bold == is_bold || rooms & Node::BOLD_ROOM != 0) && (italic == is_italic || rooms & Node::ITALIC_ROOM != 0);
-            if is_shown_now || !is_reached {
-                continue;
-            }
-            let lines: Option<StrId> = if is_wrapped { Page::lines_look((bold, italic), rooms).and_then(|lines| self.page.lines_font(plain.unwrap_or(NO_STR), (bold, italic), lines)) } else { None };
-            let font: Option<&str> = match lines {
-                Some(lines) => Some(self.page.str(lines)),
-                None if bold || italic => self.page.styled_font(plain.unwrap_or(NO_STR), bold, italic).map(|font| self.page.str(font)),
-                None => plain.map(|font| self.page.str(font)),
-            };
+        for look in self.res.fonts_of_looks(self.page, id).filter(|look| *look != shown_now) {
+            let font: Option<&str> = look.map(|font| self.page.str(font));
             let size: SizeEpx = match text {
                 ShownText::Plain(text) => self.measure_plain(id, text, font_size, bound, font),
                 ShownText::Rich(rich) => self.measure_rich(id, rich, bound, font),

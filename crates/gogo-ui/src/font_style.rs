@@ -189,6 +189,53 @@ impl FontKey {
     }
 }
 
+/// The files of a font family for a text's bold, italic, and bold italic
+/// words (`Page::font_look` picks them, for the weight and slant of the
+/// text around those words).
+///
+/// Needed because a text engine knows one file a format: for a bold word
+/// that names no file it draws the text's own letters thicker, and the
+/// family's bold file is never used. Kept with a text's formats
+/// (`markdown::MarkdownFormats::styled_files`), so Markdown read on
+/// another thread, with no page at hand, has the same words in the same
+/// files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StyledFiles {
+    pub(crate) bold: StyledFile,
+    pub(crate) italic: StyledFile,
+    pub(crate) bold_italic: StyledFile,
+}
+
+/// One file of `StyledFiles`, and what is left for the text engine to draw:
+/// a family with no italic file leans its upright one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StyledFile {
+    pub(crate) file: Option<FontKey>,
+    pub(crate) is_bold: bool,
+    pub(crate) is_italic: bool,
+}
+
+impl StyledFiles {
+    /// Gives `format`, when it is bold or italic, the family's file for that
+    /// look.
+    ///
+    /// Does nothing for a format that names a font of its own, and for one
+    /// neither bold nor italic. Allocates nothing: a file's key is shared.
+    pub(crate) fn write_on(&self, format: &mut crate::rich::TextFormat) {
+        if format.font.is_some() {
+            return;
+        }
+        let look: &StyledFile = match (format.is_bold, format.is_italic) {
+            (false, false) => return,
+            (true, false) => &self.bold,
+            (false, true) => &self.italic,
+            (true, true) => &self.bold_italic,
+        };
+        format.font = look.file.clone();
+        (format.is_bold, format.is_italic) = (look.is_bold, look.is_italic);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

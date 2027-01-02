@@ -591,16 +591,17 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   thicker, an italic with no italic row the upright row leaned. With
   one file, 600 and up is the file's own bold or drawn thicker, and a
   lighter weight changes nothing. A `**bold**` or `*italic*` word of a
-  Label's text is in the family's file for that look too (bold is
-  weight 700, or the Label's own where that is heavier), and so is a
-  `Run` that writes a weight or `italic=true` and no font; in a
-  Document, and in a rich text code writes (`set_rich`), such a word
-  is the Label's file drawn thicker or leaned. `bold=` is no word: its error names
+  Label's text or of a Document's Markdown is in the family's file for
+  that look too (bold is weight 700, or the Label's own where that is
+  heavier), and so is a `Run` that writes a weight or `italic=true` and
+  no font; in a rich text code writes (`set_rich`) such a word is the
+  Label's file drawn thicker or leaned. `bold=` is no word: its error names
   `font_weight=bold`. A box a `when` turns bold or italic keeps the room of its text
-  in every font the `when`s can show it in, so the flip moves no box;
-  its wrapped text ends its lines where its bold text ends them, and a
-  `Run` such a `when` turns keeps each word's bold room in its
-  sentence, so the flip moves no word either) (a
+  in every font the `when`s can show it in, a family's other files
+  among them, so the flip moves no box. With one file its wrapped text
+  ends its lines where its bold text ends them, and a `Run` such a
+  `when` turns keeps each word's bold room in its sentence, so the flip
+  moves no word either; in a family a word can move) (a
   Button has no `icon=` word: a Button with a picture holds an
   `Image`),
   `background`/`corner_radius`/`border_*`/`padding` (any box: the plate

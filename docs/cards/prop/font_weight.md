@@ -27,6 +27,6 @@ The weights: `thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `b
 - **A family gives the file.** A `font_family` names one font file for each weight, and `italic` or `<weight>_italic` for the leaning ones. A box whose `font=` is the family draws in the file of its weight, or the nearest one the family has.
 - **One file** (`font="res://fonts/Body.ttf"`) has one weight. From `semibold` up its letters are drawn thicker, or are the file's own bold where the file is a variable font. A lighter weight changes nothing.
 - **No file for it.** A weight from `semibold` up with no file that heavy is the heaviest file, drawn thicker. `italic=true` with no italic file is the upright file, leaned.
-- In a `when` they change nothing but the letters. With one file the box keeps the room of its bold words, so a tab that turns bold moves no other.
+- In a `when` they change nothing but the letters. The box keeps the room of its bold words, so a tab that turns bold moves no other.
 
-The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`. In a Label whose font is a family they are in the family's bold file.
+The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`. Where the font is a family they are in its bold file, in a Label and in a Document's Markdown.

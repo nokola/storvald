@@ -91,7 +91,7 @@ View projectPage background=$back {
             // its tab, both of them and the window's buttons in one bar.
             gap fill
             Row newTabsRoom height=fill {
-                Row newTabs height=fill, padding_right=5, spacing=2, visibility=gone {
+                Row newTabs height=fill, padding_right=4, spacing=2, visibility=gone {
                     Button newChat .ToolPick padding_left=4, padding_right=4, valign=center, accessibility_name="New chat", on:activate=NewChatPressed {
                         Image source="res://assets/icons/claude.svg", width=16, height=16
                     }

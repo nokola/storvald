@@ -11,13 +11,13 @@ use gogo_ui::runtime::{Runtime, SELECTED};
 use gogo_ui::{Epx, FontKey, Page, SizeEpx, compile, has_errors, prop};
 
 /// A text engine whose every letter is half its font size wide, and a
-/// tenth wider in a font key that ends in bold: a font file with a bold
-/// of its own, whose letters are wider.
+/// tenth wider in a font key that ends in bold, or in a family's bold
+/// file: a font file with a bold of its own, whose letters are wider.
 struct WiderBold;
 
 impl TextMeasure for WiderBold {
     fn measure(&self, text: &str, font_size: Epx, _max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
-        let is_bold: bool = font.is_some_and(|font| font.ends_with("#bold") || font.ends_with("#bold-italic"));
+        let is_bold: bool = font.is_some_and(|font| font.ends_with("#bold") || font.ends_with("#bold-italic") || font.ends_with("/bold.ttf"));
         let advance: Epx = font_size * if is_bold { 0.55 } else { 0.5 };
         SizeEpx { w: advance * text.chars().count() as f32, h: font_size }
     }
@@ -73,6 +73,17 @@ impl Shown {
                 (rich.text()[bytes].to_string(), format.font.as_ref().map(|font| font.as_str().to_string()), format.is_bold, format.is_italic)
             })
             .collect()
+    }
+
+    /// The word `word` as a Document draws it: as `rich_words` has the words
+    /// of a Label.
+    fn document_word(&self, word: &str) -> (Option<String>, bool, bool) {
+        let texts = self.draws.iter().filter_map(|draw| if let Draw::RichText { rich, .. } = draw { Some(self.page.rich(*rich)) } else { None });
+        texts
+            .flat_map(|rich| rich.spans().map(move |(bytes, format)| (&rich.text()[bytes], rich.format(format))))
+            .find(|(text, _)| *text == word)
+            .map(|(_, format)| (format.font.as_ref().map(|font| font.as_str().to_string()), format.is_bold, format.is_italic))
+            .unwrap_or_else(|| panic!("no word `{word}` is drawn"))
     }
 }
 
@@ -145,6 +156,49 @@ fn a_tab_a_when_turns_bold_keeps_its_room() {
     assert_eq!(shown.font_of("Files"), "res://a.ttf#bold", "picked: its words are bold");
     assert_eq!(shown.font_of("Notes"), "res://a.ttf");
     assert_eq!((shown.rect("files"), shown.rect("notes"), shown.rect("after")), at_rest, "no box moved or grew");
+}
+
+/// The same tab in a family, where its bold is another FILE: it is as wide
+/// as its words in the family's bold file, picked or not. A tab that is
+/// bold at rest and turns regular keeps the bold file's room too, and so
+/// does one whose weight is its kind's in the theme.
+///
+/// Red when the other look is measured in the file shown now: the picked
+/// tab grows, and the tab after it jumps right.
+#[test]
+fn a_tab_of_a_family_a_when_turns_bold_keeps_its_room() {
+    let mut shown: Shown = Shown::of(&format!(
+        r#"{FAMILY_WITH_BOLD}
+theme {{
+    Check font_weight=bold
+}}
+style Tab {{
+    when selected font_weight=semibold
+}}
+style LighterPicked {{
+    when selected font_weight=regular
+}}
+View v {{
+    Row tabs valign=top, halign=left {{
+        Button files .Tab text="Files", font_size=20, padding=0, toggle=true
+        Button bolds .LighterPicked text="Bolds", font_size=20, padding=0, toggle=true, font_weight=bold
+        Check themed .LighterPicked text="Theme", font_size=20, padding=0
+        Label after text="After", font_size=20
+    }}
+}}
+"#
+    ));
+    let names: [&str; 4] = ["files", "bolds", "themed", "after"];
+    let at_rest: [RectEpx; 4] = names.map(|name| shown.rect(name));
+    assert_eq!([at_rest[0].w, at_rest[1].w, at_rest[3].w], [Epx(55.0), Epx(55.0), Epx(50.0)], "the two tabs have the room of five letters of the bold file");
+    assert_eq!(["Files", "Bolds", "Theme"].map(|text| shown.font_of(text)), ["res://regular.ttf", "res://bold.ttf", "res://bold.ttf"]);
+    for name in &names[..3] {
+        let tab = shown.page.find(name).unwrap();
+        shown.runtime.set_state(tab, SELECTED, true);
+    }
+    shown.frame();
+    assert_eq!(["Files", "Bolds", "Theme"].map(|text| shown.font_of(text)), ["res://bold.ttf", "res://regular.ttf", "res://regular.ttf"], "each tab shows its other look");
+    assert_eq!(names.map(|name| shown.rect(name)), at_rest, "no box moved or grew");
 }
 
 /// `bold=` that code writes on a box whose file writes none turns its
@@ -477,4 +531,66 @@ View v {{ Column {{
     shown.runtime.set_prop(code, prop::FONT_WEIGHT, gogo_ui::FontWeight::BLACK);
     shown.frame();
     assert_eq!(words(&shown, "code", "big"), (file("black"), false, false));
+}
+
+/// A bold word, a heading and the head of a table in a Document whose font
+/// is a family are in the family's bold file, an italic word in its italic
+/// one. Code with a font of its own keeps that font, and the text engine
+/// draws its bold. A theme variant with another family reads the text again.
+///
+/// Red when a Document's formats know no family: in a chat, `**bold**` is
+/// the regular letters drawn thicker, beside titles in the real bold.
+#[test]
+fn a_bold_word_of_a_family_document_is_in_the_familys_bold_file() {
+    let document = |words: &str| -> Shown {
+        let mut shown: Shown = Shown::of(&format!(
+            r#"{FAMILY_WITH_BOLD}
+theme dark {{
+    $body = font_family {{
+        regular = "res://dark.ttf"
+        bold = "res://dark_bold.ttf"
+    }}
+}}
+text_theme Mono {{
+    code font="res://mono.ttf"
+}}
+View v {{ Document notes width=400, {words} }}
+"#
+        ));
+        let notes = shown.page.find("notes").expect("the Document");
+        shown.runtime.set_markdown(&mut shown.page, notes, "# Title\n\nA **big** and *bent* and ***both*** and **`code`** one\n\n| Head |\n|---|\n| cell |\n");
+        shown.frame();
+        shown
+    };
+    let file = |name: &str| Some(format!("res://{name}.ttf"));
+    let mut shown: Shown = document("text_theme=Mono");
+    for bold in ["big", "Title", "Head"] {
+        assert_eq!(shown.document_word(bold), (file("bold"), false, false), "{bold}");
+    }
+    assert_eq!(shown.document_word("bent"), (file("italic"), false, false));
+    assert_eq!(shown.document_word("both"), (file("italic"), true, false), "the family has no bold italic row: the engine thickens the italic one");
+    assert_eq!(shown.document_word("code"), (file("mono"), true, false), "a font of its own");
+    for plain in ["A ", "cell"] {
+        assert_eq!(shown.document_word(plain), (None, false, false), "`{plain}` is in the Document's own file");
+    }
+    assert_eq!(document("font=\"res://other.ttf\"").document_word("big"), (None, true, false), "one file: the engine's bold");
+    shown.runtime.set_theme_variant(&shown.page, "dark");
+    shown.frame();
+    assert_eq!(shown.document_word("big"), (file("dark_bold"), false, false), "the variant's family");
+}
+
+/// Markdown read on another thread (`Runtime::text_reader`) has its bold
+/// words in the family's bold file too, and shows as it was read.
+///
+/// Red when the thread reads with no files: a large `.md` file opens with its
+/// bold words in the regular letters, drawn thicker.
+#[test]
+fn a_document_read_on_a_thread_has_the_familys_bold_file() {
+    let mut shown: Shown = Shown::of(&format!("{FAMILY_WITH_BOLD}View v {{ Document notes width=400 }}"));
+    let notes = shown.page.find("notes").expect("the Document");
+    let reader: gogo_ui::TextReader = shown.runtime.text_reader(&shown.page, notes);
+    let read: gogo_ui::ReadText = std::thread::spawn(move || reader.read_markdown("A **big** one".to_string())).join().expect("the thread reads");
+    shown.runtime.set_read_text(&mut shown.page, notes, read);
+    shown.frame();
+    assert_eq!(shown.document_word("big"), (Some("res://bold.ttf".to_string()), false, false));
 }
